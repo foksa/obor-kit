@@ -1,7 +1,8 @@
-// One `obor events --follow --all` child for every project, restarted with backoff when it exits. On a (re)start
-// with saved cursors a catch-up run first replays the records past them up to the feed's end, with no sweep in
-// between; the sweep once it is done pushes the waits still open at that boundary.
-import { spawnEvents } from "./feed";
+// One `obor events --follow --all` child for every project, restarted with backoff when it exits. Each project
+// catches up from the child's start until its caught_up line: its records before that line are applied with no
+// sweep, at the line its cursor is stored and its waits are swept, and a project that never catches up is
+// neither swept nor in the way of the others.
+import { parseRecord, spawnEvents } from "./feed";
 import type { Obor } from "./feed";
 import { handleLine, sweepWaits } from "./notify";
 import type { NotifyDeps } from "./notify";
@@ -28,38 +29,15 @@ export const sleepFor = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", done);
   });
 
-// run returns when the signal aborts. A child that exits (or a failed catch-up) is retried after a delay that
-// doubles up to maxMs and resets once an iteration lived healthyMs.
+// run returns when the signal aborts. A child that exits is retried after a delay that doubles up to maxMs and
+// resets once an iteration lived healthyMs.
 export async function run(d: FollowDeps, signal: AbortSignal): Promise<void> {
   const { minMs, maxMs, healthyMs } = d.backoff ?? { minMs: 1000, maxMs: 60_000, healthyMs: 30_000 };
   let delay = minMs;
   while (!signal.aborted) {
     const started = Date.now();
     try {
-      // The catch-up boundary: with saved cursors, first replay the records past them up to the feed's end
-      // (the run without --follow exits there), with no sweep before any of them. A first run has no cursors
-      // and starts the follow at `end`, so nothing is replayed.
-      const cursor = d.notify.state.cursorArg();
-      if (cursor !== "end") {
-        const feed = spawnEvents(d.obor, cursor, false);
-        const stop = () => feed.kill();
-        signal.addEventListener("abort", stop);
-        try {
-          for await (const line of feed.lines) {
-            if (signal.aborted) break;
-            await handleLine(line, d.notify, { catchUp: true });
-          }
-        } finally {
-          signal.removeEventListener("abort", stop);
-          feed.kill();
-        }
-        if (signal.aborted) return; // shut down during the catch-up: spawn no follow child
-        const code = await feed.exited;
-        if (signal.aborted) return;
-        if (code !== 0) throw new Error(`obor events exited ${code}`);
-      }
-      if (signal.aborted) return;
-      const feed = spawnEvents(d.obor, d.notify.state.cursorArg(), true);
+      const feed = spawnEvents(d.obor, d.notify.state.cursorArg());
       if (signal.aborted) {
         feed.kill();
         return;
@@ -67,12 +45,8 @@ export async function run(d: FollowDeps, signal: AbortSignal): Promise<void> {
       const stop = () => feed.kill();
       signal.addEventListener("abort", stop);
       try {
-        // The sweep once the catch-up is done (a first run has no waits, so it pushes nothing).
-        try {
-          await sweepWaits(d.notify);
-        } catch (e) {
-          d.notify.log(String((e as Error)?.message ?? e));
-        }
+        // Projects whose caught_up line this child has handed on; a record of any other project is catch-up.
+        const caughtUp = new Set<string>();
         // Race the next feed line against the poll: a quiet feed still pushes a wait when its delay runs out.
         const pollMs = d.pollMs ?? 30_000;
         const it = feed.lines[Symbol.asyncIterator]();
@@ -85,17 +59,22 @@ export async function run(d: FollowDeps, signal: AbortSignal): Promise<void> {
           if (res === null) {
             tick = undefined;
             if (!signal.aborted) {
-              try {
-                await sweepWaits(d.notify);
-              } catch (e) {
-                d.notify.log(String((e as Error)?.message ?? e));
+              for (const name of [...caughtUp].sort()) {
+                try {
+                  await sweepWaits(d.notify, name);
+                } catch (e) {
+                  d.notify.log(String((e as Error)?.message ?? e));
+                }
               }
             }
             continue;
           }
           next = undefined;
           if (res.done) break;
-          await handleLine(res.value, d.notify);
+          const r = parseRecord(res.value);
+          const name = typeof r?.project === "string" ? r.project : "";
+          if (name && r?.kind === "feed" && r.step === "caught_up") caughtUp.add(name);
+          await handleLine(res.value, d.notify, { catchUp: !(name && caughtUp.has(name)) });
         }
         void it.return?.().catch(() => {});
       } finally {

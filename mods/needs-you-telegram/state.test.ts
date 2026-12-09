@@ -17,7 +17,8 @@ describe("State", () => {
     new State(path).setCursor("a", 7);
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(readdirSync(join(dir, "nested", "deeper"))).toEqual(["state.json"]);
-    expect(new State(path).project("a")).toEqual({ name: "a", cursor: 7, waits: {} });
+    expect(new State(path).project("a")).toEqual({ cursor: 7, waits: {} });
+    expect(JSON.parse(readFileSync(path, "utf8")).projects.a).toEqual({ cursor: 7, waits: {} }); // no name stored in the entry
   });
 
   test("keeps projects apart; a wait is taken once, and its sent message reaches the file", () => {
@@ -42,7 +43,7 @@ describe("State", () => {
       JSON.stringify({ projects: { "/p/a": { name: "a", cursor: 9, open: { "T-1": [{ id: 1, text: "x" }] } } } }),
     );
     const s = new State(path);
-    expect(s.project("a")).toEqual({ name: "a", cursor: 9, waits: {} });
+    expect(s.project("a")).toEqual({ cursor: 9, waits: {} });
     expect(s.waits("a")).toEqual({});
   });
 
@@ -59,8 +60,8 @@ describe("State", () => {
       }),
     );
     const s = new State(path);
-    expect(s.project("a")).toEqual({ name: "a", cursor: 7, waits: { [key]: { ...wait("ob-l-01"), note: "kept" } } });
-    expect(s.project("b")).toEqual({ name: "b", cursor: 3, waits: {} });
+    expect(s.project("a")).toEqual({ cursor: 7, waits: { [key]: { ...wait("ob-l-01"), note: "kept" } } });
+    expect(s.project("b")).toEqual({ cursor: 3, waits: {} });
     expect(s.project("/p/a")).toBeUndefined();
     expect(s.cursorArg()).toBe("a=7,b=3");
     s.setCursor("a", 8); // the next write stores the entries keyed by name

@@ -59,7 +59,6 @@ const calls = (): { args: string[]; cwd: string }[] =>
     ? readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l))
     : [];
 const followCalls = () => calls().filter((c) => c.args.includes("--follow"));
-const catchupCalls = () => calls().filter((c) => c.args[0] === "events" && !c.args.includes("--follow"));
 const afterOf = (c: { args: string[] }) => c.args[c.args.indexOf("--after") + 1];
 
 // deps builds the process's parts on the fakes; a fresh State reads the state file, as a restart does. Its clock
@@ -120,8 +119,9 @@ describe("run: one `obor events --all` child", () => {
     startRun(d);
     await until(() => followCalls().length === 1, "the follow child");
     expect(followCalls()[0].args).toEqual(["events", "--follow", "--all", "--json", "--after", "end"]);
-    expect(catchupCalls()).toEqual([]);
-    await Bun.sleep(200); // let the fake fix `end` at seq 2 before the next record lands
+    await until(() => cursorOf(d, "alpha") === 2, "caught_up at the end (2) saved");
+    expect(calls()).toHaveLength(1); // the one child only: no second run for a catch-up
+    expect(d.notify.state.waits("alpha")).toEqual({}); // nothing replayed, nothing pending
 
     append("alpha", waiting(3, { note: "new" }));
     await until(() => cursorOf(d, "alpha") === 3, "the new wait pending");
@@ -131,6 +131,30 @@ describe("run: one `obor events --all` child", () => {
     expect(tg.sends()[0].body.text).toStartWith("🔔 alpha · ob-l-03 · T-2");
     expect(tg.sends()[0].body.text).toContain("new");
     expect(tg.calls).toHaveLength(1); // still nothing of the backlog
+  });
+
+  test("first run, empty project: caught_up at 0 is saved, so the restart asks alpha=0 (not end) and a wait written while down is pushed after the delay", async () => {
+    append("alpha"); // an empty feed file: the project exists and has no records
+    const first = deps({}, 5 * 60_000);
+    const r1 = startRun(first);
+    await until(() => cursorOf(first, "alpha") === 0, "caught_up at the empty project's end (0) saved");
+    expect(followCalls()[0].args).toEqual(["events", "--follow", "--all", "--json", "--after", "end"]);
+    expect(new State(statePath).project("alpha")).toEqual({ cursor: 0, waits: {} }); // precondition: saved to the file
+    r1.stop.abort();
+    await r1.done;
+
+    append("alpha", waiting(1, { note: "written while down" })); // ts stands at T0, while the mod is down
+    const before = followCalls().length;
+    const second = deps({}, 5 * 60_000);
+    startRun(second);
+    await until(() => followCalls().length > before, "the restart's child");
+    expect(afterOf(followCalls()[before])).toBe("alpha=0");
+    await until(() => cursorOf(second, "alpha") === 1, "the wait applied");
+    expect(tg.sends()).toEqual([]); // precondition: not due yet (the clock stands at the fact's ts)
+    nowMs = T0 + 5 * 60_000;
+    await until(() => tg.sends().length === 1, "the wait pushed after the delay");
+    expect(tg.sends()[0].body.text).toStartWith("🔔 alpha · ob-l-03 · T-2");
+    expect(tg.sends()[0].body.text).toContain("written while down");
   });
 
   test("agent.waiting → one send with the expected text; other steps (needs-you among them) send nothing", async () => {
@@ -198,7 +222,7 @@ describe("run: one `obor events --all` child", () => {
     expect(Object.keys(second.notify.state.waits("alpha"))).toHaveLength(1); // the pending wait survived
     startRun(second);
     await until(() => tg.sends().length === 1, "the pending wait's send at 5 min");
-    expect(catchupCalls().map(afterOf)).toContain("alpha=2");
+    expect(afterOf(followCalls().at(-1)!)).toBe("alpha=2"); // the restart's one child, from the saved cursor
     expect(tg.sends()[0].body.text).toContain("before restart");
 
     append("alpha", waiting(3, { agent: "ob-l-01", task: "T-3", note: "after restart", since: "2026-12-09T08:02:00.000Z" }));
@@ -211,7 +235,7 @@ describe("run: one `obor events --all` child", () => {
     expect(tg.edits()[0].body.message_id).toBe(100);
   });
 
-  test("a restart with state for two projects catches up with `a=<seq>,b=<seq>`: opened and ended in the backlog sends nothing; still open past the delay sends once", async () => {
+  test("a restart with state for two projects asks `a=<seq>,b=<seq>` on the one child: opened and ended before alpha's caught_up sends nothing; beta's still open past the delay sends once at its caught_up", async () => {
     seedCursor("alpha", 1);
     seedCursor("beta", 1);
     append("alpha", rec(1, "T-0", "merged"));
@@ -229,18 +253,47 @@ describe("run: one `obor events --all` child", () => {
     const d = deps({}, 5 * 60_000);
     startRun(d);
 
-    await until(() => catchupCalls().length === 1, "the catch-up run");
-    expect(catchupCalls()[0].args).toEqual(["events", "--all", "--json", "--after", "alpha=1,beta=1"]);
+    await until(() => followCalls().length === 1, "the follow child");
+    expect(followCalls()[0].args).toEqual(["events", "--follow", "--all", "--json", "--after", "alpha=1,beta=1"]);
     await until(() => cursorOf(d, "alpha") === 3 && cursorOf(d, "beta") === 2, "the backlog applied");
-    await until(() => tg.sends().length === 1, "the still-open wait sent once at the boundary");
+    await until(() => tg.sends().length === 1, "the still-open wait sent once at beta's caught_up");
     expect(tg.sends()[0].body.text).toStartWith("🔔 beta · ob-l-01 · T-2");
     expect(tg.sends()[0].body.text).toContain("still open");
-    await until(() => followCalls().length === 1, "the follow child");
-    expect(followCalls()[0].args).toEqual(["events", "--follow", "--all", "--json", "--after", "alpha=3,beta=2"]);
     await Bun.sleep(150); // a second push of either wait would have landed by now
     expect(tg.sends()).toHaveLength(1);
     expect(tg.edits()).toEqual([]);
     expect(d.notify.state.waits("alpha")).toEqual({});
+  });
+
+  test("one project failing (no caught_up) never sweeps and blocks no other: the healthy project's due wait is pushed at its caught_up", async () => {
+    seedCursor("alpha", 1);
+    seedCursor("beta", 1);
+    append("alpha", rec(1, "T-0", "merged"));
+    append("beta", rec(1, "T-0", "merged"));
+    append("alpha", waiting(2, { note: "healthy backlog" })); // ts stands at T0, due at T0+5 min
+    // beta already holds a due pending wait in the state file (ts 07:00, clock T0+5 min below)
+    new State(statePath).addWait("beta", waitKey("ob-l-01", SINCE), {
+      agent: "ob-l-01",
+      task: "T-9",
+      pane: "w1:p9",
+      dialog: "question",
+      since: SINCE,
+      note: "beta never sweeps",
+      ts: Date.parse("2026-12-09T07:00:00.000Z"),
+    });
+    nowMs = T0 + 5 * 60_000;
+    const d = deps({ FAKE_OBOR_FAIL: "beta" }, 5 * 60_000);
+    startRun(d);
+
+    await until(() => followCalls().length === 1, "the follow child");
+    expect(afterOf(followCalls()[0])).toBe("alpha=1,beta=1");
+    await until(() => tg.sends().length === 1, "the healthy project's due wait pushed at its caught_up");
+    expect(tg.sends()[0].body.text).toStartWith("🔔 alpha · ob-l-03 · T-2");
+    expect(tg.sends()[0].body.text).toContain("healthy backlog");
+    await Bun.sleep(150); // beta's wait would have been swept by a poll by now, had it been swept at all
+    expect(tg.sends()).toHaveLength(1);
+    expect(Object.values(d.notify.state.waits("beta"))[0].sent).toBeUndefined();
+    expect(cursorOf(d, "beta")).toBe(1);
   });
 
   test("an old state file keyed by path upgrades: cursors and a pending wait survive by name", async () => {
@@ -273,13 +326,15 @@ describe("run: one `obor events --all` child", () => {
     const d = deps({}, 5 * 60_000);
     startRun(d);
 
-    await until(() => catchupCalls().length === 1, "the catch-up run");
-    expect(catchupCalls()[0].args).toEqual(["events", "--all", "--json", "--after", "alpha=2,beta=1"]);
+    await until(() => followCalls().length === 1, "the follow child");
+    expect(followCalls()[0].args).toEqual(["events", "--follow", "--all", "--json", "--after", "alpha=2,beta=1"]);
     await until(() => tg.sends().length === 1, "the surviving pending wait's push");
     expect(tg.sends()[0].body.text).toStartWith("🔔 alpha · ob-l-03 · T-2");
     expect(tg.sends()[0].body.text).toContain("kept across the upgrade");
     expect(cursorOf(d, "alpha")).toBe(2); // nothing replayed past the saved cursor
-    expect(Object.keys(JSON.parse(readFileSync(statePath, "utf8")).projects).sort()).toEqual(["alpha", "beta"]);
+    const stored = JSON.parse(readFileSync(statePath, "utf8")).projects;
+    expect(Object.keys(stored).sort()).toEqual(["alpha", "beta"]);
+    expect(stored.alpha).not.toHaveProperty("name"); // the entry carries no name once written again
 
     append("alpha", { ...waiting(3, { agent: "ob-l-01", since: "2026-12-09T07:50:00.000Z", note: "after the upgrade" }), ts: "2026-12-09T07:50:00.000Z" });
     await until(() => tg.sends().length === 2, "a wait opened after the upgrade");
@@ -357,21 +412,23 @@ describe("run: one `obor events --all` child", () => {
     expect(Object.values(d.notify.state.waits("alpha"))[0].sent?.id).toBe(100);
   });
 
-  test("abort during the catch-up → no follow child is spawned and run returns", async () => {
+  test("abort while the child is catching up → run returns, nothing is applied or sent", async () => {
     seedCursor("alpha", 1);
     append("alpha", rec(1, "T-0", "merged"), waiting(2));
-    const d = deps({ FAKE_OBOR_GATE_CATCHUP_FROM: "1" });
+    const d = deps({ FAKE_OBOR_GATE: "1" });
     const r = startRun(d);
     const returned = track(r.done);
     try {
-      await until(() => catchupCalls().length === 1, "the catch-up run");
+      await until(() => followCalls().length === 1, "the follow child, still catching up");
       r.stop.abort();
-      writeFileSync(join(dir, "gate-catchup"), "");
+      writeFileSync(join(dir, "gate"), "");
       await until(returned, "run to return after the abort", 3000);
     } finally {
-      writeFileSync(join(dir, "gate-catchup"), "");
+      writeFileSync(join(dir, "gate"), "");
       running.splice(running.indexOf(r), 1);
     }
-    expect(followCalls()).toEqual([]);
+    expect(followCalls()).toHaveLength(1); // the one child, killed by the abort
+    expect(tg.sends()).toEqual([]);
+    expect(cursorOf(d, "alpha")).toBe(1);
   });
 });

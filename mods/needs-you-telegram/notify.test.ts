@@ -239,7 +239,7 @@ describe("agent.waiting", () => {
   });
 });
 
-describe("catch-up: the backlog replayed at a (re)start", () => {
+describe("catch-up: records before a project's caught_up line", () => {
   const T12 = Date.parse("2026-12-09T12:00:00Z");
   const SINCE12 = "2026-12-09T12:00:00.000Z";
   const key12 = waitKey("ob-l-01", SINCE12);
@@ -254,6 +254,7 @@ describe("catch-up: the backlog replayed at a (re)start", () => {
     );
   const end12 = (seq: number) =>
     rec(seq, "msg", "agent.waiting.ended", "fact", { agent: "ob-l-01", since: SINCE12 }, T12 + 2 * MIN);
+  const caughtUp = (seq: number) => JSON.stringify({ project: "alpha", kind: "feed", step: "caught_up", seq });
 
   test("opened 12:00, ended 12:02, clock 12:10: sent 0 (the reviewer's replay probe)", async () => {
     nowMs = T12 + 10 * MIN;
@@ -261,7 +262,7 @@ describe("catch-up: the backlog replayed at a (re)start", () => {
     expect(state.waits("alpha")[key12].agent).toBe("ob-l-01"); // precondition: the opening pended the wait
     expect(sent).toEqual([]); // ...and pushed nothing, though the clock is past the delay
     await handleLine(end12(12), deps, { catchUp: true });
-    await sweepWaits(deps, "alpha"); // the sweep once the catch-up is done
+    await handleLine(caughtUp(12), deps); // the sweep at alpha's caught_up line
     expect(sent).toEqual([]);
     expect(edited).toEqual([]);
     expect(state.waits("alpha")).toEqual({});
@@ -274,22 +275,30 @@ describe("catch-up: the backlog replayed at a (re)start", () => {
     expect(state.waits("alpha")[key12].agent).toBe("ob-l-01"); // precondition: still pending, nothing pushed
     expect(sent).toEqual([]);
     await handleLine(end12(13), deps, { catchUp: true });
-    await sweepWaits(deps, "alpha"); // the sweep once the catch-up is done
+    await handleLine(caughtUp(13), deps); // the sweep at alpha's caught_up line
     expect(sent).toEqual([]);
     expect(edited).toEqual([]);
     expect(state.waits("alpha")).toEqual({});
   });
 
-  test("opening in the backlog with no ending, clock past the delay: sent once after the catch-up", async () => {
+  test("opening in the backlog with no ending, clock past the delay: sent once at caught_up", async () => {
     nowMs = T12 + 10 * MIN;
     await handleLine(open12(11), deps, { catchUp: true });
     expect(sent).toEqual([]); // precondition: applying the opening alone pushed nothing
-    await sweepWaits(deps, "alpha"); // the sweep once the catch-up is done
+    await handleLine(caughtUp(11), deps); // the sweep at alpha's caught_up line
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("ob-l-01");
     expect(state.waits("alpha")[key12].sent?.id).toBe(900);
-    await sweepWaits(deps, "alpha");
+    await handleLine(caughtUp(11), deps);
     expect(sent).toHaveLength(1); // once only
+  });
+
+  test("caught_up at 0 for a project with no saved state saves cursor 0, so its next start names it (an empty project's end)", async () => {
+    const fresh = new State(`${statePath}-empty`);
+    const d2: NotifyDeps = { ...deps, state: fresh };
+    await handleLine(caughtUp(0), d2);
+    expect(fresh.project("alpha")).toEqual({ cursor: 0, waits: {} });
+    expect(fresh.cursorArg()).toBe("alpha=0");
   });
 });
 

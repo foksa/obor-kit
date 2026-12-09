@@ -20,7 +20,7 @@ export type PendingWait = {
   sent?: Sent;
 };
 
-export type ProjectState = { name: string; cursor: number; waits: Record<string, PendingWait> };
+export type ProjectState = { cursor: number; waits: Record<string, PendingWait> };
 type File = { projects: Record<string, ProjectState> };
 
 // waitKey is a wait's key in a project's waits: its agent and its since.
@@ -36,11 +36,11 @@ export class State {
       // A state file that does not parse stops the start: a guess would resend or skip waits.
       const parsed = JSON.parse(readFileSync(path, "utf8"));
       if (parsed && typeof parsed === "object" && parsed.projects) {
-        // Entries are keyed by the project's name (the name each entry carries), whatever key the file used.
+        // The map key is the project's name (the name an entry carries, when it carries one); the entry stores none.
         const projects: Record<string, ProjectState> = {};
-        for (const [key, p] of Object.entries(parsed.projects as Record<string, ProjectState>)) {
+        for (const [key, p] of Object.entries(parsed.projects as Record<string, ProjectState & { name?: unknown }>)) {
           const name = typeof p.name === "string" && p.name ? p.name : key;
-          p.name = name;
+          delete p.name;
           p.waits ??= {};
           delete (p as Record<string, unknown>).open;
           projects[name] = p;
@@ -66,8 +66,7 @@ export class State {
   }
 
   setCursor(name: string, cursor: number): void {
-    const p = (this.data.projects[name] ??= { name, cursor, waits: {} });
-    p.name = name;
+    const p = (this.data.projects[name] ??= { cursor, waits: {} });
     p.cursor = cursor;
     this.save();
   }
