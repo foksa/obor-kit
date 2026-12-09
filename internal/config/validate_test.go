@@ -302,11 +302,6 @@ func TestValidate(t *testing.T) {
 		{name: "workflow scratch-ff", edits: []edit{set("merge.workflow", "scratch-ff")}},
 		{name: "workflow unknown kind", edits: []edit{set("merge.workflow", "x")},
 			want: []string{`FAIL .merge.workflow: must be one of scratch-ff, got "x"`}},
-		// project.terminal: one WARN (its wording per state: TestTerminalKindReadsTheKeyUntilRecorded), and the
-		// config is otherwise valid.
-		{name: "terminal rex warns", edits: []edit{set("project.terminal", "rex")},
-			want: []string{`WARN project.terminal ("rex") is the terminal kind until it is recorded: serve's start or ` +
-				`obor lead records it in .obor/state/terminal-kind; delete the key after that`}},
 		{name: "slots.lane_cpus fine", edits: []edit{set("lanes.cpus", 1)}},
 		{name: "slots.lane_cpus zero", edits: []edit{set("lanes.cpus", 0)},
 			want: []string{"FAIL .lanes.cpus: must be a positive integer, got 0"}},

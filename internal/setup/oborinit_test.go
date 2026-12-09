@@ -292,7 +292,7 @@ func TestOborInitNamesThePiModelToAdd(t *testing.T) {
 }
 
 // The terminal init was told (--terminal: the caller's, obor init decides it) is state, never config: a new config
-// holds no project.terminal in any terminal, and .obor/state/terminal-kind names the kind (herdr's written out when
+// leaves the terminal out, and .obor/state/terminal-kind names the kind (herdr's written out when
 // init says nothing); one that is not a terminal obor knows is the usage line, nothing written.
 func TestOborInitRecordsTheTerminalKindNotInTheConfig(t *testing.T) {
 	t.Parallel()
@@ -314,8 +314,8 @@ func TestOborInitRecordsTheTerminalKindNotInTheConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v: %v", c.args, err)
 		}
-		if got := cfg.Data.Project.Terminal; got != "" || strings.Contains(x.Read(".obor/config.json"), `"terminal"`) {
-			t.Errorf("init %v: project.terminal %q written, want none", c.args, got)
+		if strings.Contains(x.Read(".obor/config.json"), `"terminal"`) {
+			t.Errorf("init %v: config.json holds a terminal key, want none", c.args)
 		}
 		if got := x.Read(".obor/state/terminal-kind"); got != c.want+"\n" || cfg.TerminalKind() != c.want {
 			t.Errorf("init %v: terminal-kind %q (kind %s), want %s", c.args, got, cfg.TerminalKind(), c.want)

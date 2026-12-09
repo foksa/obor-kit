@@ -9,7 +9,6 @@ import (
 	"syscall"
 	"testing"
 
-	"obor/internal/app"
 	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/hc"
@@ -17,7 +16,6 @@ import (
 	"obor/internal/herdr"
 	"obor/internal/herdrapp"
 	"obor/internal/herdrapp/herdrapptest"
-	"obor/internal/testkit"
 )
 
 // obor lead with no lead pane, typed in a herdr pane: the caller's pane becomes the lead's when it qualifies.
@@ -194,72 +192,6 @@ func TestLeadMovesTheProjectToTheCallersTerminal(t *testing.T) {
 	}
 	if l := k.core.Labels(k.addr); l[hc.LabelAgent] != "pj-lead" {
 		t.Errorf("terminal %s labels %v, want the lead's", k.addr, l)
-	}
-}
-
-// A config that still holds project.terminal with a terminal kind recorded: one WARN (the recorded state's), and the
-// key decides nothing (it names herdr, the project runs in hc where the caller sits: no move, nothing recorded, the
-// lead takes the caller's terminal).
-func TestLeadWarnsOfAConfigsTerminalKey(t *testing.T) {
-	t.Parallel()
-	k := newHCCaller(t)
-	k.p.Config(testkit.Set("agents.roles.lead", "opus"), testkit.Set("project.terminal", "herdr"))
-	cfg, err := config.Load(k.p.Root)
-	if err != nil || !cfg.KindRecorded() || cfg.KindToRecord() != "" {
-		t.Fatalf("precondition: hc recorded, nothing to record (%v)", err)
-	}
-	out, rc := k.run(t)
-	if want := "STARTING pj-lead in this pane (" + k.addr + ") once obor lead exits"; rc != 0 || lastLine(out) != want {
-		t.Fatalf("exit %d, want %q:\n%s", rc, want, out)
-	}
-	if n := strings.Count(out, cfg.TerminalKeyWarning()+"\n"); n != 1 {
-		t.Errorf("the WARN %d times, want once:\n%s", n, out)
-	}
-	if strings.Contains(out, "recorded from project.terminal") {
-		t.Errorf("the key recorded over the recorded kind:\n%s", out)
-	}
-	if b, _ := os.ReadFile(config.KindFile(k.p.Root)); string(b) != "hc\n" {
-		t.Errorf("terminal-kind %q, want hc kept", b)
-	}
-}
-
-// A project that chose hc by project.terminal and has no terminal kind recorded (one upgraded from a release that read
-// the key): obor lead's first run from its terminal records the key's kind and moves nothing: serve untouched, the
-// terminal's instance and panes' runs kept, one WARN (the recorded state's), the lead in the caller's terminal.
-func TestLeadRecordsTheConfigsTerminalKey(t *testing.T) {
-	t.Parallel()
-	k := newHCCaller(t) // its move fakes fail the test on a move
-	if err := os.Remove(config.KindFile(k.p.Root)); err != nil {
-		t.Fatal(err)
-	}
-	k.p.Config(testkit.Set("agents.roles.lead", "opus"), testkit.Set("project.terminal", "hc"))
-	k.p.Write(".obor/state/terminal-instance", "2026-12-01T10:00:00Z\n")
-	k.p.Write(".obor/state/terminal-runs", `{"t9":"100"}`)
-	if cfg, err := config.Load(k.p.Root); err != nil || cfg.KindRecorded() || cfg.TerminalKind() != "hc" {
-		t.Fatalf("precondition: none recorded, the key's hc the kind (%v)", err)
-	}
-	out, rc := k.run(t)
-	if want := "STARTING pj-lead in this pane (" + k.addr + ") once obor lead exits"; rc != 0 || lastLine(out) != want {
-		t.Fatalf("exit %d, want %q:\n%s", rc, want, out)
-	}
-	if b, _ := os.ReadFile(config.KindFile(k.p.Root)); string(b) != "hc\n" {
-		t.Errorf("terminal-kind %q, want hc recorded", b)
-	}
-	if n := strings.Count(out, "terminal: hc recorded from project.terminal\n"); n != 1 {
-		t.Errorf("the record said %d times, want once:\n%s", n, out)
-	}
-	cfg, err := config.Load(k.p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := strings.Count(out, "WARN "); n != 1 || !strings.Contains(out, cfg.TerminalKeyWarning()+"\n") {
-		t.Errorf("%d WARN lines, want the recorded state's once (%q):\n%s", n, cfg.TerminalKeyWarning(), out)
-	}
-	if b, _ := os.ReadFile(app.InstanceFile(k.p.Root)); string(b) != "2026-12-01T10:00:00Z\n" {
-		t.Errorf("terminal-instance %q, want kept", b)
-	}
-	if b, _ := os.ReadFile(app.RunsFile(k.p.Root)); string(b) != `{"t9":"100"}` {
-		t.Errorf("terminal-runs %q, want kept", b)
 	}
 }
 

@@ -922,11 +922,11 @@ func TestOborInitPluginFailureIsRepairedByARerun(t *testing.T) {
 	}
 }
 
-// A config init finds without project.agent_prefix (the hc trial's `{"version": 2, "project": {"terminal": "hc"}}`)
-// gets one, derived as for a new config, so the lead has a name; --prefix wins; a config with a prefix keeps it.
+// A config init finds without project.agent_prefix (a trial config, say) gets one, derived as for a new config, so the
+// lead has a name; --prefix wins; a config with a prefix keeps it.
 func TestOborInitFillsTheMissingPrefixOfAFoundConfig(t *testing.T) {
 	t.Parallel()
-	const found = `{"version": 2, "project": {"terminal": "hc"}}` + "\n"
+	const found = `{"version": 2, "project": {}}` + "\n"
 	for _, tc := range []struct {
 		name, config string
 		args         []string
@@ -970,9 +970,6 @@ func TestOborInitFillsTheMissingPrefixOfAFoundConfig(t *testing.T) {
 			}
 			if tc.want == "keep" && cfg.Name() != "mine" {
 				t.Errorf("project.name %q, want the config's mine", cfg.Name())
-			}
-			if tc.want != "keep" && cfg.Data.Project.Terminal != "hc" {
-				t.Errorf("project.terminal %q, want the owner's hc", cfg.Data.Project.Terminal)
 			}
 		})
 	}

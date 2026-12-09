@@ -1,5 +1,5 @@
 // obor (Go): every command main dispatches, listed with its usage and group in help.Commands (`obor help`), and
-// the hooks noop, pre-tool-use, question (a no-op), stop, stop-failure, session-start and user-prompt-submit. bin/obor (the
+// the hooks noop, pre-tool-use, stop, stop-failure, session-start and user-prompt-submit. bin/obor (the
 // kit's one bash file) execs this binary for its subcommands.
 package main
 
@@ -237,7 +237,7 @@ var commands = map[string][]string{
 	"web":       nil,
 	"fit":       {"off"},
 	"config":    {"get", "validate"},
-	"hook":      {"noop", "pre-tool-use", "question", "stop", "stop-failure", "session-start", "user-prompt-submit"},
+	"hook":      {"noop", "pre-tool-use", "stop", "stop-failure", "session-start", "user-prompt-submit"},
 	"version":   nil,
 	"has":       nil,
 	"kind":      nil,
@@ -301,11 +301,6 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	case len(args) == 1 && args[0] == "pre-tool-use":
 		return preToolUse(stdin, stderr)
-	case len(args) == 1 && args[0] == "question":
-		// No hook entry runs it: a Claude session started before an upgrade to this obor still calls it from the
-		// hooks.json it loaded, so it reads its event and allows, doing nothing.
-		_, _ = io.Copy(io.Discard, stdin)
-		return 0
 	case len(args) == 1 && args[0] == "stop-failure":
 		input, _ := io.ReadAll(stdin)
 		registerInbox(input, project.OSEnv, false) // like Stop's: the session's inbox first
