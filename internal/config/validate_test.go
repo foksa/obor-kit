@@ -139,7 +139,7 @@ func TestValidate(t *testing.T) {
 			del("agents.models.terra"), del("agents.models.sol"), del("agents.models.luna"), del("agents.kinds.codex")},
 			local: `{"agents": {"models": {"local-luna": {"kind": "codex", "id": "gpt-6-luna"}}}}`,
 			want: []string{`WARN agents.kinds.codex.args is absent, and its model is only in .obor/local.json: add ` +
-				`["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"] to .obor/local.json's ` +
+				`["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false","-c","history.persistence=none"] to .obor/local.json's ` +
 				`agents.kinds.codex.args (or [] for none)`}},
 		// a shared model of the kind keeps the setup agents remedy, even with another local model beside it.
 		{name: "a shared codex model keeps the setup agents remedy", edits: []edit{del("agents.kinds.codex")},
@@ -619,6 +619,7 @@ func TestValidateKindArgsWarn(t *testing.T) {
 		sandbox  = `WARN agents.kinds.codex.args: no "-s workspace-write": Codex's default sandbox is read-only, so an agent cannot write its worktree; add "-s workspace-write" or set sandbox_mode in .codex/config.toml`
 		approve  = `WARN agents.kinds.codex.args: no "-a never": Codex asks for approval, and an unattended agent sits on the prompt; add "-a never" or set approval_policy in .codex/config.toml`
 		update   = `WARN agents.kinds.codex.args: no "-c check_for_update_on_startup=false": Codex's update check can hold a fresh start on its menu; add "-c check_for_update_on_startup=false" or set check_for_update_on_startup in .codex/config.toml`
+		history  = `WARN agents.kinds.codex.args: no "-c history.persistence=none": Codex writes each obor prompt into the owner's Codex prompt history; add "-c history.persistence=none" or set history.persistence in .codex/config.toml`
 		claude   = `WARN agents.kinds.claude.args: no "--permission-mode auto": Claude asks for permission, and an unattended agent sits on the prompt; add "--permission-mode auto" or set permissions.defaultMode in .claude/settings.json`
 		opencode = `WARN agents.kinds.opencode.args: no "--auto": OpenCode asks for permission, and an unattended agent sits on the prompt; add "--auto"`
 	)
@@ -630,24 +631,25 @@ func TestValidateKindArgsWarn(t *testing.T) {
 	}{
 		{name: "a custom codex list lacking each flag", edits: []edit{
 			set("agents.kinds.codex.args", []any{"-c", "sandbox_workspace_write.network_access=true"})},
-			want: []string{sandbox, approve, update}},
+			want: []string{sandbox, approve, update, history}},
 		{name: "codex flags in each spelling", edits: []edit{
 			set("agents.kinds.codex.args", []any{"--sandbox=read-only", "--ask-for-approval", "on-request",
-				"-ccheck_for_update_on_startup=true"})}},
+				"-ccheck_for_update_on_startup=true", "-chistory.persistence=save-all"})}},
 		{name: "codex -c keys in each spelling", edits: []edit{
 			set("agents.kinds.codex.args", []any{"-c", "sandbox_mode=read-only", "--config", "approval_policy=on-request",
-				"-c=check_for_update_on_startup=true"})}},
+				"-c=check_for_update_on_startup=true", "--config=history.persistence=save-all"})}},
 		{name: "codex short flags with the value attached", edits: []edit{
-			set("agents.kinds.codex.args", []any{"-sread-only", "-aon-request", "-c", "check_for_update_on_startup=true"})}},
+			set("agents.kinds.codex.args", []any{"-sread-only", "-aon-request", "-c", "check_for_update_on_startup=true",
+				"-chistory.persistence=save-all"})}},
 		{name: "the codex project file sets each key", edits: []edit{
 			set("agents.kinds.codex.args", []any{"--x"})},
 			files: map[string]string{".codex/config.toml": "sandbox_mode = \"read-only\"\napproval_policy = \"never\"\n" +
-				"check_for_update_on_startup = true\n"}},
+				"check_for_update_on_startup = true\n[history]\npersistence = \"none\"\n"}},
 		{name: "keys under a codex table do not set them", edits: []edit{
 			set("agents.kinds.codex.args", []any{"--x"})},
 			files: map[string]string{".codex/config.toml": "[profiles.x]\nsandbox_mode = \"read-only\"\n" +
 				"approval_policy = \"never\"\ncheck_for_update_on_startup = true\n"},
-			want: []string{sandbox, approve, update}},
+			want: []string{sandbox, approve, update, history}},
 		{name: "a custom claude list lacking the flag", edits: []edit{
 			set("agents.kinds.claude.args", []any{"--x"})},
 			want: []string{claude}},

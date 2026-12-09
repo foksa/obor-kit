@@ -379,7 +379,8 @@ func TestStartEffort(t *testing.T) {
 // the start dir's committed .codex/config.toml outranks the type's policy flags (Codex refuses a repeated flag, and a
 // CLI flag outranks its config file): a top-level sandbox_mode drops the args' -s pair, a top-level approval_policy
 // their -a pair, in each spelling; a key under a [table], a file that does not parse, or no file: the args as they
-// are. The update check is the args' alone: a project's check_for_update_on_startup drops nothing.
+// are. The update check and prompt history are the args' alone: a project's check_for_update_on_startup or
+// history.persistence drops nothing.
 func TestStartProjectConfig(t *testing.T) {
 	k := codex(t)
 	seed := config.UpgradeKindArgs["codex"]
@@ -387,9 +388,9 @@ func TestStartProjectConfig(t *testing.T) {
 		t.Fatalf("precondition: the seed carries -s and -a: %q", seed)
 	}
 	all := slices.Concat(fixed, seed)
-	noSandbox := slices.Concat(fixed, []string{"-a", "never", "-c", "check_for_update_on_startup=false"})
-	noApproval := slices.Concat(fixed, []string{"-s", "workspace-write", "-c", "check_for_update_on_startup=false"})
-	neither := slices.Concat(fixed, []string{"-c", "check_for_update_on_startup=false"})
+	noSandbox := slices.Concat(fixed, []string{"-a", "never", "-c", "check_for_update_on_startup=false", "-c", "history.persistence=none"})
+	noApproval := slices.Concat(fixed, []string{"-s", "workspace-write", "-c", "check_for_update_on_startup=false", "-c", "history.persistence=none"})
+	neither := slices.Concat(fixed, []string{"-c", "check_for_update_on_startup=false", "-c", "history.persistence=none"})
 	for _, c := range []struct {
 		name, file string
 		want       []string
@@ -445,7 +446,7 @@ func TestStartRolePolicyFlags(t *testing.T) {
 	if !slices.Equal(seed[:4], []string{"-s", "workspace-write", "-a", "never"}) {
 		t.Fatalf("precondition: the seed carries -s and -a first: %q", seed)
 	}
-	rest := []string{"-c", "check_for_update_on_startup=false"}
+	rest := []string{"-c", "check_for_update_on_startup=false", "-c", "history.persistence=none"}
 	both := lane(t, "sandbox_mode = \"x\"\napproval_policy = \"never\"\n")
 	for _, c := range []struct {
 		name   string

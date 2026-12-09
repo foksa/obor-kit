@@ -24,7 +24,7 @@
     },
     "kinds": {
       "claude": { "args": ["--permission-mode", "auto"] },
-      "codex": { "args": ["-s", "workspace-write", "-a", "never", "-c", "check_for_update_on_startup=false"] }
+      "codex": { "args": ["-s", "workspace-write", "-a", "never", "-c", "check_for_update_on_startup=false", "-c", "history.persistence=none"] }
     },
     "confirmed": false
   },
