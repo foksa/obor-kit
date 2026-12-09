@@ -1,12 +1,12 @@
-// The decision: which records push a message or end one, what a message says, and the cursor. A record at or before
-// the project's cursor is skipped (the feed's cursor rule: handle by seq, idempotently); the cursor moves after the
-// record was handled, send failures included. An agent's wait on the owner (an agent.waiting fact, task msg) is kept
-// pending in the state file and pushed once it has stood PUSH_AFTER_MIN minutes; its agent.waiting.ended before then
-// drops it unsent, after the push edits its message to answered. While a follower catches up (the records past its
-// cursor up to the feed's end at its (re)start), no sweep runs before a record: a wait opened and ended in the
-// backlog is dropped unsent however old it stands against the clock, and the sweep after the catch-up pushes only
-// waits still open at that boundary.
-import type { Project, Rec } from "./feed";
+// The decision: which records push a message or end one, what a message says, and the per-project cursor (keyed
+// by the record's `project`). A record at or before its project's cursor is skipped (the feed's cursor rule:
+// handle by seq, idempotently); the cursor moves after the record was handled, send failures included. An
+// agent's wait on the owner (an agent.waiting fact, task msg) is kept pending in the state file and pushed once
+// it has stood PUSH_AFTER_MIN minutes; its agent.waiting.ended before then drops it unsent, after the push edits
+// its message to answered. While the catch-up run replays the records past the saved cursors, no sweep runs
+// before a record: a wait opened and ended in the backlog is dropped unsent however old it stands against the
+// clock, and the sweep after the catch-up pushes only waits still open at that boundary.
+import type { Rec } from "./feed";
 import { parseRecord } from "./feed";
 import type { PendingWait, State } from "./state";
 import { waitKey } from "./state";
@@ -55,64 +55,73 @@ function strOf(d: Record<string, unknown>, k: string): string {
   return typeof d[k] === "string" ? (d[k] as string) : "";
 }
 
-// sweepWaits pushes every pending wait of proj that has stood pushAfterMs (by the fact's ts against now), in key
-// order; a wait whose send Telegram gave up on stays pending for the next sweep. Live it runs before each record
-// and on the quiet-feed poll; at a (re)start it runs once the catch-up to the feed's end is done, never during it.
-export async function sweepWaits(proj: Project, d: NotifyDeps): Promise<void> {
-  const waits = d.state.waits(proj.path);
-  for (const key of Object.keys(waits).sort()) {
-    const w = waits[key];
-    if (!w || w.sent) continue;
-    if (d.now() - w.ts < d.pushAfterMs) continue;
-    const text = waitingText(proj.name, w, d.webUrl);
-    const id = await d.tg.send(text);
-    if (id !== null) {
-      d.state.markSent(proj.path, key, { id, text });
-      d.log(`${proj.name}: waiting ${w.agent} sent as ${id}`);
-    } else {
-      d.log(`${proj.name}: waiting ${w.agent} (since ${w.since}) not sent`);
+// sweepWaits pushes every pending wait that has stood pushAfterMs (by the fact's ts against now), in key order
+// within each project: one project's when `project` is given, every project's otherwise. A wait whose send
+// Telegram gave up on stays pending for the next sweep. Live it runs before each record (its own project) and
+// on the quiet-feed poll; at a (re)start it runs once the catch-up is done, never during it.
+export async function sweepWaits(d: NotifyDeps, project?: string): Promise<void> {
+  for (const name of project ? [project] : d.state.projectNames()) {
+    const waits = d.state.waits(name);
+    for (const key of Object.keys(waits).sort()) {
+      const w = waits[key];
+      if (!w || w.sent) continue;
+      if (d.now() - w.ts < d.pushAfterMs) continue;
+      const text = waitingText(name, w, d.webUrl);
+      const id = await d.tg.send(text);
+      if (id !== null) {
+        d.state.markSent(name, key, { id, text });
+        d.log(`${name}: waiting ${w.agent} sent as ${id}`);
+      } else {
+        d.log(`${name}: waiting ${w.agent} (since ${w.since}) not sent`);
+      }
     }
   }
 }
 
 // endWait settles one agent.waiting.ended fact: its wait is dropped unsent, or its pushed message edited to answered.
-async function endWait(proj: Project, r: Rec, d: NotifyDeps): Promise<void> {
+async function endWait(name: string, r: Rec, d: NotifyDeps): Promise<void> {
   const data = dataOf(r);
   const agent = strOf(data, "agent");
   if (!agent) return;
-  const w = d.state.takeWait(proj.path, waitKey(agent, strOf(data, "since")));
+  const w = d.state.takeWait(name, waitKey(agent, strOf(data, "since")));
   if (!w) return;
   if (!w.sent) {
-    d.log(`${proj.name}: waiting ${agent} ended before the push, dropped`);
+    d.log(`${name}: waiting ${agent} ended before the push, dropped`);
     return;
   }
   if (await d.tg.edit(w.sent.id, markedText(w.sent.text))) {
-    d.log(`${proj.name}: waiting ${agent} ${w.sent.id} marked agent.waiting.ended`);
+    d.log(`${name}: waiting ${agent} ${w.sent.id} marked agent.waiting.ended`);
   } else {
-    d.log(`${proj.name}: message ${w.sent.id} of ${agent} not edited`); // gone or unchanged: skipped
+    d.log(`${name}: message ${w.sent.id} of ${agent} not edited`); // gone or unchanged: skipped
   }
 }
 
-export async function handleLine(proj: Project, line: string, d: NotifyDeps, opts: { catchUp?: boolean } = {}): Promise<void> {
+export async function handleLine(line: string, d: NotifyDeps, opts: { catchUp?: boolean } = {}): Promise<void> {
   const r = parseRecord(line);
   if (!r) {
-    d.log(`${proj.name}: unreadable feed line skipped`);
+    d.log(`unreadable feed line skipped`);
     return;
   }
-  if (r.seq <= (d.state.project(proj.path)?.cursor ?? 0)) return;
-  if (!opts.catchUp) await sweepWaits(proj, d); // a wait due by now is pushed before this record's own decision (its ended edits it)
+  const name = typeof r.project === "string" ? r.project : "";
+  if (!name) {
+    d.log(`feed line without a project (seq ${r.seq}) skipped`);
+    return;
+  }
+  if (r.seq <= (d.state.project(name)?.cursor ?? 0)) return;
+  if (!d.state.project(name)) d.state.setCursor(name, 0); // first record of a project the state does not hold yet
+  if (!opts.catchUp) await sweepWaits(d, name); // a wait due by now is pushed before this record's own decision (its ended edits it)
   if (r.kind === "fact" && r.step === "agent.waiting") {
     const data = dataOf(r);
     const agent = strOf(data, "agent");
     if (!agent) {
-      d.log(`${proj.name}: agent.waiting fact without an agent (seq ${r.seq}) skipped`);
+      d.log(`${name}: agent.waiting fact without an agent (seq ${r.seq}) skipped`);
     } else {
       const since = strOf(data, "since");
       const key = waitKey(agent, since);
-      if (!d.state.waits(proj.path)[key]) {
+      if (!d.state.waits(name)[key]) {
         const ts = Date.parse(r.ts ?? "") || Date.parse(since) || d.now();
         d.state.addWait(
-          proj.path,
+          name,
           key,
           {
             agent,
@@ -127,7 +136,7 @@ export async function handleLine(proj: Project, line: string, d: NotifyDeps, opt
       }
     }
   } else if (r.kind === "fact" && r.step === "agent.waiting.ended") {
-    await endWait(proj, r, d);
+    await endWait(name, r, d);
   }
-  d.state.setCursor(proj.path, proj.name, r.seq);
+  d.state.setCursor(name, r.seq);
 }

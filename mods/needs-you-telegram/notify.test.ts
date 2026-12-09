@@ -9,7 +9,6 @@ import { State, waitKey } from "./state";
 const dir = mkdtempSync(join(tmpdir(), "nyt-notify-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const proj = { name: "alpha", path: "/p/alpha", serve: "up" };
 const WEB = "http://mac.test:8787";
 const T0 = Date.parse("2026-12-09T08:00:00Z");
 const SINCE = "2026-12-09T07:58:00.000Z";
@@ -37,7 +36,7 @@ beforeEach(() => {
   nowMs = T0;
   statePath = join(dir, `state-${n++}.json`);
   state = new State(statePath);
-  state.setCursor(proj.path, proj.name, 10);
+  state.setCursor("alpha", 10);
   deps = {
     state,
     webUrl: WEB,
@@ -62,7 +61,7 @@ beforeEach(() => {
 });
 
 const rec = (seq: number, task: string, step: string, kind = "fact", data: object = {}, ts = nowMs) =>
-  JSON.stringify({ seq, ts: new Date(ts).toISOString(), task, attempt: 1, step, kind, data });
+  JSON.stringify({ seq, project: "alpha", ts: new Date(ts).toISOString(), task, attempt: 1, step, kind, data });
 
 const waitRec = (seq: number, data: object = {}) =>
   rec(seq, "msg", "agent.waiting", "fact", {
@@ -80,33 +79,33 @@ const key = waitKey("ob-l-01", SINCE);
 
 describe("agent.waiting", () => {
   test("pending 5 min sends one message: project, agent, task, dialog, note, link; nothing before", async () => {
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     expect(sent).toEqual([]); // precondition: receipt alone sends nothing
     nowMs = T0 + 4 * MIN;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toEqual([]);
     nowMs = T0 + 5 * MIN;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toEqual([
       ["🔔 alpha · ob-l-01 · T-7", "permission", "permission: approve Bash", `${WEB}/#/t/alpha/T-7`].join("\n"),
     ]);
-    expect(state.waits(proj.path)[key].sent).toEqual({ id: 900, text: sent[0] });
-    await sweepWaits(proj, deps);
+    expect(state.waits("alpha")[key].sent).toEqual({ id: 900, text: sent[0] });
+    await sweepWaits(deps, "alpha");
     expect(sent).toHaveLength(1); // a later sweep does not resend a sent wait
   });
 
   test("no task, dialog or note: the title and the project page alone", async () => {
-    await handleLine(proj, waitRec(11, { task: "", dialog: "", note: "", pane: "w1:p4", agent: "pj-rev" }), deps);
+    await handleLine(waitRec(11, { task: "", dialog: "", note: "", pane: "w1:p4", agent: "pj-rev" }), deps);
     nowMs = T0 + 5 * MIN;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toEqual([["🔔 alpha · pj-rev", `${WEB}/#/p/alpha`].join("\n")]);
   });
 
   test("a long note is cut to one phone-sized line", async () => {
     const note = "the pane asks: " + "do you approve? ".repeat(60);
-    await handleLine(proj, waitRec(11, { note }), deps);
+    await handleLine(waitRec(11, { note }), deps);
     nowMs = T0 + 6 * MIN;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     const line = sent[0].split("\n")[2];
     expect(note.length).toBeGreaterThan(600); // precondition: it needed cutting
     expect(line.length).toBeLessThanOrEqual(300);
@@ -115,128 +114,128 @@ describe("agent.waiting", () => {
   });
 
   test("ended after 2 min drops the wait unsent, and no later sweep sends it", async () => {
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     nowMs = T0 + 2 * MIN;
-    await handleLine(proj, endedRec(12), deps);
+    await handleLine(endedRec(12), deps);
     expect(sent).toEqual([]);
     expect(edited).toEqual([]);
-    expect(state.waits(proj.path)).toEqual({});
+    expect(state.waits("alpha")).toEqual({});
     expect(logs.some((l) => l.includes("ob-l-01") && l.includes("dropped"))).toBe(true);
     nowMs = T0 + 10 * MIN;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toEqual([]);
   });
 
   test("ended after the push edits its message to answered", async () => {
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     nowMs = T0 + 5 * MIN;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toHaveLength(1); // precondition: pushed at 5 min
     nowMs = T0 + 6 * MIN;
-    await handleLine(proj, endedRec(12), deps);
+    await handleLine(endedRec(12), deps);
     expect(edited).toHaveLength(1);
     expect(edited[0].id).toBe(900);
     expect(edited[0].text.split("\n")[0]).toBe("✅ answered · alpha · ob-l-01 · T-7");
     expect(edited[0].text).toContain("permission: approve Bash"); // the rest of the message is kept
-    expect(state.waits(proj.path)).toEqual({});
+    expect(state.waits("alpha")).toEqual({});
   });
 
   test("an ended fact first due its push sends, then edits, in the one handling", async () => {
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     nowMs = T0 + 6 * MIN; // no sweep ran at 5 min
-    await handleLine(proj, endedRec(12), deps);
+    await handleLine(endedRec(12), deps);
     expect(sent).toHaveLength(1);
     expect(edited).toHaveLength(1);
     expect(edited[0].text.split("\n")[0]).toBe("✅ answered · alpha · ob-l-01 · T-7");
-    expect(state.waits(proj.path)).toEqual({});
+    expect(state.waits("alpha")).toEqual({});
   });
 
   test("a restart from the state file still sends a pending wait at 5 min", async () => {
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     const again = new State(statePath);
-    expect(again.waits(proj.path)[key].agent).toBe("ob-l-01"); // precondition: the pending wait is in the file
+    expect(again.waits("alpha")[key].agent).toBe("ob-l-01"); // precondition: the pending wait is in the file
     const deps2: NotifyDeps = { ...deps, state: again };
     nowMs = T0 + 4 * MIN;
-    await sweepWaits(proj, deps2);
+    await sweepWaits(deps2, "alpha");
     expect(sent).toEqual([]);
     nowMs = T0 + 5 * MIN;
-    await sweepWaits(proj, deps2);
+    await sweepWaits(deps2, "alpha");
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("ob-l-01");
   });
 
   test("pushAfterMs of one minute is honoured: nothing at 59 s, sent at 60 s", async () => {
     deps.pushAfterMs = 60_000;
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     nowMs = T0 + 59_000;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toEqual([]);
     nowMs = T0 + 60_000;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toHaveLength(1);
   });
 
   test("a send Telegram gives up on keeps the wait pending; the next sweep sends it", async () => {
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     failSends = 1;
     nowMs = T0 + 5 * MIN;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toEqual([]);
-    expect(state.waits(proj.path)[key].sent).toBeUndefined();
+    expect(state.waits("alpha")[key].sent).toBeUndefined();
     expect(logs.some((l) => l.includes("not sent"))).toBe(true);
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toHaveLength(1);
-    expect(state.waits(proj.path)[key].sent?.id).toBe(900);
+    expect(state.waits("alpha")[key].sent?.id).toBe(900);
   });
 
   test("an agent.waiting that is not a fact (an intent) keeps nothing pending", async () => {
-    await handleLine(proj, rec(11, "msg", "agent.waiting", "intent", { agent: "ob-l-01", since: SINCE }), deps);
-    expect(state.waits(proj.path)).toEqual({});
-    expect(state.project(proj.path)!.cursor).toBe(11);
+    await handleLine(rec(11, "msg", "agent.waiting", "intent", { agent: "ob-l-01", since: SINCE }), deps);
+    expect(state.waits("alpha")).toEqual({});
+    expect(state.project("alpha")!.cursor).toBe(11);
   });
 
   test("an agent.waiting.ended that is not a fact leaves the wait pending", async () => {
-    await handleLine(proj, waitRec(11), deps);
-    await handleLine(proj, rec(12, "msg", "agent.waiting.ended", "intent", { agent: "ob-l-01", since: SINCE }), deps);
-    expect(state.waits(proj.path)[key].agent).toBe("ob-l-01");
+    await handleLine(waitRec(11), deps);
+    await handleLine(rec(12, "msg", "agent.waiting.ended", "intent", { agent: "ob-l-01", since: SINCE }), deps);
+    expect(state.waits("alpha")[key].agent).toBe("ob-l-01");
     expect(edited).toEqual([]);
   });
 
   test("an ended fact of another since leaves the wait pending; its own ended drops it", async () => {
-    await handleLine(proj, waitRec(11), deps);
-    await handleLine(proj, endedRec(12, { agent: "pj-rev" }), deps);
-    await handleLine(proj, endedRec(13, { since: "2026-12-09T07:59:00.000Z" }), deps);
-    expect(state.waits(proj.path)[key].agent).toBe("ob-l-01"); // precondition: neither ended ob-l-01's wait
-    await handleLine(proj, endedRec(14), deps);
-    expect(state.waits(proj.path)).toEqual({});
+    await handleLine(waitRec(11), deps);
+    await handleLine(endedRec(12, { agent: "pj-rev" }), deps);
+    await handleLine(endedRec(13, { since: "2026-12-09T07:59:00.000Z" }), deps);
+    expect(state.waits("alpha")[key].agent).toBe("ob-l-01"); // precondition: neither ended ob-l-01's wait
+    await handleLine(endedRec(14), deps);
+    expect(state.waits("alpha")).toEqual({});
     expect(sent).toEqual([]);
   });
 
   test("an agent.waiting fact without an agent is skipped and logged, cursor moves", async () => {
-    await handleLine(proj, waitRec(11, { agent: "" }), deps);
-    expect(state.waits(proj.path)).toEqual({});
-    expect(state.project(proj.path)!.cursor).toBe(11);
+    await handleLine(waitRec(11, { agent: "" }), deps);
+    expect(state.waits("alpha")).toEqual({});
+    expect(state.project("alpha")!.cursor).toBe(11);
     expect(logs.some((l) => l.includes("without an agent"))).toBe(true);
   });
 
   test("the same agent.waiting fact handled twice is one pending wait, sent once", async () => {
-    await handleLine(proj, waitRec(11), deps);
-    await handleLine(proj, waitRec(12), deps);
-    expect(Object.keys(state.waits(proj.path))).toEqual([key]);
+    await handleLine(waitRec(11), deps);
+    await handleLine(waitRec(12), deps);
+    expect(Object.keys(state.waits("alpha"))).toEqual([key]);
     nowMs = T0 + 5 * MIN;
-    await sweepWaits(proj, deps);
+    await sweepWaits(deps, "alpha");
     expect(sent).toHaveLength(1);
   });
 
   test("an edit Telegram no longer has is logged and the wait is gone", async () => {
     editResult = false;
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     nowMs = T0 + 5 * MIN;
-    await sweepWaits(proj, deps);
-    await handleLine(proj, endedRec(12), deps);
+    await sweepWaits(deps, "alpha");
+    await handleLine(endedRec(12), deps);
     expect(edited).toHaveLength(1); // it was tried
     expect(logs.some((l) => l.includes("not edited"))).toBe(true);
-    expect(state.waits(proj.path)).toEqual({});
+    expect(state.waits("alpha")).toEqual({});
   });
 });
 
@@ -258,65 +257,65 @@ describe("catch-up: the backlog replayed at a (re)start", () => {
 
   test("opened 12:00, ended 12:02, clock 12:10: sent 0 (the reviewer's replay probe)", async () => {
     nowMs = T12 + 10 * MIN;
-    await handleLine(proj, open12(11), deps, { catchUp: true });
-    expect(state.waits(proj.path)[key12].agent).toBe("ob-l-01"); // precondition: the opening pended the wait
+    await handleLine(open12(11), deps, { catchUp: true });
+    expect(state.waits("alpha")[key12].agent).toBe("ob-l-01"); // precondition: the opening pended the wait
     expect(sent).toEqual([]); // ...and pushed nothing, though the clock is past the delay
-    await handleLine(proj, end12(12), deps, { catchUp: true });
-    await sweepWaits(proj, deps); // the sweep once the catch-up is done
+    await handleLine(end12(12), deps, { catchUp: true });
+    await sweepWaits(deps, "alpha"); // the sweep once the catch-up is done
     expect(sent).toEqual([]);
     expect(edited).toEqual([]);
-    expect(state.waits(proj.path)).toEqual({});
+    expect(state.waits("alpha")).toEqual({});
   });
 
   test("an unrelated record between opening and ending: still sent 0", async () => {
     nowMs = T12 + 10 * MIN;
-    await handleLine(proj, open12(11), deps, { catchUp: true });
-    await handleLine(proj, rec(12, "T-9", "merged", "fact", {}, T12 + MIN), deps, { catchUp: true });
-    expect(state.waits(proj.path)[key12].agent).toBe("ob-l-01"); // precondition: still pending, nothing pushed
+    await handleLine(open12(11), deps, { catchUp: true });
+    await handleLine(rec(12, "T-9", "merged", "fact", {}, T12 + MIN), deps, { catchUp: true });
+    expect(state.waits("alpha")[key12].agent).toBe("ob-l-01"); // precondition: still pending, nothing pushed
     expect(sent).toEqual([]);
-    await handleLine(proj, end12(13), deps, { catchUp: true });
-    await sweepWaits(proj, deps); // the sweep once the catch-up is done
+    await handleLine(end12(13), deps, { catchUp: true });
+    await sweepWaits(deps, "alpha"); // the sweep once the catch-up is done
     expect(sent).toEqual([]);
     expect(edited).toEqual([]);
-    expect(state.waits(proj.path)).toEqual({});
+    expect(state.waits("alpha")).toEqual({});
   });
 
   test("opening in the backlog with no ending, clock past the delay: sent once after the catch-up", async () => {
     nowMs = T12 + 10 * MIN;
-    await handleLine(proj, open12(11), deps, { catchUp: true });
+    await handleLine(open12(11), deps, { catchUp: true });
     expect(sent).toEqual([]); // precondition: applying the opening alone pushed nothing
-    await sweepWaits(proj, deps); // the sweep once the catch-up is done
+    await sweepWaits(deps, "alpha"); // the sweep once the catch-up is done
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("ob-l-01");
-    expect(state.waits(proj.path)[key12].sent?.id).toBe(900);
-    await sweepWaits(proj, deps);
+    expect(state.waits("alpha")[key12].sent?.id).toBe(900);
+    await sweepWaits(deps, "alpha");
     expect(sent).toHaveLength(1); // once only
   });
 });
 
 describe("needs-you sends nothing", () => {
   test("a needs-you fact alone sends and edits nothing, however long it stands", async () => {
-    await handleLine(proj, rec(11, "T-7", "needs-you", "fact", { lane: "L-02", agent: "ob-l-02", reason: "asks: may I?" }), deps);
+    await handleLine(rec(11, "T-7", "needs-you", "fact", { lane: "L-02", agent: "ob-l-02", reason: "asks: may I?" }), deps);
     nowMs = T0 + 60 * MIN;
-    await sweepWaits(proj, deps);
-    await handleLine(proj, rec(12, "T-7", "unblocked"), deps);
+    await sweepWaits(deps, "alpha");
+    await handleLine(rec(12, "T-7", "unblocked"), deps);
     expect(sent).toEqual([]);
     expect(edited).toEqual([]);
-    expect(state.waits(proj.path)).toEqual({});
-    expect(state.project(proj.path)!.cursor).toBe(12);
+    expect(state.waits("alpha")).toEqual({});
+    expect(state.project("alpha")!.cursor).toBe(12);
   });
 
   for (const step of ["unblocked", "resumed", "merged", "dropped"]) {
     test(`a ${step} fact alone sends and edits nothing`, async () => {
-      await handleLine(proj, rec(11, "T-7", step), deps);
+      await handleLine(rec(11, "T-7", step), deps);
       expect(sent).toEqual([]);
       expect(edited).toEqual([]);
-      expect(state.project(proj.path)!.cursor).toBe(11);
+      expect(state.project("alpha")!.cursor).toBe(11);
     });
   }
 
   test("an answered fact of another task sends and edits nothing", async () => {
-    await handleLine(proj, rec(11, "msg", "answered", "fact", { task: "T-7" }), deps);
+    await handleLine(rec(11, "msg", "answered", "fact", { task: "T-7" }), deps);
     expect(sent).toEqual([]);
     expect(edited).toEqual([]);
   });
@@ -324,24 +323,33 @@ describe("needs-you sends nothing", () => {
 
 describe("cursor", () => {
   test("a record at or before the cursor is skipped, and the cursor never moves back", async () => {
-    await handleLine(proj, waitRec(10), deps);
-    await handleLine(proj, waitRec(3), deps);
-    expect(state.waits(proj.path)).toEqual({});
-    expect(state.project(proj.path)!.cursor).toBe(10);
+    await handleLine(waitRec(10), deps);
+    await handleLine(waitRec(3), deps);
+    expect(state.waits("alpha")).toEqual({});
+    expect(state.project("alpha")!.cursor).toBe(10);
   });
 
   test("the cursor and the pending wait are in the state file a new State reads", async () => {
-    await handleLine(proj, waitRec(11), deps);
+    await handleLine(waitRec(11), deps);
     const again = new State(statePath);
-    expect(again.project(proj.path)!.cursor).toBe(11);
-    expect(again.waits(proj.path)[key].agent).toBe("ob-l-01");
+    expect(again.project("alpha")!.cursor).toBe(11);
+    expect(again.waits("alpha")[key].agent).toBe("ob-l-01");
   });
 
   test("an unreadable line is skipped and logged", async () => {
-    await handleLine(proj, "not json", deps);
+    await handleLine("not json", deps);
     expect(sent).toEqual([]);
     expect(logs).toHaveLength(1);
-    expect(state.project(proj.path)!.cursor).toBe(10);
+    expect(state.project("alpha")!.cursor).toBe(10);
+  });
+
+  test("a record without a project is skipped and logged, and no cursor moves", async () => {
+    const line = JSON.stringify({ seq: 11, ts: new Date(T0).toISOString(), task: "msg", step: "agent.waiting", kind: "fact", data: { agent: "ob-l-01", since: SINCE } });
+    await handleLine(line, deps);
+    expect(sent).toEqual([]);
+    expect(state.waits("alpha")).toEqual({});
+    expect(state.project("alpha")!.cursor).toBe(10);
+    expect(logs.some((l) => l.includes("without a project"))).toBe(true);
   });
 });
 

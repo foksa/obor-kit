@@ -1,14 +1,15 @@
 # needs-you-telegram
 
 An agent waiting on the owner's input in any obor project on this Mac reaches a Telegram chat (phone, iPad) as a
-message, once the wait has stood a few minutes. It is a Bun script that runs beside obor: it reads
-`obor projects` and each project's event feed, and nothing in obor starts it.
+message, once the wait has stood a few minutes. It is a Bun script that runs beside obor: it reads one
+`obor events --all` feed for every project, and nothing in obor starts it.
 
 ## What it does
 
-- One process for the machine. It reads `obor projects`, runs `obor events --follow --json --after <cursor>` in each
-  project's directory (one child per project), and rereads `obor projects` every 5 minutes to pick up a new project
-  and drop a gone one. A child that exits is restarted with a backoff (1 s, doubling to 60 s).
+- One process for the machine, with one child: `obor events --follow --all --json --after <cursor>` reads every
+  project's feed side by side (each record carries its `project`), from any directory. The cursor is `end` on a
+  first run and `<name>=<seq>,…` from the state file after that; a project the cursor does not name starts at its
+  end. A child that exits is restarted with a backoff (1 s, doubling to 60 s) from the latest cursors.
 - An `agent.waiting` fact (task `msg`: an agent's pane at a dialog only the owner answers) is kept pending in the state
   file with the fact's time. It sends one message once the wait has stood pending `PUSH_AFTER_MIN` minutes
   (default 5; a quiet feed is swept every 30 s for waits due):
@@ -29,11 +30,13 @@ message, once the wait has stood a few minutes. It is a Bun script that runs bes
   (`<project>: waiting <agent> <id> marked agent.waiting.ended`) and per wait dropped unsent; a send or edit that gave
   up has its own line. The token is never in a line.
 - Cursors, pending waits and sent message ids are in `~/.obor/mods/needs-you-telegram/state.json` (written
-  atomically, mode 0600), per project. A restart follows each project from its saved seq, repeats nothing it
-  handled, and still sends a wait that was pending when it stopped, once its minutes run out. It first replays
-  the records past its cursor up to the feed's end with no push in between, then pushes the waits still open at
-  that end that are due: a wait that opened and ended while the mod was down is dropped unsent, however long ago
-  it opened. The first run of a project starts at the feed's current end: the old waits are not sent.
+  atomically, mode 0600), per project, keyed by the project's name. A restart repeats nothing it handled and
+  still sends a wait that was pending when it stopped, once its minutes run out. On each (re)start with saved
+  cursors it first runs `obor events --all --json --after <cursor>` (no `--follow`, so it exits at the feed's
+  end), applying every record past the cursors with no push in between, then follows from the seqs it reached
+  and sweeps once: a wait that opened and ended while the mod was down is dropped unsent, however long ago it
+  opened, and a wait still open at that end that is due is pushed once. The first run starts at the feed's
+  current end (`--after end`): the old waits are not sent.
 - A send that Telegram refuses or cannot answer is retried on a 429 (after its `retry_after`), a 5xx or a network
   error (backoff 1 s, 2 s, 4 s; four tries), then logged and kept pending for the next sweep; the cursor still
   moves on. A crash between a send and the cursor's write sends that one message again.
@@ -84,7 +87,7 @@ others can read the file. The token is never logged.
 cd mods/needs-you-telegram && bun test
 ```
 
-On fakes: `fake-obor.ts` (a script that prints feed lines and `obor projects`) and `fake-telegram.ts` (`Bun.serve` on
+On fakes: `fake-obor.ts` (a script that prints `obor events --all` lines from per-project feed files) and `fake-telegram.ts` (`Bun.serve` on
 a local port, the base URL injected); a fake clock decides when a pending wait is pushed. No network, no real obor,
 no npm dependency. They are not part of `make check`.
 
@@ -93,8 +96,8 @@ no npm dependency. They are not part of `make check`.
 | File | Job |
 |---|---|
 | `main.ts` | process wiring: settings, state, signals |
-| `follow.ts` | one follower per project, restart with backoff, the quiet-feed sweep; the supervisor that rereads `obor projects` |
-| `feed.ts` | what is read from obor: `obor projects`, the feed's lines, the feed's end |
+| `follow.ts` | the one `events --all` follower: the catch-up run, restart with backoff, the quiet-feed sweep |
+| `feed.ts` | what is read from obor: the `events --all` feed's lines and records |
 | `notify.ts` | which records pend, push or end a message, the message text, the cursor rule |
 | `telegram.ts` | `sendMessage` and `editMessageText` with retries |
 | `state.ts` | cursors and pending waits with their sent message ids, written atomically |

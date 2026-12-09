@@ -100,7 +100,9 @@ done
 
 `mods/needs-you-telegram/` is obor's first mod: a Bun script, outside the binary, that pushes a wait on the owner's
 input (an agent at a dialog in its pane, `agent.waiting` still open after `PUSH_AFTER_MIN` minutes) to Telegram and
-marks the message answered on `agent.waiting.ended`. It uses only what any integration has: `obor projects`, `obor
-events --follow --json` per project with its own cursor, and a settings file outside the repo. Its README says how to
+marks the message answered on `agent.waiting.ended`. It uses only what any integration has: one
+`obor events --follow --all --json` child with a per-project cursor (`--after end` on a first run,
+`<name>=<seq>,…` from its state file after that, each record naming its `project`), restarted with a backoff when
+it exits, and a settings file outside the repo. Its README says how to
 run it; `docs/research/first-mod-gaps.md` lists what it had to work around, the next extension points. It lives in the
 kit until the feed's event names are a documented, versioned contract; then it moves to a repo of its own.
