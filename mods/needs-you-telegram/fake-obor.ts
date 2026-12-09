@@ -5,11 +5,14 @@
 //                            test can abort while the child is catching up
 //   FAKE_OBOR_FAIL=a,b:      those projects print nothing (no records, no caught_up line), as a failing feed
 // `events --all --json --after end` starts every project at its end; `--after <name>=<seq>,…` starts a named
-// project after its seq and an unnamed one at its end. Each project's records after its cursor up to the end
-// read at its join are printed, then its caught_up line at the last seq printed (its starting cursor when
-// none was). Without --follow it then exits; with --follow it keeps printing records appended to the files
-// (a feed file that appears mid-follow joins at its end, with its caught_up line at that end), until killed,
-// unless FAKE_OBOR_ONESHOT is set: then it exits after the first pass.
+// project after its seq and an unnamed one at its end. Each project prints its joined line at its starting
+// cursor, then its records after that cursor up to the end read at its join, then its caught_up line at the
+// last seq printed (its starting cursor when none was). Without --follow it then exits; with --follow it
+// keeps printing records appended to the files (a feed file that appears mid-follow joins at its end, with
+// its joined and caught_up lines at that end; one that vanishes prints its left line at its last printed
+// seq and stops, and one that reappears resumes after its last printed record with a new joined line, its
+// replayed records and a new caught_up line), until killed, unless FAKE_OBOR_ONESHOT is set: then it exits
+// after the first pass.
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -59,16 +62,26 @@ const feedNames = () =>
         .map((f) => f.slice(0, -".jsonl".length))
         .sort()
     : [];
+const readFeed = (name: string) => {
+  try {
+    return readFileSync(feedFile(name), "utf8");
+  } catch {
+    return ""; // a feed file that vanishes mid-read reads as gone: the project has left
+  }
+};
 const records = (name: string) =>
-  (existsSync(feedFile(name)) ? readFileSync(feedFile(name), "utf8") : "")
+  readFeed(name)
     .split("\n")
     .filter((l) => l !== "")
     .map((line) => ({ seq: JSON.parse(line).seq as number, line }));
 const endSeq = (name: string) => records(name).reduce((m, r) => Math.max(m, r.seq), 0);
 
-// last holds each project's cursor in this invocation: a named project starts after its seq, any other at its end.
+// last holds each present project's cursor in this invocation (a named project starts after its seq, any
+// other at its end); printed holds each project's last record seq printed, across its departures, where a
+// rejoin resumes. active is the projects joined and still present.
 const last = new Map<string, number>();
-const joined = new Set<string>();
+const printed = new Map<string, number>();
+const active = new Set<string>();
 const printRecords = (name: string, upto?: number) => {
   for (const r of records(name)) {
     if (r.seq > last.get(name)! && (upto === undefined || r.seq <= upto)) {
@@ -76,28 +89,40 @@ const printRecords = (name: string, upto?: number) => {
       rec.project ??= name;
       process.stdout.write(JSON.stringify(rec) + "\n");
       last.set(name, r.seq);
+      printed.set(name, r.seq);
     }
   }
 };
-const printCaughtUp = (name: string) =>
-  process.stdout.write(JSON.stringify({ project: name, kind: "feed", step: "caught_up", seq: last.get(name)! }) + "\n");
+const printStep = (name: string, step: string) =>
+  process.stdout.write(JSON.stringify({ project: name, kind: "feed", step, seq: last.get(name)! }) + "\n");
 
 for (const name of feedNames()) {
   if (failing.has(name)) continue;
   last.set(name, cursors.get(name) ?? endSeq(name));
+  printStep(name, "joined");
   printRecords(name, endSeq(name)); // the backlog up to the end read at this join
-  printCaughtUp(name);
-  joined.add(name);
+  printStep(name, "caught_up");
+  active.add(name);
 }
 if (!follow || process.env.FAKE_OBOR_ONESHOT) process.exit(0);
 
 for (;;) {
-  for (const name of feedNames()) {
+  const names = feedNames();
+  for (const name of [...active]) {
+    if (!names.includes(name)) {
+      printStep(name, "left"); // no record of it follows until its next joined
+      active.delete(name);
+    }
+  }
+  for (const name of names) {
     if (failing.has(name)) continue;
-    if (!joined.has(name)) {
-      last.set(name, endSeq(name)); // a feed appearing mid-follow joins at its end
-      printCaughtUp(name);
-      joined.add(name);
+    if (!active.has(name)) {
+      const resume = printed.get(name);
+      last.set(name, resume ?? endSeq(name)); // a reappearing feed resumes after its last printed record; a new one joins at its end
+      printStep(name, "joined");
+      if (resume !== undefined) printRecords(name, endSeq(name));
+      printStep(name, "caught_up");
+      active.add(name);
       continue;
     }
     printRecords(name);

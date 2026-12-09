@@ -293,6 +293,25 @@ describe("catch-up: records before a project's caught_up line", () => {
     expect(sent).toHaveLength(1); // once only
   });
 
+  test("joined and left lines sweep nothing and never move the cursor backwards: a due wait survives them and sends at the next caught_up", async () => {
+    const joined = (seq: number) => JSON.stringify({ project: "alpha", kind: "feed", step: "joined", seq });
+    const left = (seq: number) => JSON.stringify({ project: "alpha", kind: "feed", step: "left", seq });
+    await handleLine(waitRec(11), deps); // cursor 11, wait pending (ts T0)
+    nowMs = T0 + 10 * MIN; // the wait is due
+    await handleLine(joined(12), deps);
+    expect(sent).toEqual([]); // the membership line swept nothing, though the wait stands due
+    expect(state.project("alpha")!.cursor).toBe(12); // its seq is a correct cursor, stored past the saved one
+    expect(state.waits("alpha")[key].sent).toBeUndefined(); // ...and the wait is still open
+    await handleLine(left(12), deps);
+    await handleLine(joined(3), deps); // an old seq on a membership line...
+    await handleLine(left(3), deps);
+    expect(state.project("alpha")!.cursor).toBe(12); // ...moves no cursor backwards
+    expect(sent).toEqual([]);
+    await handleLine(caughtUp(12), deps); // the sweep at the next caught_up
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("ob-l-01");
+  });
+
   test("caught_up at 0 for a project with no saved state saves cursor 0, so its next start names it (an empty project's end)", async () => {
     const fresh = new State(`${statePath}-empty`);
     const d2: NotifyDeps = { ...deps, state: fresh };

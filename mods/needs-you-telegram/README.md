@@ -31,7 +31,7 @@ message, once the wait has stood a few minutes. It is a Bun script that runs bes
   up has its own line. The token is never in a line.
 - Cursors, pending waits and sent message ids are in `~/.obor/mods/needs-you-telegram/state.json` (written
   atomically, mode 0600), per project, keyed by the project's name.
-- Restart rule: the one follow child replays each project's records past its saved cursor with no push until that project's `caught_up` line, then stores that line's seq as the cursor and sweeps that project (a wait opened and ended before the line drops unsent, one still open and due sends once), a project that never catches up is not swept and blocks no other, and a first run's `caught_up` at `end` stores each project's end so a restart asks `<name>=<seq>`, never bare `end`.
+- Restart rule: the one follow child replays each project's records past its saved cursor with no push until that project's `caught_up` line, then stores that line's seq as the cursor and sweeps that project (a wait opened and ended before the line drops unsent, one still open and due sends once), a project that never catches up is not swept and blocks no other, and a first run's `caught_up` at `end` stores each project's end so a restart asks `<name>=<seq>`, never bare `end`. A project's `joined` or `left` line drops it from the caught-up set again: a rejoin's replayed records are catch-up until its next `caught_up`, and a departed project is not swept while absent.
 - A send that Telegram refuses or cannot answer is retried on a 429 (after its `retry_after`), a 5xx or a network
   error (backoff 1 s, 2 s, 4 s; four tries), then logged and kept pending for the next sweep; the cursor still
   moves on. A crash between a send and the cursor's write sends that one message again.
@@ -82,7 +82,7 @@ others can read the file. The token is never logged.
 cd mods/needs-you-telegram && bun test
 ```
 
-On fakes: `fake-obor.ts` (a script that prints `obor events --all` records and each project's `caught_up` line from per-project feed files) and `fake-telegram.ts` (`Bun.serve` on
+On fakes: `fake-obor.ts` (a script that prints `obor events --all` records and each project's `joined`, `caught_up` and `left` lines from per-project feed files) and `fake-telegram.ts` (`Bun.serve` on
 a local port, the base URL injected); a fake clock decides when a pending wait is pushed. No network, no real obor,
 no npm dependency. They are not part of `make check`.
 

@@ -1,7 +1,9 @@
 // One `obor events --follow --all` child for every project, restarted with backoff when it exits. Each project
 // catches up from the child's start until its caught_up line: its records before that line are applied with no
 // sweep, at the line its cursor is stored and its waits are swept, and a project that never catches up is
-// neither swept nor in the way of the others.
+// neither swept nor in the way of the others. A project's joined or left line drops it from the caught-up
+// set again (a rejoin replays a backlog, a departed project is not swept while absent), until its next
+// caught_up line puts it back.
 import { parseRecord, spawnEvents } from "./feed";
 import type { Obor } from "./feed";
 import { handleLine, sweepWaits } from "./notify";
@@ -74,6 +76,7 @@ export async function run(d: FollowDeps, signal: AbortSignal): Promise<void> {
           const r = parseRecord(res.value);
           const name = typeof r?.project === "string" ? r.project : "";
           if (name && r?.kind === "feed" && r.step === "caught_up") caughtUp.add(name);
+          if (name && r?.kind === "feed" && (r.step === "joined" || r.step === "left")) caughtUp.delete(name);
           await handleLine(res.value, d.notify, { catchUp: !(name && caughtUp.has(name)) });
         }
         void it.return?.().catch(() => {});
