@@ -478,7 +478,8 @@
   .cell.strong { color: var(--accent-fg); }
   .r { text-align: right; }
 
-  .dock { position: sticky; bottom: 16px; display: flex; justify-content: center; padding: 0 16px; z-index: 6; pointer-events: none; }
+  /* stuck 16px above the screen's foot, and above the home indicator (the bottom safe-area inset, app.css) */
+  .dock { position: sticky; bottom: calc(16px + var(--sab)); display: flex; justify-content: center; padding: 0 16px; z-index: 6; pointer-events: none; }
   .bar { pointer-events: auto; width: min(860px, 100%); padding: 12px 14px; box-shadow: var(--shadow); border-color: var(--line-strong); background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .grow { flex: 1; }

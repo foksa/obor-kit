@@ -46,6 +46,21 @@ export async function open(page: Page, s: Scripted, view?: "history"): Promise<v
   await page.goto(`${backend()}/#/a/${encodeURIComponent(s.project)}/${encodeURIComponent(s.agent)}${view ? "/" + view : ""}`);
 }
 
+// insets simulates the screen's safe-area insets (a Home Screen app on an iPhone or iPad) on app.css's
+// --sat/--sar/--sab/--sal, which the browsers here leave 0 (their env(safe-area-inset-*)).
+export async function insets(page: Page, i: { [k in "--sat" | "--sar" | "--sab" | "--sal"]?: string }): Promise<void> {
+  await page.evaluate((i) => { for (const [k, v] of Object.entries(i)) document.documentElement.style.setProperty(k, v); }, i);
+}
+
+// iosKeyboard is an iPhone's keyboard opening on the focused box: iOS leaves the page (the layout viewport, 100dvh)
+// as it is and only the visual viewport shrinks to the screen above the keyboard, the --vvh the console follows
+// (lib/viewport.ts). Neither browser here does that, so it waits for the focus to set --vvh, then sets it px shorter.
+export async function iosKeyboard(page: Page, px: number): Promise<void> {
+  const vvh = () => page.evaluate(() => document.documentElement.style.getPropertyValue("--vvh"));
+  await expect.poll(vvh, { message: "the precondition: the focus set --vvh" }).not.toBe("");
+  await page.evaluate((px) => document.documentElement.style.setProperty("--vvh", `${innerHeight - px}px`), px);
+}
+
 // record is what s's serve got so far and the script's step.
 export async function record(request: APIRequestContext, s: Scripted): Promise<{ writes: Write[]; step: number }> {
   const r = await request.get(`${backend()}/e2e/writes?project=${encodeURIComponent(s.project)}`);

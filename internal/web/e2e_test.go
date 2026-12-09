@@ -493,6 +493,8 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 			steps = append(steps, e2eStep{Status: "working", Frame: strings.Join(out, "\n") + "\n" + done})
 		}
 		return claude(steps...)
+	case "stopped": // the agent is not running: the Terminal's slot shows its Start
+		return claude(e2eStep{Status: "stopped", Frame: done})
 	}
-	return e2eScript{}, fmt.Errorf("no scenario %q (keys, chat, follow)", name)
+	return e2eScript{}, fmt.Errorf("no scenario %q (keys, chat, follow, stopped)", name)
 }
