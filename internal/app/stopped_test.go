@@ -646,6 +646,109 @@ func TestRV379EarlierLimitWithinMinute(t *testing.T) {
 	r.ownLimit(old.Add(3 * time.Hour))
 }
 
+// newRefusedBriefRig is a typed brief rig whose first delivery is refused before a byte is typed: the previous
+// turn prior (ended on an error) is read for that attempt, no byte goes out, and the line stays queued.
+func newRefusedBriefRig(t *testing.T, prior agents.Turn) *turnRig {
+	t.Helper()
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	r := &turnRig{t: t, now: &now, kind: "codex", out: &FakeAgents{OnPrompt: refusePrompt}, turn: prior}
+	r.a, r.p = lineApp(t, lineRoot(t), r.now)
+	r.setKind()
+	if _, err := r.a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: r.p.root, CallID: "b1", Role: "lead"},
+		To: "pj-rev", Text: "verify finding 1"}); err != nil {
+		t.Fatal(err)
+	}
+	r.deliver() // refused before typing
+	b := r.p.out.Brief("pj-rev")
+	if b == nil || b.Worked() || b.Stop() != nil || r.stops() != 0 || r.finished() != 0 {
+		t.Fatalf("precondition: an open brief, no work seen, no stop, no finished line: %+v, %d stops, %d finished",
+			b, r.stops(), r.finished())
+	}
+	if q := r.p.out.Line(b.Seq()); q == nil {
+		t.Fatal("precondition: the brief's line still queued after the refusal")
+	}
+	if ps := r.out.Prompts(); len(ps) != 1 || ps[0].Began {
+		t.Fatalf("precondition: one prompt, refused before a byte: %+v", ps)
+	}
+	if n := r.briefIntents(`"turn":"old"`); n != 1 {
+		t.Fatalf("precondition: one delivery intent naming the turn before: %d, want 1", n)
+	}
+	return r
+}
+
+// RV-379's retry probe: the previous turn ended, the brief's first delivery is refused before typing, a retry
+// reuses that delivery intent (no fresh intent) and types the line, then the brief's own unseen turn fails on a
+// usage limit → one stop on the brief with its own reset; the turn before still owns no stop. The same after a
+// serve restart between the refusal and the retry (the replay keeps the turn-before id).
+func TestRV379VerifyRetryFastFailure(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		restart bool
+	}{
+		{"retry after a refusal", false},
+		{"retry after a refusal and a restart", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			oldReset := time.Date(2026, 10, 30, 13, 0, 0, 0, time.UTC)
+			r := newRefusedBriefRig(t, earlierTurn("usage_limit_exceeded", "limit", oldReset))
+			if b := r.p.out.Brief("pj-rev"); b == nil || !b.Prior("old") || b.Owns("old") || !b.Owns("t1") {
+				t.Fatalf("after the refusal: prior(old)=%v owns(old)=%v owns(t1)=%v; want true, false, true",
+					b != nil && b.Prior("old"), b != nil && b.Owns("old"), b != nil && b.Owns("t1"))
+			}
+			if c.restart {
+				r.a, r.p = lineReload(t, r.a, r.p, r.now)
+				r.setKind()
+				b := r.p.out.Brief("pj-rev")
+				if b == nil || !b.Prior("old") || b.Owns("old") || !b.Owns("t1") {
+					t.Fatalf("after a restart: prior(old)=%v owns(old)=%v owns(t1)=%v; want true, false, true",
+						b != nil && b.Prior("old"), b != nil && b.Owns("old"), b != nil && b.Owns("t1"))
+				}
+				if q := r.p.out.Line(b.Seq()); q == nil {
+					t.Fatal("precondition: the refused line still queued after a restart")
+				}
+				if n := r.briefIntents(`"turn":"old"`); n != 1 {
+					t.Fatalf("precondition: one delivery intent naming the turn before after a restart: %d, want 1", n)
+				}
+			}
+			r.out.OnPrompt = nil
+			r.deliver() // the retry: the intent is reused, the line typed
+			b := r.p.out.Brief("pj-rev")
+			if b == nil {
+				t.Fatal("the brief closed on the retry")
+			}
+			if q := r.p.out.Line(b.Seq()); q != nil {
+				t.Fatalf("the retry did not deliver the line: still %v", q.State())
+			}
+			if ps := r.out.Prompts(); len(ps) != 2 || ps[0].Began || !ps[1].Began {
+				t.Fatalf("prompts: %+v; want one refused before a byte, then one typed", ps)
+			}
+			if n := r.briefIntents(`"turn":"old"`); n != 1 {
+				t.Fatalf("delivery intents naming the turn before: %d, want 1 (the retry reuses the intent)", n)
+			}
+			*r.now = r.now.Add(10 * time.Second)
+			r.deliver()
+			r.deliver()
+			if s := r.state(); s != "open" || r.stops() != 0 || r.finished() != 0 || r.leadTold("pj-rev stopped") != 0 {
+				t.Fatalf("the earlier turn: %s, %d stops, %d finished, %d stopped lines; want open, 0, 0, 0", s,
+					r.stops(), r.finished(), r.leadTold("pj-rev stopped"))
+			}
+			if n := r.facts(event.StepStopped, `"call":"turn.old"`); n != 0 {
+				t.Fatalf("stopped facts of the earlier turn: %d, want 0 (owned by nobody)", n)
+			}
+			r.ownLimit(oldReset.Add(3 * time.Hour))
+			if b := r.p.out.Brief("pj-rev"); b == nil || !b.Prior("old") || b.Owns("old") || !b.Owns("t1") {
+				t.Fatalf("after the brief's own failure: prior(old)=%v owns(old)=%v owns(t1)=%v; want true, false, true",
+					b != nil && b.Prior("old"), b != nil && b.Owns("old"), b != nil && b.Owns("t1"))
+			}
+			if r.stops() != 1 || r.finished() != 0 {
+				t.Errorf("counts: %d stops, %d finished; want 1, 0", r.stops(), r.finished())
+			}
+		})
+	}
+}
+
 // The turn read before the line is never the brief's, even with the brief's work seen: the pane works and goes idle
 // while its rollout still ends on that failed turn → no stop.
 func TestTurnCodexBriefEarlierTurnWorked(t *testing.T) {
