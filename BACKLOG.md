@@ -56,6 +56,8 @@ with the owner; nothing is removed until he says so.
   old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
 
 ## Later candidates
+- (RV-375 verify note) `underDir` in `kinds/pi/kind/kind.go` duplicates the containment/symlink check of
+  `RemovePaths`/`under` (`internal/agents/deletesession.go`): one helper; take with the next change there.
 - **2026-12-15: ember's free tier ends** (`opencode-go/muse-ember-1.1-free`, owner 12-09: smoke test T-2049, then first for
   medium and simple): put deepseek back first in `agents.difficulty`; the owner decides then whether paid ember stays (cheaper than deepseek per
   token, but deepseek's quota in the OpenCode Go plan is generous). 12-09 record: 6 tasks, 5 first-try green, 6-11 min to merge.
