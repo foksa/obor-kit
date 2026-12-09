@@ -57,6 +57,11 @@ with the owner; nothing is removed until he says so.
   old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
 
 ## Later candidates
+- (DD-v0.54.0 agy F5, plan M10) `agents.ResetIn`'s dated form reads no time zone, takes any word's first three letters
+  as a month, and not `<date> at <time>`; a yearless date just past rolls a year. No kit kind prints these. Take it
+  (3-25 lines; cheap part: `(?: at)?` and a whole-word month) when a kind's real message shows one.
+- (v0.54.0 plan concern) the feed's project identity is a name (M1, M6, M7, rename): put a store id on the `joined`
+  line before the feed's contract is versioned.
 - Move `mods/needs-you-telegram/` to its own repo (owner 12-09, trial default) once the feed contract is documented and
   versioned: the machine-wide feed is in (T-2071, T-2074, T-2076: `--all`, `--after end|<name>=<seq>`, lines
   `joined`/`caught_up`/`left`; RV-378); left: release it, then version the contract.

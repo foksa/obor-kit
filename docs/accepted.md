@@ -126,3 +126,16 @@ wave (owner 2026-11-11).
   starts again, and a wait already pushed is marked ended and pushed again 5 minutes later. The class of RV-299 #2.
 - (RV-377, accepted) RV-377 #1 remainder (P2): the phone mod's follower processes the feed and Telegram sends in one loop, so a send stalled past the delay (no fetch timeout, a long retry_after) lets a wait opened and answered meanwhile be pushed and at once marked answered. Accepted: the mod is outside the binary and optional; the fetch timeout (BACKLOG, 2 lines) narrows it; separating ingestion from delivery is ~40-90 lines, with the next mod change.
 - (RV-379, accepted) RV-379 verify-2 #3: a typed role brief whose delivery was refused before a byte keeps its first attempt's previous-turn id; an owner prompt to that role agent before the retry whose turn ends on an error is taken as the brief's turn (stop, or the brief closed). Needs a refusal + an owner prompt in the retry gap + that turn failing. Fix: no turn is a waiting brief's (Brief.Owns checks the line's state, ~3 lines) plus the sending attempt's turn read folded on retry (35-90 lines).
+- (DD-v0.54.0 opus F2, agy F1, accepted) a Codex role agent started on its brief (a review's start, a brief to a
+  stopped agent) can have the previous session's last turn read as its own for the seconds before its rollout is
+  reported: an unrecorded error turn there stops the new brief with the old reset (ended by the new session's first
+  turn) or closes it with a false `stopped` line. Fix 20-40 lines: read the recorded session's last ended turn before
+  the start and record it as the brief's previous turn (start route; a review's brief fact), so `Owns` stays by
+  identity (`docs/research/v0.54.0-release-plan.md` M2).
+- (DD-v0.54.0 agy F1, accepted) a typed brief into a Codex session that has had no turn (a `--fresh` restart with no
+  prompt, then `obor brief`) reads no previous turn; a first turn that fails at once on a limit is silent, as before
+  v0.54.0. Fix about 25 lines: tell "no turn yet" from "not read" at the delivery (plan M3).
+- (DD-v0.54.0 opus F3, accepted) a feed cursor past its store's end (a project re-cloned or its state removed under the
+  same name) is taken as is: nothing prints, and the mod pushes nothing for that project, until the store passes it.
+  A feed-side reset alone does not fix it (the mod never moves a cursor back); the fix is a store id on the `joined`
+  line, with the feed's contract version (plan M7).
