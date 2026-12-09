@@ -57,7 +57,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (in
 			continue
 		}
 		ep, kind := p.sessionPane(pane)
-		waits = append(waits, blockedWait{agent: agent, pane: evidencePane{pane: ep, kind: kind}, since: since})
+		waits = append(waits, blockedWait{agent: agent, pane: evidencePane{pane: ep, kind: kind, since: o.since}, since: since})
 	}
 	sort.Slice(waits, func(i, j int) bool {
 		if waits[i].agent != waits[j].agent {
@@ -70,7 +70,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (in
 		return 0, action{}, false
 	}
 	w := waits[0]
-	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane)
+	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane, w.since)
 	body := describe.AtQuestion
 	if dialog != agents.DialogQuestion {
 		body = cmp.Or(w.pane.pane.Note, firstLine(lines))
@@ -157,7 +157,7 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 			continue
 		}
 		ep, kind := p.sessionPane(pane)
-		now = append(now, ownerWaitNow{agent: agent, pane: evidencePane{pane: ep, kind: kind},
+		now = append(now, ownerWaitNow{agent: agent, pane: evidencePane{pane: ep, kind: kind, since: o.since},
 			since: o.since.UnixNano(), task: p.openLaneTask(agent, pane)})
 	}
 	open := make(map[string]event.Waiting, len(p.folded.waits))
@@ -202,7 +202,7 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		if w, ok := open[c.agent]; ok && w.Since == waitSinceText(c.since) {
 			continue
 		}
-		dialog, lines := a.blockedRead(ctx, p.kind(c.pane.kind), c.pane.pane)
+		dialog, lines := a.blockedRead(ctx, p.kind(c.pane.kind), c.pane.pane, c.since)
 		d := event.Waiting{Agent: c.agent, Task: c.task, Pane: c.pane.pane.ID, Dialog: dialog,
 			Since: waitSinceText(c.since), Note: cmp.Or(c.pane.pane.Note, firstLine(lines))}
 		return c.since, action{call: func(context.Context) error {

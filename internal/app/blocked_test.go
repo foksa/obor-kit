@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -354,6 +355,198 @@ func TestOwnerWaitingFacts(t *testing.T) {
 			t.Fatalf("starts %v, want pj-lead's agent.waiting at a question, no task", starts)
 		}
 	})
+}
+
+// TestReviewScreenCacheNewWait: a wait that begins on a pane between checks gets its own screen read, not the
+// previous wait's cached dialog: permission, ended, then a question on the same pane with no check between the
+// waits' rule passes, carries question in its agent.waiting fact.
+func TestReviewScreenCacheNewWait(t *testing.T) {
+	t.Parallel()
+	h := ruleHarness(t)
+	addRecord(t, h, event.MsgTask, event.StepBriefed, event.KindFact, event.Message{To: "pj-rev"})
+	h.panes.screen = "Allow the command?\n1. yes  2. no"
+	h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p4", Group: "pj", Cwd: h.root, Label: "pj-rev",
+		Agent: "claude", Status: "blocked", Note: "permission: approve Bash"})
+	h.connect()
+	assertResolved(t, h, "w1:p4")
+	pass := func() {
+		h.a.rulePass(context.Background(), []rule{{name: ruleOwnerWaiting, when: ownerWaitingRule}}, withAppCfg(h.a, &Loop{}))
+	}
+	waitsOf := func() (starts, ends []event.Waiting) {
+		for _, r := range readLog(t, h.root) {
+			if r.Task != event.MsgTask || r.Kind != event.KindFact {
+				continue
+			}
+			var d event.Waiting
+			switch r.Step {
+			case event.StepAgentWaiting:
+				if json.Unmarshal(r.Data, &d) == nil {
+					starts = append(starts, d)
+				}
+			case event.StepAgentWaitingEnded:
+				if json.Unmarshal(r.Data, &d) == nil {
+					ends = append(ends, d)
+				}
+			}
+		}
+		return starts, ends
+	}
+	pass()
+	starts, ends := waitsOf()
+	if len(starts) != 1 || len(ends) != 0 || starts[0].Dialog != "permission" {
+		t.Fatalf("precondition: starts %v ends %v, want the permission wait", starts, ends)
+	}
+	// The pane's events, with no check between them (a rule pass on the merge loop can run before the
+	// refresher's check): idle ends the wait, blocked at a question begins the next one.
+	send := func(status, note, screen string) {
+		h.panes.screen = screen
+		p := h.pane("w1:p4")
+		p.Status, p.Note = status, note
+		h.a.event(context.Background(), port.Event{Kind: port.EventStatus, Pane: "w1:p4", Status: status, Agent: p.Agent, New: *p})
+	}
+	h.now = h.now.Add(time.Minute)
+	send("idle", "", "")
+	pass()
+	starts, ends = waitsOf()
+	if len(starts) != 1 || len(ends) != 1 || ends[0].Since != starts[0].Since {
+		t.Fatalf("starts %v ends %v, want the permission wait ended", starts, ends)
+	}
+	h.now = h.now.Add(time.Minute)
+	send("blocked", "question: which colour?", claudeQuestionScreen)
+	assertResolved(t, h, "w1:p4")
+	pass()
+	starts, ends = waitsOf()
+	if len(starts) != 2 || len(ends) != 1 {
+		t.Fatalf("starts %v ends %v, want a second wait after the end", starts, ends)
+	}
+	if starts[1].Dialog != "question" || starts[1].Since == starts[0].Since {
+		t.Fatalf("second agent.waiting %+v, want a question dialog at a new since (not the cached permission)", starts[1])
+	}
+}
+
+// TestReviewWaitingWithoutIntegrator: a project with no integrator (observe-only: its merge loop does not run)
+// still gets its owner-wait facts from a rule pass: agent.waiting at a blocked pane, agent.waiting.ended when it
+// leaves blocked, and both again across a terminal reconnect (a fresh snapshot).
+func TestReviewWaitingWithoutIntegrator(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.write(h.root+"/.obor/config.json", `{"version":2,"project":{"name":"pj","agent_prefix":"pj"},`+
+		`"lanes":{"count":1},"agents":{"roles":{"lead":""}}}`)
+	h.a.opt.Loop = func(root string) (*Loop, error) { return withCfg(root, &Loop{}), nil }
+	h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Label: "pj-lead",
+		Agent: "claude", Status: "blocked", Note: "permission: approve Bash"})
+	h.connect()
+	t.Cleanup(func() { h.proj().log.Close(); h.a.closeLog() })
+	if p := h.proj(); p.merging {
+		t.Fatal("precondition: the project merges (it has an integrator role configured)")
+	}
+	assertResolved(t, h, "w1:p3")
+	waitsOf := func() (starts, ends []event.Waiting) {
+		for _, r := range readLog(t, h.root) {
+			if r.Task != event.MsgTask || r.Kind != event.KindFact {
+				continue
+			}
+			var d event.Waiting
+			switch r.Step {
+			case event.StepAgentWaiting:
+				if json.Unmarshal(r.Data, &d) == nil {
+					starts = append(starts, d)
+				}
+			case event.StepAgentWaitingEnded:
+				if json.Unmarshal(r.Data, &d) == nil {
+					ends = append(ends, d)
+				}
+			}
+		}
+		return starts, ends
+	}
+	pass := func() { h.a.rulePass(context.Background(), rules, withAppCfg(h.a, &Loop{})) }
+	pass()
+	pass()
+	starts, ends := waitsOf()
+	if len(starts) != 1 || len(ends) != 0 || starts[0].Agent != "pj-lead" || starts[0].Dialog != "permission" {
+		t.Fatalf("starts %v ends %v, want pj-lead's one permission agent.waiting without an integrator", starts, ends)
+	}
+	h.now = h.now.Add(time.Minute)
+	h.status("w1:p3", func(p *port.Pane) { p.Status, p.Note = "idle", "" })
+	pass()
+	starts, ends = waitsOf()
+	if len(starts) != 1 || len(ends) != 1 || ends[0].Agent != "pj-lead" || ends[0].Since != starts[0].Since {
+		t.Fatalf("starts %v ends %v, want the wait ended by its since", starts, ends)
+	}
+	// A reconnect (a fresh snapshot) with the pane blocked at a question: a new wait starts.
+	h.now = h.now.Add(time.Minute)
+	p := h.pane("w1:p3")
+	p.Status, p.Note = "blocked", "question: which colour?"
+	h.panes.screen = "" // the note names the dialog; a screen text here would show on the idle lane pane too
+	h.connect()
+	assertResolved(t, h, "w1:p3")
+	pass()
+	starts, ends = waitsOf()
+	if len(starts) != 2 || starts[1].Dialog != "question" || starts[1].Since == starts[0].Since {
+		t.Fatalf("starts %v ends %v, want a second agent.waiting (question) after the reconnect", starts, ends)
+	}
+	// A reconnect with the pane idle: that wait ends too.
+	h.now = h.now.Add(time.Minute)
+	p.Status, p.Note = "idle", ""
+	h.connect()
+	pass()
+	starts, ends = waitsOf()
+	if len(starts) != 2 || len(ends) != 2 || ends[1].Since != starts[1].Since {
+		t.Fatalf("starts %v ends %v, want the reconnected wait ended by its since", starts, ends)
+	}
+}
+
+// TestBlockedReadInFlightOldObservation is the controlled cache race: a screen read for an older observation,
+// still in flight when the pane moves to a newer one, returns its own (older) dialog to its caller but never
+// fills the newer observation's cache entry.
+func TestBlockedReadInFlightOldObservation(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	var mu sync.Mutex
+	calls := 0
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	h.a.opt.Screen = func(_ context.Context, _ string, _ int) (string, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			close(entered)
+			<-release
+			return "Allow the command?\n1. yes  2. no", nil
+		}
+		return claudeQuestionScreen, nil
+	}
+	ctx := context.Background()
+	perm := port.Pane{ID: "w1:p1", Agent: "claude", Status: "blocked", Note: "permission: approve Bash"}
+	question := port.Pane{ID: "w1:p1", Agent: "claude", Status: "blocked", Note: "question: which colour?"}
+	since1 := h.now.UnixNano()
+	since2 := since1 + int64(time.Minute)
+	type result struct{ dialog, question string }
+	old := make(chan result, 1)
+	go func() {
+		d, q := h.a.blockedRead(ctx, nil, perm, since1)
+		old <- result{d, q}
+	}()
+	<-entered // the older observation's read is in flight
+	if d, _ := h.a.blockedRead(ctx, nil, question, since2); d != "question" {
+		t.Fatalf("precondition: the new observation read dialog %q, want question", d)
+	}
+	close(release)
+	if r := <-old; r.dialog != "permission" {
+		t.Fatalf("the in-flight read returned %q, want its own permission dialog", r.dialog)
+	}
+	// The newer entry survived the older read finishing: a hit, no third screen read.
+	if d, _ := h.a.blockedRead(ctx, nil, question, since2); d != "question" {
+		t.Fatalf("the new observation's entry after the old read finished: dialog %q, want question", d)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("screen reads = %d, want 2 (one per observation, the third a cache hit)", calls)
+	}
 }
 
 // assertResolved: pane id is a pane of pj now, and the identity table proves the agent that runs it.
