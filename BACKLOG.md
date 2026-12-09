@@ -51,6 +51,10 @@ with the owner; nothing is removed until he says so.
   opencode's db. Researcher on the mechanism (`docs/research/opencode-service-resume.md`), then an obor fix for every
   project. Until then: run no opencode command without `--standalone` on this Mac (owner's own TUI included).
 
+- **Next release notes must say:** the first serve on it deletes each project's backlog of finished obor sessions
+  (T-2051's rule works from state; obor-kit's ran 12-09 11:32: 896+ in minutes, lead's kept). One codex delete of an
+  old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
+
 ## Later candidates
 - **2026-12-15: ember's free tier ends** (`opencode-go/muse-ember-1.1-free`, owner 12-09: smoke test T-2049, then first for
   medium and simple): put deepseek back first in `agents.difficulty`; the owner decides then whether paid ember stays (cheaper than deepseek per
