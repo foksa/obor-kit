@@ -400,9 +400,12 @@ func turn(in request) map[string]any {
 	return map[string]any{"error": fmt.Sprintf("turn: no what %q", in.What)}
 }
 
-// DeleteSession unlinks pi session id's file under $HOME/.pi/agent/sessions (the session is the file; pi keeps no
-// index): the recorded transcript when it is that session's (<timestamp>_<id>.jsonl), and any other file of that id
-// there. A file already gone is no failure; nothing outside the sessions dir is touched.
+// DeleteSession unlinks pi session id's file (the session is the file; pi keeps no index): the recorded transcript
+// when its base name is <timestamp>_<id>.jsonl and it is a regular file, removed under its own directory as the base
+// (a session started with --session-dir or PI_CODING_AGENT_SESSION_DIR records outside the default dir), and any
+// file of that id under $HOME/.pi/agent/sessions. A recorded path naming another id, or not a regular file, is not
+// unlinked. A file already gone is no failure; when nothing was removed and the recorded transcript lies outside
+// every dir searched, said names the default dir it was not found under, never that nothing is left.
 func DeleteSession(env map[string]string, id, transcript string) (string, error) {
 	if err := agents.CheckSessionID(id); err != nil {
 		return "", err
@@ -411,10 +414,47 @@ func DeleteSession(env map[string]string, id, transcript string) (string, error)
 		return "", fmt.Errorf("no HOME: pi's sessions dir is unknown")
 	}
 	dir := filepath.Join(env["HOME"], ".pi", "agent", "sessions")
-	var paths []string
+	recorded := false
 	if strings.HasSuffix(filepath.Base(transcript), "_"+id+".jsonl") {
-		paths = append(paths, transcript)
+		if info, err := os.Lstat(transcript); err == nil && info.Mode().IsRegular() {
+			recorded = true
+		}
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, "*", "*_"+id+".jsonl"))
-	return agents.RemovePaths(dir, "session "+id, append(paths, matches...))
+	said, err := agents.RemovePaths(dir, "session "+id, matches)
+	if err != nil {
+		return "", err
+	}
+	var removed []string
+	if strings.HasPrefix(said, "removed ") {
+		removed = append(removed, strings.TrimPrefix(said, "removed "))
+	}
+	if recorded {
+		said, err := agents.RemovePaths(filepath.Dir(transcript), "session "+id, []string{transcript})
+		if err != nil {
+			return "", err
+		}
+		if strings.HasPrefix(said, "removed ") {
+			removed = append(removed, strings.TrimPrefix(said, "removed "))
+		}
+	}
+	if len(removed) > 0 {
+		return "removed " + strings.Join(removed, ", "), nil
+	}
+	if transcript != "" && !recorded && !underDir(dir, transcript) {
+		return "session " + id + " not found under " + dir, nil
+	}
+	return "nothing of session " + id + " left", nil
+}
+
+// underDir is whether p lies under base, both read through their symlinks as RemovePaths reads them.
+func underDir(base, p string) bool {
+	if real, err := filepath.EvalSymlinks(base); err == nil {
+		base = real
+	}
+	if real, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		p = filepath.Join(real, filepath.Base(p))
+	}
+	rel, err := filepath.Rel(filepath.Clean(base), filepath.Clean(p))
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
