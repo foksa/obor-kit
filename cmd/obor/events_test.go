@@ -21,7 +21,8 @@ import (
 
 // obor events' arguments: --follow, --all, --json and --after <cursor>, each at most once, in any order. The
 // cursor is a non-negative integer, end, or (with --all only) a list <name>=<seq>,… with no empty part, no
-// negative seq and no name twice; a plain seq with --all and a list without it are usage errors. The binary's
+// negative seq and no name twice; a part that does not end in "=<digits>" belongs to the next part's name,
+// so a name with a comma reads. A plain seq with --all and a list without it are usage errors. The binary's
 // rows: TestEventsCommand and TestEventsAllCommand.
 func TestEventsArguments(t *testing.T) {
 	t.Parallel()
@@ -46,6 +47,12 @@ func TestEventsArguments(t *testing.T) {
 			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"a=b": 3}}},
 		{[]string{"--all", "--after", "alpha=0,My Game=3,a=b=7"},
 			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"alpha": 0, "My Game": 3, "a=b": 7}}},
+		{[]string{"--all", "--after", "client, demo=10,other=12"},
+			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"client, demo": 10, "other": 12}}},
+		{[]string{"--all", "--after", "a,b,c=1"},
+			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"a,b,c": 1}}},
+		{[]string{"--all", "--after", "My Game=3,a=b=4"},
+			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"My Game": 3, "a=b": 4}}},
 	} {
 		got, ok := eventsArgs(c.args)
 		if !ok || got.follow != c.want.follow || got.all != c.want.all || got.asJSON != c.want.asJSON ||
@@ -61,6 +68,8 @@ func TestEventsArguments(t *testing.T) {
 		{"--all", "--after", "a="}, {"--all", "--after", "=3"}, {"--all", "--after", "a=-1"},
 		{"--all", "--after", "a=3,a=4"}, {"--all", "--after", "a=3,"}, {"--all", "--after", ",a=3"},
 		{"--all", "--after", ""}, {"--all", "--after", "a=x"}, {"--all", "--after", "a=3,b"},
+		{"--all", "--after", "x,"}, {"--all", "--after", ",a=1"}, {"--all", "--after", "a=1,b"},
+		{"--all", "--after", "a,b=1,a,b=2"},
 		{"--after", "end", "--after", "5"},
 	} {
 		if _, ok := eventsArgs(bad); ok {
