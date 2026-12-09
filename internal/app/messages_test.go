@@ -14,17 +14,6 @@ import (
 	"obor/internal/store"
 )
 
-// recSeq is the seq of the first record of task with step and kind (0: none).
-func recSeq(t *testing.T, h *harness, task, step, kind string) int64 {
-	t.Helper()
-	for _, rec := range readLog(t, h.root) {
-		if rec.Task == task && rec.Step == step && rec.Kind == kind {
-			return rec.Seq
-		}
-	}
-	return 0
-}
-
 // registerLead rewrites root's config with prefix: the lead is <prefix>-lead (obor setup rename's change: a
 // lead's agent name is its prefix's).
 func registerLead(t *testing.T, root, prefix string) {
