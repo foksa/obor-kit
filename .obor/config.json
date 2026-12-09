@@ -62,6 +62,10 @@
         "kind": "opencode",
         "id": "opencode-go/deepseek-v4.1-flash"
       },
+      "ember": {
+        "kind": "opencode",
+        "id": "opencode-go/muse-ember-1.1-free"
+      },
       "terra": {
         "kind": "codex",
         "id": "gpt-6.1-terra"
