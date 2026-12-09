@@ -1,0 +1,35 @@
+// needs-you-telegram: every needs-you of every obor project on this Mac, as a Telegram message.
+//   bun run mods/needs-you-telegram/main.ts
+// Settings: ~/.config/obor-mods/telegram.env (see README). State: ~/.obor/mods/needs-you-telegram/state.json.
+import { run, sleepFor } from "./follow";
+import { loadSettings, defaultSettingsPath } from "./settings";
+import { State, defaultStatePath } from "./state";
+import { Telegram } from "./telegram";
+
+const log = (m: string) => console.log(`${new Date().toISOString()} ${m}`);
+
+let settings;
+try {
+  settings = loadSettings(process.env.OBOR_MOD_SETTINGS || defaultSettingsPath());
+} catch (e) {
+  console.error(`needs-you-telegram: ${(e as Error).message}`);
+  process.exit(1);
+}
+
+const stop = new AbortController();
+for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => stop.abort());
+
+await run(
+  {
+    obor: { cmd: [process.env.OBOR_BIN || "obor"] },
+    notify: {
+      tg: new Telegram({ token: settings.token, chatId: settings.chatId, log }),
+      state: new State(process.env.OBOR_MOD_STATE || defaultStatePath()),
+      webUrl: settings.webUrl,
+      log,
+    },
+    sleep: sleepFor,
+    refreshMs: 5 * 60_000,
+  },
+  stop.signal,
+);
