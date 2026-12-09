@@ -597,6 +597,54 @@ func TestCurrent(t *testing.T) {
 	}
 }
 
+// Current with a per-shell fnm PATH installed: the rest of the plist is the installed one and fnm's stable
+// alias is there, but its PATH still holds a …/fnm_multishells/1_2/bin entry → not current (the next install
+// writes the alias once); a stable PATH that merely differs from the caller's → current.
+func TestCurrentFnmMultishellPATH(t *testing.T) {
+	fakeLaunchctl(t)
+	s := darwin(t)
+	fnmDir := t.TempDir()
+	alias := filepath.Join(fnmDir, "aliases", "default", "bin")
+	if err := os.MkdirAll(alias, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(alias); err != nil || !fi.IsDir() {
+		t.Fatalf("precondition: the alias dir is there: %v", err)
+	}
+	s.FNMDir = fnmDir
+	ctx := context.Background()
+	if _, err := s.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Current(ctx) {
+		t.Fatal("precondition: current after the install")
+	}
+	installed, err := os.ReadFile(s.PlistPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	multi := filepath.Join(s.Home, ".local", "state", "fnm_multishells", "1_2", "bin")
+	for _, c := range []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"a per-shell fnm entry", multi + ":/usr/bin", false},
+		{"a stable PATH differing from the caller's", alias + ":/opt/bin:/usr/bin", true},
+	} {
+		plist := []byte(strings.Replace(string(installed), "<string>/usr/bin</string>", "<string>"+c.path+"</string>", 1))
+		if string(plist) == string(installed) || !strings.Contains(string(plist), "<string>"+c.path+"</string>") {
+			t.Fatalf("precondition: %s: the plist's PATH is %s:\n%s", c.name, c.path, plist)
+		}
+		if err := os.WriteFile(s.PlistPath(), plist, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Current(ctx); got != c.want {
+			t.Errorf("%s: current %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // Install and Restart move a serve.log over MaxLog to serve.log.1 (replacing an old one) before they start
 // the agent; a smaller or missing log is left; a failed rename returns the error and launchctl is not called to
 // start anything.

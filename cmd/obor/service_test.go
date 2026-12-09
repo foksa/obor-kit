@@ -486,6 +486,67 @@ func TestInstallWeb(t *testing.T) {
 	}
 }
 
+// installWeb with the web agent loaded but its installed PATH still holding a per-shell fnm entry (fnm's stable
+// alias there): not current, so installWeb installs it once — the stable PATH written — and again does nothing.
+func TestInstallWebReinstallsPerShellFnmPATH(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd: darwin only")
+	}
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	fnmDir := t.TempDir()
+	alias := filepath.Join(fnmDir, "aliases", "default", "bin")
+	if err := os.MkdirAll(alias, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := p.Env("PATH=/usr/bin", "FNM_DIR="+fnmDir)
+	w := webOf(cfg, env)
+	calls, _ := fakeLaunchctl(t)
+	if _, err := w.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !w.Current(ctx) {
+		t.Fatal("precondition: current after the install")
+	}
+	multi := filepath.Join(w.Home, ".local", "state", "fnm_multishells", "1_2", "bin")
+	installed := mustRead(t, w.PlistPath())
+	stale := strings.Replace(installed, "<string>/usr/bin</string>", "<string>"+multi+":/usr/bin</string>", 1)
+	if stale == installed || !strings.Contains(stale, "fnm_multishells/1_2/bin") {
+		t.Fatalf("precondition: the installed plist's PATH holds the per-shell entry:\n%s", stale)
+	}
+	if err := os.WriteFile(w.PlistPath(), []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w.Current(ctx) {
+		t.Fatal("precondition: a per-shell PATH is not current")
+	}
+	before, _ := os.ReadFile(calls)
+	line, err := installWeb(ctx, w)
+	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
+		t.Fatalf("installWeb of a per-shell PATH: %q, %v; want it installed", line, err)
+	}
+	if b, _ := os.ReadFile(w.PlistPath()); string(b) != string(w.Plist()) || strings.Contains(string(b), "fnm_multishells") {
+		t.Errorf("the plist installWeb wrote:\n%s", b)
+	}
+	after, _ := os.ReadFile(calls)
+	if added := string(after[len(before):]); strings.Count(added, "bootstrap gui/") != 1 {
+		t.Errorf("installWeb bootstrapped the agent %d times, want once: %q", strings.Count(added, "bootstrap gui/"), added)
+	}
+	before, _ = os.ReadFile(calls)
+	if line, err := installWeb(ctx, w); err != nil || line != "" {
+		t.Errorf("installWeb again: %q, %v; want nothing done", line, err)
+	}
+	after, _ = os.ReadFile(calls)
+	if added := string(after[len(before):]); strings.Contains(added, "bootstrap") || strings.Contains(added, "bootout") {
+		t.Errorf("installWeb again loaded or unloaded the agent: %q", added)
+	}
+}
+
 // init's installer (serveInstaller) with both agents loaded and their plists differing only in PATH (a new
 // shell's): already, and no bootout or bootstrap for either — launchd is only asked whether they are loaded.
 func TestServeInstallerLeavesPathOnlyAgentsAlone(t *testing.T) {
