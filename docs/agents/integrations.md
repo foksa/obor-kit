@@ -66,9 +66,12 @@ default: from the first record) is its cursor.
   they arrive; within a project, in seq order. Its `--after` is `end` or a list `<name>=<seq>,…` (seqs are per
   project, so a plain `--after <seq>` with `--all` is a usage error, and a list without `--all` is one): a named
   project starts after its seq, a project the list does not name starts at its end, and a name that is not a known
-  project is ignored. With no `--after`, the projects listed at the start start at 0. One project's failure (an
-  unreadable store) prints one `WARN events <name>: …` line to stderr and, with `--follow`, that project is retried
-  after a second; it never ends the others.
+  project is ignored. A name may hold a space or `=` (a list part cuts at its last `=`); a name holding a `,`
+  cannot be named in the list, so such a project joins at its end. Read `--json`: the text line `<name> <seq> …`
+  is ambiguous for a name with a space. With no `--after`, the projects listed at the start start at 0. One
+  project's failure (an unreadable store) prints one `WARN events <name>: …` line to stderr and, with
+  `--follow`, that project is retried after a second; it never ends the others. A failed write to stdout is the
+  exception: with `--follow` it prints its one `WARN events <name>: …` line, stops every follower and exits 1.
 - With `--all`, each project's feed prints three **`feed`** lines in its own order with its records, under the
   one writer above: a **joined** line when the project joins, a **caught_up** line when its backlog is done
   and a **left** line when it leaves. They delimit a membership interval — `joined` … `left`, with the
@@ -91,9 +94,10 @@ default: from the first record) is its cursor.
   A single project's feed prints none of the three lines.
 - `--all --follow` rereads the project list every 5 s: a project registered while following joins at its end when
   first seen, whatever a cursor list says for its name, and a project the list does not name stops after its
-  `left` line. A project that leaves and comes back prints a new `joined` line, resumes after the last seq this
-  feed printed for it (nothing repeated, nothing skipped), or at its end if it printed none, and prints its own
-  `caught_up` line again inside the new interval. Without `--follow`, `--all` prints each listed project's
+  `left` line. A project that leaves and comes back prints a new `joined` line, resumes after the seq of its
+  `left` line at the same root (nothing repeated, nothing skipped), and prints its own `caught_up` line again
+  inside the new interval; at another root, or when it never joined, it joins at its end as a new project does.
+  Without `--follow`, `--all` prints each listed project's
   `joined` line, its records after its cursor and its `caught_up` line, then exits.
 
 ## The sample: a ticket to merged

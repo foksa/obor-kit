@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -32,7 +33,7 @@ import (
 // (wire.Feed); serve down: the store, the same records (design rule 7). --follow keeps on: serve's stream,
 // and across serve's restart (or while it is down) the store's records then serve again, from the last seq
 // printed; with --all it also rereads the project list every 5 s (a new project joins at its end, a departed
-// one stops, a returning one resumes after its last printed seq). It ends on INT or TERM (exit 0). FAIL:
+// one stops, a returning one resumes after its left line's seq at the same root). It ends on INT or TERM (exit 0). FAIL:
 // serve's refusal or an unreadable store (exit 1); a usage error exit 2. With --all no project in the cwd is
 // needed.
 func eventsCmd(args []string) int {
@@ -146,14 +147,18 @@ func eventsArgs(args []string) (eventsOptions, bool) {
 	return opts, true
 }
 
-// parseProjectCursors is --all's --after list <name>=<seq>,… read: names and seqs (non-negative), no name
-// twice, no empty part.
+// parseProjectCursors is --all's --after list <name>=<seq>,… read: each part splits on "," and cuts at its
+// last "=", so a name may hold spaces or "=" (not a ",", which separates parts); names and seqs
+// (non-negative), no name twice, no empty part.
 func parseProjectCursors(s string) (map[string]int64, bool) {
 	out := map[string]int64{}
 	for _, part := range strings.Split(s, ",") {
-		name, seq, found := strings.Cut(part, "=")
-		if !found || name == "" || seq == "" || strings.Contains(seq, "=") ||
-			strings.ContainsAny(name+seq, " \t\r\n") {
+		i := strings.LastIndex(part, "=")
+		if i < 0 {
+			return nil, false
+		}
+		name, seq := part[:i], part[i+1:]
+		if name == "" || seq == "" {
 			return nil, false
 		}
 		if _, dup := out[name]; dup {
@@ -201,7 +206,11 @@ type feedOpts struct {
 // join, whose backlog is empty and which, with follow, is caught up at once). The seq is the last printed,
 // or the starting cursor when none was printed. Without follow the drained log's return is the moment; with
 // follow a printed record reaching the end, a drained store and an already-empty backlog are. A failure
-// before that moment hands none, and a retry that gets there hands it then.
+// before that moment hands none, and a retry that gets there hands it then. The log's end is read once at
+// the top of the loop when an at-end cursor needs resolving or a follower owes its caught_up line and the
+// end is unknown: a failed read warns once and retries (outside --all it is returned), and no feed read
+// starts while a caught_up line is owed and the end is unknown. An at-end cursor without follow returns
+// once the end is read and its joined and caught_up lines are handed on.
 func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wire.FeedRecord) error) error {
 	after := opts.after
 	resolved := !opts.atEnd
@@ -259,7 +268,7 @@ func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wi
 		}
 	}
 	for {
-		if !resolved {
+		if !resolved || (opts.follow && opts.caughtUp != nil && !caughtUpSent && !backlogKnown) {
 			end, err := feedEnd(root)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -277,26 +286,25 @@ func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wi
 				}
 				continue
 			}
-			after, resolved, warned = end, true, ""
-			started = end
-			backlogEnd, backlogKnown = end, true
-			if err := emitJoined(); err != nil {
-				return err
-			}
-			if opts.follow {
+			warned = ""
+			if !resolved {
+				after, resolved, started = end, true, end
+				backlogEnd, backlogKnown = end, true
+				if err := emitJoined(); err != nil {
+					return err
+				}
 				if err := emitCaughtUp(); err != nil {
 					return err
 				}
-			}
-		} else if opts.follow && opts.caughtUp != nil && !caughtUpSent {
-			if !backlogKnown {
-				if end, err := feedEnd(root); err == nil {
-					backlogEnd, backlogKnown = end, true
+				if !opts.follow {
+					return nil
 				}
-			}
-			if backlogKnown && ((hasLast && last >= backlogEnd) || (!hasLast && started >= backlogEnd)) {
-				if err := emitCaughtUp(); err != nil {
-					return err
+			} else {
+				backlogEnd, backlogKnown = end, true
+				if (hasLast && last >= backlogEnd) || (!hasLast && started >= backlogEnd) {
+					if err := emitCaughtUp(); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -406,8 +414,9 @@ func flushPrinted(print func() error) error {
 }
 
 // feedEnd is root's last seq in its store (0: no store yet, or no record): --after end's starting cursor,
-// read at the moment the feed first reads the project.
-func feedEnd(root string) (int64, error) {
+// read at the moment the feed first reads the project. A var so a test can fail it once (feedRetry shortens
+// the wait).
+var feedEnd = func(root string) (int64, error) {
 	db, err := store.OpenAt(root)
 	if err != nil || db == nil {
 		return 0, err
@@ -449,13 +458,13 @@ func feedFromStore(ctx context.Context, root string, seq int64, each func(wire.F
 }
 
 // projectCursor is name's starting cursor under opts. A join that is not at the start (initial false) takes
-// its end whatever a cursor list says, unless this feed printed a record for the name before it left, in
-// which case it resumes after that seq (last, printed). At the start: end takes the end, a list names a
+// its end whatever a cursor list says, unless the name left this feed at this root before it, in which
+// case it resumes after its left line's seq (last, left). At the start: end takes the end, a list names a
 // project's seq (an unnamed project its end), and with no --after the project starts at 0, as one project's
 // does.
-func projectCursor(opts eventsOptions, name string, initial bool, last int64, printed bool) (after int64, atEnd bool) {
+func projectCursor(opts eventsOptions, name string, initial bool, last int64, left bool) (after int64, atEnd bool) {
 	switch {
-	case !initial && printed:
+	case !initial && left:
 		return last, false
 	case !initial:
 		return 0, true
@@ -477,9 +486,11 @@ func projectCursor(opts eventsOptions, name string, initial bool, last int64, pr
 // join after them. Without follow each project's records after its cursor, then exit (1 when a project failed,
 // its WARN already printed), with no left line. With follow it rereads list() every reread: a new project
 // joins at its end, a project list() no longer names stops — once its follower has stopped, its last seq
-// goes to left (never at ctx's own end) — and one that comes back resumes after the last seq this feed
-// printed for it (its end when it printed none), with a new joined line; ctx's end stops all and exits 0.
-// A cursor name list() does not know is ignored (projectCursor only ever looks a listed project's name up).
+// goes to left (never at ctx's own end) — and one that comes back at the same root resumes after its left
+// line's seq, with a new joined line (at another root, or when it never joined, it joins at its end);
+// ctx's end stops all and exits 0. The first write failure with follow warns once, stops every follower
+// and exits 1: every project's lines share the one stdout. A cursor name list() does not know is ignored
+// (projectCursor only ever looks a listed project's name up).
 func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Project, reread time.Duration,
 	emit func(name string, r wire.FeedRecord) error, joined func(name string, seq int64) error,
 	caughtUp func(name string, seq int64) error, left func(name string, seq int64) error) int {
@@ -527,28 +538,46 @@ func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Pr
 		lastSeq int64
 	}
 	runningByName := map[string]*running{}
-	var dones []chan struct{}
-	var printedMu sync.Mutex
-	printed := map[string]int64{} // the last seq handed on for a name, across its joins (a rejoin resumes there)
+	supCtx, stopAll := context.WithCancel(ctx)
+	defer stopAll()
+	var writeFailed atomic.Bool
+	var failOnce sync.Once
+	fail := func(name string, err error) {
+		var wf *writeFailure
+		if !errors.As(err, &wf) {
+			return
+		}
+		failOnce.Do(func() {
+			writeFailed.Store(true)
+			warnEvents(name, wf.err)
+			stopAll()
+		})
+	}
+	type departedProject struct {
+		root string
+		seq  int64
+	}
+	departed := map[string]departedProject{} // a name's root and left seq when it left (only the supervisor)
 	start := func(p project.Project, initial bool) {
-		printedMu.Lock()
-		last, wasPrinted := printed[p.Name]
-		printedMu.Unlock()
-		after, atEnd := projectCursor(opts, p.Name, initial, last, wasPrinted)
-		pctx, cancel := context.WithCancel(ctx)
+		if supCtx.Err() != nil {
+			return
+		}
+		var last int64
+		var leftHere bool
+		if d, ok := departed[p.Name]; ok && d.root == p.Root {
+			last, leftHere = d.seq, true
+		}
+		after, atEnd := projectCursor(opts, p.Name, initial, last, leftHere)
+		pctx, cancel := context.WithCancel(supCtx)
 		done := make(chan struct{})
 		rp := &running{root: p.Root, cancel: cancel, done: done}
 		runningByName[p.Name] = rp
-		dones = append(dones, done)
 		go func() {
 			defer close(done)
 			each := func(r wire.FeedRecord) error {
 				if err := emit(p.Name, r); err != nil {
 					return err
 				}
-				printedMu.Lock()
-				printed[p.Name] = r.Seq
-				printedMu.Unlock()
 				rp.lastSeq = r.Seq
 				return nil
 			}
@@ -568,11 +597,14 @@ func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Pr
 					return nil
 				}}
 			if err := runFeed(pctx, p.Root, p.Name, feed, each); err != nil {
-				noteFailure(p.Name, err) // a write failure: runFeed's other failures warn and retry inside
+				fail(p.Name, err) // a write failure ends the feed: runFeed's other failures warn and retry inside
 			}
 		}()
 	}
 	syncList := func(initial bool) {
+		if supCtx.Err() != nil {
+			return
+		}
 		listed := list()
 		byName := make(map[string]project.Project, len(listed))
 		for _, p := range listed {
@@ -583,14 +615,19 @@ func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Pr
 				rp.cancel()
 				delete(runningByName, name)
 				<-rp.done // stopped before its left line: no record of the name follows it until a new joined
-				if rp.joined && ctx.Err() == nil {
+				if rp.joined && supCtx.Err() == nil {
 					if err := left(name, rp.lastSeq); err != nil {
-						noteFailure(name, err)
+						fail(name, err)
+						return
 					}
+					departed[name] = departedProject{root: rp.root, seq: rp.lastSeq}
 				}
 			}
 		}
 		for _, p := range listed {
+			if supCtx.Err() != nil {
+				return
+			}
 			if _, ok := runningByName[p.Name]; !ok {
 				start(p, initial)
 			}
@@ -601,12 +638,15 @@ func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Pr
 	defer ticker.Stop()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-supCtx.Done():
 			for _, rp := range runningByName {
 				rp.cancel()
 			}
-			for _, done := range dones {
-				<-done
+			for _, rp := range runningByName {
+				<-rp.done
+			}
+			if writeFailed.Load() {
+				return 1
 			}
 			return 0
 		case <-ticker.C:
