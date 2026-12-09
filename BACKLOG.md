@@ -139,7 +139,12 @@ with the owner; nothing is removed until he says so.
   C1/C2 on an isolated instance, adapter ~ Rex-sized.
 - More machines (user 2026-10-12): Steam Deck, a 2019 MBP; herdr has saved SSH machines. First use: heavy merge checks
   remotely rather than remote lanes.
-- Phone push on needs-you: **the first mod** (owner 12-09, `docs/decisions.md`), a Bun script on the event feed; channel open (Telegram named 10-08).
+- Phone push on needs-you: **the first mod**, `mods/needs-you-telegram/` (T-2046; owner 12-09, Telegram), live 12-09:
+  runs in the system tab's `needs-you-telegram` pane (no launchd job yet; a reboot stops it). Settings
+  `~/.config/obor-mods/telegram.env`. Telegram Desktop open on the Mac silences the phone (Telegram's rule).
+  Next extension points from its gap report (`docs/research/first-mod-gaps.md`), ranked: (1) `obor events --follow
+  --all` + `--after end`, (2) one `needs-you.ended` fact (T-2048 lists the five facts in the mod meanwhile),
+  (3) `obor web url`; event commands after those. Owner to pick after using the push a while.
 - Optional Jev (TypeSafe) step that picks extra e2e specs relevant to a diff, on top of the deterministic set,
   measured against the nightly (user 2026-10-08, low priority).
 - (DD-routing #1 (b), deferred) If workers still re-ask after T-655's template line: keep the lead's hold decision
