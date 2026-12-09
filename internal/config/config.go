@@ -80,10 +80,6 @@ type Project struct {
 	AgentPrefix string `json:"agent_prefix,omitempty"`
 	// TaskIDPattern is what a task id looks like (Go RE2). Default T-[0-9]+[a-z]?.
 	TaskIDPattern string `json:"task_id_pattern"`
-	// Terminal is read only while the project has no terminal kind recorded (KindFile): then it is the kind
-	// (Config.KindToRecord), and serve's start or obor lead records it. A project runs in the terminal obor lead (or
-	// obor init) is called from. A config holding the key gets one warning (TerminalKeyWarning).
-	Terminal string `json:"terminal,omitempty"`
 }
 
 // Lanes is `lanes`: how many lanes, where they are and what every lane gets.
@@ -255,8 +251,8 @@ func (c *Config) WorkflowKind() string {
 }
 
 // KindFile is where the project's terminal kind is recorded: <root>/.obor/state/terminal-kind, one line. obor init and
-// obor lead's move write the caller's terminal there, serve's start and obor lead a config's project.terminal while
-// none is recorded (project.RecordKind, the one writer); Config.TerminalKind is its one reader.
+// obor lead's move write the caller's terminal there (project.RecordKind, the one writer); Config.TerminalKind is its
+// one reader.
 func KindFile(root string) string {
 	return filepath.Join(root, ".obor", "state", "terminal-kind")
 }
@@ -280,16 +276,13 @@ func readKind(root string) kindRecord {
 	return kindRecord{name: strings.TrimSpace(string(b)), recorded: true}
 }
 
-// TerminalKind is the terminal kind the project runs: KindFile's, read at the config's load; while no KindFile is there,
-// project.terminal when it names a terminal obor knows (KindToRecord: the upgrade of a project that chose its terminal
-// by the key); else the default terminal's (terminal.Default).
+// TerminalKind is the terminal kind the project runs: KindFile's, read at the config's load; else the default
+// terminal's (terminal.Default).
 func (c *Config) TerminalKind() string {
 	switch {
 	case c == nil:
 	case c.kind.recorded && c.kind.name != "":
 		return c.kind.name
-	case c.KindToRecord() != "":
-		return c.KindToRecord()
 	}
 	return terminal.Default.Name
 }
@@ -297,42 +290,9 @@ func (c *Config) TerminalKind() string {
 // KindRecorded is whether KindFile was there at the config's load.
 func (c *Config) KindRecorded() bool { return c != nil && c.kind.recorded }
 
-// KindToRecord is project.terminal while no KindFile was there at the config's load and the key names a terminal obor
-// knows ("": nothing to record): the kind serve's start and obor lead record once, as the upgrade.
-func (c *Config) KindToRecord() string {
-	if c == nil || c.kind.recorded {
-		return ""
-	}
-	if _, ok := terminal.Of(c.Data.Project.Terminal); !ok {
-		return ""
-	}
-	return c.Data.Project.Terminal
-}
-
 // OnTerminal is a config of no project with kind as its terminal kind (recorded): what obor init builds its terminal
 // from before the project has a config.
 func OnTerminal(kind string) *Config { return &Config{kind: kindRecord{name: kind, recorded: true}} }
-
-// TerminalKeyWarning is the warning a config holding project.terminal gets ("": it holds none): with a terminal kind
-// recorded the key is not read; with none, a key naming a terminal obor knows is the kind until serve's start or obor
-// lead records it, another is not read.
-func (c *Config) TerminalKeyWarning() string {
-	if c == nil || c.Data.Project.Terminal == "" {
-		return ""
-	}
-	key := Compact(c.Data.Project.Terminal)
-	switch {
-	case c.kind.recorded:
-		return fmt.Sprintf("WARN project.terminal (%s) is not read: the terminal kind is recorded "+
-			"(.obor/state/terminal-kind: %s), and a project runs in the terminal obor lead is called from; delete the key",
-			key, c.TerminalKind())
-	case c.KindToRecord() != "":
-		return fmt.Sprintf("WARN project.terminal (%s) is the terminal kind until it is recorded: serve's start or obor "+
-			"lead records it in .obor/state/terminal-kind; delete the key after that", key)
-	}
-	return fmt.Sprintf("WARN project.terminal (%s) is not read: no terminal obor knows (%s); delete the key", key,
-		strings.Join(terminal.Names(), ", "))
-}
 
 // WebControl is web.control: "off" (the default) or "on". A value validate refuses reads as off.
 func (c *Config) WebControl() string {
@@ -567,7 +527,10 @@ func LoadForValidate(root string) (cfg *Config, unknown []string, err error) {
 }
 
 // retiredKeys is what validate's FAIL line names in place of a key this obor retired, by the key's dotted path.
-var retiredKeys = map[string]string{"lanes.list": "lanes.count (how many lanes)"}
+var retiredKeys = map[string]string{
+	"lanes.list":       "lanes.count (how many lanes)",
+	"project.terminal": "the terminal kind is recorded in .obor/state/terminal-kind (obor init, obor lead)",
+}
 
 // LoadHook is Load for the hooks: a key this binary does not know is ignored, as Load does, but
 // returned in unknown instead of warned of on Warn (the SessionStart hook names them; the others say nothing). Every

@@ -161,7 +161,7 @@ func TestHas(t *testing.T) {
 	}{
 		{[]string{"hook", "pre-tool-use"}, 0}, {[]string{"hook", "noop"}, 0}, {[]string{"hook"}, 0},
 		{[]string{"hook", "stop"}, 0}, {[]string{"hook", "session-start"}, 0},
-		{[]string{"hook", "user-prompt-submit"}, 0}, {[]string{"hook", "stop-failure"}, 0}, {[]string{"hook", "question"}, 0},
+		{[]string{"hook", "user-prompt-submit"}, 0}, {[]string{"hook", "stop-failure"}, 0},
 		{[]string{"dispatch"}, 0}, {[]string{"drop"}, 0}, {[]string{"sendback"}, 1},
 		{[]string{"status"}, 0}, {[]string{"restart"}, 0}, {[]string{"version"}, 0}, {[]string{"config", "get"}, 0},
 		{[]string{"send"}, 0}, {[]string{"brief"}, 0}, {[]string{"tell"}, 1}, {[]string{"inbox"}, 1},
@@ -599,27 +599,6 @@ func TestStopFailureHook(t *testing.T) {
 		t.Errorf("serve refusing: exit %d, stdout %q; want 0, nothing", rc, stdout)
 	}
 	// Outside an obor project: TestStopFailureHookOutsideAProject (stopfailure_integration_test.go: project.Find asks git).
-}
-
-// obor hook question is the call a Claude session started before the upgrade still makes from the hooks.json it loaded
-// (its PreToolUse on AskUserQuestion): it exits 0, prints nothing and asks serve nothing, so the dialog shows.
-func TestQuestionHookIsANoOp(t *testing.T) {
-	t.Parallel()
-	p := servedProject(t)
-	lane := p.LaneDir("L-01")
-	event, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "cwd": lane, "session_id": "sid-1",
-		"tool_name": "AskUserQuestion", "tool_use_id": "toolu_1", "tool_input": map[string]any{"questions": []any{
-			map[string]any{"header": "Colour", "question": "Which colour?", "options": []any{map[string]any{"label": "Red"},
-				map[string]any{"label": "Blue", "description": "the sea"}}, "multiSelect": true}}}})
-	_, serve := startFakeServe(t, p.Root, wire.Status{}, "OK", "")
-	env := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01"}
-	if rc, stdout, stderr, _ := shimRun(t, lane, string(event), env, oborBin, "hook", "question"); rc != 0 || stdout != "" ||
-		stderr != "" {
-		t.Errorf("exit %d, stdout %q, stderr %q; want 0, nothing", rc, stdout, stderr)
-	}
-	if m := serve.sentMethods(); len(m) != 0 {
-		t.Errorf("serve got %v, want no request", m)
-	}
 }
 
 // a worker's UserPromptSubmit and Stop hooks each tell serve its next turn began or ended (one turn request

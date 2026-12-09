@@ -959,8 +959,7 @@ obor should be as simple and as integrated as possible: the terminal's own statu
 Claude/Codex screen parsing of its own beyond what exists, and removes it as the terminal grows the API. obor ships no
 herdr plugin: serve restores its panes itself ("After a herdr restart" above).
 - **The terminal is the project's**: the one `obor lead` (or `obor init`) is called from, kept in
-  `.obor/state/terminal-kind` (the one source of the kind, read at serve's start; a config's `project.terminal` is
-  not read, one WARN says so): herdr, the default, hc
+  `.obor/state/terminal-kind` (the one source of the kind, read at serve's start): herdr, the default, hc
   (herdr-core, experimental: hc ≥ 0.1.21, its live tier does not gate) or rex (Rex, experimental: the `rex` CLI on
   `PATH`, never guessed in the app bundle; a status counts only while its reporting process holds the block's
   foreground; its live tier does not gate). The pane variable is the kind's own (`HERDR_PANE_ID`, `HC_TERMINAL_ID`,

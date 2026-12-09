@@ -460,3 +460,21 @@ func TestLanesListIsRefused(t *testing.T) {
 		t.Errorf("lanes %v, want none (the list dropped)", cfg.Lanes())
 	}
 }
+
+// obor config validate refuses project.terminal, naming the key and the state that holds the terminal kind in its
+// place; the loaders drop it as any unknown key (the terminal kind stays the recorded one, else the default).
+func TestProjectTerminalIsRefused(t *testing.T) {
+	root := writeProject(t, `{"version":2,"project":{"agent_prefix":"pj","terminal":"rex"}}`, "")
+	cfg, fails, err := LoadForValidate(root)
+	if err != nil || cfg == nil {
+		t.Fatalf("LoadForValidate: %v", err)
+	}
+	want := []string{"FAIL .project.terminal: retired: use the terminal kind is recorded in .obor/state/terminal-kind " +
+		"(obor init, obor lead) (.obor/config.json)"}
+	if !slices.Equal(fails, want) {
+		t.Errorf("validate %q, want %q", fails, want)
+	}
+	if got := cfg.TerminalKind(); got != "herdr" {
+		t.Errorf("TerminalKind %q, want the default herdr", got)
+	}
+}

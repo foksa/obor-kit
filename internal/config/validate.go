@@ -48,7 +48,6 @@ func (c *Config) Validate(o ValidateOptions) (warns, fails []string) {
 	v.trunk()
 	v.workflow()
 	v.laneEnv()
-	v.terminal()
 	v.web()
 	v.projectFiles()
 	v.leftoverKindFiles()
@@ -412,13 +411,6 @@ var laneEnvPlaceholder = regexp.MustCompile(`\{[^}]*\}`)
 func (v *validator) workflow() {
 	if k := v.d.Merge.Workflow; k != "" && !slices.Contains(WorkflowKinds, k) {
 		v.fail(".merge.workflow", "must be one of "+strings.Join(WorkflowKinds, ", ")+", got "+Compact(k))
-	}
-}
-
-// terminal: a config holding project.terminal (TerminalKeyWarning): a warning, never a failure.
-func (v *validator) terminal() {
-	if w := v.c.TerminalKeyWarning(); w != "" {
-		v.warns = append(v.warns, w)
 	}
 }
 
