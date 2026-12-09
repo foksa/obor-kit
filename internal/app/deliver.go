@@ -224,6 +224,9 @@ func sameSession(a, b string) bool {
 // deliverLine posts q's line to target's session through kind post's inbox (the lead, or an agent whose kind has
 // one) or, post "", types it into target (its pane) under its delivery key (P, transmit). Refused before a byte went
 // out: fact failed, no result, delivered again on a later pass; a byte went out and then an error: result "sent: …".
+// A brief's line's intent names its agent's transcript's last turn read just before the line goes out, when that turn
+// has ended (LineData.Turn, a kind whose turns are read): that turn is never the brief's (outbox.Brief.Owns); a turn
+// still running is not named (the line may land in it).
 // A fresh start held by a trust dialog (port.TrustDialog) carried the line: sent, then the trust needs-you.
 // A post cut before a byte (serve's own stop, or the post's own cancellation): nothing recorded, the line still
 // queued, and while serve runs not posted again before a delay (uncounted). sent: its delivery's
@@ -253,10 +256,22 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 		a.mu.Unlock()
 	}()
 	ran := false
-	if post == freshStart && !closing { // the running agent stopped first (serve's role stop), then started
+	if post == freshStart && !closing {
 		a.mu.Lock()
 		ran = p.startRan(q, a.whereIs(p, q.Msg().To))
 		a.mu.Unlock()
+	}
+	prior := "" // a brief's line: its agent's last turn, ended, before it goes out (or before the stop of a fresh start),
+	// never the brief's (outbox.Brief.Owns); a turn still running may take the line: none, nor after a start that ran
+	if q.IsBrief() && !closing && !ran {
+		a.mu.Lock()
+		w := a.whereIs(p, q.Msg().To)
+		a.mu.Unlock()
+		if t := a.lastTurn(p, w); t.Ended {
+			prior = t.ID
+		}
+	}
+	if post == freshStart && !closing { // the running agent stopped first (serve's role stop), then started
 		if !ran { // unless the last start left it running on the brief: that start is the delivery
 			if err := a.freshStop(ctx, p, fx, q, key); err != nil {
 				return false
@@ -266,7 +281,7 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 	}
 	began := false
 	var trust *trustHold
-	_, err := a.do(ctx, p, event.Intent{Key: key, Class: event.ClassPrompt, Data: outbox.LineData{To: q.Msg().To}},
+	_, err := a.do(ctx, p, event.Intent{Key: key, Class: event.ClassPrompt, Data: outbox.LineData{To: q.Msg().To, Turn: prior}},
 		func(ctx context.Context) (any, error) {
 			if closing {
 				return outbox.RetiredResult, nil

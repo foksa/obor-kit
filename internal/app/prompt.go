@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"obor/internal/app/event"
+	"obor/internal/app/outbox"
 	"obor/internal/app/wire"
 )
 
@@ -91,8 +92,8 @@ func (fx *Loop) transmit(ctx context.Context, post, target, text string, clear b
 }
 
 // sentStart is the result of a delivery an agent's start carried: a job's wake as its first prompt (startJob), or a
-// brief's line as a stopped role agent's.
-const sentStart = "sent (start prompt)"
+// brief's line as a stopped role agent's (outbox.SentStart: the brief's session is new).
+const sentStart = outbox.SentStart
 
 // sentResult is a send's result: "sent"; an error after a byte went out: "sent: <error>" (sent; the delivery timers or
 // the reader catch a lost one); an error before: no result (sent again).

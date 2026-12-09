@@ -515,12 +515,11 @@ type Session struct {
 // Turn is one turn of a session as its transcript records it: its id, whether the event read is its end (Ended;
 // false: its start, the turn still running) and, when it ended on an error (a usage limit), the error as the
 // CLI names it and its message (Error "": it did not, or has not ended yet), and when the limit it hit resets as the
-// transcript records it (zero: unknown), and the time its end was recorded (End; zero: not ended, or the transcript
-// names none).
+// transcript records it (zero: unknown).
 type Turn struct {
 	ID, Error, Details string
 	Ended              bool
-	Reset, End         time.Time
+	Reset              time.Time
 }
 
 // Context is a session's context size as its transcript's tail records it: the tokens of its last main-chain line

@@ -56,10 +56,6 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 	}
 	a.mu.Lock()
 	w := a.whereIs(p, c.Agent)
-	read, transcript := w.State == Identified && p.turnsRead(w.Pane.Agent), ""
-	if read {
-		transcript = a.transcript(p, w.Pane)
-	}
 	a.mu.Unlock()
 	if err := whereRefusal(call, w); err != nil {
 		return "", err
@@ -67,12 +63,7 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 	if fx.Agents == nil {
 		return "", fmt.Errorf("interrupt: serve has no launcher for %s", p.name)
 	}
-	turn := "" // the interrupted turn: the transcript's last before the keys go out (a kind whose turns are read)
-	if read {
-		if t, ok := a.activity.Turn(p.kind(w.Pane.Agent), w.Pane, transcript); ok {
-			turn = t.ID
-		}
-	}
+	turn := a.lastTurn(p, w).ID // the interrupted turn: the transcript's last before the keys go out
 	line, err := fx.Agents.Interrupt(ctx, c.Agent, w.Pane.ID, w.Pane.Agent)
 	if err != nil {
 		return "", err

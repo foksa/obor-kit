@@ -46,7 +46,8 @@ import (
 // turnDecide, from the state it meets: an interrupt in force (a role agent's brief, a worker's wait: its agent's turn T
 // interrupted, its next turn not begun); a stop in force; for the brief, a turn followed (one started since the stop or
 // the interrupt, its end not seen yet) and the brief's turn: its work seen (its pane working since its line), or a
-// transcript's turn that ended after the brief's line went out (agents.Turn.End; roleTurns' briefTurn).
+// transcript's turn that is the brief's own by its id (outbox.Brief.Owns; roleTurns); the transcript's turn read just
+// before the brief's line went out (Brief.Prior) is never the brief's.
 //
 // An interrupt keeps T's identity (fact interrupted's Turn), and the evidence is compared to it (turnIs): a
 // transcript's turn by its id (Codex: the rollout's turn_id; T is the transcript's last turn read before the keys go
@@ -65,10 +66,12 @@ import (
 //	                                                      | working rule, interruptEnds)
 //	yes        an end, no identity                        | none
 //
+// The turn read just before the brief's line went out decides nothing (act none), whatever else is in force.
+//
 // A stop in force decides by its own rows below, an interrupt beside it or not: a stopped agent was idle, so the
 // evidence of a later turn is no interrupted turn's.
 //
-//	stop  followed  evidence     work seen  ended after the line | act
+//	stop  followed  evidence     work seen  the brief's own      | act
 //	yes   -         start        -          -                    | resume: the stop ends, the brief stays open, its
 //	                                                             | finish not armed
 //	yes   -         end          -          -                    | finish: the stop ends, the turn's work is done (its
@@ -82,11 +85,16 @@ import (
 //	no    no        end, error   yes        -                    | stop
 //	no    no        end, error   no         yes                  | stop: a transcript's turn that failed between two
 //	                                                             | samples (Codex: its first turn on a usage limit)
-//	no    no        end, error   no         no                   | none: no turn of the brief (an earlier one)
+//	no    no        end, error   no         no                   | none: no turn of the brief (an earlier one, or
+//	                                                             | one no identity proves)
 //
-// "Ended after the line" is a transcript's turn whose end time is at most startSlack before the brief's time
-// (Brief.At: its line's delivery, or the fact of a brief a start carried; both recorded once the start returns), its
-// line out of the outbox's wait; a hook's evidence and a turn with no end time are never.
+// "The brief's own" is a transcript's turn by its id (outbox.Brief.Owns): a brief's line records its agent's
+// transcript's last turn read just before the line goes out, when it has ended (its delivery intent's Turn; for a fresh
+// brief, before its running agent is stopped for the start; a turn still running may take the line: none recorded),
+// and any other turn is the brief's; a brief a start carried, with no turn
+// read (no line: a review's start; its line's delivery a start of the stopped agent), owns every turn of its new
+// session. A line delivered with no turn read (its transcript unreadable then, or a delivery refused and tried again on
+// the same intent) owns none: its work seen decides, never a bare end. A hook's evidence carries no turn id: never.
 //
 // A role agent's resume is fact turned{worked: false} (the brief follows the turn), its finish fact turned{worked:
 // true}, its stop fact stopped (a transcript turn's stop ends the brief's interrupt too); the folds read those facts,
@@ -261,12 +269,16 @@ type turnCase struct {
 	interrupted               bool
 	turn                      turnIs
 	stopped, followed, worked bool
-	since                     bool // a transcript's turn that ended after the brief's line went out (briefTurn)
+	own                       bool // a transcript's turn that is the brief's by its id (outbox.Brief.Owns)
+	prior                     bool // the transcript's turn read just before the brief's line went out (Brief.Prior)
 	ended, failed             bool
 }
 
 // turnDecide is the table above: what the evidence of c does.
 func turnDecide(c turnCase) turnAct {
+	if c.prior { // the turn before the brief's line: never the brief's
+		return turnNone
+	}
 	if c.interrupted && !c.stopped {
 		switch {
 		case c.turn == turnSame:
@@ -283,7 +295,7 @@ func turnDecide(c turnCase) turnAct {
 		return turnResume
 	case !c.ended:
 		return turnNone
-	case c.failed && (c.stopped || c.followed || c.worked || c.since):
+	case c.failed && (c.stopped || c.followed || c.worked || c.own):
 		return turnStop
 	case !c.failed && (c.stopped || c.followed):
 		return turnFinish

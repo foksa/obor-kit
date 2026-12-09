@@ -11,6 +11,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/event"
+	"obor/internal/app/outbox"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 )
@@ -146,10 +147,14 @@ func TestTurnDecide(t *testing.T) {
 		{"neither, end: none (seen work arms the finish)", turnCase{worked: true, ended: true}, turnNone},
 		{"neither, end on an error after work: stop", turnCase{worked: true, ended: true, failed: true}, turnStop},
 		{"neither, end on an error, no work: none", turnCase{ended: true, failed: true}, turnNone},
-		{"neither, end on an error, no work, ended after the line: stop", turnCase{since: true, ended: true, failed: true},
+		{"neither, end on an error, no work, the brief's own: stop", turnCase{own: true, ended: true, failed: true},
 			turnStop},
-		{"neither, end, no work, ended after the line: none", turnCase{since: true, ended: true}, turnNone},
-		{"neither, start, ended after the line: none", turnCase{since: true}, turnNone},
+		{"neither, end, no work, the brief's own: none", turnCase{own: true, ended: true}, turnNone},
+		{"neither, start, the brief's own: none", turnCase{own: true}, turnNone},
+		{"the turn before the line, end on an error after work: none", turnCase{prior: true, worked: true, ended: true,
+			failed: true}, turnNone},
+		{"the turn before the line, interrupted, a completed turn: none", turnCase{prior: true, interrupted: true,
+			turn: turnOther, ended: true, failed: true}, turnNone},
 	} {
 		if got := turnDecide(c.in); got != c.want {
 			t.Errorf("%s: turnDecide(%+v) = %d, want %d", c.name, c.in, got, c.want)
@@ -445,10 +450,10 @@ func TestTurnCodexAbortedAndNewError(t *testing.T) {
 
 // newBriefRig is the line core with a Codex pj-rev briefed and never seen working: by a start that carried the brief
 // (typed false: a review's, the brief recorded once the start returned), else by a line typed into its idle pane (the
-// line delivered on the first pass). No turn is read yet.
-func newBriefRig(t *testing.T, typed bool) *turnRig {
+// line delivered on the first pass), its rollout's last turn prior at that delivery (none: unreadable).
+func newBriefRig(t *testing.T, typed bool, prior agents.Turn) *turnRig {
 	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
-	r := &turnRig{t: t, now: &now, kind: "codex", out: &FakeAgents{}}
+	r := &turnRig{t: t, now: &now, kind: "codex", out: &FakeAgents{}, turn: prior}
 	r.a, r.p = lineApp(t, lineRoot(t), r.now)
 	r.setKind()
 	var err error
@@ -492,10 +497,9 @@ func (r *turnRig) leadTold(sub string) int {
 // More passes and a replay record nothing more.
 func TestTurnCodexBriefLimitUnseen(t *testing.T) {
 	t.Parallel()
-	r := newBriefRig(t, false)
+	r := newBriefRig(t, false, agents.Turn{})
 	msg := "You’ve hit your usage limit. Upgrade to Pro or try again at Dec 10th, 2026 9:00 AM."
-	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "usage_limit_exceeded", Details: msg,
-		End: r.now.Add(-300 * time.Millisecond)}
+	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "usage_limit_exceeded", Details: msg}
 	r.deliver()
 	r.deliver()
 	if s := r.state(); s != "open stopped(t1)" || r.stops() != 1 || r.finished() != 0 {
@@ -532,9 +536,8 @@ func TestTurnCodexBriefLimitUnseen(t *testing.T) {
 // The same unseen turn on another error ends the brief with the lead's line: no finished line, once.
 func TestTurnCodexBriefErrorUnseen(t *testing.T) {
 	t.Parallel()
-	r := newBriefRig(t, false)
-	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "http_connection_failed", Details: "502",
-		End: r.now.Add(time.Second)}
+	r := newBriefRig(t, false, agents.Turn{})
+	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "http_connection_failed", Details: "502"}
 	r.deliver()
 	r.deliver()
 	if s := r.state(); s != "closed" || r.stops() != 1 || r.finished() != 0 {
@@ -552,25 +555,159 @@ func TestTurnCodexBriefErrorUnseen(t *testing.T) {
 	}
 }
 
-// A brief typed into a resumed session whose last turn ended on the limit before the line went out (an earlier turn,
-// more than startSlack before) → nothing: no stop, the brief open; its own failed turn after the line → the stop.
-func TestTurnCodexBriefEarlierError(t *testing.T) {
+// briefIntents counts the log's delivery intents of pj-rev's brief line whose data holds sub.
+func (r *turnRig) briefIntents(sub string) int {
+	r.t.Helper()
+	b := r.p.out.Brief("pj-rev")
+	if b == nil {
+		r.t.Fatal("no brief open for pj-rev")
+	}
+	recs, err := event.ReadLog(r.p.root)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	n := 0
+	for _, rec := range recs {
+		if rec.Task == event.MsgTask && rec.Kind == event.KindIntent &&
+			rec.Step == outbox.StepDeliver+strconv.FormatInt(b.Seq(), 10) && strings.Contains(string(rec.Data), sub) {
+			n++
+		}
+	}
+	return n
+}
+
+// earlierTurn is pj-rev's previous turn as its rollout records it when the brief's line goes out: ended 10 s before
+// on errText (the line waited for idle, then went out; the log's whole seconds cannot tell the two apart).
+func earlierTurn(errText, details string, reset time.Time) agents.Turn {
+	return agents.Turn{ID: "old", Ended: true, Error: errText, Details: details, Reset: reset}
+}
+
+// ownLimit is the brief's own turn after the line, ended on a usage limit resetting at reset: one stop on the open
+// brief (its turn's, call turn.t1) with that reset, and after a replay the same.
+func (r *turnRig) ownLimit(reset time.Time) {
+	r.t.Helper()
+	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "usage_limit_exceeded", Details: "limit", Reset: reset}
+	r.deliver()
+	r.deliver()
+	if s := r.state(); s != "open stopped(t1)" || r.stops() != 1 || r.facts(event.StepStopped, `"call":"turn.t1"`) != 1 {
+		r.t.Fatalf("the brief's own failed turn: %s, %d stops; want open stopped(t1), 1 of call turn.t1", s, r.stops())
+	}
+	if got := r.p.out.Brief("pj-rev").Stop().Reset; got != reset.Unix() {
+		r.t.Errorf("the stop's reset = %v, want its own turn's %v", time.Unix(got, 0).UTC(), reset)
+	}
+	r.replayed()
+}
+
+// RV-379's first probe: a brief typed right after its agent's previous turn failed on another error (10 s before)
+// → its delivery records that turn's id, and the turn is none of the brief's: no stop, the brief open and unstopped,
+// no line to the lead, and the same after a replay (the id folds back). The brief's own turn then fails on a usage
+// limit → one stop on the brief with its reset.
+func TestRV379EarlierTurnWithinMinute(t *testing.T) {
 	t.Parallel()
-	r := newBriefRig(t, true)
-	at := r.p.out.Brief("pj-rev").At()
-	r.turn = agents.Turn{ID: "old", Ended: true, Error: "usage_limit_exceeded", Details: "limit",
-		End: at.Add(-startSlack - time.Second)}
+	r := newBriefRig(t, true, earlierTurn("http_connection_failed", "502", time.Time{}))
+	if n := r.briefIntents(`"turn":"old"`); n != 1 {
+		t.Fatalf("precondition: the brief's delivery intents naming the turn before: %d, want 1", n)
+	}
+	*r.now = r.now.Add(10 * time.Second)
+	r.deliver()
+	r.deliver()
+	if s := r.state(); s != "open" || r.stops() != 0 || r.finished() != 0 || r.leadTold("pj-rev stopped") != 0 {
+		t.Fatalf("the earlier turn: %s, %d stops, %d finished, %d stopped lines; want open, 0, 0, 0", s, r.stops(),
+			r.finished(), r.leadTold("pj-rev stopped"))
+	}
+	r.replayed()
+	r.ownLimit(r.now.Add(2 * time.Hour))
+}
+
+// RV-379's second probe: the previous turn failed on a usage limit 10 s before the line → no stop: the brief open and
+// unstopped, no wake at that turn's reset, the same after a replay. The brief's own turn on a limit → one stop with its
+// own reset, not the earlier one's.
+func TestRV379EarlierLimitWithinMinute(t *testing.T) {
+	t.Parallel()
+	old := time.Date(2026, 10, 30, 13, 0, 0, 0, time.UTC)
+	r := newBriefRig(t, true, earlierTurn("usage_limit_exceeded", "limit", old))
+	if n := r.briefIntents(`"turn":"old"`); n != 1 {
+		t.Fatalf("precondition: the brief's delivery intents naming the turn before: %d, want 1", n)
+	}
+	*r.now = r.now.Add(10 * time.Second)
 	r.deliver()
 	r.deliver()
 	if s := r.state(); s != "open" || r.stops() != 0 || r.finished() != 0 {
-		t.Fatalf("the earlier turn: %s, %d stops, %d finished; want open, 0, 0", s, r.stops(), r.finished())
+		t.Fatalf("the earlier limit: %s, %d stops, %d finished; want open, 0, 0", s, r.stops(), r.finished())
 	}
 	r.replayed()
-	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "usage_limit_exceeded", Details: "limit",
-		End: at.Add(2 * time.Second)}
+	at := *r.now
+	*r.now = old.Add(wakeAfter)
+	r.a.roleWakes(context.Background(), r.p, linerLoop(r.out))
+	if n := typedTo(r.out, roleContinue); n != 0 {
+		t.Fatalf("woken %d times at the earlier turn's reset", n)
+	}
+	*r.now = at
+	r.ownLimit(old.Add(3 * time.Hour))
+}
+
+// The turn read before the line is never the brief's, even with the brief's work seen: the pane works and goes idle
+// while its rollout still ends on that failed turn → no stop.
+func TestTurnCodexBriefEarlierTurnWorked(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t, true, earlierTurn("usage_limit_exceeded", "limit", time.Time{}))
+	r.status("working")
+	r.deliver()
+	if b := r.p.out.Brief("pj-rev"); b == nil || !b.Worked() {
+		t.Fatalf("precondition: the brief's work seen: %+v", b)
+	}
+	r.status("idle")
+	r.deliver()
+	r.deliver()
+	if r.stops() != 0 || r.leadTold("pj-rev stopped") != 0 {
+		t.Errorf("the earlier turn after the brief's work: %s, %d stops; want none", r.state(), r.stops())
+	}
+}
+
+// A brief typed while its rollout's last turn is still running (task_started, the pane idle) records no turn: the line
+// may land in that turn (Codex takes typed input into a running turn), so its error end after the brief's work is seen
+// → the stop.
+func TestTurnCodexBriefRunningAtDelivery(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t, true, agents.Turn{ID: "t1"})
+	if n := r.briefIntents(""); n != 1 || r.briefIntents(`"turn"`) != 0 {
+		t.Fatalf("precondition: one delivery intent of the brief, no turn named: %d, %d", n, r.briefIntents(`"turn"`))
+	}
+	r.status("working")
+	r.deliver()
+	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "usage_limit_exceeded", Details: "limit"}
+	r.status("idle")
 	r.deliver()
 	if s := r.state(); s != "open stopped(t1)" || r.stops() != 1 {
-		t.Errorf("the brief's own failed turn: %s, %d stops; want open stopped(t1), 1", s, r.stops())
+		t.Errorf("the running turn's error end after the brief's work: %s, %d stops; want open stopped(t1), 1", s,
+			r.stops())
+	}
+}
+
+// A brief typed while its rollout cannot be read records no turn before it: a bare error end read after is no turn of
+// the brief (no identity, no work seen: no stop, the brief open); a turn whose start is seen working after the line,
+// then its error end → the stop.
+func TestTurnCodexBriefUnreadAtDelivery(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t, true, agents.Turn{})
+	if n := r.briefIntents(""); n != 1 || r.briefIntents(`"turn"`) != 0 {
+		t.Fatalf("precondition: one delivery intent of the brief, no turn named: %d, %d", n, r.briefIntents(`"turn"`))
+	}
+	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "usage_limit_exceeded", Details: "limit"}
+	r.deliver()
+	r.deliver()
+	if s := r.state(); s != "open" || r.stops() != 0 {
+		t.Fatalf("a bare error end: %s, %d stops; want open, 0", s, r.stops())
+	}
+	r.replayed()
+	r.turn = agents.Turn{ID: "t2"}
+	r.status("working")
+	r.deliver()
+	r.turn = agents.Turn{ID: "t2", Ended: true, Error: "usage_limit_exceeded", Details: "limit"}
+	r.status("idle")
+	r.deliver()
+	if s := r.state(); s != "open stopped(t2)" || r.stops() != 1 {
+		t.Errorf("a turn started after the line, then its error end: %s, %d stops; want open stopped(t2), 1", s, r.stops())
 	}
 }
 
@@ -586,7 +723,7 @@ func TestTurnCodexBriefQueuedLine(t *testing.T) {
 	if q := r.p.out.Line(b.Seq()); q == nil {
 		t.Fatal("precondition: the brief's line queued")
 	}
-	r.turn = agents.Turn{ID: "t0", Ended: true, Error: "usage_limit_exceeded", Details: "limit", End: now}
+	r.turn = agents.Turn{ID: "t0", Ended: true, Error: "usage_limit_exceeded", Details: "limit"}
 	f := r.a.activity.(*fakePanes)
 	f.turn, f.turned = r.turn, true
 	r.a.roleTurns(context.Background(), r.p)
@@ -599,8 +736,8 @@ func TestTurnCodexBriefQueuedLine(t *testing.T) {
 // finished line and no fact (seen work arms the finish; an unseen clean turn is not read as the brief's work).
 func TestTurnCodexBriefCleanUnseen(t *testing.T) {
 	t.Parallel()
-	r := newBriefRig(t, false)
-	r.turn = agents.Turn{ID: "t1", Ended: true, End: r.now.Add(time.Second)}
+	r := newBriefRig(t, false, agents.Turn{})
+	r.turn = agents.Turn{ID: "t1", Ended: true}
 	r.deliver()
 	r.deliver()
 	if s := r.state(); s != "open" || r.stops() != 0 || r.finished() != 0 || r.facts(event.StepTurned, "") != 0 {

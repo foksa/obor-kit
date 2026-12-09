@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
@@ -146,4 +147,24 @@ func (a *App) transcript(p *proj, pane port.Pane) string {
 	}
 	s, _ := p.session(agent)
 	return s.Transcript
+}
+
+// lastTurn is the last turn the transcript of w's agent records, w its pane as whereIs resolved it and its kind one
+// whose turns are read (zero: not identified, another kind, or the transcript cannot be read). The transcript is read
+// outside mu.
+func (a *App) lastTurn(p *proj, w Where) agents.Turn {
+	a.mu.Lock()
+	read, transcript := w.State == Identified && p.turnsRead(w.Pane.Agent), ""
+	if read {
+		transcript = a.transcript(p, w.Pane)
+	}
+	a.mu.Unlock()
+	if !read {
+		return agents.Turn{}
+	}
+	t, ok := a.activity.Turn(p.kind(w.Pane.Agent), w.Pane, transcript)
+	if !ok {
+		return agents.Turn{}
+	}
+	return t
 }

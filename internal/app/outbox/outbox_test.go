@@ -340,3 +340,44 @@ func TestStatus(t *testing.T) {
 		t.Errorf("messages %+v, want pj-rev's line, 59 s old, held busy", ms)
 	}
 }
+
+// A brief's own turns, by identity (Owns, Prior): its line's delivery intent names the turn read just before the line
+// went out, never the brief's, and any other id is; its line queued, or delivered with none read, or refused after the
+// read (a retry reuses the intent): none; a start that carried it (its delivery's result SentStart, or no line at all):
+// every turn but the one read before; a turn with no id: none.
+func TestBriefOwns(t *testing.T) {
+	t.Parallel()
+	brief := fact(1, event.StepBriefed, event.Message{To: "pj-rev", Line: "[obor pj-lead] verify"})
+	read := deliver(1, event.KindIntent, LineData{To: "pj-rev", Turn: "old"})
+	unread := deliver(1, event.KindIntent, LineData{To: "pj-rev"})
+	typed, started := deliver(1, event.KindResult, "sent"), deliver(1, event.KindResult, SentStart)
+	type owns struct{ old, next, none, prior bool } // Owns("old"), Owns("new"), Owns(""), Prior("old")
+	for _, c := range []struct {
+		name string
+		recs []event.Record
+		want owns
+	}{
+		{"its line queued: none", []event.Record{brief}, owns{}},
+		{"its delivery in flight, the turn before read: any other id", []event.Record{brief, read}, owns{next: true, prior: true}},
+		{"typed, the turn before read: any other id", []event.Record{brief, read, typed}, owns{next: true, prior: true}},
+		{"typed, none read: none", []event.Record{brief, unread, typed}, owns{}},
+		{"refused after the read: none", []event.Record{brief, read, failed(1, "")}, owns{}},
+		{"a start carried its line, none read: every turn", []event.Record{brief, unread, started}, owns{old: true, next: true}},
+		{"a start carried its line, the turn before read: any other id", []event.Record{brief, read, started},
+			owns{next: true, prior: true}},
+		{"no line, a start carried the brief: every turn",
+			[]event.Record{fact(1, event.StepBriefed, event.Message{To: "pj-rev"})}, owns{old: true, next: true}},
+	} {
+		o := New("pj-lead", "")
+		for _, r := range c.recs {
+			o.Fold(r, noOld)
+		}
+		b := o.Brief("pj-rev")
+		if b == nil {
+			t.Fatalf("%s: precondition: the brief open", c.name)
+		}
+		if got := (owns{b.Owns("old"), b.Owns("new"), b.Owns(""), b.Prior("old")}); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}
