@@ -128,7 +128,7 @@ Adding a kind = a plugin kind's executable (`docs/agents/kind-protocol.md`) + `a
 `kinds/opencode/kind` is
 the kind: the manifest, `start` (the args without `--model`, `--prompt`; `OBOR_OPENCODE_MODEL` model#effort and
 `OPENCODE_CONFIG`, the generated config with obor's MCP server and plugin `<kit>/opencode`), `turn` (a `rate_limit`'s
-reset; no turn, session or context read), `project-warnings`. It imports `agents` only (`Pin`, `ResetIn`); testkit
+reset; no turn, session or context read), `project-warnings`, `release-claims`/`release-orphan-claims` (`claims.go`: clearing a stopped agent's sessions' claims in opencode's database, so its background service cannot resume them; every run without `--standalone` is headless-denied). It imports `agents` and the sqlite driver only (`Pin`, `ResetIn`); testkit
 registers its handler in a test binary. `kinds/agy` (`obor-kind-agy`), linked the same way: package
 `kinds/agy/kind` is the manifest, `start` (`--settings` with the start's settings file, `settings.go`: the user's saved
 agy settings, the args' own `--settings` object folded over them and obor's entries after; the model and `--effort`;
@@ -172,6 +172,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `brief.go` | the brief lifecycle: a brief recorded, the work serve sees on it, the finished brief's line, its line in `obor status` | `App.recordBrief` |
 | `callclaim.go` | a call in flight: one request per call id runs the call, a repeat with the same id waits for and answers with its reply or refusal | `App.joinCall` |
 | `cfg.go` | where the core reads the project's config: `Loop.Cfg` for a pass and the verbs that take a Loop, `proj.cfgNow` at the other entries | `proj.cfgNow` |
+| `claims.go` | the serve-start backstop sweep: at serve's first connect, each kind that keeps a resumable claim in its own database (`agents.ClaimReleaser`) releases its orphaned sessions under this project's worktrees that no live pane owns | `App.releaseOrphanClaims` |
 | `configset.go` | the owner's setup edit from obor web, through the `ConfigFile` port | `App.configCall` |
 | `cutwait.go` | a wait that is cut (uncounted waits, `cutWaits`, `cutEnd`) | `App.uncounted` |
 | `deliver.go` | the lines' delivery pass over `app/outbox`'s state: `deliver`, `route`, `deliverLine`, `deliverLead` | `App.deliver` |
@@ -377,7 +378,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   and the machine's process table (`background.ReadProcs`), with a pane's process info from the terminal
   (`Options.Info`); `ErrUnknown` is the child check's "cannot tell", never idle. serve builds it; the core reads no file
   or process table for activity.
-- `launch`: start, stop (the kill sequence), interrupt (stop's first half: the kind's keys alone) and restart an agent
+- `launch`: start, stop (the kill sequence; a confirmed stop also releases the stopped agent's sessions' claims in its kind's database, `agents.ClaimReleaser`), interrupt (stop's first half: the kind's keys alone) and restart an agent
   CLI in its pane (`Launcher`, panes via
   `app.PaneControl`, the agent's start itself the terminal's `port.PaneOps.Start`; implements `app.Agents` and `app.Starter`); the per-lane restart lock (`restartlock.go`:
   `RestartLock`); `locate.go`: `Locate`, the one decision before a start or stop touches a pane (serve's `where`

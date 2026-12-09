@@ -277,7 +277,7 @@ func TestHeadlessAgentRunsDenied(t *testing.T) {
 		bash("lead", P, "claude --resume abc --permission-mode auto", ""),
 		bash("lead", P, "codex -m gpt-6", ""),
 		bash("lead", P, `codex "please exec the plan"`, ""),
-		bash("lead", P, "opencode", ""),
+		bash("lead", P, "opencode", "opencode needs --standalone"),
 		bash("lead", P, "claude --version", ""),
 		bash("lead", P, "which claude codex opencode", ""),
 		bash("lead", P, `echo "claude -p x"`, ""),
@@ -335,8 +335,8 @@ func TestHeadlessByArgvStructure(t *testing.T) {
 		bash("lead", P, `codex -m e`, ""),
 		bash("lead", P, `codex -m exec`, ""),
 		bash("lead", P, `codex -- exec`, ""),
-		bash("lead", P, `opencode --prompt run`, ""),
-		bash("lead", P, `opencode -- run`, ""),
+		bash("lead", P, `opencode --prompt run`, "opencode needs --standalone"),
+		bash("lead", P, `opencode -- run`, "opencode needs --standalone"),
 		// deny: env -S strings split as env splits them (quotes removed), also for git/pkill/killall
 		bash("lead", P, `env -S 'codex "exec" hi'`, "codex exec"),
 		bash("lead", P, `env -S 'claude "--print" hi'`, "claude --print"),
@@ -353,6 +353,37 @@ func TestHeadlessByArgvStructure(t *testing.T) {
 		bash("lead", P, `env -S 'claude "fix -p"'`, ""),
 		bash("lead", P, `env -S 'codex "please exec"'`, ""),
 	})
+}
+
+// An opencode command line without --standalone is denied for every role, the lead included: without it the
+// command starts opencode's background service, whose boot sweep resumes every claimed session, a stopped
+// worker's included (docs/research/opencode-service-resume.md). --version and --help start nothing and stay
+// allowed, and a --standalone run keeps the headless refusals (run still denies, with its own message).
+func TestOpencodeNeedsStandalone(t *testing.T) {
+	t.Parallel()
+	f := fixture(t)
+	P, L := f.P, f.L
+	const why = "opencode needs --standalone: without it opencode starts its background service, which resumes dead workers' sessions"
+	cases := []tc{}
+	for _, who := range []string{"lead", "integrator", "worker", "reviewer", "-"} {
+		cwd := P
+		if who == "worker" {
+			cwd = L
+		}
+		cases = append(cases,
+			bash(who, cwd, `opencode models`, why),
+			bash(who, cwd, `opencode session list`, why),
+			bash(who, cwd, `opencode`, why),
+			bash(who, cwd, `opencode --standalone session list`, ""),
+			bash(who, cwd, `opencode --standalone models`, ""),
+			bash(who, cwd, `opencode --standalone`, ""),
+			bash(who, cwd, `opencode --version`, ""),
+			bash(who, cwd, `opencode --help`, ""),
+			bash(who, cwd, `opencode --standalone run hi`, "opencode run runs an agent headless"),
+			bash(who, cwd, `opencode models --standalone`, ""),
+		)
+	}
+	check(t, f.Project, cases)
 }
 
 // kitDenyCommands is obor-kit's rules.deny_commands (testdata/deny-commands.json, the two entries its

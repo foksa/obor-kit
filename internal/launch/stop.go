@@ -11,6 +11,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/project"
+	"obor/internal/store"
 )
 
 // StopBound is the most a Stop may take: its idle wait, its quit wait and the terminate together. It is
@@ -27,7 +28,10 @@ const StopBound = port.StopBound
 // agent whose quit opens its kind's dialog (background tasks) → FAIL unless force; force → terminated at the dialog,
 // exits anyway after the working wait (the kind's Stop.Dialog option when the dialog asks); an agent that ignores the
 // exit is terminated (terminate). The whole stop keeps to StopBound, whatever OBOR_RESTART_WAIT says.
-// A stopped agent's probe dir is emptied (project.ClearProbeDir; a failure is said, never the stop's).
+// A stopped agent's probe dir is emptied (project.ClearProbeDir; a failure is said, never the stop's), and a
+// kind whose CLI keeps a resumable claim on a session in its own database has that claim released for each
+// session id obor recorded for the agent (releaseClaims, once its process is confirmed gone; a failure there
+// is said, never the stop's).
 // No session check, no start. Returns the STOPPED line. A failure of the scheduled run (ScheduledEnv) reaches the
 // owner through scheduledFailed.
 func (l *Launcher) Stop(ctx context.Context, agent, pane string, force bool) (string, error) {
@@ -70,6 +74,7 @@ func (l *Launcher) stopRun(ctx context.Context, agent, pane string, force bool) 
 		return "", err
 	}
 	l.clearProbes(t.agent)
+	l.releaseClaims(t)
 	if !running {
 		return fmt.Sprintf("STOPPED %s (pane %s, already at a shell)", t.agent, t.pane), nil
 	}
@@ -89,6 +94,77 @@ func (l *Launcher) clearProbes(agent string) {
 		w = l.Out
 	}
 	fmt.Fprintf(w, "warning: cannot empty the probe dir of %s: %v\n", agent, err)
+}
+
+// releaseClaims releases, for a kind that keeps one (agents.ClaimReleaser), the resumable claim of each session
+// id obor recorded for t's agent: called only once the agent's process is confirmed gone (a stop's success, a
+// restart's stop half), never before, so a live owner's claim is never cleared under it. The session itself is
+// kept (a later start may resume it). A kind with no such call, or an agent with no recorded session, is
+// untouched. A failure is said once on Diag (serve's log; the CLI's progress output), never the stop's: the
+// claim is released in the kind, and the release is said there too.
+func (l *Launcher) releaseClaims(t *target) {
+	if l.Cfg == nil {
+		return
+	}
+	kind := t.entry.Agent
+	if kind == "" {
+		kind = t.sidKind
+	}
+	if kind == "" {
+		kind = t.kind
+	}
+	k, ok := l.Cfg.Kind(kind)
+	if !ok {
+		return
+	}
+	rel, ok := k.(agents.ClaimReleaser)
+	if !ok {
+		return
+	}
+	ids := l.claimIDs(t, kind)
+	if len(ids) == 0 {
+		return
+	}
+	released, warning := rel.ReleaseClaims(l.envOrOS().Get, ids)
+	w := l.Diag
+	if w == nil {
+		w = l.Out
+	}
+	switch {
+	case warning != "":
+		fmt.Fprintf(w, "warning: %s\n", warning)
+	case len(released) > 0:
+		fmt.Fprintf(w, "released the suspended claim of session(s) %s: its background service cannot resume it\n",
+			strings.Join(released, ", "))
+	}
+}
+
+// claimIDs are t.agent's recorded session ids of kind: the store's history for the agent, its current recorded
+// session, the target's own record and the session the terminal reports for its pane (the kind normalizes a
+// path naming a session to its id). A record of another kind is not this kind's to release.
+func (l *Launcher) claimIDs(t *target, kind string) []string {
+	var ids []string
+	seen := map[string]bool{}
+	add := func(id, k string) {
+		if id = strings.TrimSpace(id); id == "" || seen[id] || k != "" && k != kind {
+			return
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if ss, err := store.ReadSessionsAt(l.Cfg.Root); err == nil {
+		for _, s := range ss {
+			if s.Agent == t.agent {
+				add(s.ID, s.Kind)
+			}
+		}
+	}
+	if rec, ok := l.session(t.agent); ok {
+		add(rec.ID, rec.Kind)
+	}
+	add(t.sid, t.sidKind)
+	add(t.entry.Session, "")
+	return ids
 }
 
 // interrupts is whether a stop may interrupt a busy agent without force: never (a restart), at a dialog (a fresh

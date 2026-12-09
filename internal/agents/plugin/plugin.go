@@ -66,6 +66,9 @@ type Manifest struct {
 	MCPLane     MCPLane      `json:"mcp_lane"`
 	// ProjectWarnings: the kind answers project-warnings (obor config validate's notes on the project's CLI files).
 	ProjectWarnings bool `json:"project_warnings,omitempty"`
+	// ClaimRelease: the kind answers release-claims and release-orphan-claims (agents.ClaimReleaser: clearing a
+	// resumable claim its CLI's database holds on a stopped agent's sessions).
+	ClaimRelease bool `json:"claim_release,omitempty"`
 	// DialogCall: the kind answers dialog, the type of the dialog on a screen's rows (agents.Caps.DialogCall).
 	DialogCall bool `json:"dialog_call,omitempty"`
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
@@ -151,15 +154,17 @@ type Stop struct {
 
 // Headless is agents.Headless.
 type Headless struct {
-	Programs    []string `json:"programs,omitempty"`
-	Subcommands []string `json:"subcommands,omitempty"`
-	Anywhere    []string `json:"anywhere,omitempty"`
-	ValueOpts   []string `json:"value_opts,omitempty"`
-	ShortOpts   []string `json:"short_opts,omitempty"`
-	PrintFlag   bool     `json:"print_flag,omitempty"`
-	Flags       []string `json:"flags,omitempty"`
-	Always      bool     `json:"always,omitempty"`
-	Except      []string `json:"except,omitempty"`
+	Programs     []string `json:"programs,omitempty"`
+	Subcommands  []string `json:"subcommands,omitempty"`
+	Anywhere     []string `json:"anywhere,omitempty"`
+	ValueOpts    []string `json:"value_opts,omitempty"`
+	ShortOpts    []string `json:"short_opts,omitempty"`
+	PrintFlag    bool     `json:"print_flag,omitempty"`
+	Flags        []string `json:"flags,omitempty"`
+	Always       bool     `json:"always,omitempty"`
+	Except       []string `json:"except,omitempty"`
+	RequiredFlag string   `json:"required_flag,omitempty"`
+	RequiredWhy  string   `json:"required_why,omitempty"`
 }
 
 // NotReady is how a start's screen says the agent cannot take a prompt yet: Pattern (a regular expression; Why the
@@ -601,7 +606,7 @@ func (k *Kind) Headless() agents.Headless {
 	h := m.Headless
 	return agents.Headless{Programs: h.Programs, Subcommands: h.Subcommands, Anywhere: h.Anywhere,
 		ValueOpts: h.ValueOpts, ShortOpts: h.ShortOpts, PrintFlag: h.PrintFlag, Flags: h.Flags,
-		Always: h.Always, Except: h.Except}
+		Always: h.Always, Except: h.Except, RequiredFlag: h.RequiredFlag, RequiredWhy: h.RequiredWhy}
 }
 
 // Transcript is the manifest's glob with sid and the env's values in, a variable env has empty taking its env_defaults

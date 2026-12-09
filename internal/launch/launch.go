@@ -651,6 +651,7 @@ func (l *Launcher) launch(ctx context.Context, req Request) (port.Started, error
 		if err := l.stop(ctx, t, req.Force, escape, "--force to restart anyway"); err != nil {
 			return port.Started{}, err
 		}
+		l.releaseClaims(t) // the old process is gone: its sessions' claims go before the start (stop.go)
 	}
 	if sid != "" {
 		l.say("resuming %s (from %s)", sid, src)

@@ -20,7 +20,7 @@ import (
 // manifest is the stub kind's describe reply.
 const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","after_interrupt":"restores","while_working":"steers","resume":true,
 "sessions":true,"hook_answers":true,"app":"stub-code","dialog":{"question":{"digits":true,"text":true}}},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
-"dialog":{"option":"Quit anyway","key":"(\\d)\\. Quit anyway"}},"headless":{"subcommands":["exec"],"print_flag":true,"short_opts":["-np"],"flags":["--prompt"],"always":true,"except":["--help","--version"]},
+"dialog":{"option":"Quit anyway","key":"(\\d)\\. Quit anyway"}},"headless":{"subcommands":["exec"],"print_flag":true,"short_opts":["-np"],"flags":["--prompt"],"always":true,"except":["--help","--version"],"required_flag":"--standalone","required_why":"without it a service starts"},"claim_release":true,
 "transcript":"${HOME}/.stub/{sid}.jsonl","inbox_record":["STUB_INBOX"],"not_ready":{"call":true},
 "mcp_lane":{"how":"STUB_CONFIG (the start's config)","registered":true}}`
 
@@ -143,6 +143,19 @@ var calls = []call{
 			}
 			return fmt.Sprintf("%s %d %v", d.Type, d.Free, d.Typed), ""
 		}},
+	{"release-claims", `{"version":1,"released":["ses-1"]}`,
+		func(k *plugin.Kind, _ *bytes.Buffer) (string, string) {
+			released, warning := k.ReleaseClaims(func(string) string { return "/h" }, []string{"ses-1"})
+			return strings.Join(released, ","), warning
+		}},
+	{"release-orphan-claims", `{"version":1,"released":["ses-2"],"warning":"careful"}`,
+		func(k *plugin.Kind, _ *bytes.Buffer) (string, string) {
+			released, warning := k.ReleaseOrphanClaims(func(string) string { return "/h" }, []string{"/wt"}, []string{"ses-9"})
+			if len(released) == 0 && warning != "" {
+				return "", warning
+			}
+			return strings.Join(released, ",") + " " + warning, ""
+		}},
 }
 
 // TestCalls: per call, a good reply's result, and a malformed reply, another version, an error field and a non-zero
@@ -150,11 +163,13 @@ var calls = []call{
 // line). TestTimeouts has the timeout row.
 func TestCalls(t *testing.T) {
 	want := map[string]string{
-		"not-ready": "updating",
-		"install":   "start STUB_CONFIG (the start's config) registered",
-		"turn":      "t1 limit 2026-11-08T18:00:00Z",
-		"deliver":   "/s a,b",
-		"dialog":    "question 3 true",
+		"not-ready":             "updating",
+		"install":               "start STUB_CONFIG (the start's config) registered",
+		"turn":                  "t1 limit 2026-11-08T18:00:00Z",
+		"deliver":               "/s a,b",
+		"dialog":                "question 3 true",
+		"release-claims":        "ses-1",
+		"release-orphan-claims": "ses-2 careful",
 	}
 	for _, c := range calls {
 		for _, r := range []struct{ name, body, err string }{
@@ -558,7 +573,8 @@ func TestManifestFromCache(t *testing.T) {
 	}
 	if h := k.Headless(); !h.PrintFlag || h.Subcommands[0] != "exec" || !slices.Equal(h.Flags, []string{"--prompt"}) ||
 		!slices.Equal(h.ShortOpts, []string{"-np"}) || agents.Programs(k)[0] != "stub" ||
-		!h.Always || !slices.Equal(h.Except, []string{"--help", "--version"}) {
+		!h.Always || !slices.Equal(h.Except, []string{"--help", "--version"}) ||
+		h.RequiredFlag != "--standalone" || h.RequiredWhy != "without it a service starts" {
 		t.Errorf("Headless = %+v", h)
 	}
 	kinds := agents.WithPlugins([]agents.Kind{k})

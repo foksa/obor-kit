@@ -13,6 +13,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/config"
+	"obor/internal/project"
 	"obor/internal/store"
 )
 
@@ -30,7 +31,7 @@ func (a *App) load(root string) (*proj, error) {
 		return nil, err
 	}
 	rc, _ := cfg.Role("integrator")
-	p := &proj{root: root, name: name, terminal: cfg.TerminalKind(), log: log, tasks: map[string]*watch{},
+	p := &proj{root: root, name: name, lanesDir: project.Physical(cfg.LanesDir()), terminal: cfg.TerminalKind(), log: log, tasks: map[string]*watch{},
 		integrator: cfg.AgentName("integrator", ""),
 		out:        outbox.New(cfg.AgentName("lead", ""), roleKind(cfg, "lead")),
 		merging:    a.opt.Loop != nil && rc.Configured, timers: map[string]*jobTimer{}, replies: map[string]string{},
