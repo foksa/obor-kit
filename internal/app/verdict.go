@@ -433,9 +433,10 @@ func Dash(s string) string {
 // l's first prompt (a job's wake, "": none) and Force: the start (its line "running" when it runs already: nothing
 // started).
 // l.Fresh (a job's first start): a new session, also in place of one that runs.
-// Before the launch, while no integrator runs in its pane, the integrator's role worktree is detached at the
-// target branch's head (integratorMove): its settings are the target's at the start. A failure there is this
-// start's failure, nothing launched. A Loop without a workflow detaches nothing.
+// Before the launch, while no turn runs under the move (no pane, or a fresh start over an idle one; a forced
+// start over a working one moves nothing), the integrator's role worktree is detached at the target branch's
+// head (integratorMove): its settings are the target's at the start. A failure there is this start's failure,
+// nothing launched. A Loop without a workflow detaches nothing.
 func (a *App) startIntegrator(ctx context.Context, fx *Loop, root string, l port.Launch) (port.Started, error) {
 	a.mu.Lock()
 	p := a.projAt(root)
@@ -459,7 +460,7 @@ func (a *App) startIntegrator(ctx context.Context, fx *Loop, root string, l port
 		return port.Started{}, fmt.Errorf("integrator %s: its kind %s has no bridge (obor config validate)", p.integrator,
 			unbridged(cfg, rc.Type))
 	}
-	if w.State != Identified && fx.Workflow != nil {
+	if !(w.State == Identified && !Ready(w.Pane.Status)) && fx.Workflow != nil {
 		if err := integratorMove(ctx, fx, p.integrator); err != nil {
 			return port.Started{}, err
 		}

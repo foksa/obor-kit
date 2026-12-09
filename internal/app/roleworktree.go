@@ -16,8 +16,9 @@ import (
 // at the start that hands the role a head, to the sha that start read (no publish admission): the reviewer's at a
 // review's start and at each verify once it is idle (never under its turn), to the head it reviews; the deep dive's
 // at a brief while it is idle, to the integration branch's head; the integrator's before its start, at the target
-// branch's head, only while no integrator runs in its pane (never under its turn; its own candidate checkout in
-// the job stays). A brief to a working deep dive leaves its worktree where it is (the code does not move under its
+// branch's head, while no turn runs (no pane, or a fresh start over an idle one; a forced start over a working
+// one moves nothing, never under its turn; its own candidate checkout in the job stays). A brief to a working
+// deep dive leaves its worktree where it is (the code does not move under its
 // turn), and a plain brief to the reviewer never moves it (its head is the reviewed one). The reviewer and the deep
 // dive may check out any commit there (the guard); their files go to the main checkout's reviews.dir.
 
@@ -79,7 +80,7 @@ func (a *App) briefMove(ctx context.Context, p *proj, fx *Loop, role, agent stri
 }
 
 // integratorMove detaches the integrator's role worktree at the target branch's head for its start: the caller
-// (startIntegrator) has checked that no integrator runs in its pane, so the code does not move under its turn.
+// (startIntegrator) has checked that no turn runs under the move, so the code does not move under its turn.
 // An error names the worktree; the start then fails as a failed start does (nothing launched).
 func integratorMove(ctx context.Context, fx *Loop, agent string) error {
 	head, err := fx.Workflow.Head(ctx, fx.Cfg.MainBranch())

@@ -171,30 +171,33 @@ func TestPublishDuringAReviewStart(t *testing.T) {
 	}
 }
 
-// Before an integrator start that launches it while no integrator runs in its pane, serve detaches the
-// integrator's role worktree at the target branch's head (Detach, then Launch: the launch sees the head), adding
-// it when it is missing; an integrator that runs keeps its worktree where it is, and a failing Detach fails the
-// start with nothing launched. (The fake records a detach by the dir it was given; adding a missing worktree is
-// the workflow Detach's own contract, tested over real git.)
+// Before an integrator start that launches it while no turn runs under the move, serve detaches the integrator's
+// role worktree at the target branch's head (Detach, then Launch: the launch sees the head), adding it when it is
+// missing; a fresh start over an idle integrator moves it first, a forced start over a working one moves nothing,
+// and a failing Detach fails the start with nothing launched. (The fake records a detach by the dir it was given;
+// adding a missing worktree is the workflow Detach's own contract, tested over real git.)
 func TestIntegratorStartMovesItsWorktree(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name      string
-		runs      bool // the integrator's pane is in the snapshot
+		pane      string // the integrator pane's status in the snapshot ("": no pane)
 		fresh     bool
+		force     bool
 		older     bool // the worktree sits at an older sha (the fake's record) before the start
 		detachErr error
 		wantLine  string
 		wantErr   string // substring ("": none)
 		launches  int
 	}{
-		{"not running at an older sha: detached at the target head before the launch", false, true, true, nil,
+		{"no pane, at an older sha: detached at the target head before the launch", "", true, false, true, nil,
 			"STARTED pj-int", "", 1},
-		{"worktree missing: the detach adds it at the target head before the launch", false, true, false, nil,
+		{"no pane, worktree missing: the detach adds it at the target head before the launch", "", true, false,
+			false, nil, "STARTED pj-int", "", 1},
+		{"idle, fresh: detached at the target head before the launch", "idle", true, false, false, nil,
 			"STARTED pj-int", "", 1},
-		{"running, fresh: no move, the fresh start still launches", true, true, false, nil, "STARTED pj-int", "", 1},
-		{"running, not fresh: no move, nothing started", true, false, false, nil, "running", "", 0},
-		{"detach fails: the start fails, nothing launched", false, true, false, errors.New("no worktree"), "",
+		{"working, forced: no move, the forced start still launches", "working", true, true, false, nil,
+			"STARTED pj-int", "", 1},
+		{"detach fails: the start fails, nothing launched", "", true, false, false, errors.New("no worktree"), "",
 			"pj-int's worktree: no worktree", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -202,9 +205,9 @@ func TestIntegratorStartMovesItsWorktree(t *testing.T) {
 			h := newHarness(t)
 			h.write(filepath.Join(h.root, ".obor", "config.json"),
 				`{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"agents":{"roles":{"integrator":""}}}`)
-			if c.runs {
+			if c.pane != "" {
 				h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p9", Group: "pj", Label: "pj-int", Agent: "claude",
-					Status: "idle", Cwd: h.root})
+					Status: c.pane, Cwd: h.root})
 			}
 			h.connect()
 			ctx := context.Background()
@@ -221,8 +224,8 @@ func TestIntegratorStartMovesItsWorktree(t *testing.T) {
 			h.a.mu.Lock()
 			w := h.a.whereIs(h.proj(), "pj-int")
 			h.a.mu.Unlock()
-			if (w.State == Identified) != c.runs {
-				t.Fatalf("precondition: pj-int %v in its pane, want identified %v", w.State, c.runs)
+			if (w.State == Identified) != (c.pane != "") {
+				t.Fatalf("precondition: pj-int %v in its pane, want identified %v", w.State, c.pane != "")
 			}
 			if !c.older {
 				if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
@@ -238,7 +241,7 @@ func TestIntegratorStartMovesItsWorktree(t *testing.T) {
 				return port.Started{Line: "STARTED pj-int"}, nil
 			}}
 			fx := withAppCfg(h.a, &Loop{Workflow: WorkflowOf(f), Agents: ag})
-			s, err := h.a.startIntegrator(ctx, fx, h.root, port.Launch{Fresh: c.fresh, Prompt: "wake"})
+			s, err := h.a.startIntegrator(ctx, fx, h.root, port.Launch{Fresh: c.fresh, Force: c.force, Prompt: "wake"})
 			if c.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
 					t.Fatalf("start: %v, want an error containing %q", err, c.wantErr)
@@ -251,9 +254,9 @@ func TestIntegratorStartMovesItsWorktree(t *testing.T) {
 			}
 			wantDetached, wantAtLaunch := "", "<no launch>"
 			switch {
-			case !c.runs && c.launches == 1: // detached before the launch, at the target head
+			case c.launches == 1 && c.pane != "working": // detached before the launch, at the target head
 				wantDetached, wantAtLaunch = "base1", "base1"
-			case c.launches == 1: // running fresh: launched, never detached
+			case c.launches == 1: // working, forced: launched, never detached
 				wantAtLaunch = ""
 			}
 			if got := f.Detached(dir); got != wantDetached {
