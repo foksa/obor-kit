@@ -12,6 +12,9 @@ live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working r
   a scrollback replay, a text-matching trim; two days and most review findings). The real terminal (ghostty-web +
   the terminal's stream, scroll and input) replaced it in a day. Before building a page-side imitation, check what
   the terminal, ghostty or the agent CLI already offers, across all three terminals (12-05 checked only herdr).
+- **Two guesses at a system UI effect** (12-08/09: the iPad Full screen blur took T-2038, T-2041, then T-2042). The third
+  task read WebKit's source first and found the rule (top edge sampled once, before the first tap). For OS/browser
+  chrome behaviour, spec "find the mechanism in the source, explain every observation" before the first fix.
 - **An accepted recommendation became a constraint** (12-05: "no PTY stream"). Record such picks as trial defaults;
   name one when it blocks a request. Owner answers that go against the recommendation are owner decisions.
 - **The owner trims UI on sight** (12-05/06: the rail, the sidebar's agent list, fit-to-width all cut after one look at
