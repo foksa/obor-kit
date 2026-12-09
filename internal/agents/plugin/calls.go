@@ -598,15 +598,13 @@ func (k *Kind) LastTurn(tail []byte) (agents.Turn, bool) {
 			Details string `json:"details"`
 			Ended   bool   `json:"ended"`
 			Reset   string `json:"reset"`
-			End     string `json:"end"`
 		} `json:"turn"`
 	}
 	if !k.turn("last", map[string]any{"tail": string(tail)}, &r) || !r.OK {
 		return agents.Turn{}, false
 	}
 	t := r.Turn
-	return agents.Turn{ID: t.ID, Error: t.Error, Details: t.Details, Ended: t.Ended, Reset: parseTime(t.Reset),
-		End: parseTime(t.End)}, true
+	return agents.Turn{ID: t.ID, Error: t.Error, Details: t.Details, Ended: t.Ended, Reset: parseTime(t.Reset)}, true
 }
 
 // Session runs turn {what: session, first}.

@@ -36,6 +36,9 @@ const ViaStart = "start"
 // RetiredResult is the result that closes a settled line's open delivery unsent (Closed).
 const RetiredResult = "retired: its question was settled while its delivery was open"
 
+// SentStart is a delivery's result when its agent's start carried the line (its first prompt): the session is new.
+const SentStart = "sent (start prompt)"
+
 // RuleNeeds is the needs-you line's rule in app's rule pass (rules.go): its lines' delivery times are kept
 // (Delivered).
 const RuleNeeds = "needs"
@@ -232,7 +235,9 @@ func (o *Outbox) Move(q *Line, e Event) {
 }
 
 // Brief is a role agent's open brief: its fact's seq, when its line was delivered (else the fact's time), its line
-// ("": a fresh start's prompt carried it), whether its pane worked since (its line delivered; since its stop, when it
+// ("": a fresh start's prompt carried it), which transcript turns are its own (prior: the id of the transcript's last
+// turn read just before its line went out, ended, "": none read; started: a start carried it, so its session is new: no
+// line, or its line's delivery result SentStart; Owns), whether its pane worked since (its line delivered; since its stop, when it
 // had one), whether that work is in the log (fact worked), its agent's stop on a usage limit in force (nil: none), whether a turn that ended that stop is
 // followed (its start seen, its end not yet: app's stopped.go turnDecide), and whether its agent's turn was
 // interrupted (fact interrupted; until its next turn, fact turned, its end-of-turn is no finish) with that turn's id
@@ -243,6 +248,8 @@ type Brief struct {
 	seq         int64
 	at          time.Time
 	line        string
+	prior       string
+	started     bool
 	worked      bool
 	logged      bool
 	stop        *RoleStop
@@ -265,6 +272,22 @@ func (b *Brief) Seq() int64 { return b.seq }
 
 // At is when the brief's line was delivered, else its fact's time: its age counts from it.
 func (b *Brief) At() time.Time { return b.at }
+
+// Owns: the transcript's turn id is the brief's own, by identity: any turn but the one read just before its line went
+// out (Prior); with none read, any turn of a session a start carried it into; else none (the evidence of its work
+// decides, app's turnDecide). A turn with no id is none.
+func (b *Brief) Owns(id string) bool {
+	switch {
+	case id == "":
+		return false
+	case b.prior != "":
+		return id != b.prior
+	}
+	return b.started
+}
+
+// Prior: the transcript's turn id is the one read just before the brief's line went out: never the brief's.
+func (b *Brief) Prior(id string) bool { return id != "" && id == b.prior }
 
 // Worked: the brief's agent worked since its line was delivered (since its stop, when it had one).
 func (b *Brief) Worked() bool { return b.worked }
@@ -344,11 +367,14 @@ type Worked struct {
 const ViaHook = "hook"
 
 // LineData is a delivery intent's data: the line's agent (the post's target), the seqs of the lines its post
-// carries (none: its own line alone, one line with no batch), and how it went (ViaHook; "": posted or typed).
+// carries (none: its own line alone, one line with no batch), how it went (ViaHook; "": posted or typed), and, for a
+// brief's line, the id of its agent's transcript's last turn read just before the line went out, when it had ended
+// (Turn; a kind whose turns are read: Brief.Owns; "": none read, or a turn still running).
 type LineData struct {
 	To    string  `json:"to"`
 	Lines []int64 `json:"lines,omitempty"`
 	Via   string  `json:"via,omitempty"`
+	Turn  string  `json:"turn,omitempty"`
 }
 
 // members is the lines a delivery intent of seq's key carries.
@@ -439,7 +465,7 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 				brief: r.Step == event.StepBriefed}
 		}
 		if r.Step == event.StepBriefed {
-			o.briefs[m.To] = &Brief{seq: r.Seq, at: e.At, line: m.Line}
+			o.briefs[m.To] = &Brief{seq: r.Seq, at: e.At, line: m.Line, started: m.Line == ""} // no line: a start carried it
 		}
 		for _, seq := range m.Supersedes { // delivered no more (its 24 h needs-you ends with it)
 			delete(o.msgs, seq)
@@ -501,6 +527,9 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 			if d.Via == ViaStart {
 				q.startFails = append(q.startFails, q.refused)
 			}
+			if b := o.briefs[q.msg.To]; b != nil && b.seq == seq { // a retry reuses the intent: its turn read is stale
+				b.prior = ""
+			}
 			o.Move(q, Refused)
 		}
 	case strings.HasPrefix(r.Step, StepDeliver): // a post's result settles exactly the lines its intent names
@@ -515,6 +544,9 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 					q.post = seq
 					o.Move(q, Claimed)
 					members = append(members, m)
+					if b := o.briefs[q.msg.To]; b != nil && b.seq == m { // the turn before the brief's line
+						b.prior = d.Turn
+					}
 				}
 			}
 			if len(members) > 0 {
@@ -560,7 +592,7 @@ func (o *Outbox) settleLine(q *Line, r event.Record) {
 		o.delivered[q.msg.Of] = event.RecordTime(r)
 	}
 	if b := o.briefs[q.msg.To]; b != nil && b.seq == q.seq { // the brief's line delivered: its age starts
-		b.at = event.RecordTime(r)
+		b.at, b.started = event.RecordTime(r), res == SentStart
 	}
 	o.Move(q, Delivered)
 }

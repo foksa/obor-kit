@@ -92,8 +92,7 @@ type rateWindow struct {
 // (ended, no error) or task_complete (ended), its error {message, codex_error_info} when the turn ended on one (seen
 // 2026-10-15: "usage_limit_exceeded", "You've hit your usage limit … try again at 6:30 PM"). Error is
 // codex_error_info as given: a string, or the one key of an object (a variant with data); "unknown" when it is
-// neither. A line that is not JSON (the partial last one, a cut first one) is skipped. An ended turn's End is its
-// line's timestamp (zero: none).
+// neither. A line that is not JSON (the partial last one, a cut first one) is skipped.
 //
 // A turn ended on an error has its Reset from the turn's last token_count whose rate_limits has a window at
 // 100% (seen 2026-10-28: {"primary":{"used_percent":100.0,"window_minutes":300,"resets_at":<epoch>}, …}; a later
@@ -133,9 +132,6 @@ func LastTurn(tail []byte) (agents.Turn, bool) {
 			continue
 		}
 		t = agents.Turn{ID: l.Payload.TurnID, Ended: l.Payload.Type != "task_started"}
-		if t.Ended {
-			t.End, _ = time.Parse(time.RFC3339, l.Timestamp) // its fraction kept
-		}
 		switch l.Payload.Type {
 		case "task_started", "turn_aborted":
 			return t, true
@@ -145,7 +141,7 @@ func LastTurn(tail []byte) (agents.Turn, bool) {
 				return t, true
 			}
 			t.Error, t.Details = errorInfo(e.Info), e.Message
-			at = t.End
+			at, _ = time.Parse(time.RFC3339, l.Timestamp) // its fraction kept
 			ended = true
 		}
 	}
