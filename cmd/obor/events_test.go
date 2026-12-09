@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -38,6 +40,12 @@ func TestEventsArguments(t *testing.T) {
 			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"a": 3, "b": 7}}},
 		{[]string{"--after", "b=7", "--all", "--follow", "--json"},
 			eventsOptions{all: true, follow: true, asJSON: true, hasAfter: true, cursors: map[string]int64{"b": 7}}},
+		{[]string{"--all", "--after", "My Game=3"},
+			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"My Game": 3}}},
+		{[]string{"--all", "--after", "a=b=3"},
+			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"a=b": 3}}},
+		{[]string{"--all", "--after", "alpha=0,My Game=3,a=b=7"},
+			eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"alpha": 0, "My Game": 3, "a=b": 7}}},
 	} {
 		got, ok := eventsArgs(c.args)
 		if !ok || got.follow != c.want.follow || got.all != c.want.all || got.asJSON != c.want.asJSON ||
@@ -53,7 +61,7 @@ func TestEventsArguments(t *testing.T) {
 		{"--all", "--after", "a="}, {"--all", "--after", "=3"}, {"--all", "--after", "a=-1"},
 		{"--all", "--after", "a=3,a=4"}, {"--all", "--after", "a=3,"}, {"--all", "--after", ",a=3"},
 		{"--all", "--after", ""}, {"--all", "--after", "a=x"}, {"--all", "--after", "a=3,b"},
-		{"--all", "--after", "a=3=4"}, {"--after", "end", "--after", "5"},
+		{"--after", "end", "--after", "5"},
 	} {
 		if _, ok := eventsArgs(bad); ok {
 			t.Errorf("eventsArgs(%q) is ok, want the usage", bad)
@@ -375,7 +383,7 @@ func TestEventsAllFollowJoinsAtEndAndStopsAtDeparture(t *testing.T) {
 		t.Fatalf("alpha handed on %d after leaving the list; want it stopped (%s)", alphaSeq, describe(snapshot()))
 	}
 
-	// alpha comes back: it resumes after its last printed seq (3), so its new joined line carries that seq,
+	// alpha comes back: it resumes after its left line's seq (3), so its new joined line carries that seq,
 	// the record written while it was gone is handed on after it, none of 1..3 repeats, and its new join
 	// prints its own caught_up line after the replayed record.
 	setListed(gammaP, alphaP)
@@ -398,10 +406,10 @@ func TestEventsAllFollowJoinsAtEndAndStopsAtDeparture(t *testing.T) {
 	if fmt.Sprint(alphaSeqs) != "[1 2 3 4]" {
 		t.Fatalf("alpha's records across the rejoin %v, want [1 2 3 4] (none printed twice)", alphaSeqs)
 	}
-	// The rejoin's joined line (seq = alpha's last printed 3) follows its left line and precedes the
+	// The rejoin's joined line (seq = alpha's left seq 3) follows its left line and precedes the
 	// replayed record and the new caught_up line; nothing of alpha stands between left and that joined.
 	if got := joinedSeqs(snapshot(), "alpha"); fmt.Sprint(got) != "[0 3]" {
-		t.Fatalf("alpha's joined lines %v, want [0 3] (its named cursor, then its last printed at the rejoin)", got)
+		t.Fatalf("alpha's joined lines %v, want [0 3] (its named cursor, then its left seq at the rejoin)", got)
 	}
 	rejoinedAt := indexOf(snapshot(), 1, func(c collectedRecord) bool { return c.joined && c.project == "alpha" })
 	replayedAt := indexOf(snapshot(), 0, func(c collectedRecord) bool {
@@ -438,7 +446,7 @@ func TestEventsAllFollowJoinsAtEndAndStopsAtDeparture(t *testing.T) {
 
 // projectCursor's rows: at the start a named project takes its list seq, an unnamed one its end, end takes
 // the end and no --after starts at 0; a join that is not at the start takes its end whatever the list says,
-// except a rejoin after this feed printed a record for the name, which resumes after that seq.
+// except a rejoin after the name left this feed at this root, which resumes after its left line's seq.
 func TestProjectCursor(t *testing.T) {
 	t.Parallel()
 	listed := eventsOptions{all: true, hasAfter: true, cursors: map[string]int64{"alpha": 3}}
@@ -448,21 +456,21 @@ func TestProjectCursor(t *testing.T) {
 		project   string
 		initial   bool
 		last      int64
-		printed   bool
+		left      bool
 		wantAfter int64
 		wantAtEnd bool
 	}{
 		{"initial named", listed, "alpha", true, 0, false, 3, false},
-		{"initial named, printed ignored", listed, "alpha", true, 5, true, 3, false},
+		{"initial named, left ignored", listed, "alpha", true, 5, true, 3, false},
 		{"initial unnamed in a list", listed, "beta", true, 0, false, 0, true},
 		{"initial end", eventsOptions{all: true, afterEnd: true, hasAfter: true}, "alpha", true, 0, false, 0, true},
 		{"initial no after", eventsOptions{all: true}, "alpha", true, 0, false, 0, false},
 		{"late join named takes its end", listed, "alpha", false, 0, false, 0, true},
 		{"late join unnamed takes its end", listed, "beta", false, 0, false, 0, true},
-		{"rejoin resumes after the last printed", listed, "alpha", false, 5, true, 5, false},
-		{"rejoin that printed none takes its end", listed, "alpha", false, 0, false, 0, true},
+		{"rejoin resumes after its left seq", listed, "alpha", false, 5, true, 5, false},
+		{"join that never left takes its end", listed, "alpha", false, 0, false, 0, true},
 	} {
-		after, atEnd := projectCursor(c.opts, c.project, c.initial, c.last, c.printed)
+		after, atEnd := projectCursor(c.opts, c.project, c.initial, c.last, c.left)
 		if after != c.wantAfter || atEnd != c.wantAtEnd {
 			t.Errorf("%s: projectCursor = %d, %v; want %d, %v", c.name, after, atEnd, c.wantAfter, c.wantAtEnd)
 		}
@@ -569,5 +577,400 @@ func TestEventsAllCaughtUp(t *testing.T) {
 	}
 	if got := fmt.Sprint(linesOf("gamma")); got != "[]" {
 		t.Errorf("gamma's lines %s, want none (its store is unreadable)", got)
+	}
+}
+
+// captureStderrText runs fn with os.Stderr swapped for a pipe and returns everything written to it. fn
+// must not fail the test while the swap is in place (it records outcomes instead). Not parallel.
+func captureStderrText(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stderr
+	os.Stderr = w
+	fn()
+	os.Stderr = orig
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestEventsAllRejoinResumesAfterLeftLine is decision 3 at flow level: a project caught up at its cursor
+// with nothing printed leaves at that seq, a record written while it is gone is handed on when it rejoins
+// at the same root, and the same name at a new root instead joins at that root's end. Not parallel: it
+// shortens feedRetry.
+func TestEventsAllRejoinResumesAfterLeftLine(t *testing.T) {
+	prev := feedRetry
+	feedRetry = 10 * time.Millisecond
+	defer func() { feedRetry = prev }()
+
+	rootA := testkit.NewDir(t)
+	for i := 1; i <= 5; i++ {
+		if seq := appendFeedRecord(t, rootA.Root, fmt.Sprintf("T-A%d", i)); seq != int64(i) {
+			t.Fatalf("precondition: rootA's record %d seq %d", i, seq)
+		}
+	}
+	rootB := testkit.NewDir(t)
+	for i := 1; i <= 3; i++ {
+		if seq := appendFeedRecord(t, rootB.Root, fmt.Sprintf("T-B%d", i)); seq != int64(i) {
+			t.Fatalf("precondition: rootB's record %d seq %d", i, seq)
+		}
+	}
+
+	var mu sync.Mutex
+	var collected []collectedRecord
+	collect := func(step string, seq int64) error {
+		r := wire.FeedRecord{Seq: seq, Kind: "feed", Step: step}
+		mu.Lock()
+		collected = append(collected, collectedRecord{project: "alpha", record: r,
+			joined: step == "joined", caughtUp: step == "caught_up", left: step == "left"})
+		mu.Unlock()
+		return nil
+	}
+	emit := func(_ string, r wire.FeedRecord) error {
+		mu.Lock()
+		collected = append(collected, collectedRecord{project: "alpha", record: r})
+		mu.Unlock()
+		return nil
+	}
+	seqs := func(step string) []int64 {
+		mu.Lock()
+		defer mu.Unlock()
+		var out []int64
+		for _, c := range collected {
+			switch {
+			case step == "record" && !c.joined && !c.caughtUp && !c.left:
+				out = append(out, c.record.Seq)
+			case step == "joined" && c.joined:
+				out = append(out, c.record.Seq)
+			case step == "caught_up" && c.caughtUp:
+				out = append(out, c.record.Seq)
+			case step == "left" && c.left:
+				out = append(out, c.record.Seq)
+			}
+		}
+		return out
+	}
+	waitFor := func(what string, cond func() bool) bool {
+		for deadline := time.Now().Add(15 * time.Second); ; {
+			if cond() {
+				return true
+			}
+			if time.Now().After(deadline) {
+				t.Logf("timed out waiting for %s; joined %v caught_up %v left %v records %v",
+					what, seqs("joined"), seqs("caught_up"), seqs("left"), seqs("record"))
+				return false
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	alphaA := project.Project{Name: "alpha", Root: rootA.Root}
+	alphaB := project.Project{Name: "alpha", Root: rootB.Root}
+	var listMu sync.Mutex
+	listed := []project.Project{alphaA}
+	setListed := func(ps ...project.Project) {
+		listMu.Lock()
+		listed = append([]project.Project(nil), ps...)
+		listMu.Unlock()
+	}
+	list := func() []project.Project {
+		listMu.Lock()
+		defer listMu.Unlock()
+		return append([]project.Project(nil), listed...)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan int, 1)
+	go func() {
+		done <- eventsAll(ctx, eventsOptions{follow: true, all: true, hasAfter: true,
+			cursors: map[string]int64{"alpha": 5}}, list, 20*time.Millisecond, emit,
+			func(_ string, seq int64) error { return collect("joined", seq) },
+			func(_ string, seq int64) error { return collect("caught_up", seq) },
+			func(_ string, seq int64) error { return collect("left", seq) })
+	}()
+
+	// Caught up at its named cursor 5 with nothing printed.
+	if !waitFor("alpha caught up at 5", func() bool {
+		return fmt.Sprint(seqs("joined")) == "[5]" && fmt.Sprint(seqs("caught_up")) == "[5]"
+	}) {
+		t.Fatalf("alpha at its cursor 5: joined %v caught_up %v, want [5] and [5]", seqs("joined"), seqs("caught_up"))
+	}
+	if got := seqs("record"); len(got) != 0 {
+		t.Fatalf("alpha's records %v at its cursor 5, want none printed", got)
+	}
+	setListed()
+	if !waitFor("alpha's left at 5", func() bool { return fmt.Sprint(seqs("left")) == "[5]" }) {
+		t.Fatalf("alpha leaving: left %v, want [5] (its caught-up seq, though it printed no record)", seqs("left"))
+	}
+	if seq := appendFeedRecord(t, rootA.Root, "T-A6"); seq != 6 {
+		t.Fatalf("precondition: alpha's sixth record seq %d, want 6", seq)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got := seqs("record"); len(got) != 0 {
+		t.Fatalf("alpha handed on %v while it was gone, want none", got)
+	}
+
+	// Back at the same root it resumes after its left seq 5: the record written while away prints.
+	setListed(alphaA)
+	if !waitFor("alpha/6 after rejoining", func() bool { return fmt.Sprint(seqs("record")) == "[6]" }) {
+		t.Fatalf("alpha after rejoining: records %v, want [6] (nothing skipped)", seqs("record"))
+	}
+	if !waitFor("alpha's second caught_up", func() bool {
+		return fmt.Sprint(seqs("joined")) == "[5 5]" && fmt.Sprint(seqs("caught_up")) == "[5 6]"
+	}) {
+		t.Fatalf("alpha after rejoining: joined %v caught_up %v, want [5 5] and [5 6]",
+			seqs("joined"), seqs("caught_up"))
+	}
+
+	// The same name at a new root leaves the old one at 6 and joins the new at its end (3): none of the
+	// new root's records 1..3 prints, a record written after that join does.
+	setListed(alphaB)
+	if !waitFor("alpha at its new root's end", func() bool {
+		return fmt.Sprint(seqs("joined")) == "[5 5 3]" && fmt.Sprint(seqs("left")) == "[5 6]" &&
+			fmt.Sprint(seqs("caught_up")) == "[5 6 3]"
+	}) {
+		t.Fatalf("alpha at its new root: joined %v left %v caught_up %v, want [5 5 3], [5 6], [5 6 3]",
+			seqs("joined"), seqs("left"), seqs("caught_up"))
+	}
+	if got := seqs("record"); fmt.Sprint(got) != "[6]" {
+		t.Fatalf("alpha's records %v, want only [6] (the new root's 1..3 skipped at its end)", got)
+	}
+	if seq := appendFeedRecord(t, rootB.Root, "T-B4"); seq != 4 {
+		t.Fatalf("precondition: the new root's fourth record seq %d, want 4", seq)
+	}
+	if !waitFor("alpha/4 at its new root", func() bool { return fmt.Sprint(seqs("record")) == "[6 4]" }) {
+		t.Fatalf("alpha's records %v, want [6 4] (the new root's record after its join)", seqs("record"))
+	}
+
+	cancel()
+	select {
+	case rc := <-done:
+		if rc != 0 {
+			t.Errorf("the supervisor on ctx end: exit %d, want 0", rc)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the supervisor did not end on ctx cancel")
+	}
+	if got := seqs("left"); fmt.Sprint(got) != "[5 6]" {
+		t.Errorf("alpha's left lines after the feed ended %v, want [5 6] (none at the feed's own end)", got)
+	}
+}
+
+// TestEventsAllFollowWriteFailureEndsFeed is decision 2 at flow level: with --follow the first failed
+// write warns once and the feed returns 1 without its context ending, every follower stopped. Not
+// parallel: it shortens feedRetry and swaps os.Stderr.
+func TestEventsAllFollowWriteFailureEndsFeed(t *testing.T) {
+	prev := feedRetry
+	feedRetry = 10 * time.Millisecond
+	defer func() { feedRetry = prev }()
+
+	alpha := testkit.NewDir(t)
+	if seq := appendFeedRecord(t, alpha.Root, "T-A1"); seq != 1 {
+		t.Fatalf("precondition: alpha's record seq %d, want 1", seq)
+	}
+	beta := testkit.NewDir(t)
+	if seq := appendFeedRecord(t, beta.Root, "T-B1"); seq != 1 {
+		t.Fatalf("precondition: beta's record seq %d, want 1", seq)
+	}
+
+	var mu sync.Mutex
+	var handed []string
+	emit := func(name string, r wire.FeedRecord) error {
+		if name == "alpha" {
+			return &writeFailure{err: errors.New("broken pipe")}
+		}
+		mu.Lock()
+		handed = append(handed, fmt.Sprintf("%s/%d", name, r.Seq))
+		mu.Unlock()
+		return nil
+	}
+	ok := func(string, int64) error { return nil }
+	list := func() []project.Project {
+		return []project.Project{
+			{Name: "alpha", Root: alpha.Root},
+			{Name: "beta", Root: beta.Root},
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var rc int
+	returned := false
+	stderr := captureStderrText(t, func() {
+		done := make(chan int, 1)
+		go func() {
+			done <- eventsAll(ctx, eventsOptions{follow: true, all: true}, list,
+				20*time.Millisecond, emit, ok, ok, ok)
+		}()
+		select {
+		case rc = <-done:
+			returned = true
+		case <-time.After(15 * time.Second):
+			cancel()
+			<-done
+		}
+	})
+	if !returned {
+		t.Fatalf("eventsAll with a failed write did not return while its context ran; stderr: %q", stderr)
+	}
+	if rc != 1 {
+		t.Errorf("eventsAll with a failed write: exit %d, want 1", rc)
+	}
+	if n := strings.Count(stderr, "WARN events alpha: broken pipe"); n != 1 {
+		t.Errorf("the failed write warned %d times, want one line: %q", n, stderr)
+	}
+
+	mu.Lock()
+	before := len(handed)
+	mu.Unlock()
+	appendFeedRecord(t, alpha.Root, "T-A2")
+	appendFeedRecord(t, beta.Root, "T-B2")
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	after := len(handed)
+	mu.Unlock()
+	if after != before {
+		t.Errorf("a follower handed on a record after the feed ended on the failed write (%d -> %d lines)",
+			before, after)
+	}
+}
+
+// TestRunFeedAfterEndWithoutFollowReturnsAtEnd is decision 5: --after end without --follow returns once
+// the end is read, so a record written just after that read never prints.
+func TestRunFeedAfterEndWithoutFollowReturnsAtEnd(t *testing.T) {
+	root := testkit.NewDir(t)
+	for i := 1; i <= 2; i++ {
+		if seq := appendFeedRecord(t, root.Root, fmt.Sprintf("T-A%d", i)); seq != int64(i) {
+			t.Fatalf("precondition: record %d seq %d", i, seq)
+		}
+	}
+	realFeedEnd := feedEnd
+	defer func() { feedEnd = realFeedEnd }()
+	calls := 0
+	feedEnd = func(r string) (int64, error) {
+		calls++
+		end, err := realFeedEnd(r)
+		if err == nil && calls == 1 {
+			if seq := appendFeedRecord(t, r, "T-A3"); seq != 3 {
+				t.Fatalf("precondition: the record written after the end seq %d, want 3", seq)
+			}
+		}
+		return end, err
+	}
+
+	var joinedSeqs, caughtUpSeqs, records []int64
+	feed := feedOpts{all: true, atEnd: true,
+		joined:   func(seq int64) error { joinedSeqs = append(joinedSeqs, seq); return nil },
+		caughtUp: func(seq int64) error { caughtUpSeqs = append(caughtUpSeqs, seq); return nil }}
+	each := func(r wire.FeedRecord) error { records = append(records, r.Seq); return nil }
+	if err := runFeed(context.Background(), root.Root, "alpha", feed, each); err != nil {
+		t.Fatalf("runFeed --after end without follow: %v, want nil", err)
+	}
+	if calls != 1 {
+		t.Errorf("feedEnd was read %d times, want one (the read that returns)", calls)
+	}
+	if fmt.Sprint(joinedSeqs) != "[2]" || fmt.Sprint(caughtUpSeqs) != "[2]" {
+		t.Errorf("joined %v caught_up %v, want [2] and [2] (its lines at the end read)", joinedSeqs, caughtUpSeqs)
+	}
+	if len(records) != 0 {
+		t.Errorf("records %v printed, want none (record 3 was written after the end was read)", records)
+	}
+}
+
+// TestRunFeedEndFailureWarnsRetriesAndCatchesUp is decision 4 at flow level: a follower that owes its
+// caught_up line reads the log's end before any feed read, a failed read warns once, waits and reads
+// again, and its backlog then catches up. Not parallel: it shortens feedRetry and swaps os.Stderr.
+func TestRunFeedEndFailureWarnsRetriesAndCatchesUp(t *testing.T) {
+	prev := feedRetry
+	feedRetry = 10 * time.Millisecond
+	defer func() { feedRetry = prev }()
+
+	root := testkit.NewDir(t)
+	for i := 1; i <= 2; i++ {
+		if seq := appendFeedRecord(t, root.Root, fmt.Sprintf("T-A%d", i)); seq != int64(i) {
+			t.Fatalf("precondition: record %d seq %d", i, seq)
+		}
+	}
+	realFeedEnd := feedEnd
+	defer func() { feedEnd = realFeedEnd }()
+	calls := 0
+	feedEnd = func(r string) (int64, error) {
+		calls++
+		if calls == 1 {
+			return 0, errors.New("end unreadable once")
+		}
+		return realFeedEnd(r)
+	}
+
+	var mu sync.Mutex
+	var lines []string
+	note := func(line string) {
+		mu.Lock()
+		lines = append(lines, line)
+		mu.Unlock()
+	}
+	snapshot := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), lines...)
+	}
+	feed := feedOpts{follow: true, all: true, after: 0,
+		joined:   func(seq int64) error { note(fmt.Sprintf("joined/%d", seq)); return nil },
+		caughtUp: func(seq int64) error { note(fmt.Sprintf("caught_up/%d", seq)); return nil }}
+	each := func(r wire.FeedRecord) error { note(fmt.Sprintf("record/%d", r.Seq)); return nil }
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var runErr error
+	returned, sawCaughtUp := false, false
+	stderr := captureStderrText(t, func() {
+		errCh := make(chan error, 1)
+		go func() { errCh <- runFeed(ctx, root.Root, "alpha", feed, each) }()
+		for deadline := time.Now().Add(15 * time.Second); ; {
+			for _, line := range snapshot() {
+				if line == "caught_up/2" {
+					sawCaughtUp = true
+				}
+			}
+			if sawCaughtUp || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+		select {
+		case runErr = <-errCh:
+			returned = true
+		case <-time.After(15 * time.Second):
+		}
+	})
+	if !returned {
+		t.Fatalf("runFeed did not end on ctx cancel; lines %v, stderr: %q", snapshot(), stderr)
+	}
+	if runErr != nil {
+		t.Errorf("runFeed on ctx end: %v, want nil", runErr)
+	}
+	if !sawCaughtUp {
+		t.Fatalf("lines %v, want caught_up/2 after the end read retries (stderr: %q)", snapshot(), stderr)
+	}
+	if n := strings.Count(stderr, "WARN events alpha: end unreadable once"); n != 1 {
+		t.Errorf("the failed end read warned %d times, want one line: %q", n, stderr)
+	}
+	if calls != 2 {
+		t.Errorf("feedEnd was read %d times, want 2 (the failure and the retry, before any record)", calls)
+	}
+	if got := fmt.Sprint(snapshot()); got != "[joined/0 record/1 record/2 caught_up/2]" {
+		t.Errorf("lines %s, want [joined/0 record/1 record/2 caught_up/2]", got)
 	}
 }
