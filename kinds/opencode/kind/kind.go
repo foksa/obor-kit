@@ -169,7 +169,8 @@ func Handle(call string, req []byte) ([]byte, error) {
 // first, "esc again to interrupt", and interrupts on the second within 5 s; live 2026-12-04). Headless: `opencode run` (as the subcommand or a later word),
 // `opencode acp`, `opencode serve` and `opencode api` (a request to the running server, a session's prompt included;
 // ValueOpts: opencode --help), and every run without --standalone (the background service it would start resumes
-// dead workers; --version/--help stay allowed). ClaimRelease: the release-claims calls (claims.go) clearing a
+// dead workers; --version/--help/-v/-h stay allowed, and upgrade, uninstall, service and pair are the owner's,
+// typed in their own shell). ClaimRelease: the release-claims calls (claims.go) clearing a
 // stopped agent's sessions' claims in OpenCode's database. Transcript: the plugin's per-session token file (TranscriptGlob), whose last line is a
 // session's context size. Inbox: the plugin's per-session socket, recorded from InboxVar (inbox_record); lines are
 // posted there (deliver), not typed. MCP: nothing user-global: obor's server and plugin reach each start through its
@@ -188,14 +189,15 @@ func describe() map[string]any {
 			"dialog": map[string]any{"question": map[string]any{"digits": true, "text": true, "keyed": true}}},
 		"efforts_call": true,
 		"vars":         []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},
-		"env":          []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"},
+		"env":          []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"},
 		"stop": map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"esc", "ctrl+u"},
 			"interrupt": []string{"esc", "esc"}},
 		"headless": map[string]any{"subcommands": []string{"run", "acp", "serve", "api"}, "anywhere": []string{"run"},
 			"value_opts":    []string{"--server", "-s", "--session", "--prompt", "--completions", "--log-level"},
 			"required_flag": "--standalone", "required_why": "without it opencode starts its background service, " +
-				"which resumes dead workers' sessions (agents run in terminal panes; use --standalone)",
-			"except": []string{"--version", "--help"}},
+				"which resumes dead workers' sessions (agents run in terminal panes; use --standalone); " +
+				"opencode upgrade, uninstall, service and pair are the owner's, typed in their own shell",
+			"except": []string{"--version", "--help", "-v", "-h"}},
 		"claim_release":  true,
 		"session_delete": true,
 		"transcript":     TranscriptGlob,

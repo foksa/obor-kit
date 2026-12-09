@@ -25,7 +25,8 @@ import (
 //   - nested commands: `bash|sh|zsh|dash|ksh … -c '…'` and `eval …` (any depth up to maxDepth), the wrappers (env,
 //     sudo, xargs, time, command, exec, nice, nohup, timeout, stdbuf: each one's valueOpts take a value, any other
 //     option is a flag; git/pkill/killall among the skipped words, or anywhere after a flag, is checked as a
-//     command), find … -exec/-execdir/-ok/-okdir <cmd> ;, functions defined in the command.
+//     command; `command -v/-V <name>` is a lookup, not a run, and checks no nested command), find …
+//     -exec/-execdir/-ok/-okdir <cmd> ;, functions defined in the command.
 //   - a command word the guard can't resolve statically (an unknown $X / ${…}, $( … ), `…`, $(( … )), a glob or brace
 //     pattern; also after a wrapper and in a nested string) denies only when a later literal word of its command
 //     (incl. the commands a nested string came from) is a git write verb (gitWrites) or pkill/killall, or the word is
@@ -491,10 +492,10 @@ func unescape(v string, quoted bool) string {
 // cluster. h.Always is a program that runs headless from a tool whatever its arguments (pi starts print mode whenever
 // stdin or stdout is no TTY): it is denied unless its first argument is one of h.Except, the forms that run no agent
 // (--help, --version, list); the forms above still deny after such a first argument, so an ambiguous mix fails closed.
-// h.RequiredFlag is a flag every run must carry before `--` (opencode's --standalone: without it the command starts
-// the CLI's background service, which resumes dead workers): a run without it is denied naming the flag and
-// h.RequiredWhy, unless its first argument is one of h.Except (--version, --help). The forms above deny first, so a
-// headless run keeps its headless refusal with or without the flag.
+// h.RequiredFlag is a flag every run must carry before `--` as the bare word (opencode's --standalone: without it
+// the command starts the CLI's background service, which resumes dead workers): a run without it is denied naming
+// the flag and h.RequiredWhy, unless its first argument is one of h.Except (opencode's --version, --help, -v, -h).
+// The forms above deny first, so a headless run keeps its headless refusal with or without the flag.
 // Words after `--` and option values never count. Accepted, not fixed (owner/lead 2026-10-28): the alias after a prompt
 // word (`codex "hello" e hi`); `env -S` separators the shell parser reads differently (`\_`).
 func headless(h agents.Headless, name string, args []string) {
@@ -534,7 +535,7 @@ func headless(h agents.Headless, name string, args []string) {
 			if a == "--" {
 				break
 			}
-			if a == h.RequiredFlag || strings.HasPrefix(a, h.RequiredFlag+"=") {
+			if a == h.RequiredFlag {
 				has = true
 				break
 			}
@@ -1092,8 +1093,12 @@ var valueOpts = map[string][]string{
 // NAME=VALUE words (into env), and returns the index of the nested command, and whether the wrapper fans out in
 // parallel (xargs -P / --max-procs, parallel). A flag may still take a value the guard
 // doesn't know of, and a value may be the command after all, so net checks git/pkill/killall among the skipped
-// words, and after a flag among all later words, as commands (fail closed).
+// words, and after a flag among all later words, as commands (fail closed). One exception: `command -v/-V <name>`
+// is a lookup, not a run, so no nested command is checked for it.
 func (s *shell) unwrap(W []string, k int, env map[string]string) (int, bool) {
+	if base(W[k]) == "command" && k+1 < len(W) && (W[k+1] == "-v" || W[k+1] == "-V") {
+		return len(W), false
+	}
 	name, i, flag, par := base(W[k]), k+1, false, false
 opts:
 	for ; i < len(W) && strings.HasPrefix(W[i], "-"); i++ {
