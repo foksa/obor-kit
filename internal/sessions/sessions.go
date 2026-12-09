@@ -400,9 +400,10 @@ func loadProjects(env project.Env, live func(cfg *config.Config) ([]Live, error)
 }
 
 // projectDirs are the paths discovery uses to place a Claude transcript's encoded project dir: every project's
-// configured lane, role and merge-scratch worktrees, and every dir actually under its lanes dir that is one of
-// obor's own worktrees (a lane beyond the count). A transcript in none of them (a root session, a session in a
-// directory that is not obor's own, a gone worktree's) decodes to "" and is kept.
+// configured lane, role and merge-scratch worktrees, and every dir actually under its lanes dir, obor's own worktree
+// or not (a lane beyond the count, a person's own worktree kept there). Classification keeps a non-own dir's
+// sessions and counts them as kept; matching two or more candidates is ambiguous and fails closed. A transcript
+// in none of them (a root session, a gone worktree's) decodes to "" and is kept.
 func projectDirs(ps []Project) []string {
 	var out []string
 	for _, p := range ps {
@@ -416,7 +417,7 @@ func projectDirs(ps []Project) []string {
 		out = append(out, p.cfg.ScratchDir())
 		if entries, err := os.ReadDir(p.LanesDir); err == nil {
 			for _, e := range entries {
-				if e.IsDir() && p.cfg.IsOwnWorktreeName(e.Name()) {
+				if e.IsDir() {
 					out = append(out, filepath.Join(p.LanesDir, e.Name()))
 				}
 			}

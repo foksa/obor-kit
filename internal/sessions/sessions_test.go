@@ -861,6 +861,47 @@ func TestClaudeAmbiguousEncodingKept(t *testing.T) {
 	}
 }
 
+// A Claude session in a directory under lanes.dir that is not an obor worktree: the dry run counts it as kept
+// in that directory (its transcript stays). An encoded dir matching an own lane and a non-own directory (here
+// <lanes>/L-01-backup, whose encoding starts with <lanes>/L-01's) is ambiguous: kept, never planned.
+func TestReviewClaudeKeptWorktreeReported(t *testing.T) {
+	home, _ := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	for _, name := range []string{"my-feature", "L-01-backup"} {
+		if err := os.MkdirAll(filepath.Join(lanes, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keptFile := claudeSession(t, home, filepath.Join(lanes, "my-feature"), "claude-kept", "body")
+	ambFile := claudeSession(t, home, filepath.Join(lanes, "L-01-backup"), "claude-amb", "body")
+	for _, file := range []string{keptFile, ambFile} {
+		if _, err := os.Stat(file); err != nil {
+			t.Fatalf("precondition: transcript %s: %v", file, err)
+		}
+	}
+	projectStore(t, root, nil)
+	live := func(*config.Config) ([]Live, error) { return nil, nil }
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	report := out.String()
+	if !strings.Contains(report, "proj: 1 sessions kept in my-feature: not an obor worktree") {
+		t.Errorf("dry-run report:\n%s\nwant the kept line for my-feature, 1 session", report)
+	}
+	if !strings.Contains(report, "1 ambiguous, kept") {
+		t.Errorf("dry-run report:\n%s\nwant the ambiguous count, 1 ambiguous, kept", report)
+	}
+	if !strings.Contains(report, "nothing to prune") {
+		t.Errorf("dry-run report:\n%s\nwant nothing to prune (neither session is planned)", report)
+	}
+	for _, file := range []string{keptFile, ambFile} {
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("the dry run deleted the transcript %s (%v), want kept", file, err)
+		}
+	}
+}
+
 func TestDiscoverProbeScratchStores(t *testing.T) {
 	_, tmp := fakeHome(t)
 	root := filepath.Join(tmp, "obc-lab-1")
