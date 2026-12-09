@@ -84,7 +84,7 @@ func TestLocateWaitsForTheRestartLock(t *testing.T) {
 	t.Parallel()
 	x := setup(t)
 	x.shell("w1:p3", "pj-l-01", x.lane)
-	first := launch.RestartLock(x.p.Root, "L-01", "")
+	first := project.RestartLock(x.p.Root, "L-01", "")
 	if ok, err := first.Try(); !ok || err != nil {
 		t.Fatalf("precondition: the first start holds the lock: %v, %v", ok, err)
 	}

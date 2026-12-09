@@ -71,6 +71,28 @@ func recordSessions(t *testing.T, root string, ss ...store.Session) {
 	}
 }
 
+// deleteSessions records serve's delete of each of ss in the project at root (its intent: every reader skips the
+// session from it on), as serve's session delete writes it.
+func deleteSessions(t *testing.T, root string, ss ...store.Session) {
+	t.Helper()
+	db, err := store.OpenRW(store.File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	log, _, err := event.OpenLog(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range ss {
+		data, _ := json.Marshal(s)
+		if _, err := log.Append(event.Record{Task: store.SessionTask, Step: store.DeleteStep(s.Agent, s.ID),
+			Kind: event.KindIntent, Class: event.ClassDelete, Data: data}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // a fresh Codex start in a lane reports its new session: the rollout its own process holds open (its
 // first line's session_meta: the id; the file: the transcript), not a newer one of the same cwd that it does not hold.
 func TestCodexStartReportsRollout(t *testing.T) {

@@ -27,7 +27,7 @@ var Timeouts = map[string]time.Duration{
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
 	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
 	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second, "dialog": 2 * time.Second,
-	"release-claims": 15 * time.Second, "release-orphan-claims": 15 * time.Second,
+	"release-claims": 15 * time.Second, "release-orphan-claims": 15 * time.Second, "delete-session": 30 * time.Second,
 }
 
 // Log receives the failures of the calls whose agents.Kind method returns no error (not-ready aside: its failure is
@@ -337,6 +337,30 @@ func (k *Kind) ReleaseOrphanClaims(env func(string) string, recorded, keep []str
 		return nil, 0, ""
 	}
 	return k.releaseClaims("release-orphan-claims", map[string]any{"env": snapshot(m, env), "recorded": recorded, "keep": keep})
+}
+
+// DeleteSession (agents.SessionDeleter) runs delete-session {env, id, transcript}: the kind deletes that saved
+// session of its CLI (one already gone is a success). A kind whose manifest names no session_delete runs nothing: its
+// error says so (obor checks HasSessionDelete first). The reply's said line comes back; a failed call is the error.
+func (k *Kind) DeleteSession(env func(string) string, ref agents.SessionRef) (string, error) {
+	m := k.cached()
+	if m == nil || !m.SessionDelete {
+		return "", fmt.Errorf("kind %s: no delete-session call", k.name)
+	}
+	var r struct {
+		Said string `json:"said"`
+	}
+	if err := k.run("delete-session", map[string]any{"env": snapshot(m, env), "id": ref.ID,
+		"transcript": ref.Transcript}, &r); err != nil {
+		return "", err
+	}
+	return r.Said, nil
+}
+
+// HasSessionDelete: the kind's manifest says it answers delete-session (false: no manifest read, or none).
+func (k *Kind) HasSessionDelete() bool {
+	m := k.cached()
+	return m != nil && m.SessionDelete
 }
 
 // NotReady is the manifest's pattern's reason when it matches the screen, or not-ready's why; a failed call is the

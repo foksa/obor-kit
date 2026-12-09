@@ -397,3 +397,28 @@ func prunePrompts(t *testing.T, root string, now time.Time) {
 		t.Fatal(err)
 	}
 }
+
+// An agent's page lists its sessions newest first, but those serve deleted (obor was done with them): a deleted
+// session is no row, the others stay.
+func TestAgentSessionsSkipDeleted(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	session := func(id string, started int64) event.Record {
+		return event.Record{Task: store.SessionTask, Step: store.StepSession, Kind: event.KindFact,
+			Data: json.RawMessage(`{"agent":"pj-int","kind":"claude","id":"` + id + `","started":` + fmt.Sprint(started) + `}`)}
+	}
+	root := writeLog(t, []event.Record{session("s-old", 10), session("s-new", 20),
+		{Task: store.SessionTask, Step: store.DeleteStep("pj-int", "s-old"), Kind: event.KindIntent,
+			Data: json.RawMessage(`{"agent":"pj-int","kind":"claude","id":"s-old","started":10}`)}}, at)
+	a, ok := Detail{Root: root}.Agent("pj-int")
+	if !ok {
+		t.Fatal("precondition: pj-int's page exists")
+	}
+	var ids []string
+	for _, s := range a.Sessions {
+		ids = append(ids, s.ID)
+	}
+	if !reflect.DeepEqual(ids, []string{"s-new"}) {
+		t.Errorf("pj-int's sessions %q, want s-new alone (s-old deleted)", ids)
+	}
+}

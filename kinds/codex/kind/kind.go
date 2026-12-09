@@ -68,6 +68,7 @@ type request struct {
 	Details     string            `json:"details"`
 	At          string            `json:"at"`
 	Files       []quarantined     `json:"files"`
+	ID          string            `json:"id"`
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -110,6 +111,12 @@ func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byt
 		reply = efforts(in, cat)
 	case "project-warnings":
 		reply = map[string]any{"warnings": projectWarnings(in.Dir)}
+	case "delete-session":
+		said, err := DeleteSession(in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		reply = map[string]any{"said": said}
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -144,9 +151,10 @@ func describe() map[string]any {
 			"value_opts": []string{"-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env", "-i",
 				"--image", "-m", "--model", "--local-provider", "-p", "--profile", "-s", "--sandbox", "-C", "--cd",
 				"--add-dir", "-a", "--ask-for-approval"}},
-		"transcript": TranscriptGlob,
-		"not_ready":  map[string]any{"pattern": updatePattern, "why": "updated itself and exited"},
-		"typed":      true,
+		"transcript":     TranscriptGlob,
+		"session_delete": true,
+		"not_ready":      map[string]any{"pattern": updatePattern, "why": "updated itself and exited"},
+		"typed":          true,
 		"mcp_lane": map[string]any{"registered": true, "how": "launch args -c mcp_servers.obor.command=" +
 			filepath.Join("{kit}", "bin", "obor") + ", env_vars=" + EnvVarsTOML() + ", env " + agents.Pin + "=1"},
 		"project_warnings": true,
@@ -251,4 +259,17 @@ func entries(dir string) ([]string, error) {
 		out = append(out, e.Name())
 	}
 	return out, err
+}
+
+// DeleteArgv is the command that deletes Codex session id: `codex delete <uuid> --force` (no prompt; it removes the
+// rollout, the thread's history rows, its session index entries and its state row; history.jsonl's prompt lines stay).
+func DeleteArgv(id string) []string { return []string{Name, "delete", id, "--force"} }
+
+// DeleteSession deletes Codex session id (DeleteArgv) with env's HOME and CODEX_HOME, a process group under
+// agents.DeleteLimit; a session Codex does not have is deleted already.
+func DeleteSession(env map[string]string, id string) (string, error) {
+	if err := agents.CheckSessionID(id); err != nil {
+		return "", err
+	}
+	return agents.DeleteByCLI(env, DeleteArgv(id)...)
 }

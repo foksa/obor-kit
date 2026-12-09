@@ -20,7 +20,7 @@ import (
 // manifest is the stub kind's describe reply.
 const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","after_interrupt":"restores","while_working":"steers","resume":true,
 "sessions":true,"hook_answers":true,"app":"stub-code","dialog":{"question":{"digits":true,"text":true}}},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
-"dialog":{"option":"Quit anyway","key":"(\\d)\\. Quit anyway"}},"headless":{"subcommands":["exec"],"print_flag":true,"short_opts":["-np"],"flags":["--prompt"],"always":true,"except":["--help","--version"],"required_flag":"--standalone","required_why":"without it a service starts"},"claim_release":true,
+"dialog":{"option":"Quit anyway","key":"(\\d)\\. Quit anyway"}},"headless":{"subcommands":["exec"],"print_flag":true,"short_opts":["-np"],"flags":["--prompt"],"always":true,"except":["--help","--version"],"required_flag":"--standalone","required_why":"without it a service starts"},"claim_release":true,"session_delete":true,
 "transcript":"${HOME}/.stub/{sid}.jsonl","inbox_record":["STUB_INBOX"],"not_ready":{"call":true},
 "mcp_lane":{"how":"STUB_CONFIG (the start's config)","registered":true}}`
 
@@ -143,6 +143,11 @@ var calls = []call{
 			}
 			return fmt.Sprintf("%s %d %v", d.Type, d.Free, d.Typed), ""
 		}},
+	{"delete-session", `{"version":1,"said":"removed /h/ses-1.jsonl"}`,
+		func(k *plugin.Kind, _ *bytes.Buffer) (string, string) {
+			said, err := k.DeleteSession(func(string) string { return "/h" }, agents.SessionRef{ID: "ses-1"})
+			return said, errText(err)
+		}},
 	{"release-claims", `{"version":1,"released":["ses-1"]}`,
 		func(k *plugin.Kind, _ *bytes.Buffer) (string, string) {
 			released, warning := k.ReleaseClaims(func(string) string { return "/h" }, []string{"ses-1"})
@@ -168,6 +173,7 @@ func TestCalls(t *testing.T) {
 		"turn":                  "t1 limit 2026-11-08T18:00:00Z",
 		"deliver":               "/s a,b",
 		"dialog":                "question 3 true",
+		"delete-session":        "removed /h/ses-1.jsonl",
 		"release-claims":        "ses-1",
 		"release-orphan-claims": "ses-2 careful 2",
 	}
@@ -199,6 +205,46 @@ func TestCalls(t *testing.T) {
 				t.Errorf("%s good: %q, want %q", c.name, got, want[c.name])
 			}
 		}
+	}
+}
+
+// delete-session's request carries the manifest's env snapshot, the session's id and its recorded transcript; a
+// kind whose manifest names no session_delete is asked nothing: HasSessionDelete is false and the call's error says so.
+func TestDeleteSessionRequest(t *testing.T) {
+	k, _ := kind(t, "cat >\"$REQ\"; echo '{\"version\":1}'")
+	if !k.HasSessionDelete() {
+		t.Fatal("precondition: the manifest names session_delete")
+	}
+	if _, err := k.DeleteSession(func(v string) string { return "/h/" + v }, agents.SessionRef{ID: "ses-1",
+		Transcript: "/t/ses-1.jsonl"}); err != nil {
+		t.Fatalf("DeleteSession: %v", err)
+	}
+	var req struct {
+		Env        map[string]string `json:"env"`
+		ID         string            `json:"id"`
+		Transcript string            `json:"transcript"`
+	}
+	b, _ := os.ReadFile(filepath.Join(stubDir, "req.json"))
+	if err := json.Unmarshal(b, &req); err != nil || req.ID != "ses-1" || req.Transcript != "/t/ses-1.jsonl" ||
+		req.Env["HOME"] != "/h/HOME" {
+		t.Errorf("request %s (%v), want id ses-1, its transcript and env HOME", b, err)
+	}
+
+	stub(t, reply(strings.Replace(manifest, `"session_delete":true,`, "", 1)), "echo called >\"$REQ\"; exit 1")
+	none, err := plugin.Cache("stub", stubCmd, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(stubDir, "req.json"))
+	if none.HasSessionDelete() {
+		t.Error("a manifest with no session_delete: HasSessionDelete true")
+	}
+	if _, err := none.DeleteSession(nil, agents.SessionRef{ID: "ses-1"}); err == nil ||
+		!strings.Contains(err.Error(), "no delete-session call") {
+		t.Errorf("DeleteSession of a kind with no call: %v, want its no-call error", err)
+	}
+	if _, err := os.Stat(filepath.Join(stubDir, "req.json")); err == nil {
+		t.Error("a kind with no session_delete was run")
 	}
 }
 

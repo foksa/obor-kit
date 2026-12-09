@@ -58,34 +58,56 @@ func (h HelpEfforts) read(bin string) ([]string, string, error) {
 // failure (a non-zero exit with its stderr's last line, a timeout, no Program). The group is killed with it, so a
 // wrapper's child that held the pipes does not outlive the read.
 func (h HelpEfforts) help(bin string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), effortsLimit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--help")
-	cmd.Dir = h.Dir
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return killGroup(cmd) }
-	cmd.WaitDelay = time.Second
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	killGroup(cmd) // a group that outlived the command: the read is done with it
-	var ee *exec.ExitError
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, errors.New("no reply within " + effortsLimit.String())
-	case errors.As(err, &ee):
-		why := LastLine(stderr.String())
-		if why == "" {
-			why = "no stderr"
-		}
-		return nil, fmt.Errorf("exit %d: %s", ee.ExitCode(), why)
-	case err != nil:
+	stdout, stderr, err := RunGroup(effortsLimit, h.Dir, nil, bin, "--help")
+	if err != nil {
 		return nil, err
 	}
 	if h.Stderr {
-		return HelpText(stdout.Bytes(), stderr.Bytes()), nil
+		return HelpText(stdout, stderr), nil
 	}
-	return stdout.Bytes(), nil
+	return stdout, nil
+}
+
+// RunGroup runs argv (its program looked up on PATH as exec does) in dir ("": the caller's), its env the process's
+// own with env's entries ("NAME=value") over it and no stdin, as its own process group under limit: its stdout and
+// stderr, or an error naming the failure (a timeout, a non-zero exit with its stderr's last line, else its stdout's,
+// no program). The group is killed once it returns, so a wrapper's child that held the pipes does not outlive it: the
+// kinds' one runner of their CLI's own commands (a --help read, a session's delete).
+func RunGroup(limit time.Duration, dir string, env []string, argv ...string) (stdout, stderr []byte, err error) {
+	if len(argv) == 0 {
+		return nil, nil, errors.New("no program to run")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = dir
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return killGroup(cmd) }
+	cmd.WaitDelay = time.Second
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	killGroup(cmd) // a group that outlived the command: the run is done with it
+	var ee *exec.ExitError
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return out.Bytes(), errOut.Bytes(), errors.New("no reply within " + limit.String())
+	case errors.As(err, &ee):
+		why := LastLine(errOut.String())
+		if why == "" {
+			why = LastLine(out.String())
+		}
+		if why == "" {
+			why = "no output"
+		}
+		return out.Bytes(), errOut.Bytes(), fmt.Errorf("exit %d: %s", ee.ExitCode(), why)
+	case err != nil:
+		return out.Bytes(), errOut.Bytes(), err
+	}
+	return out.Bytes(), errOut.Bytes(), nil
 }
 
 // killGroup kills cmd's process group (nothing: cmd did not start); a group already gone is cmd's own completion.

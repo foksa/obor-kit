@@ -65,26 +65,28 @@ var headlessShortOpts = []string{"-nt", "-nbt", "-xt", "-ne", "-ns", "-np", "-nc
 
 // request is one call's request: the fields of every call (docs/agents/kind-protocol.md "The calls").
 type request struct {
-	Version int               `json:"version"`
-	Env     map[string]string `json:"env"`
-	Kit     string            `json:"kit"`
-	Args    []string          `json:"args"`
-	Resume  string            `json:"resume"`
-	Prompt  string            `json:"prompt"`
-	Name    string            `json:"name"`
-	Effort  string            `json:"effort"`
-	Session string            `json:"session"`
-	Dir     string            `json:"dir"`
-	What    string            `json:"what"`
-	Tail    string            `json:"tail"`
-	First   string            `json:"first"`
-	Rows    []string          `json:"rows"`
-	Error   string            `json:"error"`
-	Details string            `json:"details"`
-	At      string            `json:"at"`
-	Text    string            `json:"text"`
-	Record  string            `json:"record"`
-	Check   bool              `json:"check"` // the start checks its wiring, not a launch: a check runs no list
+	Version    int               `json:"version"`
+	Env        map[string]string `json:"env"`
+	Kit        string            `json:"kit"`
+	Args       []string          `json:"args"`
+	Resume     string            `json:"resume"`
+	Prompt     string            `json:"prompt"`
+	Name       string            `json:"name"`
+	Effort     string            `json:"effort"`
+	Session    string            `json:"session"`
+	Dir        string            `json:"dir"`
+	What       string            `json:"what"`
+	Tail       string            `json:"tail"`
+	First      string            `json:"first"`
+	Rows       []string          `json:"rows"`
+	Error      string            `json:"error"`
+	Details    string            `json:"details"`
+	At         string            `json:"at"`
+	Text       string            `json:"text"`
+	Record     string            `json:"record"`
+	Check      bool              `json:"check"`      // the start checks its wiring, not a launch: a check runs no list
+	ID         string            `json:"id"`         // delete-session: the session's id
+	Transcript string            `json:"transcript"` // delete-session: the session's file as recorded
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -132,6 +134,12 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the extension hands it to pi as a custom
 		// message and wakes the session (at once when idle, at its settle when busy).
 		reply = agents.DeliverInbox(in.Text, in.Record, InboxVar)
+	case "delete-session":
+		said, err := DeleteSession(in.Env, in.ID, in.Transcript)
+		if err != nil {
+			return nil, err
+		}
+		reply = map[string]any{"said": said}
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -172,6 +180,7 @@ func describe() map[string]any {
 			"always":      true,
 			"except":      []string{"--help", "-h", "--version", "-v", "--list-models", "--export", "list"}},
 		"transcript":       TranscriptGlob,
+		"session_delete":   true,
 		"inbox_record":     []string{InboxVar},
 		"project_warnings": true,
 		"project_config":   ProjectConfig,
@@ -389,4 +398,23 @@ func turn(in request) map[string]any {
 		return out
 	}
 	return map[string]any{"error": fmt.Sprintf("turn: no what %q", in.What)}
+}
+
+// DeleteSession unlinks pi session id's file under $HOME/.pi/agent/sessions (the session is the file; pi keeps no
+// index): the recorded transcript when it is that session's (<timestamp>_<id>.jsonl), and any other file of that id
+// there. A file already gone is no failure; nothing outside the sessions dir is touched.
+func DeleteSession(env map[string]string, id, transcript string) (string, error) {
+	if err := agents.CheckSessionID(id); err != nil {
+		return "", err
+	}
+	if env["HOME"] == "" {
+		return "", fmt.Errorf("no HOME: pi's sessions dir is unknown")
+	}
+	dir := filepath.Join(env["HOME"], ".pi", "agent", "sessions")
+	var paths []string
+	if strings.HasSuffix(filepath.Base(transcript), "_"+id+".jsonl") {
+		paths = append(paths, transcript)
+	}
+	matches, _ := filepath.Glob(filepath.Join(dir, "*", "*_"+id+".jsonl"))
+	return agents.RemovePaths(dir, "session "+id, append(paths, matches...))
 }

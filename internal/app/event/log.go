@@ -41,6 +41,7 @@ const (
 	ClassPrompt = "prompt" // agent.prompt: no crash class, sent again by the step that reaches it
 	ClassStart  = "S"      // start/stop, checked via the snapshot
 	ClassGit    = "G"      // git effect, checked via ancestry
+	ClassDelete = "D"      // a session's delete: run again on replay (a session already gone is deleted)
 
 	StepStalled  = "stalled"   // data reason: idle
 	StepNeedsYou = "needs-you" // data reason: stalled, blocked, pane exited

@@ -19,10 +19,14 @@ import (
 // TranscriptOf is the transcript file of an agent session id: the one the project at root recorded for it (serve's
 // session facts; root "": none read), else as the project's kinds keep them (agents.Kind.Transcript, in Kinds.Names
 // order: $CLAUDE_CONFIG_DIR (~/.claude)/projects/*/<sid>.jsonl, $CODEX_HOME
-// (~/.codex)/sessions/*/*/*/rollout-*-<sid>.jsonl); "" when none, or when sid is no uuid-like word (it is matched
-// inside a file name).
+// (~/.codex)/sessions/*/*/*/rollout-*-<sid>.jsonl); "" when none, when the project at root deleted that session
+// (serve's session delete: a file its kind could not remove is not read either), or when sid is no uuid-like word (it
+// is matched inside a file name).
 func TranscriptOf(root, sid string, env Env, kinds agents.Kinds) string {
 	if len(sid) < 8 || !sidRe.MatchString(sid) {
+		return ""
+	}
+	if root != "" && store.SessionDeletedAt(root, sid) {
 		return ""
 	}
 	if root != "" {

@@ -479,3 +479,126 @@ func TestPruneSessionsKeepsTheFold(t *testing.T) {
 		t.Errorf("session facts %v, want all four kept", got)
 	}
 }
+
+// a session obor deleted is skipped by every reader from its delete's intent on: its agent has no current session
+// (never the older one), its transcript is none, Live leaves it out while All keeps the history, a later record of
+// it does not bring it back, and a newer session of the agent is current again; a replay of the stored log reads the
+// same (CurrentAt, DeletedAt, ReadSessionsAt, SessionAt, TranscriptAt, SessionDeletedAt).
+func TestDeletedSessionSkipped(t *testing.T) {
+	t.Parallel()
+	old := Session{Agent: "a", Kind: "claude", ID: "x", Transcript: "/t/x.jsonl", Started: 10}
+	cur := Session{Agent: "a", Kind: "claude", ID: "y", Transcript: "/t/y.jsonl", Started: 20}
+	f := FoldSessions([]Session{old, cur})
+	if s, ok := f.Current("a"); !ok || s.ID != "y" {
+		t.Fatalf("precondition: a's current %+v %v, want y", s, ok)
+	}
+	f.Delete("a", "y")
+	if s, ok := f.Current("a"); ok {
+		t.Errorf("a's current %+v after y's delete, want none (not the older x)", s)
+	}
+	if s, ok := f.Newest("a"); !ok || s.ID != "y" || !f.Deleted("a", "y") {
+		t.Errorf("Newest %+v %v, want the deleted y", s, ok)
+	}
+	if got := f.Transcript("a", "y"); got != "" {
+		t.Errorf("y's transcript %q, want none", got)
+	}
+	if live := f.Live(); len(live) != 1 || live[0].ID != "x" {
+		t.Errorf("Live %+v, want x alone", live)
+	}
+	if len(f.All()) != 2 {
+		t.Errorf("All %+v, want both records (the history)", f.All())
+	}
+	f.Add(Session{Agent: "a", Kind: "claude", ID: "y", Transcript: "/t/y2.jsonl", Started: 30})
+	if _, ok := f.Current("a"); ok || !f.Deleted("a", "y") {
+		t.Error("a later record of the deleted y brought it back")
+	}
+	f.Add(Session{Agent: "a", Kind: "claude", ID: "z", Started: 40})
+	if s, ok := f.Current("a"); !ok || s.ID != "z" {
+		t.Errorf("a's current %+v after a newer session, want z", s)
+	}
+
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(File(root)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := OpenRW(File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	putSessions(t, db, []Session{old, cur}, []time.Time{at, at})
+	b, _ := json.Marshal(cur)
+	if _, err := db.Exec("INSERT INTO events (seq, ts, task, attempt, step, kind, class, data) VALUES (3, ?, ?, 0, ?, 'intent', 'D', ?)",
+		at.UTC().Format(time.RFC3339), SessionTask, DeleteStep("a", "y"), string(b)); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if s, ok := CurrentAt(root, "a"); ok {
+		t.Errorf("CurrentAt(a) %+v, want none", s)
+	}
+	if s, ok := DeletedAt(root, "a"); !ok || s.ID != "y" {
+		t.Errorf("DeletedAt(a) %+v %v, want y", s, ok)
+	}
+	if ss, err := ReadSessionsAt(root); err != nil || len(ss) != 1 || ss[0].ID != "x" {
+		t.Errorf("ReadSessionsAt %+v (%v), want x alone", ss, err)
+	}
+	if s, ok := SessionAt(root, "y"); ok {
+		t.Errorf("SessionAt(y) %+v, want none", s)
+	}
+	if got := TranscriptAt(root, "y"); got != "" {
+		t.Errorf("TranscriptAt(y) %q, want none", got)
+	}
+	if !SessionDeletedAt(root, "y") || SessionDeletedAt(root, "x") {
+		t.Error("SessionDeletedAt: want y deleted, x not")
+	}
+	if _, ok := DeletedAt(root, "b"); ok {
+		t.Error("DeletedAt(b): an agent with no session has a deleted one")
+	}
+}
+
+// the prune takes a deleted session's delete records (its intent and result) with its facts; a delete with no result
+// yet keeps its intent (the next pass runs it), and a deleted session the prune keeps keeps its records.
+func TestPruneSessionsTakesTheirDeletes(t *testing.T) {
+	t.Parallel()
+	db, err := OpenRW(newPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	cutoff := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	old := cutoff.Add(-24 * time.Hour)
+	putSessions(t, db, []Session{
+		{Agent: "a", ID: "s1", Started: 10}, // deleted, its result in: pruned with its delete
+		{Agent: "a", ID: "s2", Started: 20}, // deleted, no result yet: its intent stays
+		{Agent: "a", ID: "s3", Started: 30}, // a's current, deleted: kept with its delete
+	}, []time.Time{old, old, old})
+	put := func(seq int, step, kind string) {
+		t.Helper()
+		if _, err := db.Exec("INSERT INTO events (seq, ts, task, attempt, step, kind, class, data) VALUES (?, ?, ?, 0, ?, ?, 'D', '{}')",
+			seq, old.UTC().Format(time.RFC3339), SessionTask, step, kind); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(4, DeleteStep("a", "s1"), "intent")
+	put(5, DeleteStep("a", "s1"), "result")
+	put(6, DeleteStep("a", "s2"), "intent")
+	put(7, DeleteStep("a", "s3"), "intent")
+	put(8, DeleteStep("a", "s3"), "result")
+	if _, err := db.Exec("INSERT INTO events (seq, ts, task, attempt, step, kind, class) VALUES (9, ?, 'T-1', 1, 'x', 'fact', '')",
+		old.Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	n, err := PruneSessions(db, cutoff, 9)
+	if err != nil || n != 4 {
+		t.Fatalf("PruneSessions = %d, %v; want s1's fact and delete records, s2's fact", n, err)
+	}
+	if got := sessionSeqs(t, db); !slices.Equal(got, []int64{3, 6, 7, 8}) {
+		t.Errorf("session rows kept %v, want s3's fact and delete, s2's pending intent", got)
+	}
+}
+
+// Owned is ss, session facts in log order, as recorded: each that the rule admits given the ones before it, a
+// confirmation of an earlier record (same agent and id, now with the transcript) in that record's place and a later
+// report of its transcript moving it there, so an agent's sessions stay one per id. One fold over ss (the rule's rescans are a lookup in each of the fold's
+// maps).
+func Owned(ss []Session) []Session { return FoldSessions(ss).All() }
