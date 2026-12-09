@@ -266,10 +266,11 @@ func TestDiscoverReadsEachKind(t *testing.T) {
 }
 
 // testProject is one test project: a root, its lanes dir and its recorded sessions (deleted included, as
-// loadProjects reads them).
+// loadProjects reads them). Its config has four lanes, so L-07 is a lane beyond the count.
 func testProject(t *testing.T, name, root, lanes string) Project {
 	t.Helper()
-	return Project{Name: name, Root: root, LanesDir: lanes, FactsKnown: true, LiveKnown: true, RecordedLive: 3,
+	cfg := &config.Config{Root: root, Data: config.Data{Lanes: config.Lanes{Count: 4}}}
+	return Project{Name: name, Root: root, LanesDir: lanes, FactsKnown: true, LiveKnown: true, cfg: cfg,
 		Facts: []store.Session{
 			{Agent: name + "-l-01", Kind: "claude", ID: "work-recorded", Task: "T-done"},
 			{Agent: name + "-int", Kind: "claude", ID: "role-recorded", Task: "T-done"},
@@ -285,6 +286,8 @@ func TestPlanClassesAndNeverRows(t *testing.T) {
 	found := []Found{
 		{Kind: "claude", ID: "probe", Probe: true},
 		{Kind: "claude", ID: "work-none", Cwd: "/pj-wt/L-01/x"},
+		{Kind: "claude", ID: "beyond-count", Cwd: "/pj-wt/L-07"},
+		{Kind: "claude", ID: "stranger", Cwd: "/pj-wt/my-feature"},
 		{Kind: "claude", ID: "work-recorded", Cwd: "/pj-wt/L-01/x"},
 		{Kind: "claude", ID: "role-recorded", Cwd: "/pj"},
 		{Kind: "claude", ID: "lead-recorded", Cwd: "/pj"},
@@ -298,19 +301,24 @@ func TestPlanClassesAndNeverRows(t *testing.T) {
 		got[it.ID] = it.Class
 	}
 	want := map[string]Class{
-		"probe":     ClassProbe,
-		"work-none": ClassWorktree,
+		"probe":        ClassProbe,
+		"work-none":    ClassWorktree,
+		"beyond-count": ClassWorktree, // L-07 with lanes.count 4: a lane beyond the count is obor's own
 	}
 	for id, class := range want {
 		if got[id] != class {
 			t.Errorf("%s: class %v, want %v", id, got[id], class)
 		}
 	}
-	// Recorded (deleted included), live and the owner's root session are never planned.
-	for _, id := range []string{"work-recorded", "role-recorded", "lead-recorded", "recorded-deleted", "work-live", "owner"} {
+	// Recorded (deleted included), live, the owner's root session and a session in a directory that is not an
+	// obor worktree are never planned; the last is counted as kept not-obor's, once, in its directory.
+	for _, id := range []string{"work-recorded", "role-recorded", "lead-recorded", "recorded-deleted", "work-live", "owner", "stranger"} {
 		if _, ok := got[id]; ok {
 			t.Errorf("%s: planned (class %v), want kept", id, got[id])
 		}
+	}
+	if len(plan.KeptNotOwn) != 1 || plan.KeptNotOwn[0] != (KeptDir{Project: "pj", Dir: "my-feature", Count: 1}) {
+		t.Errorf("KeptNotOwn = %+v, want pj/my-feature ×1 (the stranger session alone)", plan.KeptNotOwn)
 	}
 
 	// A project whose terminal or store could not be read is kept, except its probe leftovers, which need neither.
@@ -329,7 +337,8 @@ func TestPlanClassesAndNeverRows(t *testing.T) {
 // task empty, as a role's is) is not a candidate, at the root or in a worktree. An unrecorded worktree session
 // beside it is planned, so the plan is not empty by accident.
 func TestReviewRoleOpenWork(t *testing.T) {
-	p := Project{Name: "pj", Root: "/pj", LanesDir: "/pj-wt", FactsKnown: true, LiveKnown: true,
+	cfg := &config.Config{Root: "/pj", Data: config.Data{Lanes: config.Lanes{Count: 4}}}
+	p := Project{Name: "pj", Root: "/pj", LanesDir: "/pj-wt", FactsKnown: true, LiveKnown: true, cfg: cfg,
 		Facts: []store.Session{
 			{Agent: "pj-rev", Kind: "codex", ID: "rev-root"},
 			{Agent: "pj-rev", Kind: "codex", ID: "rev-wt"},
@@ -459,11 +468,17 @@ func TestRunDryRunCountsAndDeletesNothing(t *testing.T) {
 	ownerFile := claudeSession(t, home, root, "owner-1", "owner-body")
 	// Probe leftovers: planned.
 	probeFile := claudeSession(t, home, probe, "probe-1", "probe-body")
-	// Codex: a lane worker's recorded thread, a guardian, and the owner's root thread.
+	// A person's own worktree kept under the lanes dir: its unrecorded session is kept, never planned.
+	if err := os.MkdirAll(filepath.Join(lanes, "my-feature"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Codex: a lane worker's recorded thread, a guardian, the owner's root thread, and an unrecorded thread in
+	// the person's my-feature worktree.
 	codexSession(t, home, []codexRow{
 		{"cx-work", filepath.Join(lanes, "L-01"), "cli", ""},
 		{"cx-guard", filepath.Join(lanes, "L-01"), `{"subagent":{"other":"guardian"}}`, ""},
 		{"cx-owner", root, "cli", ""},
+		{"cx-stranger", filepath.Join(lanes, "my-feature"), "cli", ""},
 	}, map[string]string{"cx-work": "cx-work-history"})
 	// agy probe leftover, deleted by the agy CLI (a stub).
 	agySession(t, home, "agy-probe", probe)
@@ -476,6 +491,7 @@ func TestRunDryRunCountsAndDeletesNothing(t *testing.T) {
 		{Agent: "pj-l-01", Kind: "claude", ID: "work-open", Transcript: openFile, Task: "T-2"},
 		{Agent: "pj-lead", Kind: "claude", ID: "lead-1", Transcript: leadFile},
 		{Agent: "pj-l-01", Kind: "codex", ID: "cx-work", Task: "T-1"},
+		{Agent: "pj-gone", Kind: "claude", ID: "gone-1"}, // an agent the config no longer names: serve never deletes it
 	})
 
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "calls.log")
@@ -491,7 +507,10 @@ func TestRunDryRunCountsAndDeletesNothing(t *testing.T) {
 	}
 	report := out.String()
 	for _, want := range []string{"probe leftovers:", "worktree sessions:",
-		"proj: 5 recorded sessions: serve deletes these itself (on this release, at its next pass)",
+		"    L-02: 1 sessions", // the planned worktree directory, under its per-kind line
+		"proj: 1 sessions kept in my-feature: not an obor worktree",
+		"proj: 4 recorded sessions: serve deletes these itself",
+		"proj: 2 recorded sessions kept: the lead's, and sessions of agents the config no longer names",
 		"proj claude", "dry run: nothing deleted; 4 sessions,", "in 2 classes", "VACUUM"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
@@ -789,21 +808,38 @@ func TestClaudeSubdirectoryNoLiveIsCandidate(t *testing.T) {
 	}
 }
 
-// An encoded dir matching two worktrees (L-1, and L-1-x with a subdir y) is ambiguous: kept in the dry run,
-// counted there, and kept under --yes too.
+// An encoded dir matching two worktrees is ambiguous: kept in the dry run, counted there, and kept under --yes
+// too. The two worktrees are one project's L-01 and a second project's L-02, whose lanes dir sits inside that
+// L-01, so a session in the L-02 is a subdirectory of the L-01 and the L-02 itself.
 func TestClaudeAmbiguousEncodingKept(t *testing.T) {
 	home, _ := fakeHome(t)
-	root, lanes := projectRoot(t, "proj")
-	for _, wt := range []string{"L-1", "L-1-x"} {
-		if err := os.MkdirAll(filepath.Join(lanes, wt), 0o755); err != nil {
+	base := t.TempDir()
+	root, lanes := filepath.Join(base, "proj"), filepath.Join(base, "proj-wt")
+	root2 := filepath.Join(base, "proj2")
+	lanes2 := filepath.Join(lanes, "L-01") // proj2's lanes dir, inside proj's L-01 lane
+	for _, dir := range []string{filepath.Join(root, ".obor"), filepath.Join(root2, ".obor"),
+		filepath.Join(lanes2, "L-02")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	file := claudeSession(t, home, filepath.Join(lanes, "L-1-x", "y"), "amb-1", "body")
+	lanes = agents.CleanPath(lanes)
+	lanes2 = filepath.Join(lanes, "L-01")
+	write(t, filepath.Join(root, ".obor", "config.json"),
+		`{"version":2,"project":{"name":"proj","agent_prefix":"pj"},"lanes":{"dir":"../proj-wt","count":2}}`)
+	write(t, filepath.Join(root2, ".obor", "config.json"),
+		`{"version":2,"project":{"name":"proj2","agent_prefix":"pj"},"lanes":{"dir":"../proj-wt/L-01","count":2}}`)
+	for _, r := range []string{root, root2} {
+		if _, err := project.Register(r, project.OSEnv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := claudeSession(t, home, filepath.Join(lanes2, "L-02"), "amb-1", "body")
 	if _, err := os.Stat(file); err != nil {
 		t.Fatalf("precondition: transcript %s: %v", file, err)
 	}
 	projectStore(t, root, nil)
+	projectStore(t, root2, nil)
 	live := func(*config.Config) ([]Live, error) { return nil, nil }
 	var out strings.Builder
 	if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {

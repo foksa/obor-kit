@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"obor/internal/agents"
 	"obor/internal/config"
@@ -31,7 +32,7 @@ type Class int
 
 const (
 	ClassProbe    Class = iota + 1 // cwd under one of obor's temp probe roots
-	ClassWorktree                  // cwd under a project's lanes.dir worktrees, unrecorded and no live pane in its worktree
+	ClassWorktree                  // cwd in one of obor's own worktrees under a project's lanes.dir, unrecorded and no live pane in its worktree
 )
 
 // Name is the class's heading in the report.
@@ -78,9 +79,11 @@ type Project struct {
 	// Facts are the project's recorded sessions, deleted included (store.FoldSessionsAt's All): a session any
 	// fact names is serve's to delete, never prune's.
 	Facts []store.Session
-	// RecordedLive is the count of its recorded, not-yet-deleted sessions (distinct kind and id): the dry run
-	// reports it per project, for information.
-	RecordedLive int
+	// RecordedServe is the count of its recorded, not-yet-deleted sessions (distinct kind and id) serve's rule
+	// can delete (their agent is named by the config and is not the lead), and RecordedKept the rest (the lead's,
+	// and sessions of agents the config no longer names): the dry run reports both per project, for information.
+	RecordedServe int
+	RecordedKept  int
 	// FactsKnown is false when the store could not be read: no worktree session for the project then (which of
 	// its sessions a fact records is then unknown).
 	FactsKnown bool
@@ -121,11 +124,21 @@ func (g Group) Bytes() int64 {
 	return n
 }
 
+// KeptDir is the count of unrecorded sessions kept in one project because their directory under its lanes dir
+// is not one of obor's own worktrees.
+type KeptDir struct {
+	Project, Dir string
+	Count        int
+}
+
 // Plan is every session the prune would delete, in class, project and kind order.
 type Plan struct {
 	Groups []Group
 	// Ambiguous is the count of unrecorded sessions kept because their encoded cwd matches two or more worktrees.
 	Ambiguous int
+	// KeptNotOwn is the unrecorded sessions kept because their directory under a project's lanes dir is not an
+	// obor worktree, per project and directory, in project and directory order.
+	KeptNotOwn []KeptDir
 }
 
 // Sessions is every item in the plan, in report order.
@@ -165,8 +178,10 @@ type Options struct {
 // again: a session whose worktree then has a running agent is skipped, and a project whose panes cannot be read
 // again is skipped whole, said. A project, store or terminal it cannot read is a WARN line and never the run's
 // failure; a failed session delete is a FAIL line for that session and never the run's failure. The dry run also
-// prints, per project, its recorded not-yet-deleted count (serve deletes those itself), and how many sessions an
-// ambiguous encoding kept.
+// names each planned worktree directory with its count under its per-kind line, prints per project the sessions
+// kept in directories that are not obor worktrees and its recorded not-yet-deleted count split between what
+// serve deletes itself and what it never deletes (the lead's, and agents the config no longer names), and how
+// many sessions an ambiguous encoding kept.
 func Run(env project.Env, opt Options) error {
 	out := opt.Out
 	if out == nil {
@@ -189,6 +204,7 @@ func Run(env project.Env, opt Options) error {
 	if len(plan.Groups) == 0 {
 		fmt.Fprintln(out, "nothing to prune: no session obor started is disposable")
 		if !opt.Yes {
+			printKeptNotOwn(out, plan.KeptNotOwn)
 			printRecorded(out, projects)
 		}
 		fmt.Fprintln(out, vacuumNote)
@@ -212,6 +228,9 @@ func Run(env project.Env, opt Options) error {
 		}
 		fmt.Fprintf(out, "  %s %s %d sessions, %s\n", groupProject(g), g.Kind, g.Count(), Size(g.Bytes()))
 		if !opt.Yes {
+			if g.Class == ClassWorktree {
+				printPlannedDirs(out, g, byProject[g.Project].LanesDir)
+			}
 			continue
 		}
 		items := g.Items
@@ -264,6 +283,7 @@ func Run(env project.Env, opt Options) error {
 		fmt.Fprintf(out, "FAIL %s %s %s: %s\n", w.Kind, w.ID, w.Project, w.Why)
 	}
 	if !opt.Yes {
+		printKeptNotOwn(out, plan.KeptNotOwn)
 		printRecorded(out, projects)
 		fmt.Fprintf(out, "dry run: nothing deleted; %d sessions, %s in %d classes (--yes deletes them)\n",
 			plan.Count(), Size(plan.Bytes()), classes)
@@ -279,15 +299,53 @@ func Run(env project.Env, opt Options) error {
 	return nil
 }
 
-// printRecorded is the dry run's per-project recorded line: the count of recorded, not-yet-deleted sessions,
-// for information (serve deletes those itself). A project whose store could not be read has no line.
+// printPlannedDirs is a worktree group's planned directories in the dry run, each with its count in the group:
+// the first directory under lanes holding each planned session.
+func printPlannedDirs(out io.Writer, g Group, lanes string) {
+	counts := map[string]int{}
+	for _, it := range g.Items {
+		if dir := worktreeName(lanes, it.Cwd); dir != "" {
+			counts[dir]++
+		}
+	}
+	var dirs []string
+	for dir := range counts {
+		dirs = append(dirs, dir)
+	}
+	sort.Strings(dirs)
+	for _, dir := range dirs {
+		fmt.Fprintf(out, "    %s: %d sessions\n", dir, counts[dir])
+	}
+}
+
+// printKeptNotOwn is the dry run's per-project kept line: the count of unrecorded sessions kept in directories
+// under the project's lanes dir that are not obor worktrees, with those directory names.
+func printKeptNotOwn(out io.Writer, kept []KeptDir) {
+	for i := 0; i < len(kept); {
+		total, dirs := 0, []string{}
+		j := i
+		for ; j < len(kept) && kept[j].Project == kept[i].Project; j++ {
+			total += kept[j].Count
+			dirs = append(dirs, kept[j].Dir)
+		}
+		fmt.Fprintf(out, "%s: %d sessions kept in %s: not an obor worktree\n", kept[i].Project, total, strings.Join(dirs, ", "))
+		i = j
+	}
+}
+
+// printRecorded is the dry run's per-project recorded lines: the count of recorded, not-yet-deleted sessions
+// serve's rule can delete (serve deletes those itself), and, when there are any, the rest it never deletes. A
+// project whose store could not be read has no lines.
 func printRecorded(out io.Writer, projects []Project) {
 	for _, p := range projects {
 		if !p.FactsKnown {
 			continue
 		}
-		fmt.Fprintf(out, "%s: %d recorded sessions: serve deletes these itself (on this release, at its next pass)\n",
-			p.Name, p.RecordedLive)
+		fmt.Fprintf(out, "%s: %d recorded sessions: serve deletes these itself\n", p.Name, p.RecordedServe)
+		if p.RecordedKept > 0 {
+			fmt.Fprintf(out, "%s: %d recorded sessions kept: the lead's, and sessions of agents the config no longer names\n",
+				p.Name, p.RecordedKept)
+		}
 	}
 }
 
@@ -326,7 +384,8 @@ func loadProjects(env project.Env, live func(cfg *config.Config) ([]Live, error)
 		if fold, err := store.FoldSessionsAt(known.Root); err != nil {
 			warns = append(warns, fmt.Sprintf("%s: its session facts: %v: its sessions are kept", known.Name, err))
 		} else {
-			p.Facts, p.RecordedLive, p.FactsKnown = fold.All(), liveRecordedCount(fold.Live()), true
+			p.Facts, p.FactsKnown = fold.All(), true
+			p.RecordedServe, p.RecordedKept = recordedSplit(fold.Live(), cfg)
 		}
 		if live != nil {
 			p.Live, err = live(cfg)
@@ -341,20 +400,23 @@ func loadProjects(env project.Env, live func(cfg *config.Config) ([]Live, error)
 }
 
 // projectDirs are the paths discovery uses to place a Claude transcript's encoded project dir: every project's
-// configured lane and role worktrees, and every dir actually under its lanes dir (a lane beyond the count, a
-// worktree made by hand). A transcript in none of them (a root session, a gone worktree's) decodes to "" and is kept.
+// configured lane, role and merge-scratch worktrees, and every dir actually under its lanes dir that is one of
+// obor's own worktrees (a lane beyond the count). A transcript in none of them (a root session, a session in a
+// directory that is not obor's own, a gone worktree's) decodes to "" and is kept.
 func projectDirs(ps []Project) []string {
 	var out []string
 	for _, p := range ps {
-		if p.cfg != nil {
-			for _, l := range p.cfg.Lanes() {
-				out = append(out, l.Dir)
-			}
-			out = append(out, p.cfg.RoleWorktrees()...)
+		if p.cfg == nil {
+			continue
 		}
+		for _, l := range p.cfg.Lanes() {
+			out = append(out, l.Dir)
+		}
+		out = append(out, p.cfg.RoleWorktrees()...)
+		out = append(out, p.cfg.ScratchDir())
 		if entries, err := os.ReadDir(p.LanesDir); err == nil {
 			for _, e := range entries {
-				if e.IsDir() {
+				if e.IsDir() && p.cfg.IsOwnWorktreeName(e.Name()) {
 					out = append(out, filepath.Join(p.LanesDir, e.Name()))
 				}
 			}
@@ -363,13 +425,30 @@ func projectDirs(ps []Project) []string {
 	return out
 }
 
-// liveRecordedCount is the count of recorded, not-yet-deleted sessions in live: distinct kind and id.
-func liveRecordedCount(live []store.Session) int {
+// recordedSplit counts live's recorded, not-yet-deleted sessions (distinct kind and id) in two parts: serve's,
+// whose agent the config names and is not the lead (serve's session.delete's rule can delete them), and the
+// kept rest (the lead's, and sessions of agents the config no longer names).
+func recordedSplit(live []store.Session, cfg *config.Config) (serve, kept int) {
 	seen := map[string]bool{}
 	for _, s := range live {
-		seen[s.Kind+"\x00"+s.ID] = true
+		key := s.Kind + "\x00" + s.ID
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		known, isLead := false, false
+		if cfg != nil {
+			var info config.AgentInfo
+			info, known = cfg.AgentLookup(s.Agent, "")
+			isLead = info.Role == "lead"
+		}
+		if known && !isLead {
+			serve++
+		} else {
+			kept++
+		}
 	}
-	return len(seen)
+	return serve, kept
 }
 
 // Size is n bytes as the report shows it: bytes below a kilobyte, then one decimal of KB, MB, GB or TB.
