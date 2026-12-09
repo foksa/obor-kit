@@ -93,8 +93,9 @@ func TestResumes(t *testing.T) {
 	}
 }
 
-// ResetIn reads an epoch after '|', else a clock time ("resets 6pm", "resets at 6:30 PM", "try again at
-// 11:01 PM.") as its next occurrence after at in at's location (12 am is midnight, 12 pm noon); else none.
+// ResetIn reads an epoch after '|', else a date and a clock time ("try again at Dec 10th, 2026 9:00 AM"; no year:
+// the next one after at), else a clock time ("resets 6pm", "resets at 6:30 PM", "try again at 11:01 PM.") as its
+// next occurrence after at in at's location (12 am is midnight, 12 pm noon); else none.
 func TestResetIn(t *testing.T) {
 	loc := time.FixedZone("CET", 3600)
 	at := time.Date(2026, 10, 30, 14, 0, 0, 0, loc)
@@ -113,6 +114,13 @@ func TestResetIn(t *testing.T) {
 		{"resets 2pm", day(30, 14, 0)},
 		{"429 Too Many Requests", time.Time{}},
 		{"resets 13pm", time.Time{}},
+		// the dated form Codex prints: that date and clock in at's location; no year: its next occurrence after at
+		{"or try again at Dec 10th, 2026 9:00 AM.", time.Date(2026, 12, 10, 9, 0, 0, 0, loc)},
+		{"try again at Dec 10, 9:00 AM", time.Date(2026, 12, 10, 9, 0, 0, 0, loc)},
+		{"try again at October 1st 9:30 pm", time.Date(2027, 10, 1, 21, 30, 0, 0, loc)},
+		{"try again at Oct 30th, 2026 1:00 PM", day(30, 13, 0)},
+		{"try again at Feb 30th, 2027 9:00 AM", time.Time{}},
+		{"try again at Foo 3rd, 9:00 AM", time.Time{}},
 	} {
 		if got := agents.ResetIn(c.text, at); !got.Equal(c.want) {
 			t.Errorf("ResetIn(%q) = %v, want %v", c.text, got, c.want)

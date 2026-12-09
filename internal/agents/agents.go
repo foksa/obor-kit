@@ -515,11 +515,12 @@ type Session struct {
 // Turn is one turn of a session as its transcript records it: its id, whether the event read is its end (Ended;
 // false: its start, the turn still running) and, when it ended on an error (a usage limit), the error as the
 // CLI names it and its message (Error "": it did not, or has not ended yet), and when the limit it hit resets as the
-// transcript records it (zero: unknown).
+// transcript records it (zero: unknown), and the time its end was recorded (End; zero: not ended, or the transcript
+// names none).
 type Turn struct {
 	ID, Error, Details string
 	Ended              bool
-	Reset              time.Time
+	Reset, End         time.Time
 }
 
 // Context is a session's context size as its transcript's tail records it: the tokens of its last main-chain line
@@ -1106,29 +1107,76 @@ var resetEpoch = regexp.MustCompile(`\|(\d{10})\b`)
 // resetClock is a limit message's reset as a clock time: "resets 6pm", "resets at 6:30 PM", "try again at 6:30 PM".
 var resetClock = regexp.MustCompile(`(?i)\b(?:resets|try again)(?: at)? (\d{1,2})(?::(\d{2}))? ?([ap])\.?m\b`)
 
-// ResetIn is the reset time a limit message names: an epoch after a '|', else a clock time's next occurrence
-// after at, in at's location (the clock of the machine the agent runs on). Zero: it names none.
+// resetDate is a limit message's reset as a date and a clock time: "try again at Dec 10th, 2026 9:00 AM" (Codex),
+// the day with or without its ordinal, the year optional.
+var resetDate = regexp.MustCompile(`(?i)\b(?:resets|try again)(?: at)? ([a-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,?(?: (\d{4}),?)? (\d{1,2})(?::(\d{2}))? ?([ap])\.?m\b`)
+
+// ResetIn is the reset time a limit message names, in at's location (the clock of the machine the agent runs on): an
+// epoch after a '|'; else a date and a clock time (no year: its next occurrence after at); else a clock time's next
+// occurrence after at. Zero: it names none.
 func ResetIn(text string, at time.Time) time.Time {
 	if m := resetEpoch.FindStringSubmatch(text); m != nil {
 		sec, _ := strconv.ParseInt(m[1], 10, 64) // ten digits: cannot fail
 		return time.Unix(sec, 0)
 	}
+	if m := resetDate.FindStringSubmatch(text); m != nil {
+		if t := resetOn(m[1], m[2], m[3], m[4], m[5], m[6], at); !t.IsZero() {
+			return t
+		}
+	}
 	m := resetClock.FindStringSubmatch(text)
 	if m == nil {
 		return time.Time{}
 	}
-	h, _ := strconv.Atoi(m[1]) // digits: cannot fail
-	mins, _ := strconv.Atoi(m[2])
-	if h < 1 || h > 12 || mins > 59 {
+	h, ok := clock(m[1], m[2], m[3])
+	if !ok {
 		return time.Time{}
 	}
-	h %= 12
-	if strings.EqualFold(m[3], "p") {
-		h += 12
-	}
-	t := time.Date(at.Year(), at.Month(), at.Day(), h, mins, 0, 0, at.Location())
+	t := time.Date(at.Year(), at.Month(), at.Day(), h, minutes(m[2]), 0, 0, at.Location())
 	if t.Before(at) {
 		t = t.AddDate(0, 0, 1)
 	}
 	return t
+}
+
+// resetOn is a dated reset: month (its name or the name's first three letters), day, year ("": the date's next
+// occurrence after at) and the clock (hour, minutes, a or p) in at's location; zero for a date or a clock that is none.
+func resetOn(month, day, year, hour, mins, ampm string, at time.Time) time.Time {
+	mon, err := time.Parse("Jan", strings.ToUpper(month[:1])+strings.ToLower(month[1:3]))
+	h, ok := clock(hour, mins, ampm)
+	d, _ := strconv.Atoi(day) // digits: cannot fail
+	if err != nil || !ok || d < 1 || d > 31 {
+		return time.Time{}
+	}
+	y := at.Year()
+	if year != "" {
+		y, _ = strconv.Atoi(year) // four digits: cannot fail
+	}
+	t := time.Date(y, mon.Month(), d, h, minutes(mins), 0, 0, at.Location())
+	if t.Day() != d { // no such day in that month
+		return time.Time{}
+	}
+	if year == "" && t.Before(at) {
+		t = t.AddDate(1, 0, 0)
+	}
+	return t
+}
+
+// clock is a 12-hour clock's hour (1-12, ampm "a" or "p") as 0-23; ok false for an hour or minutes out of range.
+func clock(hour, mins, ampm string) (int, bool) {
+	h, _ := strconv.Atoi(hour) // digits: cannot fail
+	if h < 1 || h > 12 || minutes(mins) > 59 {
+		return 0, false
+	}
+	h %= 12
+	if strings.EqualFold(ampm, "p") {
+		h += 12
+	}
+	return h, true
+}
+
+// minutes is a clock's minutes ("": 0).
+func minutes(s string) int {
+	m, _ := strconv.Atoi(s) // digits or "": cannot fail
+	return m
 }

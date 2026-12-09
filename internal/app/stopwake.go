@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/outbox"
 	"obor/internal/app/port"
@@ -31,7 +32,8 @@ import (
 // key continue.<the wake's time>.<agent> of the project's lines, sent as the worker's is; the alarm, still stopped
 // wakeAlarm after the first wake: the lead's line "<the stop's line>; still stopped 30m after the reset wake" (fact
 // message, its Stop the stop's seq) and the owner's toast, one rule action's call (stopAlarmRule), once. A
-// Codex role agent's stop, its next turn's start and that turn's end are read from its rollout (roleTurns).
+// Codex role agent's stop, its next turn's start and that turn's end are read from its rollout (roleTurns), its
+// brief's first turn too when it fails before serve sees it work.
 // With no brief open there is nothing to continue: the stopped line only. The lead is never woken.
 
 const (
@@ -170,13 +172,15 @@ func (p *proj) alarmed(task string) bool {
 
 // roleTurns reads the transcripts of p's briefed role agents whose turns are read (Codex) and decides by turnDecide
 // (stopped.go), as turnStop does a worker's (each read outside mu, the facts recorded after). Read: a stop in force
-// read from the transcript, a turn followed since (until its end is read), the brief's work seen with the pane
-// idle, or an interrupt in force: with its turn's id at once, whatever the pane's status; with none once the pane was
-// ready since it (Brief.IdleSeen: a turn read before that is the interrupted one's). The stopped or interrupted turn
-// itself decides nothing; a later turn's start ends the stop or the interrupt (fact turned, the brief open, no finish
-// armed), its end finishes the brief (fact turned, worked), also when its start was never read; an end on an error
-// with the pane idle, not recorded for that turn, is a new stop (fact stopped, call id "turn.<id>"), as the
-// StopFailure hook's for a Claude role agent (roleStop).
+// read from the transcript, a turn followed since (until its end is read), the pane idle (on each pass, the brief's
+// work seen or not: a turn that starts and fails between two samples is never seen working), or an interrupt in
+// force: with its turn's id at once, whatever the pane's status; with none once the pane was ready since it
+// (Brief.IdleSeen: a turn read before that is the interrupted one's). The stopped or interrupted turn itself decides
+// nothing; a later turn's start ends the stop or the interrupt (fact turned, the brief open, no finish armed), its end
+// finishes the brief (fact turned, worked), also when its start was never read; an end on an error with the pane
+// idle, not recorded for that turn, the brief's work seen or the turn ended after the brief's line went out
+// (briefTurn), is a new stop (fact stopped, call id "turn.<id>"), as the StopFailure hook's for a Claude role agent
+// (roleStop).
 func (a *App) roleTurns(ctx context.Context, p *proj) {
 	type read struct {
 		agent      string
@@ -194,7 +198,7 @@ func (a *App) roleTurns(ctx context.Context, p *proj) {
 			b.IdleSeen = true
 		}
 		if s := b.Stop(); (s != nil && s.Turn != "") ||
-			(s == nil && (b.Followed() || (b.Worked() && Ready(w.Pane.Status)) ||
+			(s == nil && (b.Followed() || Ready(w.Pane.Status) ||
 				(b.Interrupted() && (b.IdleSeen || b.InterruptTurn() != "")))) {
 			reads = append(reads, read{agent, w.Pane, a.transcript(p, w.Pane)})
 		}
@@ -217,7 +221,8 @@ func (a *App) roleTurns(ctx context.Context, p *proj) {
 			gated := b.Interrupted() && is == turnUnknown && !b.IdleSeen // no identity: the interrupted turn's, maybe
 			if s := b.Stop(); !gated && (s == nil || (s.Turn != "" && s.Turn != t.ID)) && counts(t, rd.pane.Status, done) {
 				act = turnDecide(turnCase{interrupted: b.Interrupted(), turn: is, stopped: s != nil,
-					followed: b.Followed(), worked: b.Worked(), ended: t.Ended, failed: t.Error != ""})
+					followed: b.Followed(), worked: b.Worked(), since: p.briefTurn(b, t), ended: t.Ended,
+					failed: t.Error != ""})
 			}
 		}
 		switch act {
@@ -234,6 +239,21 @@ func (a *App) roleTurns(ctx context.Context, p *proj) {
 			a.logf("%s %s %s (turn %s)", p.name, step, rd.agent, t.ID)
 		}
 	}
+}
+
+// startSlack is how long before its brief's time (Brief.At) a transcript's turn may have ended and still be the
+// brief's: a start that carries the brief (a review's, a fresh brief's) records the brief, or its line's delivery,
+// once the start returns, and the started agent's first turn may end on an error before that (seen: 0.3 s before).
+const startSlack = time.Minute
+
+// briefTurn: the transcript's turn t is brief b's (under mu): b's line has left the outbox's wait (sent, or its
+// delivery begun; a brief a start carried has none), and t ended no earlier than startSlack before b's time. A turn
+// with no end time read is none.
+func (p *proj) briefTurn(b *outbox.Brief, t agents.Turn) bool {
+	if q := p.out.Line(b.Seq()); q != nil && q.State() == outbox.Waiting {
+		return false
+	}
+	return !t.End.IsZero() && !t.End.Before(b.At().Add(-startSlack))
 }
 
 // roleWakes is one pass of the stopped role agents' wakes (see above): the wakes due sent (sendWake), each outside mu.

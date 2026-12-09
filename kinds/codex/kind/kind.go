@@ -180,7 +180,7 @@ func turn(in request) map[string]any {
 			return map[string]any{"ok": false}
 		}
 		return map[string]any{"ok": true, "turn": map[string]any{"id": t.ID, "error": t.Error, "details": t.Details,
-			"ended": t.Ended, "reset": format(t.Reset)}}
+			"ended": t.Ended, "reset": format(t.Reset), "end": format(t.End)}}
 	case "session":
 		s, ok := Session([]byte(in.First))
 		if !ok {
