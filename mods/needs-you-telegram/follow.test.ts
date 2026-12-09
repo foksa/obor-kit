@@ -60,6 +60,9 @@ const calls = (): { args: string[]; cwd: string }[] =>
     ? readFileSync(join(dir, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l))
     : [];
 const followCalls = () => calls().filter((c) => c.args.includes("--follow"));
+const projectsCalls = () => calls().filter((c) => c.args[0] === "projects");
+const feedEndCalls = () => calls().filter((c) => c.args[0] === "events" && !c.args.includes("--follow"));
+const releaseGate = (kind: "projects" | "feedend") => writeFileSync(join(dir, `gate-${kind}`), "");
 
 // deps builds the process's parts on the fakes; a fresh State reads the state file, as a restart does.
 function deps(env: Record<string, string> = {}): FollowDeps {
@@ -84,6 +87,14 @@ function start(p: { name: string; path: string }, d: FollowDeps) {
   return r;
 }
 const cursorOf = (d: FollowDeps, path: string) => d.notify.state.project(path)?.cursor;
+// track reports whether done has settled, so a test can bound its wait with `until` instead of hanging on a leak
+const track = (done: Promise<void>) => {
+  let returned = false;
+  void done.then(() => {
+    returned = true;
+  });
+  return () => returned;
+};
 
 describe("followProject", () => {
   test("needs-you → one send with the expected text; other steps send nothing", async () => {
@@ -221,6 +232,24 @@ describe("followProject", () => {
     expect(tg.sends()).toHaveLength(2); // the 429, then the accepted one
     expect(d.notify.state.project(path)!.open["T-1"]).toHaveLength(1);
   });
+
+  test("abort during the first feed scan → no follow child is spawned and followProject returns", async () => {
+    const path = projectDir("alpha");
+    append("alpha", rec(1, "T-0", "merged"));
+    const d = deps({ FAKE_OBOR_GATE_FEEDEND_FROM: "1" });
+    const r = start({ name: "alpha", path }, d);
+    const returned = track(r.done);
+    try {
+      await until(() => feedEndCalls().length === 1, "the first feed scan");
+      r.stop.abort();
+      releaseGate("feedend");
+      await until(returned, "followProject to return after the abort", 3000);
+    } finally {
+      releaseGate("feedend");
+      running.splice(running.indexOf(r), 1);
+    }
+    expect(followCalls()).toEqual([]);
+  });
 });
 
 describe("run", () => {
@@ -265,5 +294,71 @@ describe("run", () => {
     await until(() => tg.sends().length >= 1, "alpha's send");
     await Bun.sleep(150); // beta's record would have arrived by now if it were still followed
     expect(tg.sends().map((c) => c.body.text.split("\n")[1])).toEqual(["alpha still followed"]);
+  });
+
+  test("abort during the startup `obor projects` → no follower is registered and run returns", async () => {
+    const a = projectDir("alpha");
+    writeFileSync(join(dir, "projects.txt"), `alpha ${a} serve up\n`);
+    append("alpha", rec(1, "T-0", "merged"));
+    const d = deps({ FAKE_OBOR_GATE_PROJECTS_FROM: "1" });
+    const stop = new AbortController();
+    const entry = { stop, done: run({ ...d, refreshMs: 40 }, stop.signal) };
+    running.push(entry);
+    const returned = track(entry.done);
+    try {
+      await until(() => projectsCalls().length === 1, "the startup projects call");
+      stop.abort();
+      releaseGate("projects");
+      await until(returned, "run to return after the abort", 3000);
+    } finally {
+      releaseGate("projects");
+      running.splice(running.indexOf(entry), 1);
+    }
+    expect(logs.some((l) => l.includes("following"))).toBe(false);
+    expect(calls().filter((c) => c.args[0] === "events")).toEqual([]);
+    expect(d.notify.state.project(a)).toBeUndefined();
+  });
+
+  test("abort during a refresh `obor projects` → the new project gets no follower and run returns", async () => {
+    const a = projectDir("alpha");
+    const b = projectDir("beta");
+    writeFileSync(join(dir, "projects.txt"), `alpha ${a} serve up\n`);
+    append("alpha", rec(1, "T-0", "merged"));
+    append("beta", rec(1, "T-0", "merged"));
+    const d = deps({ FAKE_OBOR_GATE_PROJECTS_FROM: "2" });
+    const stop = new AbortController();
+    const entry = { stop, done: run({ ...d, refreshMs: 40 }, stop.signal) };
+    running.push(entry);
+    const returned = track(entry.done);
+    try {
+      await until(() => cursorOf(d, a) === 1, "alpha followed");
+      writeFileSync(join(dir, "projects.txt"), `alpha ${a} serve up\nbeta ${b} serve up\n`);
+      await until(() => projectsCalls().length >= 2, "the refresh projects call");
+      stop.abort();
+      releaseGate("projects");
+      await until(returned, "run to return after the abort", 3000);
+    } finally {
+      releaseGate("projects");
+      running.splice(running.indexOf(entry), 1);
+    }
+    expect(d.notify.state.project(b)).toBeUndefined();
+    expect(logs.some((l) => l.includes("beta"))).toBe(false);
+    expect(followCalls().map((c) => c.cwd)).toEqual([realpathSync(a)]);
+  });
+
+  test("a project removed during its first feed scan gets no follow child", async () => {
+    const a = projectDir("alpha");
+    writeFileSync(join(dir, "projects.txt"), `alpha ${a} serve up\n`);
+    append("alpha", rec(1, "T-0", "merged"));
+    const d = deps({ FAKE_OBOR_GATE_FEEDEND_FROM: "1" });
+    const stop = new AbortController();
+    running.push({ stop, done: run({ ...d, refreshMs: 40 }, stop.signal) });
+    await until(() => feedEndCalls().length === 1, "the first feed scan");
+    writeFileSync(join(dir, "projects.txt"), "");
+    await until(() => logs.some((l) => l.includes("is gone")), "the project to be dropped");
+    releaseGate("feedend");
+    await Bun.sleep(200); // a spawned follow child would be in the call log by now
+    expect(followCalls()).toEqual([]);
+    expect(d.notify.state.project(a)).toBeUndefined();
   });
 });
