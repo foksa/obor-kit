@@ -1,7 +1,7 @@
 // The decision: which records push a message or end one, what a message says, and the cursor. A record at or before
 // the project's cursor is skipped (the feed's cursor rule: handle by seq, idempotently); the cursor moves after the
-// record was handled, send failures included. An agent's wait on the owner (a waiting fact, task msg) is kept
-// pending in the state file and pushed once it has stood PUSH_AFTER_MIN minutes; its waiting.ended before then
+// record was handled, send failures included. An agent's wait on the owner (an agent.waiting fact, task msg) is kept
+// pending in the state file and pushed once it has stood PUSH_AFTER_MIN minutes; its agent.waiting.ended before then
 // drops it unsent, after the push edits its message to answered.
 import type { Project, Rec } from "./feed";
 import { parseRecord } from "./feed";
@@ -71,7 +71,7 @@ export async function sweepWaits(proj: Project, d: NotifyDeps): Promise<void> {
   }
 }
 
-// endWait settles one waiting.ended fact: its wait is dropped unsent, or its pushed message edited to answered.
+// endWait settles one agent.waiting.ended fact: its wait is dropped unsent, or its pushed message edited to answered.
 async function endWait(proj: Project, r: Rec, d: NotifyDeps): Promise<void> {
   const data = dataOf(r);
   const agent = strOf(data, "agent");
@@ -83,7 +83,7 @@ async function endWait(proj: Project, r: Rec, d: NotifyDeps): Promise<void> {
     return;
   }
   if (await d.tg.edit(w.sent.id, markedText(w.sent.text))) {
-    d.log(`${proj.name}: waiting ${agent} ${w.sent.id} marked waiting.ended`);
+    d.log(`${proj.name}: waiting ${agent} ${w.sent.id} marked agent.waiting.ended`);
   } else {
     d.log(`${proj.name}: message ${w.sent.id} of ${agent} not edited`); // gone or unchanged: skipped
   }
@@ -97,11 +97,11 @@ export async function handleLine(proj: Project, line: string, d: NotifyDeps): Pr
   }
   if (r.seq <= (d.state.project(proj.path)?.cursor ?? 0)) return;
   await sweepWaits(proj, d); // a wait due by now is pushed before this record's own decision (its ended edits it)
-  if (r.kind === "fact" && r.task === "msg" && r.step === "waiting") {
+  if (r.kind === "fact" && r.step === "agent.waiting") {
     const data = dataOf(r);
     const agent = strOf(data, "agent");
     if (!agent) {
-      d.log(`${proj.name}: waiting fact without an agent (seq ${r.seq}) skipped`);
+      d.log(`${proj.name}: agent.waiting fact without an agent (seq ${r.seq}) skipped`);
     } else {
       const since = strOf(data, "since");
       const key = waitKey(agent, since);
@@ -122,7 +122,7 @@ export async function handleLine(proj: Project, line: string, d: NotifyDeps): Pr
         );
       }
     }
-  } else if (r.kind === "fact" && r.task === "msg" && r.step === "waiting.ended") {
+  } else if (r.kind === "fact" && r.step === "agent.waiting.ended") {
     await endWait(proj, r, d);
   }
   d.state.setCursor(proj.path, proj.name, r.seq);

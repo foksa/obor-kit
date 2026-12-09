@@ -383,7 +383,7 @@ type VerdictResult struct {
 	Lead  bool   `json:"lead,omitempty"` // a sendback of the lead's or the owner's (leadSendback)
 }
 
-// Waiting is a waiting or waiting.ended fact's data (task MsgTask): the agent blocked at a dialog, the open
+// Waiting is an agent.waiting or agent.waiting.ended fact's data (task MsgTask): the agent blocked at a dialog, the open
 // task of its lane's worker ("" for any other agent), its pane, the dialog it waits at, the moment its blocked
 // observation began (Since, RFC 3339: the wait's key with Agent) and the pane's note or its screen's first line
 // ("": none known). An ended fact carries Agent and Since alone.

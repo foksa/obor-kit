@@ -16,7 +16,7 @@ func (p *proj) foldLoop(r event.Record) {
 		p.foldDispatch(r)
 		return
 	}
-	if r.Kind == event.KindFact && r.Step == event.StepWaiting && r.Task != event.MsgTask {
+	if r.Kind == event.KindFact && r.Step == event.StepWaiting {
 		p.foldWaiting(r)
 		return
 	}

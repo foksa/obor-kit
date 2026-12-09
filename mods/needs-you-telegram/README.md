@@ -9,7 +9,7 @@ message, once the wait has stood a few minutes. It is a Bun script that runs bes
 - One process for the machine. It reads `obor projects`, runs `obor events --follow --json --after <cursor>` in each
   project's directory (one child per project), and rereads `obor projects` every 5 minutes to pick up a new project
   and drop a gone one. A child that exits is restarted with a backoff (1 s, doubling to 60 s).
-- A `waiting` fact (task `msg`: an agent's pane at a dialog only the owner answers) is kept pending in the state
+- An `agent.waiting` fact (task `msg`: an agent's pane at a dialog only the owner answers) is kept pending in the state
   file with the fact's time. It sends one message once the wait has stood pending `PUSH_AFTER_MIN` minutes
   (default 5; a quiet feed is swept every 30 s for waits due):
 
@@ -23,10 +23,10 @@ message, once the wait has stood a few minutes. It is a Bun script that runs bes
   The title is project, agent and (for a lane's worker) its task; then the dialog kind and the pane's note or
   first line when the fact carries it (cut to 300 characters on one line). A task links the task's page in obor
   web; no task links the project's page. A needs-you fact sends nothing: the lead's to answer, not the phone's.
-- Its `waiting.ended` fact before the push drops it unsent; after the push it edits the message to
+- Its `agent.waiting.ended` fact before the push drops it unsent; after the push it edits the message to
   `✅ answered · …`. A wait the owner cannot see coming ends the same way, in the one handling.
 - It logs one line per send (`<project>: waiting <agent> sent as <id>`), per edit
-  (`<project>: waiting <agent> <id> marked waiting.ended`) and per wait dropped unsent; a send or edit that gave
+  (`<project>: waiting <agent> <id> marked agent.waiting.ended`) and per wait dropped unsent; a send or edit that gave
   up has its own line. The token is never in a line.
 - Cursors, pending waits and sent message ids are in `~/.obor/mods/needs-you-telegram/state.json` (written
   atomically, mode 0600), per project. A restart follows each project from its saved seq, repeats nothing it

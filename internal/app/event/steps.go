@@ -55,15 +55,18 @@ const (
 // StepAnswered is the fact of an answer (task MsgTask; data: Message, Task the task whose question it ends).
 const StepAnswered = "answered"
 
-// StepWaitingEnded is the fact that ends an owner's wait (task MsgTask; data: Waiting): the agent's pane left
+// StepAgentWaiting is the fact of an agent blocked at a dialog waiting on the owner's input (task MsgTask;
+// data: Waiting).
+const StepAgentWaiting = "agent.waiting"
+
+// StepAgentWaitingEnded is the fact that ends an agent's wait (task MsgTask; data: Waiting): the agent's pane left
 // its blocked dialog, or the pane went.
-const StepWaitingEnded = "waiting.ended"
+const StepAgentWaitingEnded = "agent.waiting.ended"
 
 // The dispatch's steps.
 const (
 	StepDispatched = "dispatch" // fact: the request passed its refusals (data: Dispatch)
-	// StepWaiting is a dispatch that waits for its After tasks to merge (data: Dispatch; its task the waiting
-	// task) and, on task MsgTask, an agent blocked at a dialog waiting on the owner's input (data: Waiting).
+	// StepWaiting is a dispatch that waits for its After tasks to merge (data: Dispatch; its task the waiting task).
 	StepWaiting   = "waiting"
 	StepPrepare   = "lane.prepare" // intent/result (G), lane.prepare.N after a refusal: port.PrepareInput → PrepareOut
 	StepStartWork = "agent.start"  // intent/result (S), agent.start.N after a refusal: Start → StartOut
