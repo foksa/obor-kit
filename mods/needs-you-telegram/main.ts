@@ -32,7 +32,6 @@ await run(
       pushAfterMs: settings.pushAfterMin * 60_000,
     },
     sleep: sleepFor,
-    refreshMs: 5 * 60_000,
   },
   stop.signal,
 );
