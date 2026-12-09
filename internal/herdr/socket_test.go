@@ -1212,16 +1212,34 @@ func TestSocketPanesLayoutTabs(t *testing.T) {
 		t.Errorf("tab.create without a root pane = %v, want a bad answer", err)
 	}
 
-	ws, err := c.NewWorkspace(ctx, "proj", "/proj")
+	ws, tab, err := c.NewWorkspace(ctx, "proj", "/proj")
 	if err != nil || ws == "" || f.Pane(ws+":p1") == nil || f.Pane(ws+":p1").Cwd != "/proj" {
-		t.Errorf("NewWorkspace = %q, %v; want a new workspace whose root pane is in /proj", ws, err)
+		t.Errorf("NewWorkspace = %q, %q, %v; want a new workspace whose root pane is in /proj", ws, tab, err)
+	}
+	if p := f.Pane(ws + ":p1"); tab == "" || p == nil || p.Tab != tab {
+		t.Errorf("NewWorkspace's tab %q, want the first tab of %s (its root pane %+v)", tab, ws, p)
 	}
 	if got := lastParams(t, srv, "workspace.create"); got != `{"cwd":"/proj","focus":false,"label":"proj"}` {
 		t.Errorf("workspace.create params = %s", got)
 	}
+	if err := c.CloseTab(ctx, tab); err != nil || f.Pane(ws+":p1") != nil {
+		t.Errorf("CloseTab(%s) = %v, root pane %+v; want the tab and its pane gone", tab, err, f.Pane(ws+":p1"))
+	}
+	if got := lastParams(t, srv, "tab.close"); got != `{"tab_id":"`+tab+`"}` {
+		t.Errorf("tab.close params = %s", got)
+	}
+	if err := c.CloseTab(ctx, tab); err == nil {
+		t.Errorf("CloseTab(%s) again succeeded, want the tab gone", tab)
+	} else {
+		notFound(t, err, "tab.close", "tab_not_found")
+	}
 	srv.Reply("workspace.create", map[string]any{"type": "workspace_created"})
-	if _, err := c.NewWorkspace(ctx, "proj", "/proj"); !errors.Is(err, herdr.ErrBadAnswer) {
+	if _, _, err := c.NewWorkspace(ctx, "proj", "/proj"); !errors.Is(err, herdr.ErrBadAnswer) {
 		t.Errorf("workspace.create without a workspace = %v, want a bad answer", err)
+	}
+	srv.Reply("workspace.create", map[string]any{"type": "workspace_created", "workspace": map[string]any{"workspace_id": "w9"}})
+	if _, _, err := c.NewWorkspace(ctx, "proj", "/proj"); !errors.Is(err, herdr.ErrBadAnswer) {
+		t.Errorf("workspace.create without a tab = %v, want a bad answer", err)
 	}
 }
 

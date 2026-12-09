@@ -981,25 +981,36 @@ func (s *Socket) NewTab(ctx context.Context, workspace, label, cwd string, env .
 }
 
 // NewWorkspace is workspace.create: a new workspace labelled label, its first tab's root pane a shell in cwd, not
-// focused; the workspace's id.
-func (s *Socket) NewWorkspace(ctx context.Context, label, cwd string) (string, error) {
+// focused; the workspace's id and its first tab's id (the answer's tab, so nothing guesses it).
+func (s *Socket) NewWorkspace(ctx context.Context, label, cwd string) (string, string, error) {
 	var r struct {
 		Workspace struct {
 			ID string `json:"workspace_id"`
 		} `json:"workspace"`
+		Tab struct {
+			ID string `json:"tab_id"`
+		} `json:"tab"`
 	}
 	if err := s.call(ctx, 0, &r, "workspace.create", map[string]any{"label": label, "cwd": cwd, "focus": false}); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if r.Workspace.ID == "" {
-		return "", &Error{Kind: BadAnswer, Op: "workspace.create", Msg: "no workspace id in the answer"}
+		return "", "", &Error{Kind: BadAnswer, Op: "workspace.create", Msg: "no workspace id in the answer"}
 	}
-	return r.Workspace.ID, nil
+	if r.Tab.ID == "" {
+		return "", "", &Error{Kind: BadAnswer, Op: "workspace.create", Msg: "no tab id in the answer"}
+	}
+	return r.Workspace.ID, r.Tab.ID, nil
 }
 
 // RenameTab is tab.rename: tab labelled label.
 func (s *Socket) RenameTab(ctx context.Context, tab, label string) error {
 	return s.call(ctx, 0, nil, "tab.rename", map[string]any{"tab_id": tab, "label": label})
+}
+
+// CloseTab is tab.close.
+func (s *Socket) CloseTab(ctx context.Context, tab string) error {
+	return s.call(ctx, 0, nil, "tab.close", map[string]any{"tab_id": tab})
 }
 
 // RenameWorkspace is workspace.rename: workspace labelled label.

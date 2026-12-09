@@ -31,8 +31,9 @@ type Setup struct {
 	// config (the resume hint).
 	Env project.Env
 
-	made string // the workspace this run created for the project, "" when none
-	last []Pane // the panes Panes listed last, herdr's fields kept: Place lays out against them
+	made    string // the workspace this run created for the project, "" when none
+	madeTab string // made's first tab (herdr's bare shell), "" when none or its close settled
+	last    []Pane // the panes Panes listed last, herdr's fields kept: Place lays out against them
 }
 
 var _ port.TerminalSetup = (*Setup)(nil)
@@ -184,17 +185,18 @@ func (h *Setup) workspace(ctx context.Context, panes []Pane, p port.Placement) (
 	if h.made != "" {
 		return h.made, nil
 	}
-	ws, err := h.NewWorkspace(ctx, p.Project.Name, p.Project.Root)
+	ws, tab, err := h.NewWorkspace(ctx, p.Project.Name, p.Project.Root)
 	if err != nil {
 		return "", project.Failf("herdr workspace create failed: %v", err)
 	}
-	h.made = ws
+	h.made, h.madeTab = ws, tab
 	say(p, "workspace %s created for %s", ws, p.Project.Name)
 	return ws, nil
 }
 
 // newTab makes a tab labelled label in the project's workspace (made first when there is none), its pane in p's cwd
-// with p's env; the pane's id.
+// with p's env; the pane's id. The first tab that lands in a workspace this run made closes herdr's own first tab
+// beside it (closeFirstTab).
 func (h *Setup) newTab(ctx context.Context, panes []Pane, p port.Placement, label string) (string, error) {
 	ws, err := h.workspace(ctx, panes, p)
 	if err != nil {
@@ -205,7 +207,37 @@ func (h *Setup) newTab(ctx context.Context, panes []Pane, p port.Placement, labe
 		return "", project.Failf("herdr tab create failed: %v", err)
 	}
 	say(p, "tab %s: pane %s", label, pane)
+	h.closeFirstTab(ctx, p, pane)
 	return pane, nil
+}
+
+// closeFirstTab closes the first tab of the workspace this run made (madeTab), once, after the run's first new tab
+// lands in it: only when it still holds one pane, in the project root and running no agent (a pane the owner added,
+// an agent, or another cwd leaves it); a workspace this run did not make has no madeTab and is never touched. A
+// failure to read or close is said once and never fails the placement.
+func (h *Setup) closeFirstTab(ctx context.Context, p port.Placement, pane string) {
+	tab := h.madeTab
+	if tab == "" {
+		return
+	}
+	h.madeTab = "" // settled: never tried, said or closed again this run
+	panes, err := h.panesAt(ctx)
+	if err != nil {
+		say(p, "herdr's first tab %s left in place: %v", tab, err)
+		return
+	}
+	var in []Pane
+	for _, q := range panes {
+		if q.Tab == tab {
+			in = append(in, q)
+		}
+	}
+	if len(in) != 1 || in[0].ID == pane || in[0].Cwd != trimSlash(p.Project.Root) || in[0].Agent != "" {
+		return
+	}
+	if err := h.CloseTab(ctx, tab); err != nil {
+		say(p, "herdr's first tab %s left in place: %v", tab, err)
+	}
 }
 
 // split splits the largest pane of tab a split may use for p's new pane: to the right when it is wider than tall on
