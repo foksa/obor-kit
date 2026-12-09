@@ -18,7 +18,11 @@ or an open review keeps its session.
 ```sh
 # After updating the kit, in each project's main checkout:
 obor serve restart       # serve on v0.53.0; its first passes delete the session backlog
-obor config validate     # a WARN on agents.kinds.codex.args: add "-c", "history.persistence=none" (below)
+# A project with its own Codex args list: Codex agents keep no prompt history (below); commit the config after.
+jq 'if (.agents.kinds.codex.args | type) == "array" and (.agents.kinds.codex.args | index("history.persistence=none") | not)
+    then .agents.kinds.codex.args += ["-c", "history.persistence=none"] else . end' .obor/config.json > .obor/config.json.new
+mv .obor/config.json.new .obor/config.json
+obor config validate
 ```
 
 **Once per machine, with the lanes idle:** `obor sessions prune` and read the dry run (it names the directories it
