@@ -120,7 +120,8 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	a = app.New(app.Options{Root: root, Out: flushWriter{}, Refresh: port.Refreshed,
 		Loop:  mergeLoop(env, term, end, kinds, func() serveApp { return a }),
 		Kinds: kinds.now, Inboxed: inboxed(root), Exit: stop, Binary: serveBinary(binaryWatch(env)), Tick: serveTick, Follow: serveTick,
-		Activity: activity.New(activity.Options{Info: term.Control.ProcessInfo}), Screen: term.Control.Screen, Notify: term.Notify},
+		Activity: activity.New(activity.Options{Info: term.Control.ProcessInfo}), Screen: term.Control.Screen, Notify: term.Notify,
+		Env: env.Get},
 		term.Panes, checks.Lanes{})
 	a.SetRestore(restorer(term, paneless(env), a))
 	a.SetAdopt(adopter(term, root))

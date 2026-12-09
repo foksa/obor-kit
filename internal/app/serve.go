@@ -104,6 +104,7 @@ func (a *App) Serve(ctx context.Context) error {
 	wait, down := a.opt.Retry, false
 	lost := false   // the terminal connection was lost since the last stream: evidence where panes name no run (restore.go)
 	first := true   // no stream yet in serve's life: what serve recorded is the comparison (restore.go)
+	swept := false  // the serve-start claim sweep has run (claims.go; retried until the project loads)
 	var ended error // the last stream's end, not logged yet (nil: none, or a refresh)
 	for ctx.Err() == nil {
 		a.loadProject()
@@ -141,6 +142,9 @@ func (a *App) Serve(ctx context.Context) error {
 		a.connect(ctx, st.Snapshot, call.why != "")
 		a.connectRestore(ctx, &wg, st.Snapshot, call)
 		a.adoptHidden(ctx, &wg)
+		if !swept { // serve's start: the claim backstop, once, against this snapshot's live panes (claims.go)
+			swept = a.releaseOrphanClaims(ctx, st.Snapshot)
+		}
 		first, lost = false, false
 		a.run(ctx, &wg, st, tick.C)
 		st.Close()

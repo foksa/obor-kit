@@ -424,6 +424,24 @@ type Headless struct {
 	// the whole of it.
 	Always bool
 	Except []string // Always: the first-argument forms that run no agent (`--help`, `--version`, `list`)
+	// RequiredFlag is a long flag every run must carry before `--` (opencode's `--standalone`: without it the
+	// command starts the CLI's background service, which resumes dead workers): the guard denies a run without it,
+	// unless its first argument is one of Except (the forms that start nothing, `--help`/`--version`). RequiredWhy
+	// is the rest of that denial, naming why the flag is required.
+	RequiredFlag string
+	RequiredWhy  string
+}
+
+// ClaimReleaser is a kind whose CLI keeps a resumable claim on a session in its own database (opencode's
+// background service resumes every root session a turn claimed and no terminal event released): after obor has
+// confirmed the agent's process is gone, ReleaseClaims clears the claim of each session id obor recorded for it
+// (the session stays: a later obor start may resume it) and ReleaseOrphanClaims clears the claims of the kind's
+// own orphaned sessions under dirs that no live pane owns (keep). Both fail soft: a missing database, a missing
+// column or a busy database comes back as the one warning, never an error, and nothing is released past it. env
+// is the environment the kind's database path is read from (HOME and the kind's own data dir variable).
+type ClaimReleaser interface {
+	ReleaseClaims(env func(string) string, ids []string) (released []string, warning string)
+	ReleaseOrphanClaims(env func(string) string, dirs, keep []string) (released []string, warning string)
 }
 
 // ProjectMCPFile is the project file where a kind registers MCP servers beside the project's own (Install's Where

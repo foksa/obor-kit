@@ -27,6 +27,7 @@ var Timeouts = map[string]time.Duration{
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
 	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
 	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second, "dialog": 2 * time.Second,
+	"release-claims": 15 * time.Second, "release-orphan-claims": 15 * time.Second,
 }
 
 // Log receives the failures of the calls whose agents.Kind method returns no error (not-ready aside: its failure is
@@ -292,6 +293,47 @@ func (k *Kind) ProjectWarnings(dir string, _ agents.ReadFile) []string {
 		return []string{err.Error()}
 	}
 	return r.Warnings
+}
+
+// releaseClaims runs one claim-release call (release-claims or release-orphan-claims) with req: a kind whose
+// manifest names no claim_release runs nothing and releases nothing. The reply's released ids and warning come
+// back; a failed call (or no manifest) is the warning, never an error up: a claim not released is said, not the
+// stop's or serve's failure.
+func (k *Kind) releaseClaims(call string, req map[string]any) (released []string, warning string) {
+	if m := k.cached(); m == nil || !m.ClaimRelease {
+		return nil, ""
+	}
+	if _, err := k.manifest(); err != nil {
+		return nil, err.Error()
+	}
+	var r struct {
+		Released []string `json:"released"`
+		Warning  string   `json:"warning"`
+	}
+	if err := k.run(call, req, &r); err != nil {
+		return nil, err.Error()
+	}
+	return r.Released, r.Warning
+}
+
+// ReleaseClaims (agents.ClaimReleaser) runs release-claims {env, ids}: the kind clears its database's claim on
+// each of ids (the sessions stay).
+func (k *Kind) ReleaseClaims(env func(string) string, ids []string) (released []string, warning string) {
+	m := k.cached()
+	if m == nil || !m.ClaimRelease {
+		return nil, ""
+	}
+	return k.releaseClaims("release-claims", map[string]any{"env": snapshot(m, env), "ids": ids})
+}
+
+// ReleaseOrphanClaims (agents.ClaimReleaser) runs release-orphan-claims {env, dirs, keep}: the kind clears the
+// claims of its own orphaned sessions under dirs that keep (a live pane's sessions) does not name.
+func (k *Kind) ReleaseOrphanClaims(env func(string) string, dirs, keep []string) (released []string, warning string) {
+	m := k.cached()
+	if m == nil || !m.ClaimRelease {
+		return nil, ""
+	}
+	return k.releaseClaims("release-orphan-claims", map[string]any{"env": snapshot(m, env), "dirs": dirs, "keep": keep})
 }
 
 // NotReady is the manifest's pattern's reason when it matches the screen, or not-ready's why; a failed call is the

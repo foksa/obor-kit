@@ -93,6 +93,10 @@ type Options struct {
 	// Notify shows the owner a notification (port.Terminal.Notify: the terminal's toast or the OS one); nil: panes'
 	// own Notifier when it has one, else none.
 	Notify func(ctx context.Context, title, body string) error
+	// Env is the environment the serve-start claim sweep reads its kinds' database paths from (HOME and the
+	// kinds' own data dir variables; claims.go). Nil: no sweep (cmd/obor serve sets it from its own
+	// environment, the owner's: the sweep must never read another environment's database by accident).
+	Env func(string) string
 }
 
 // App is `obor serve`'s state. Make it with New, run it with Serve.
@@ -161,6 +165,7 @@ type App struct {
 // and the live state below it.
 type proj struct {
 	root, name string
+	lanesDir   string // the lanes dir as the config at load names it (claims.go's sweep dirs)
 	// kinds are the project's agent kinds: Options.Kinds (serve's, the last pass's config, the one source the terminal
 	// adapter reads too), else those of the config at load. Any goroutine.
 	kinds func() agents.Kinds

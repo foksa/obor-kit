@@ -5,7 +5,8 @@
 // (OPENCODE_CONFIG: obor's entries, a lane's start disabling the user's own MCP servers too and clearing the shell's
 // inline config, ConfigContentVar; config.go), lines
 // posted to the session's inbox (deliver), the session's context size from the plugin's token file
-// (TranscriptGlob). Handle is one request; the binary runs it on its stdin, a test binary in
+// (TranscriptGlob), and a stopped agent's sessions' claims released in OpenCode's database (claims.go, so its
+// background service cannot resume them). Handle is one request; the binary runs it on its stdin, a test binary in
 // process (testkit).
 package kind
 
@@ -101,6 +102,9 @@ type request struct {
 	Text      string   `json:"text"`
 	Record    string   `json:"record"`
 	Rows      []string `json:"rows"`
+	IDs       []string `json:"ids"`
+	Dirs      []string `json:"dirs"`
+	Keep      []string `json:"keep"`
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -137,6 +141,10 @@ func Handle(call string, req []byte) ([]byte, error) {
 		reply = agents.DeliverInbox(in.Text, in.Record, InboxVar)
 	case "project-warnings":
 		reply = map[string]any{"warnings": ProjectWarnings(in.Dir, os.ReadFile)}
+	case "release-claims":
+		reply = releaseClaims(in)
+	case "release-orphan-claims":
+		reply = releaseOrphanClaims(in)
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -153,7 +161,9 @@ func Handle(call string, req []byte) ([]byte, error) {
 // the next typed message does not follow the quit. Interrupt: two Escapes, each its own key (a working TUI arms on the
 // first, "esc again to interrupt", and interrupts on the second within 5 s; live 2026-12-04). Headless: `opencode run` (as the subcommand or a later word),
 // `opencode acp`, `opencode serve` and `opencode api` (a request to the running server, a session's prompt included;
-// ValueOpts: opencode --help). Transcript: the plugin's per-session token file (TranscriptGlob), whose last line is a
+// ValueOpts: opencode --help), and every run without --standalone (the background service it would start resumes
+// dead workers; --version/--help stay allowed). ClaimRelease: the release-claims calls (claims.go) clearing a
+// stopped agent's sessions' claims in OpenCode's database. Transcript: the plugin's per-session token file (TranscriptGlob), whose last line is a
 // session's context size. Inbox: the plugin's per-session socket, recorded from InboxVar (inbox_record); lines are
 // posted there (deliver), not typed. MCP: nothing user-global: obor's server and plugin reach each start through its
 // generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
@@ -171,13 +181,17 @@ func describe() map[string]any {
 			"dialog": map[string]any{"question": map[string]any{"digits": true, "text": true, "keyed": true}}},
 		"efforts_call": true,
 		"vars":         []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},
-		"env":          []string{"HOME", "XDG_CONFIG_HOME"},
+		"env":          []string{"HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"},
 		"stop": map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"esc", "ctrl+u"},
 			"interrupt": []string{"esc", "esc"}},
 		"headless": map[string]any{"subcommands": []string{"run", "acp", "serve", "api"}, "anywhere": []string{"run"},
-			"value_opts": []string{"--server", "-s", "--session", "--prompt", "--completions", "--log-level"}},
-		"transcript":   TranscriptGlob,
-		"inbox_record": []string{InboxVar},
+			"value_opts":    []string{"--server", "-s", "--session", "--prompt", "--completions", "--log-level"},
+			"required_flag": "--standalone", "required_why": "without it opencode starts its background service, " +
+				"which resumes dead workers' sessions (agents run in terminal panes; use --standalone)",
+			"except": []string{"--version", "--help"}},
+		"claim_release": true,
+		"transcript":    TranscriptGlob,
+		"inbox_record":  []string{InboxVar},
 		"mcp_lane": map[string]any{"registered": true, "how": ConfigVar + " (the start's generated config: " +
 			filepath.Join("{kit}", "bin", "obor") + " mcp, plugin " + filepath.Join("{kit}", Name) + ")"},
 		"project_warnings": true,

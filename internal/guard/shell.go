@@ -491,6 +491,10 @@ func unescape(v string, quoted bool) string {
 // cluster. h.Always is a program that runs headless from a tool whatever its arguments (pi starts print mode whenever
 // stdin or stdout is no TTY): it is denied unless its first argument is one of h.Except, the forms that run no agent
 // (--help, --version, list); the forms above still deny after such a first argument, so an ambiguous mix fails closed.
+// h.RequiredFlag is a flag every run must carry before `--` (opencode's --standalone: without it the command starts
+// the CLI's background service, which resumes dead workers): a run without it is denied naming the flag and
+// h.RequiredWhy, unless its first argument is one of h.Except (--version, --help). The forms above deny first, so a
+// headless run keeps its headless refusal with or without the flag.
 // Words after `--` and option values never count. Accepted, not fixed (owner/lead 2026-10-28): the alias after a prompt
 // word (`codex "hello" e hi`); `env -S` separators the shell parser reads differently (`\_`).
 func headless(h agents.Headless, name string, args []string) {
@@ -523,6 +527,21 @@ func headless(h agents.Headless, name string, args []string) {
 	}
 	if h.Always && !excepted {
 		deny(name + " runs an agent headless from a tool whatever its arguments; agents run in terminal panes")
+	}
+	if h.RequiredFlag != "" && !(len(args) > 0 && oneOf(args[0], h.Except...)) {
+		has := false
+		for _, a := range args {
+			if a == "--" {
+				break
+			}
+			if a == h.RequiredFlag || strings.HasPrefix(a, h.RequiredFlag+"=") {
+				has = true
+				break
+			}
+		}
+		if !has {
+			deny(name + " needs " + h.RequiredFlag + ": " + h.RequiredWhy)
+		}
 	}
 }
 

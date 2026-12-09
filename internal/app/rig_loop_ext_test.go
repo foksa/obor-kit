@@ -141,6 +141,9 @@ type loopRig struct {
 	restart func(ctx context.Context) error
 	// binary is Options.Binary, a new obor binary there (nil: not watched); set before start
 	binary func() (app.NewBinary, bool)
+	// env is Options.Env, the environment the serve-start claim sweep reads its kinds' database paths from
+	// (nil: no sweep); set before start
+	env func(string) string
 	// exit is Options.Exit, the socket's exit request (nil: none); set before start
 	exit func()
 	// inbox is the loop's Inbox: the lead's lines posted, kept across restarts. The worker pj-l-01 and the
@@ -461,7 +464,7 @@ func (r *loopRig) launch() {
 	}
 	r.app = app.New(app.Options{Root: r.p.Root, Tick: tick, Retry: 5 * time.Millisecond, RetryMax: 40 * time.Millisecond,
 		StepRetry: retry, StepRetryMax: retryMax, DriveWait: r.driveWait,
-		Now: r.clock.Now, Out: r.out, Inboxed: r.inbox.recorded, Exit: r.exit, Binary: r.binary, Follow: tick,
+		Now: r.clock.Now, Out: r.out, Inboxed: r.inbox.recorded, Exit: r.exit, Binary: r.binary, Follow: tick, Env: r.env,
 		Activity: activity.New(activity.Options{Home: r.home, Info: at.Info, Procs: quietProcs}), Screen: at.Screen,
 		Refresh: port.Refreshed,
 		Loop: func(root string) (*app.Loop, error) {

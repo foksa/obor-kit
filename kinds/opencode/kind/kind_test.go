@@ -80,8 +80,15 @@ func TestKind(t *testing.T) {
 		t.Errorf("Stop = %+v", s)
 	}
 	if h := k.Headless(); h.PrintFlag || !slices.Equal(h.Subcommands, []string{"run", "acp", "serve", "api"}) || !slices.Equal(h.Anywhere, []string{"run"}) ||
-		!slices.Contains(h.ValueOpts, "--prompt") {
+		!slices.Contains(h.ValueOpts, "--prompt") || h.RequiredFlag != "--standalone" ||
+		!strings.Contains(h.RequiredWhy, "background service") || !slices.Equal(h.Except, []string{"--version", "--help"}) {
 		t.Errorf("Headless = %+v", h)
+	}
+	if rel, ok := k.(agents.ClaimReleaser); !ok {
+		t.Error("the kind answers no claim release")
+	} else if released, warning := rel.ReleaseClaims(func(string) string { return "" }, []string{"ses-1"}); len(released) != 0 ||
+		!strings.Contains(warning, "no opencode db path") {
+		t.Errorf("ReleaseClaims with no db path = %q, %q; want none released and the missing path said", released, warning)
 	}
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 	// nothing user-global; an old global entry and link are the user's to remove by hand.
