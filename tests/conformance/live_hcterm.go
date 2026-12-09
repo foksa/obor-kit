@@ -82,6 +82,7 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 		lane: filepath.Join(dir, "proj-wt", "L-01"), session: "obor-probe-" + kind}
 	l.ctx, l.cancel = context.WithCancel(context.Background())
 	defer l.cancel()
+	defer cleanupSessions(dir)
 	if err := l.makeKit(); err != nil {
 		report("FAIL", "HC-T1", kind+": scratch kit: "+err.Error(), hcTermPlan)
 		return
