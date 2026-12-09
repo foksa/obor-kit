@@ -38,10 +38,10 @@ export async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator
 
 export type Feed = { lines: AsyncGenerator<string>; exited: Promise<number>; kill: () => void };
 
-// spawnEvents runs `obor events [--follow] --all --json --after <after>` for every project; `after` is `end` or
+// spawnEvents runs `obor events --follow --all --json --after <after>` for every project; `after` is `end` or
 // a `<name>=<seq>,…` cursor (see State.cursorArg).
-export function spawnEvents(obor: Obor, after: string, follow: boolean): Feed {
-  const args = [...obor.cmd, "events", ...(follow ? ["--follow"] : []), "--all", "--json", "--after", after];
+export function spawnEvents(obor: Obor, after: string): Feed {
+  const args = [...obor.cmd, "events", "--follow", "--all", "--json", "--after", after];
   const p = Bun.spawn(args, { stdout: "pipe", stderr: "inherit", env: spawnEnv(obor) });
   return { lines: lines(p.stdout), exited: p.exited, kill: () => p.kill() };
 }

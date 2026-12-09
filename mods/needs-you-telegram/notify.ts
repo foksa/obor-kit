@@ -3,9 +3,10 @@
 // handle by seq, idempotently); the cursor moves after the record was handled, send failures included. An
 // agent's wait on the owner (an agent.waiting fact, task msg) is kept pending in the state file and pushed once
 // it has stood PUSH_AFTER_MIN minutes; its agent.waiting.ended before then drops it unsent, after the push edits
-// its message to answered. While the catch-up run replays the records past the saved cursors, no sweep runs
-// before a record: a wait opened and ended in the backlog is dropped unsent however old it stands against the
-// clock, and the sweep after the catch-up pushes only waits still open at that boundary.
+// its message to answered. While a project catches up (its records in the current child before its caught_up
+// line), records are applied with no sweep before them: a wait opened and ended in that backlog is dropped
+// unsent however old it stands against the clock. At the project's caught_up line, its seq is stored as the
+// cursor and that project's waits are swept, which pushes only waits still open at that boundary.
 import type { Rec } from "./feed";
 import { parseRecord } from "./feed";
 import type { PendingWait, State } from "./state";
@@ -57,8 +58,9 @@ function strOf(d: Record<string, unknown>, k: string): string {
 
 // sweepWaits pushes every pending wait that has stood pushAfterMs (by the fact's ts against now), in key order
 // within each project: one project's when `project` is given, every project's otherwise. A wait whose send
-// Telegram gave up on stays pending for the next sweep. Live it runs before each record (its own project) and
-// on the quiet-feed poll; at a (re)start it runs once the catch-up is done, never during it.
+// Telegram gave up on stays pending for the next sweep. Live it runs before each record (its own project), at
+// a project's caught_up line and on the quiet-feed poll for caught-up projects; during a project's catch-up
+// it does not run for that project.
 export async function sweepWaits(d: NotifyDeps, project?: string): Promise<void> {
   for (const name of project ? [project] : d.state.projectNames()) {
     const waits = d.state.waits(name);
@@ -105,6 +107,14 @@ export async function handleLine(line: string, d: NotifyDeps, opts: { catchUp?: 
   const name = typeof r.project === "string" ? r.project : "";
   if (!name) {
     d.log(`feed line without a project (seq ${r.seq}) skipped`);
+    return;
+  }
+  if (r.kind === "feed" && r.step === "caught_up") {
+    // The caught_up seq is a correct cursor even when no record was printed (0 at an empty project's end), so
+    // store it (never moving a saved cursor back) and sweep this project.
+    const held = d.state.project(name);
+    if (!held || r.seq > held.cursor) d.state.setCursor(name, r.seq);
+    await sweepWaits(d, name);
     return;
   }
   if (r.seq <= (d.state.project(name)?.cursor ?? 0)) return;
