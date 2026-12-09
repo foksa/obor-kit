@@ -444,6 +444,25 @@ func TestLanesCountRefused(t *testing.T) {
 	}
 }
 
+// IsOwnWorktreeName: a lane name (configured or beyond lanes.count), a table role's worktree name and the merge
+// scratch are obor's own; a stranger's directory (or a malformed lane name) is not.
+func TestIsOwnWorktreeName(t *testing.T) {
+	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"count":4}}`, "")
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"L-01", true}, {"L-04", true}, {"L-07", true}, {"L-100", true}, // configured and beyond the count
+		{"integrator", true}, {"reviewer", true}, {"deep_dive", true}, // table role worktrees
+		{"merge", true}, // the merge scratch
+		{"my-feature", false}, {"L-", false}, {"L-01x", false}, {"l-01", false}, {"", false},
+	} {
+		if got := c.IsOwnWorktreeName(tc.name); got != tc.want {
+			t.Errorf("IsOwnWorktreeName(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // obor config validate refuses lanes.list, naming the key and lanes.count in its place; the loaders drop it as any
 // unknown key (no lanes from it).
 func TestLanesListIsRefused(t *testing.T) {

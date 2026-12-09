@@ -1257,6 +1257,27 @@ func (c *Config) RoleWriteDirs(r roles.Role) []string {
 // ScratchDir is the merge scratch, <lanes.dir>/merge, absolute.
 func (c *Config) ScratchDir() string { return filepath.Join(c.LanesDir(), "merge") }
 
+// laneDirNameRE is a lane worktree's directory name: L-<digits> (LaneName), configured or beyond lanes.count.
+var laneDirNameRE = regexp.MustCompile(`^L-[0-9]+$`)
+
+// IsOwnWorktreeName reports whether name is one of obor's worktree directory names directly under lanes.dir: a
+// lane name (L-<digits>, configured or beyond lanes.count), a table role's worktree name (RoleWorktrees), or
+// the merge scratch (ScratchDir). Any other directory under lanes.dir is not obor's own.
+func (c *Config) IsOwnWorktreeName(name string) bool {
+	if c == nil || name == "" || strings.ContainsRune(name, filepath.Separator) {
+		return false
+	}
+	if laneDirNameRE.MatchString(name) || name == filepath.Base(c.ScratchDir()) {
+		return true
+	}
+	for _, dir := range c.RoleWorktrees() {
+		if filepath.Base(dir) == name {
+			return true
+		}
+	}
+	return false
+}
+
 // LaneAgent returns the name of this lane's worker: the derived one (no lane row names one).
 func (c *Config) LaneAgent(lane string) string {
 	return roles.LaneAgent(lane, c.Data.Project.AgentPrefix)

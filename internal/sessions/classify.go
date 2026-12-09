@@ -2,18 +2,20 @@ package sessions
 
 import (
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"obor/internal/agents"
 )
 
 // PlanSessions is the sessions found that obor may delete, in two classes (Class): probe leftovers, then
-// unrecorded worktree sessions (their cwd under a project's lanes dir, no live pane in their worktree). A session
-// any project's store records (a session fact, deleted or not) is never planned: serve's session.delete deletes
-// recorded sessions itself, with its open-work and lock checks. It never plans a live pane's session, a root
-// session (the owner's own, or a recorded role's), or a worktree session of a project whose store or terminal
-// could not be read, or an ambiguous session (its encoded cwd matches two or more worktrees), which the plan
-// counts in Plan.Ambiguous.
+// unrecorded worktree sessions (their cwd in one of obor's own worktrees under a project's lanes dir, no live
+// pane in their worktree). A session any project's store records (a session fact, deleted or not) is never
+// planned: serve's session.delete deletes recorded sessions itself, with its open-work and lock checks. It never
+// plans a live pane's session, a root session (the owner's own, or a recorded role's), or a worktree session of
+// a project whose store or terminal could not be read, an ambiguous session (its encoded cwd matches two or more
+// worktrees), which the plan counts in Plan.Ambiguous, or a session in a directory under a lanes dir that is not
+// one of obor's own worktrees, which the plan counts in Plan.KeptNotOwn per project and directory.
 func PlanSessions(found []Found, projects []Project) Plan {
 	recorded := map[string][]string{} // session id → the kinds its facts name ("" counts for any kind)
 	for _, p := range projects {
@@ -23,12 +25,15 @@ func PlanSessions(found []Found, projects []Project) Plan {
 	}
 	var items []Item
 	ambiguous := 0
+	kept := map[string]int{} // "<project>\x00<dir>" → count of sessions kept as not obor's own worktree
 	for _, f := range found {
 		if f.Ambiguous && !recordedKind(recorded[f.ID], f.Kind) {
 			ambiguous++
 		}
 		if it, ok := classify(f, recorded[f.ID], projects); ok {
 			items = append(items, it)
+		} else if project, dir, ok := notOwnWorktree(f, recorded[f.ID], projects); ok {
+			kept[project+"\x00"+dir]++
 		}
 	}
 	sortItems(items)
@@ -41,7 +46,13 @@ func PlanSessions(found []Found, projects []Project) Plan {
 		}
 		groups = append(groups, Group{Class: it.Class, Project: it.Project, Kind: it.Kind, Items: []Item{it}})
 	}
-	return Plan{Groups: groups, Ambiguous: ambiguous}
+	var keptNotOwn []KeptDir
+	for key, n := range kept {
+		project, dir, _ := strings.Cut(key, "\x00")
+		keptNotOwn = append(keptNotOwn, KeptDir{Project: project, Dir: dir, Count: n})
+	}
+	sortKeptDirs(keptNotOwn)
+	return Plan{Groups: groups, Ambiguous: ambiguous, KeptNotOwn: keptNotOwn}
 }
 
 // classify is one session's item, false when it is kept. recordedKinds are the kinds the stores' facts name for
@@ -65,10 +76,49 @@ func classify(f Found, recordedKinds []string, projects []Project) (Item, bool) 
 		return Item{}, false
 	}
 	p := projects[i]
+	// Only obor's own worktrees: a person's worktree kept under lanes.dir (or a sibling project's, when
+	// lanes.dir is a shared parent) is never pruned.
+	if dir := worktreeName(p.LanesDir, f.Cwd); dir == "" || !p.ownWorktree(dir) {
+		return Item{}, false
+	}
 	if !p.FactsKnown || !p.LiveKnown || busyWorktree(f, p.Live, p.LanesDir) {
 		return Item{}, false
 	}
 	return Item{Found: f, Class: ClassWorktree, Project: p.Name}, true
+}
+
+// ownWorktree reports name is one of p's own worktree names (config.IsOwnWorktreeName; no config: none is).
+func (p Project) ownWorktree(name string) bool {
+	return p.cfg != nil && p.cfg.IsOwnWorktreeName(name)
+}
+
+// notOwnWorktree is f's project and first directory under its lanes dir when f is unrecorded, unambiguous, not
+// a probe leftover and that directory is not one of obor's own worktrees (ok false otherwise): the sessions the
+// plan counts as kept because their directory is not an obor worktree.
+func notOwnWorktree(f Found, recordedKinds []string, projects []Project) (string, string, bool) {
+	if recordedKind(recordedKinds, f.Kind) || f.Ambiguous || f.Probe || IsProbeCwd(f.Cwd) {
+		return "", "", false
+	}
+	i, ok := laneProject(f.Cwd, projects)
+	if !ok {
+		return "", "", false
+	}
+	p := projects[i]
+	dir := worktreeName(p.LanesDir, f.Cwd)
+	if dir == "" || p.ownWorktree(dir) {
+		return "", "", false
+	}
+	return p.Name, dir, true
+}
+
+// sortKeptDirs orders kept directories by project, then directory: the dry run's one line per project.
+func sortKeptDirs(kept []KeptDir) {
+	sort.Slice(kept, func(i, j int) bool {
+		if kept[i].Project != kept[j].Project {
+			return kept[i].Project < kept[j].Project
+		}
+		return kept[i].Dir < kept[j].Dir
+	})
 }
 
 // recordedKind reports a fact names kind: an old record may name no kind, then it counts for any.
@@ -126,6 +176,15 @@ func busyWorktree(f Found, live []Live, lanes string) bool {
 func sameWorktree(lanes, a, b string) bool {
 	wa, wb := worktreeOf(lanes, a), worktreeOf(lanes, b)
 	return wa != "" && agents.CleanPath(wa) == agents.CleanPath(wb)
+}
+
+// worktreeName is cwd's first directory name under lanes ("" none): the name classify tests against obor's own.
+func worktreeName(lanes, cwd string) string {
+	wt := worktreeOf(lanes, cwd)
+	if wt == "" {
+		return ""
+	}
+	return filepath.Base(wt)
 }
 
 // worktreeOf is cwd's worktree under lanes: lanes joined with cwd's first component under it ("" none).
