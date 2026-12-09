@@ -36,9 +36,15 @@ export async function followProject(proj: Project, d: FollowDeps, signal: AbortS
     try {
       if (!d.notify.state.project(proj.path)) {
         // first run of a project: start at the feed's end, no backlog
-        d.notify.state.setCursor(proj.path, proj.name, await feedEnd(d.obor, proj.path));
+        const end = await feedEnd(d.obor, proj.path);
+        if (signal.aborted) return; // shut down (or dropped) during the scan: spawn nothing, record no cursor
+        d.notify.state.setCursor(proj.path, proj.name, end);
       }
       const feed = spawnFeed(d.obor, proj.path, d.notify.state.project(proj.path)!.cursor);
+      if (signal.aborted) {
+        feed.kill();
+        return;
+      }
       const stop = () => feed.kill();
       signal.addEventListener("abort", stop);
       try {
@@ -65,6 +71,7 @@ export async function run(d: FollowDeps & { refreshMs: number }, signal: AbortSi
   while (!signal.aborted) {
     try {
       const projects = await listProjects(d.obor);
+      if (signal.aborted) break; // shut down during discovery: register no follower (the running ones were aborted)
       const live = new Set(projects.map((p) => p.path));
       for (const [path, f] of running) {
         if (!live.has(path)) {
@@ -75,6 +82,7 @@ export async function run(d: FollowDeps & { refreshMs: number }, signal: AbortSi
       }
       for (const p of projects) {
         if (running.has(p.path)) continue;
+        if (signal.aborted) break;
         d.notify.log(`following ${p.name} (${p.path}, serve ${p.serve})`);
         const stop = new AbortController();
         signal.addEventListener("abort", () => stop.abort());
