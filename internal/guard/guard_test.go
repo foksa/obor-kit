@@ -357,8 +357,11 @@ func TestHeadlessByArgvStructure(t *testing.T) {
 
 // An opencode command line without --standalone is denied for every role, the lead included: without it the
 // command starts opencode's background service, whose boot sweep resumes every claimed session, a stopped
-// worker's included (docs/research/opencode-service-resume.md). --version and --help start nothing and stay
-// allowed, and a --standalone run keeps the headless refusals (run still denies, with its own message).
+// worker's included (docs/research/opencode-service-resume.md). --version, --help, -v and -h start nothing and
+// stay allowed; --standalone must be the bare word (--standalone=false does not count); upgrade and the service
+// forms are the owner's and are denied like any run without the flag, the denial naming them (that sentence
+// pinned in one row only); and a --standalone run keeps the headless refusals (run still denies, with its own
+// message).
 func TestOpencodeNeedsStandalone(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -379,6 +382,11 @@ func TestOpencodeNeedsStandalone(t *testing.T) {
 			bash(who, cwd, `opencode --standalone`, ""),
 			bash(who, cwd, `opencode --version`, ""),
 			bash(who, cwd, `opencode --help`, ""),
+			bash(who, cwd, `opencode -v`, ""),
+			bash(who, cwd, `opencode -h`, ""),
+			bash(who, cwd, `opencode --standalone=false models`, why),
+			bash(who, cwd, `opencode upgrade`, why+" (agents run in terminal panes; use --standalone); opencode upgrade, uninstall, service and pair are the owner's, typed in their own shell"),
+			bash(who, cwd, `opencode service stop`, why),
 			bash(who, cwd, `opencode --standalone run hi`, "opencode run runs an agent headless"),
 			bash(who, cwd, `opencode models --standalone`, ""),
 		)
@@ -1562,6 +1570,10 @@ func TestWrapperOptions(t *testing.T) {
 		bash("-", P, "env -i git push", "git push is blocked"),
 		bash("-", P, "sudo -E git push", "git push is blocked"),
 		bash("-", P, "command -v git", ""),
+		bash("-", P, "command -v opencode", ""),
+		bash("-", P, "command -V opencode", ""),
+		bash("-", P, "command -v pi", ""),
+		bash("-", P, "command opencode models", "opencode needs --standalone"),
 		bash("lead", P, "xargs -0 git log", ""),
 		// env -C / sudo -D name the repo of the nested git.
 		bash("integrator", L, "env -C "+P+" git commit -am x", "git commit -a in the main checkout"),

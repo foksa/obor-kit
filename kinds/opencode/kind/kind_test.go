@@ -81,7 +81,7 @@ func TestKind(t *testing.T) {
 	}
 	if h := k.Headless(); h.PrintFlag || !slices.Equal(h.Subcommands, []string{"run", "acp", "serve", "api"}) || !slices.Equal(h.Anywhere, []string{"run"}) ||
 		!slices.Contains(h.ValueOpts, "--prompt") || h.RequiredFlag != "--standalone" ||
-		!strings.Contains(h.RequiredWhy, "background service") || !slices.Equal(h.Except, []string{"--version", "--help"}) {
+		!strings.Contains(h.RequiredWhy, "background service") || !slices.Equal(h.Except, []string{"--version", "--help", "-v", "-h"}) {
 		t.Errorf("Headless = %+v", h)
 	}
 	if rel, ok := k.(agents.ClaimReleaser); !ok {
