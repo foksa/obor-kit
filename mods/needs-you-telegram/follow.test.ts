@@ -88,7 +88,7 @@ function deps(env: Record<string, string> = {}, pushAfterMs = 0): FollowDeps {
 }
 
 const waiting = (seq: number, data: object = {}) =>
-  rec(seq, "msg", "waiting", {
+  rec(seq, "msg", "agent.waiting", {
     agent: "ob-l-03",
     task: "T-2",
     pane: "w1:p3",
@@ -98,7 +98,7 @@ const waiting = (seq: number, data: object = {}) =>
     ...data,
   });
 const waitingEnded = (seq: number, data: object = {}) =>
-  rec(seq, "msg", "waiting.ended", { agent: "ob-l-03", since: SINCE, ...data });
+  rec(seq, "msg", "agent.waiting.ended", { agent: "ob-l-03", since: SINCE, ...data });
 
 function start(p: { name: string; path: string }, d: FollowDeps) {
   const stop = new AbortController();
@@ -118,7 +118,7 @@ const track = (done: Promise<void>) => {
 };
 
 describe("followProject", () => {
-  test("waiting → one send with the expected text; other steps (needs-you among them) send nothing", async () => {
+  test("agent.waiting → one send with the expected text; other steps (needs-you among them) send nothing", async () => {
     const path = projectDir("alpha");
     append("alpha", rec(1, "T-1", "merged"));
     const d = deps();
@@ -142,7 +142,7 @@ describe("followProject", () => {
     });
   });
 
-  test("waiting.ended → an edit of the right message", async () => {
+  test("agent.waiting.ended → an edit of the right message", async () => {
     const path = projectDir("alpha");
     append("alpha", rec(1, "T-0", "merged"));
     const d = deps();

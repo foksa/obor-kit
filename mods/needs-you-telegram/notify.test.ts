@@ -65,7 +65,7 @@ const rec = (seq: number, task: string, step: string, kind = "fact", data: objec
   JSON.stringify({ seq, ts: new Date(ts).toISOString(), task, attempt: 1, step, kind, data });
 
 const waitRec = (seq: number, data: object = {}) =>
-  rec(seq, "msg", "waiting", "fact", {
+  rec(seq, "msg", "agent.waiting", "fact", {
     agent: "ob-l-01",
     task: "T-7",
     pane: "w1:p1",
@@ -75,10 +75,10 @@ const waitRec = (seq: number, data: object = {}) =>
     ...data,
   });
 const endedRec = (seq: number, data: object = {}) =>
-  rec(seq, "msg", "waiting.ended", "fact", { agent: "ob-l-01", since: SINCE, ...data });
+  rec(seq, "msg", "agent.waiting.ended", "fact", { agent: "ob-l-01", since: SINCE, ...data });
 const key = waitKey("ob-l-01", SINCE);
 
-describe("waiting", () => {
+describe("agent.waiting", () => {
   test("pending 5 min sends one message: project, agent, task, dialog, note, link; nothing before", async () => {
     await handleLine(proj, waitRec(11), deps);
     expect(sent).toEqual([]); // precondition: receipt alone sends nothing
@@ -189,15 +189,15 @@ describe("waiting", () => {
     expect(state.waits(proj.path)[key].sent?.id).toBe(900);
   });
 
-  test("a waiting that is not a fact (an intent) keeps nothing pending", async () => {
-    await handleLine(proj, rec(11, "msg", "waiting", "intent", { agent: "ob-l-01", since: SINCE }), deps);
+  test("an agent.waiting that is not a fact (an intent) keeps nothing pending", async () => {
+    await handleLine(proj, rec(11, "msg", "agent.waiting", "intent", { agent: "ob-l-01", since: SINCE }), deps);
     expect(state.waits(proj.path)).toEqual({});
     expect(state.project(proj.path)!.cursor).toBe(11);
   });
 
-  test("a waiting.ended that is not a fact leaves the wait pending", async () => {
+  test("an agent.waiting.ended that is not a fact leaves the wait pending", async () => {
     await handleLine(proj, waitRec(11), deps);
-    await handleLine(proj, rec(12, "msg", "waiting.ended", "intent", { agent: "ob-l-01", since: SINCE }), deps);
+    await handleLine(proj, rec(12, "msg", "agent.waiting.ended", "intent", { agent: "ob-l-01", since: SINCE }), deps);
     expect(state.waits(proj.path)[key].agent).toBe("ob-l-01");
     expect(edited).toEqual([]);
   });
@@ -212,14 +212,14 @@ describe("waiting", () => {
     expect(sent).toEqual([]);
   });
 
-  test("a waiting fact without an agent is skipped and logged, cursor moves", async () => {
+  test("an agent.waiting fact without an agent is skipped and logged, cursor moves", async () => {
     await handleLine(proj, waitRec(11, { agent: "" }), deps);
     expect(state.waits(proj.path)).toEqual({});
     expect(state.project(proj.path)!.cursor).toBe(11);
     expect(logs.some((l) => l.includes("without an agent"))).toBe(true);
   });
 
-  test("the same waiting fact handled twice is one pending wait, sent once", async () => {
+  test("the same agent.waiting fact handled twice is one pending wait, sent once", async () => {
     await handleLine(proj, waitRec(11), deps);
     await handleLine(proj, waitRec(12), deps);
     expect(Object.keys(state.waits(proj.path))).toEqual([key]);

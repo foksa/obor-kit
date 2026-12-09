@@ -41,7 +41,7 @@ func verdictMethod(step string) (method, callID string) {
 func (p *proj) foldJob(r event.Record) {
 	switch {
 	case r.Kind == event.KindFact && r.Step == event.StepDispatched ||
-		r.Kind == event.KindFact && r.Step == event.StepWaiting && r.Task != event.MsgTask:
+		r.Kind == event.KindFact && r.Step == event.StepWaiting:
 		var d event.Dispatch
 		_ = json.Unmarshal(r.Data, &d)
 		method := wire.MethodDispatch

@@ -1,6 +1,6 @@
 // blocked.go: the blocked agent's rules over the pane observation: every agent pane obor resolves whose terminal
 // status is blocked gets the owner one toast per wait (docs/research/owner-notifications.md), and one fact
-// waiting per wait (and waiting.ended at its end) for the feed's consumers.
+// agent.waiting per wait (and agent.waiting.ended at its end) for the feed's consumers.
 package app
 
 import (
@@ -136,11 +136,11 @@ func (p *proj) openLaneTask(agent string, pane port.Pane) string {
 	return ""
 }
 
-// ownerWaitingRule is the owner-wait facts' rule: one waiting fact when a blocked wait begins, keyed by the agent
-// and the wait's since as the toast is (a pass while it stays blocked writes nothing), and one waiting.ended when
+// ownerWaitingRule is the owner-wait facts' rule: one agent.waiting fact when a blocked wait begins, keyed by the agent
+// and the wait's since as the toast is (a pass while it stays blocked writes nothing), and one agent.waiting.ended when
 // that wait's status leaves blocked or its pane goes. Every agent the observation resolves counts (lead, workers,
 // role agents): the toast's worker and trust skips do not apply here. The open waits are the log's fold
-// (foldOwnerWaiting), so after a restart a wait still blocked with no waiting for its since gets one and a waiting
+// (foldOwnerWaiting), so after a restart a wait still blocked with no agent.waiting for its since gets one and an agent.waiting
 // with no end whose agent is no longer blocked gets its ended on the first pass. An end goes before a start (one
 // action a pass, oldest agent first: a wait replaced unseen since its end ends first). Task is the lane's open
 // task when the agent is its worker. The fact's dialog and note are the toast body's read (blockedRead).
@@ -192,8 +192,8 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		e := ends[0]
 		d := event.Waiting{Agent: e.agent, Since: e.since}
 		return waitSinceNano(e.since), action{call: func(context.Context) error {
-			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepWaitingEnded, Kind: event.KindFact}, d) {
-				return fmt.Errorf("the event log refused waiting.ended for %s", e.agent)
+			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepAgentWaitingEnded, Kind: event.KindFact}, d) {
+				return fmt.Errorf("the event log refused agent.waiting.ended for %s", e.agent)
 			}
 			return nil
 		}}, true
@@ -206,8 +206,8 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		d := event.Waiting{Agent: c.agent, Task: c.task, Pane: c.pane.pane.ID, Dialog: dialog,
 			Since: waitSinceText(c.since), Note: cmp.Or(c.pane.pane.Note, firstLine(lines))}
 		return c.since, action{call: func(context.Context) error {
-			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepWaiting, Kind: event.KindFact}, d) {
-				return fmt.Errorf("the event log refused waiting for %s", c.agent)
+			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepAgentWaiting, Kind: event.KindFact}, d) {
+				return fmt.Errorf("the event log refused agent.waiting for %s", c.agent)
 			}
 			return nil
 		}}, true
@@ -215,11 +215,11 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 	return 0, action{}, false
 }
 
-// foldOwnerWaiting folds one waiting or waiting.ended fact (its task MsgTask; a dispatch's waiting fact of a task
+// foldOwnerWaiting folds one agent.waiting or agent.waiting.ended fact (its task MsgTask; a dispatch's waiting fact of a task
 // is foldWaiting's): the agent's open wait, ended by its matching ended fact.
 func (p *proj) foldOwnerWaiting(r event.Record) {
 	if r.Task != event.MsgTask || r.Kind != event.KindFact ||
-		(r.Step != event.StepWaiting && r.Step != event.StepWaitingEnded) {
+		(r.Step != event.StepAgentWaiting && r.Step != event.StepAgentWaitingEnded) {
 		return
 	}
 	var d event.Waiting
@@ -229,7 +229,7 @@ func (p *proj) foldOwnerWaiting(r event.Record) {
 	if p.folded.waits == nil {
 		p.folded.waits = map[string]event.Waiting{}
 	}
-	if r.Step == event.StepWaiting {
+	if r.Step == event.StepAgentWaiting {
 		p.folded.waits[d.Agent] = d
 		return
 	}
