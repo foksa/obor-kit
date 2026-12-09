@@ -1,13 +1,16 @@
 // Package sessions is the one reading of the agent CLIs' saved sessions and the one plan a machine-wide
-// `obor sessions prune` builds from it: which sessions obor started and no longer needs, in three classes (probe
-// leftovers, worktree sessions of ended tasks, and sessions a session fact names for a stopped non-lead agent). It
-// deletes through the kinds' own session delete (agents.SessionDeleter, internal/app's sessiondelete.go), never by a
-// kind's files. The probe teardown (tests/conformance) and the command share it, so a delete verb lives in one place.
+// `obor sessions prune` builds from it: which sessions no project records and obor no longer needs, in two
+// classes (probe leftovers and unrecorded worktree sessions). A session any project's store records is serve's
+// alone: its session.delete deletes it, with its lock and open-work checks, and prune never deletes it. Prune
+// deletes through the kinds' own session delete (agents.SessionDeleter, internal/app's sessiondelete.go), never
+// by a kind's files. The probe teardown (tests/conformance) and the command share it, so a delete verb lives in
+// one place.
 //
 // Discovery reads each kind's store read-only (HOME and its own config dir): Claude's project transcripts, Codex's
 // state and thread-history databases, OpenCode's database, agy's conversation summaries and pi's session files.
 // Classification is pure over what discovery found and what the projects' stores record; nothing is deleted until
-// the caller asks, and a project whose store or terminal cannot be read keeps its sessions.
+// the caller asks, and a project whose store or terminal cannot be read keeps its sessions. Before a project's
+// batch is deleted its panes are read again, and a session whose worktree then has a running agent is kept.
 package sessions
 
 import (
@@ -27,8 +30,7 @@ type Class int
 
 const (
 	ClassProbe    Class = iota + 1 // cwd under one of obor's temp probe roots
-	ClassWorktree                  // cwd under a project's lanes.dir worktrees, no open task and no live pane
-	ClassFact                      // a session fact names it for a stopped non-lead agent whose task is closed
+	ClassWorktree                  // cwd under a project's lanes.dir worktrees, unrecorded and no live pane in its worktree
 )
 
 // Name is the class's heading in the report.
@@ -38,8 +40,6 @@ func (c Class) Name() string {
 		return "probe leftovers"
 	case ClassWorktree:
 		return "worktree sessions"
-	case ClassFact:
-		return "session facts"
 	}
 	return "unknown"
 }
@@ -57,51 +57,38 @@ type Found struct {
 	Env map[string]string
 }
 
-// Live is one pane a terminal runs an agent in: the agent's name (the pane's label), its raw session id and its
-// transcript when the terminal reports them. A session one of these names runs now and is never deleted.
+// Live is one pane a terminal runs an agent in: the agent's name (the pane's label), its raw session id, its
+// transcript and its cwd when the terminal reports them. A session one of these names runs now and is never
+// deleted; a session in the same worktree as it waits with it.
 type Live struct {
 	Agent      string
 	Session    string
 	Transcript string
-	// Cwd is the pane's own cwd, set only when the pane runs an agent but names no session or transcript: then any
-	// session seen in that cwd may be the live one, and is kept.
-	Cwd string
+	Cwd        string // the pane's cwd ("" when the terminal reports none)
 }
 
-// Project is one obor project the plan reads: its config's paths and roles, the sessions its store recorded, and
-// what its terminal shows.
+// Project is one obor project the plan reads: its config's paths, the sessions its store recorded, and what its
+// terminal shows.
 type Project struct {
 	Name     string
 	Root     string
 	LanesDir string
-	Lead     string
-	// Role is an agent's role from the config ("" when the config names no such agent). Facts for an agent it cannot
-	// name are kept: an old lead is unknowable.
-	Role func(agent string) string
-	// Facts are the project's live session records (store.ReadSessionsAt): one per (agent, id), deleted ones left out.
+	// Facts are the project's recorded sessions, deleted included (store.FoldSessionsAt's All): a session any
+	// fact names is serve's to delete, never prune's.
 	Facts []store.Session
-	// Closed is every task with a merged or dropped fact: a task it does not name is open.
-	Closed map[string]bool
-	// FactsKnown is false when the store or the config could not be read: no class 2 or 3 for the project then.
+	// RecordedLive is the count of its recorded, not-yet-deleted sessions (distinct kind and id): the dry run
+	// reports it per project, for information.
+	RecordedLive int
+	// FactsKnown is false when the store could not be read: no worktree session for the project then (which of
+	// its sessions a fact records is then unknown).
 	FactsKnown bool
 	// Live are the project's panes; LiveKnown false when its terminal could not be read (its sessions are kept).
 	Live      []Live
 	LiveKnown bool
 	// Deleters are the kinds' session deletes this project's config names (the kit's kinds among them).
 	Deleters Deleters
-}
-
-// open reports whether task is open: something of obor may still resume it.
-func (p Project) open(task string) bool { return task != "" && !p.Closed[task] }
-
-// lead reports whether agent is the project's lead: never a session of it is deleted.
-func (p Project) lead(agent string) bool {
-	return agent != "" && (agent == p.Lead || p.Role != nil && p.Role(agent) == "lead")
-}
-
-// known reports whether the config names agent at all.
-func (p Project) known(agent string) bool {
-	return agent != "" && (agent == p.Lead || p.Role != nil && p.Role(agent) != "")
+	// cfg is the loaded config its panes are read with again at delete time (loadProjects sets it).
+	cfg *config.Config
 }
 
 // Item is one session the plan deletes: what discovery found, the project it belongs to ("" for a probe leftover)
@@ -110,8 +97,6 @@ type Item struct {
 	Found
 	Class   Class
 	Project string
-	// Fact is the session fact the class 3 choice read (nil: none).
-	Fact *store.Session
 }
 
 // Group is one report line: a class, a project ("probes" for class 1) and a kind, with its sessions.
@@ -170,8 +155,11 @@ type Options struct {
 }
 
 // Run discovers the machine's sessions and every project obor projects lists, plans the prune and reports it; with
-// opt.Yes it deletes the plan through the kinds' deletes. A project, store or terminal it cannot read is a WARN line
-// and never the run's failure; a failed session delete is a FAIL line for that session and never the run's failure.
+// opt.Yes it deletes the plan through the kinds' deletes. Before a project's batch is deleted its panes are read
+// again: a session whose worktree then has a running agent is skipped, and a project whose panes cannot be read
+// again is skipped whole, said. A project, store or terminal it cannot read is a WARN line and never the run's
+// failure; a failed session delete is a FAIL line for that session and never the run's failure. The dry run also
+// prints, per project, its recorded not-yet-deleted count (serve deletes those itself).
 func Run(env project.Env, opt Options) error {
 	out := opt.Out
 	if out == nil {
@@ -190,16 +178,20 @@ func Run(env project.Env, opt Options) error {
 	plan := PlanSessions(found, projects)
 	if len(plan.Groups) == 0 {
 		fmt.Fprintln(out, "nothing to prune: no session obor started is disposable")
+		if !opt.Yes {
+			printRecorded(out, projects)
+		}
 		fmt.Fprintln(out, vacuumNote)
 		return nil
 	}
-	byName := make(map[string]Deleters, len(projects))
+	byProject := make(map[string]Project, len(projects))
 	for _, p := range projects {
-		byName[p.Name] = p.Deleters
+		byProject[p.Name] = p
 	}
 	kit := KitDeleters()
 	var failed []Warning
-	deleted := 0
+	attempted, skipped := 0, 0
+	fresh, freshOK, freshTried := map[string][]Live{}, map[string]bool{}, map[string]bool{}
 	last := Class(0)
 	classes := 0
 	for _, g := range plan.Groups {
@@ -212,12 +204,47 @@ func Run(env project.Env, opt Options) error {
 		if !opt.Yes {
 			continue
 		}
-		del := byName[g.Project]
+		items := g.Items
+		if g.Project != "" {
+			p := byProject[g.Project]
+			if !freshTried[p.Name] {
+				freshTried[p.Name] = true
+				switch {
+				case opt.Live == nil:
+					fmt.Fprintf(out, "WARN %s: its terminal's panes could not be read again (no pane reader): its sessions are kept\n", p.Name)
+				default:
+					if live, err := opt.Live(p.cfg); err != nil {
+						fmt.Fprintf(out, "WARN %s: its terminal's panes could not be read again (%v): its sessions are kept\n", p.Name, err)
+					} else {
+						fresh[p.Name], freshOK[p.Name] = live, true
+					}
+				}
+			}
+			if !freshOK[p.Name] {
+				skipped += len(items)
+				continue
+			}
+			var kept []Item
+			nSkipped := 0
+			for _, it := range items {
+				if busyWorktree(it.Found, fresh[p.Name], p.LanesDir) {
+					nSkipped++
+				} else {
+					kept = append(kept, it)
+				}
+			}
+			if nSkipped > 0 {
+				skipped += nSkipped
+				fmt.Fprintf(out, "  skipped %d %s sessions in %s: a pane now runs in their worktree\n", nSkipped, g.Kind, g.Project)
+			}
+			items = kept
+		}
+		del := byProject[g.Project].Deleters
 		if del == nil {
 			del = kit
 		}
-		failed = append(failed, Delete(env, g.Items, del)...)
-		deleted += g.Count()
+		failed = append(failed, Delete(env, items, del)...)
+		attempted += len(items)
 	}
 	for _, w := range failed {
 		if w.Project == "" {
@@ -227,14 +254,31 @@ func Run(env project.Env, opt Options) error {
 		fmt.Fprintf(out, "FAIL %s %s %s: %s\n", w.Kind, w.ID, w.Project, w.Why)
 	}
 	if !opt.Yes {
+		printRecorded(out, projects)
 		fmt.Fprintf(out, "dry run: nothing deleted; %d sessions, %s in %d classes (--yes deletes them)\n",
 			plan.Count(), Size(plan.Bytes()), classes)
 	} else {
-		fmt.Fprintf(out, "deleted %d of %d sessions, %s; %d failed\n", deleted-len(failed), deleted,
+		fmt.Fprintf(out, "deleted %d of %d sessions, %s; %d failed", attempted-len(failed), plan.Count(),
 			Size(plan.Bytes()), len(failed))
+		if skipped > 0 {
+			fmt.Fprintf(out, ", %d skipped", skipped)
+		}
+		fmt.Fprintln(out)
 	}
 	fmt.Fprintln(out, vacuumNote)
 	return nil
+}
+
+// printRecorded is the dry run's per-project recorded line: the count of recorded, not-yet-deleted sessions,
+// for information (serve deletes those itself). A project whose store could not be read has no line.
+func printRecorded(out io.Writer, projects []Project) {
+	for _, p := range projects {
+		if !p.FactsKnown {
+			continue
+		}
+		fmt.Fprintf(out, "%s: %d recorded sessions: serve deletes these itself (on this release, at its next pass)\n",
+			p.Name, p.RecordedLive)
+	}
 }
 
 // vacuumNote is what the report says about the two kinds whose store keeps its size after a session goes.
@@ -249,8 +293,9 @@ func groupProject(g Group) string {
 	return g.Project
 }
 
-// loadProjects reads every live project obor projects lists: its config, its session facts and closed tasks, its
-// panes and its kinds' deletes. A project it cannot read is a warning and left out (its sessions are kept).
+// loadProjects reads every live project obor projects lists: its config, its recorded sessions (deleted
+// included), its panes and its kinds' deletes. A project it cannot read is a warning and left out (its sessions
+// are kept).
 func loadProjects(env project.Env, live func(cfg *config.Config) ([]Live, error)) ([]Project, []string) {
 	var out []Project
 	var warns []string
@@ -260,26 +305,18 @@ func loadProjects(env project.Env, live func(cfg *config.Config) ([]Live, error)
 			warns = append(warns, fmt.Sprintf("%s: %v: its sessions are kept", known.Name, err))
 			continue
 		}
-		lanes, lead := cfg.LanesDir(), cfg.AgentName("lead", "")
-		if lanes == "" || lead == "" {
-			warns = append(warns, fmt.Sprintf("%s: the config names no lanes dir or lead (%s): its sessions are kept",
+		lanes := cfg.LanesDir()
+		if lanes == "" {
+			warns = append(warns, fmt.Sprintf("%s: the config names no lanes dir (%s): its sessions are kept",
 				known.Name, config.NoPrefixLine))
 			continue
 		}
-		p := Project{Name: known.Name, Root: known.Root, LanesDir: lanes, Lead: lead,
-			Role: func(agent string) string {
-				info, ok := cfg.AgentLookup(agent, "")
-				if !ok {
-					return ""
-				}
-				return info.Role
-			}, Deleters: DeletersOf(cfg.Kinds()), Closed: map[string]bool{}}
-		if p.Facts, err = store.ReadSessionsAt(known.Root); err != nil {
+		p := Project{Name: known.Name, Root: known.Root, LanesDir: lanes,
+			Deleters: DeletersOf(cfg.Kinds()), cfg: cfg}
+		if fold, err := store.FoldSessionsAt(known.Root); err != nil {
 			warns = append(warns, fmt.Sprintf("%s: its session facts: %v: its sessions are kept", known.Name, err))
-		} else if p.Closed, err = closedTasks(known.Root); err != nil {
-			warns = append(warns, fmt.Sprintf("%s: its ended tasks: %v: its sessions are kept", known.Name, err))
 		} else {
-			p.FactsKnown = true
+			p.Facts, p.RecordedLive, p.FactsKnown = fold.All(), liveRecordedCount(fold.Live()), true
 		}
 		if live != nil {
 			p.Live, err = live(cfg)
@@ -303,28 +340,13 @@ func projectDirs(ps []Project) []string {
 	return out
 }
 
-// closedTasks is every task in the project at root that has a merged or dropped fact: a task the log does not mark
-// that way is treated as open, so its sessions stay.
-func closedTasks(root string) (map[string]bool, error) {
-	db, err := store.OpenAt(root)
-	if err != nil || db == nil {
-		return map[string]bool{}, err
+// liveRecordedCount is the count of recorded, not-yet-deleted sessions in live: distinct kind and id.
+func liveRecordedCount(live []store.Session) int {
+	seen := map[string]bool{}
+	for _, s := range live {
+		seen[s.Kind+"\x00"+s.ID] = true
 	}
-	defer db.Close()
-	rows, err := db.Query(`SELECT DISTINCT task FROM events WHERE kind = 'fact' AND step IN ('merged', 'dropped')`)
-	if err != nil {
-		return nil, fmt.Errorf("ended tasks: %w", err)
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var task string
-		if err := rows.Scan(&task); err != nil {
-			return nil, fmt.Errorf("ended tasks: %w", err)
-		}
-		out[task] = true
-	}
-	return out, rows.Err()
+	return len(seen)
 }
 
 // Size is n bytes as the report shows it: bytes below a kilobyte, then one decimal of KB, MB, GB or TB.

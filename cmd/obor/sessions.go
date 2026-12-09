@@ -45,7 +45,7 @@ func sessionsCmd(args []string) int {
 }
 
 // pruneLivePanes is the project's terminal panes as the prune reads them: each pane that runs an agent, by the agent's
-// session and transcript. A terminal it cannot read is the error, and then the project's sessions are kept.
+// label, session, transcript and cwd. A terminal it cannot read is the error, and then the project's sessions are kept.
 func pruneLivePanes(cfg *config.Config) ([]sessions.Live, error) {
 	t, err := terminal(cfg, project.OSEnv)
 	if err != nil {
@@ -62,11 +62,7 @@ func pruneLivePanes(cfg *config.Config) ([]sessions.Live, error) {
 		if p.Agent == "" {
 			continue // a pane at its shell: no agent runs there
 		}
-		l := sessions.Live{Agent: p.Label, Session: p.Session, Transcript: p.Transcript}
-		if l.Session == "" && l.Transcript == "" {
-			l.Cwd = p.Cwd // an agent whose terminal names no session: keep anything run in its cwd
-		}
-		out = append(out, l)
+		out = append(out, sessions.Live{Agent: p.Label, Session: p.Session, Transcript: p.Transcript, Cwd: p.Cwd})
 	}
 	return out, nil
 }

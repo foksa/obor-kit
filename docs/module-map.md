@@ -99,7 +99,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   sessions are `events` facts on task key `session` (`sessions.go`: `store.Session`, readers
   `ReadSessionsAt` / `CurrentAt` / `TranscriptAt` for launch and the hooks).
 
-- `sessions`: the agent CLIs' saved sessions and the machine-wide prune's one plan: `Discover` (each kind's store read-only: Claude's transcripts, Codex's state and history databases, OpenCode's database, agy's summaries and pi's files), `PlanSessions` (the three classes: probe leftovers, worktree sessions of ended tasks, stopped non-lead sessions a fact names; never the lead's, a live pane's, an open task's or a root session without a fact) and `Delete` (the kinds' `agents.SessionDeleter`). `obor sessions prune` and the live probes' teardown share it.
+- `sessions`: the agent CLIs' saved sessions and the machine-wide prune's one plan: `Discover` (each kind's store read-only: Claude's transcripts, Codex's state and history databases, OpenCode's database, agy's summaries and pi's files), `PlanSessions` (the two classes: probe leftovers and unrecorded worktree sessions; a session any project's store records, deleted or not, is serve's to delete, never prune's; never a live pane's or a root session without a fact) and `Delete` (the kinds' `agents.SessionDeleter`). `obor sessions prune` and the live probes' teardown share it.
 
 **bridge** — `agents` and the plugin bridge (`agents/plugin`):
 **what** differs per agent CLI, as data and pure functions, with the caches the plugin kinds share (their CLI's model

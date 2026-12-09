@@ -83,7 +83,7 @@ var Commands = []Command{
 	{"prune", "obor prune [--dry-run] [--unmerged]",
 		"delete the task branches of merged tasks (--unmerged: of tasks dropped over 14 days ago) and the clean worktrees of lanes and roles the config no longer names; each line has the tip sha it had; --dry-run lists only", "project"},
 	{"sessions", "obor sessions prune [--dry-run] [--yes]",
-		"delete the sessions obor started and no longer needs, machine-wide: probe leftovers, ended tasks' worktree sessions and stopped non-lead role sessions; the default is a dry run that counts them by class, project and kind; --yes deletes them", "project"},
+		"delete the sessions no project records and obor no longer needs, machine-wide: probe leftovers and unrecorded worktree sessions (recorded sessions are serve's to delete); the default is a dry run that counts them by class, project and kind and reports each project's recorded count; --yes deletes them", "project"},
 	{"version", "obor version", "this binary's version and where it came from", "project"},
 	{"help", "obor help", "this list", "project"},
 	{"init", "obor init [--name N] [--prefix P] [--terminal " + terminal.Spelling() + "]",
