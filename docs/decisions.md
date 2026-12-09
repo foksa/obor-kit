@@ -9,6 +9,8 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-09 (owner): **the agent kinds and `obor drive` stay** ("kinds and drive will stay"), pi included:
+  cleanup candidates B4 and B6 are off the list. Said while weighing a Bun rewrite (advisor brief 12-09).
 - 2026-12-08 (owner): **the agy kind allows a role agent's probe dir in the kit**, for every project that runs agy,
   not in one project's config ("that should be something every project that uses agy can allow"; T-2035). Lead's
   reading (trial default): always on, no per-project switch; the rules cover only the agent's own probe dir.

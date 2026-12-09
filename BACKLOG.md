@@ -34,8 +34,8 @@ with the owner; nothing is removed until he says so.
 - B1 `merge.workflow` key (one legal value, no user; ~25 lines). B2 per-kind `job_note` key (validate already points to
   AGENTS.md; ~15). B3 `gemini_advisor` role + `hydrogen` model (last 11-25 / 12-05). B9 integration verbs
   `agents.roles.<r>.verbs` (no user; ~300). Fable: remove, one config task.
-- B4 pi kind (obor-kit only, no role, 2 sessions 11-28; ~4.8k lines). Fable: remove.
-- B5 `obor answer` (no CLI use; ~1.1k lines). B6 `obor drive`/`land`/`tell-lead` (one drive, 11-03; reverses the
+- B4 pi kind: **stays** (owner 12-09: kinds stay).
+- B6 `obor drive`/`land`/`tell-lead`: **stays** (owner 12-09). B5 `obor answer` (no CLI use; ~1.1k lines). Was: B6 (one drive, 11-03; reverses the
   owner's 11-05 "stays for good"; ~1.8k with tests). Fable: remove, one after the other.
 - B7 the History tab's prompt box (7 uses, none since the Terminal; ~300). B8 `GET /api/v1/meta`, `/attention` (no
   caller; ~200). Fable: remove, one page-and-routes task.
