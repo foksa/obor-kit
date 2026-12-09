@@ -20,6 +20,7 @@ import (
 // lanescan.go). It asks herdr about the agents whose idle timers are due and records the facts due. Only the
 // steps that decide hold mu.
 func (a *App) check(ctx context.Context, full bool) {
+	a.clearScreens()
 	a.mu.Lock()
 	if !a.connected {
 		a.mu.Unlock()
@@ -342,12 +343,24 @@ const (
 	questionChars  = 800
 )
 
-// blockedRead is what blocked pane shows a person, its screen read once (outside mu; k its kind, nil for one serve does
-// not know): the dialog it waits at (agents.DialogAt: the type its note names, else the one k's rule finds on the
-// screen) and, at any dialog but a question, the screen's lines (screenLines: a permission's command and options). At
-// a question no text: the needs-you and the toast say where to answer it (describe.AtQuestion). No screen read (none,
-// or an error): the note's type alone, no lines; the fact is recorded without them.
+// blockedScreen is what one blocked pane's screen showed at a check (blockedRead).
+type blockedScreen struct {
+	dialog, question string
+}
+
+// blockedRead is what blocked pane shows a person, its screen read once per check (outside mu; k its kind, nil for
+// one serve does not know): the dialog it waits at (agents.DialogAt: the type its note names, else the one k's rule
+// finds on the screen) and, at any dialog but a question, the screen's lines (screenLines: a permission's command
+// and options). At a question no text: the needs-you and the toast say where to answer it (describe.AtQuestion).
+// No screen read (none, or an error): the note's type alone, no lines; the fact is recorded without them. The
+// watchdog, the toast rule and the owner-wait facts share the one read of a check (a.screens, cleared at each).
 func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane) (dialog, question string) {
+	a.screensMu.Lock()
+	if s, ok := a.screens[pane.ID]; ok {
+		a.screensMu.Unlock()
+		return s.dialog, s.question
+	}
+	a.screensMu.Unlock()
 	screen, err := "", errors.New("serve reads no screens")
 	if a.opt.Screen != nil {
 		if screen, err = a.opt.Screen(ctx, pane.ID, questionScreen); err != nil {
@@ -356,9 +369,24 @@ func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane) (d
 	}
 	d := agents.DialogAt(k, pane.Note, func() (string, error) { return screen, err })
 	if d.Type == agents.DialogQuestion || err != nil {
-		return d.Type, ""
+		dialog, question = d.Type, ""
+	} else {
+		dialog, question = d.Type, screenLines(screen)
 	}
-	return d.Type, screenLines(screen)
+	a.screensMu.Lock()
+	if a.screens == nil {
+		a.screens = map[string]blockedScreen{}
+	}
+	a.screens[pane.ID] = blockedScreen{dialog, question}
+	a.screensMu.Unlock()
+	return dialog, question
+}
+
+// clearScreens drops the check's shared screen reads (check, at its start).
+func (a *App) clearScreens() {
+	a.screensMu.Lock()
+	a.screens = nil
+	a.screensMu.Unlock()
 }
 
 // screenLines is a screen's last non-empty lines, trimmed, at most questionLines of them and questionChars runes. The

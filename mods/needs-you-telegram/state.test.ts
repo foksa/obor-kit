@@ -2,10 +2,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { State } from "./state";
+import { State, waitKey } from "./state";
+import type { PendingWait } from "./state";
 
 const dir = mkdtempSync(join(tmpdir(), "nyt-state-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const wait = (agent: string): PendingWait => ({ agent, since: "2026-12-09T07:58:00.000Z", ts: 123 });
 
 describe("State", () => {
   test("writes the file atomically: mode 0600, in a created directory, no temp file left", () => {
@@ -14,25 +17,33 @@ describe("State", () => {
     new State(path).setCursor("/p/a", "a", 7);
     expect(statSync(path).mode & 0o777).toBe(0o600);
     expect(readdirSync(join(dir, "nested", "deeper"))).toEqual(["state.json"]);
-    expect(new State(path).project("/p/a")).toEqual({ name: "a", cursor: 7, open: {} });
+    expect(new State(path).project("/p/a")).toEqual({ name: "a", cursor: 7, waits: {} });
   });
 
-  test("keeps projects apart and takeOpen hands a task's messages out once", () => {
+  test("keeps projects apart; a wait is taken once, and its sent message reaches the file", () => {
     const s = new State(join(dir, "two.json"));
     s.setCursor("/p/a", "a", 1);
     s.setCursor("/p/b", "b", 2);
-    s.addOpen("/p/a", "T-1", { id: 10, text: "x" });
-    expect(s.takeOpen("/p/b", "T-1")).toEqual([]); // the same task key in another project
-    expect(s.takeOpen("/p/a", "T-1")).toEqual([{ id: 10, text: "x" }]);
-    expect(s.takeOpen("/p/a", "T-1")).toEqual([]);
-    expect(new State(join(dir, "two.json")).project("/p/a")!.open).toEqual({}); // the take reached the file
+    const key = waitKey("ob-l-01", wait("ob-l-01").since);
+    s.addWait("/p/a", key, wait("ob-l-01"));
+    expect(s.takeWait("/p/b", key)).toBeUndefined(); // the same key in another project
+    s.markSent("/p/a", key, { id: 10, text: "x" });
+    const again = new State(join(dir, "two.json"));
+    expect(again.waits("/p/a")[key].sent).toEqual({ id: 10, text: "x" }); // read back from the file
+    expect(again.takeWait("/p/a", key)?.agent).toBe("ob-l-01");
+    expect(again.takeWait("/p/a", key)).toBeUndefined();
+    expect(new State(join(dir, "two.json")).waits("/p/a")).toEqual({}); // the take reached the file
   });
 
-  test("a task keeps its last five open messages", () => {
-    const s = new State(join(dir, "cap.json"));
-    s.setCursor("/p/a", "a", 1);
-    for (let id = 1; id <= 8; id++) s.addOpen("/p/a", "nightly", { id, text: "t" });
-    expect(s.takeOpen("/p/a", "nightly").map((m) => m.id)).toEqual([4, 5, 6, 7, 8]);
+  test("a state file of needs-you messages loads with its messages gone and no waits", () => {
+    const path = join(dir, "old.json");
+    writeFileSync(
+      path,
+      JSON.stringify({ projects: { "/p/a": { name: "a", cursor: 9, open: { "T-1": [{ id: 1, text: "x" }] } } } }),
+    );
+    const s = new State(path);
+    expect(s.project("/p/a")).toEqual({ name: "a", cursor: 9, waits: {} });
+    expect(s.waits("/p/a")).toEqual({});
   });
 
   test("a state file that does not parse stops the start", () => {

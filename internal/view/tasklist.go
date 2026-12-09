@@ -93,6 +93,9 @@ func (d Detail) TaskList() []TaskRow {
 				}
 				continue
 			}
+			if r.Task == event.MsgTask { // an owner wait's waiting fact (step waiting on msg): no task's place
+				continue
+			}
 			f := facts[r.Task]
 			if f == nil {
 				f = &taskFacts{}

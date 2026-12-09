@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 export const KEYS = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "OBOR_WEB_URL"] as const;
 
-export type Settings = { token: string; chatId: string; webUrl: string };
+export type Settings = { token: string; chatId: string; webUrl: string; pushAfterMin: number };
 
 export const defaultSettingsPath = () => join(homedir(), ".config", "obor-mods", "telegram.env");
 
@@ -43,5 +43,12 @@ export function loadSettings(path: string): Settings {
   for (const k of KEYS) {
     if (!env[k]) throw new Error(`${k} is missing in ${path}`);
   }
-  return { token: env.TELEGRAM_BOT_TOKEN, chatId: env.TELEGRAM_CHAT_ID, webUrl: env.OBOR_WEB_URL.replace(/\/+$/, "") };
+  // PUSH_AFTER_MIN is optional: minutes a wait stands pending before its push (default 5).
+  let pushAfterMin = 5;
+  if (env.PUSH_AFTER_MIN !== undefined && env.PUSH_AFTER_MIN !== "") {
+    const n = Number(env.PUSH_AFTER_MIN);
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`PUSH_AFTER_MIN in ${path} is not a number of minutes: ${env.PUSH_AFTER_MIN}`);
+    pushAfterMin = n;
+  }
+  return { token: env.TELEGRAM_BOT_TOKEN, chatId: env.TELEGRAM_CHAT_ID, webUrl: env.OBOR_WEB_URL.replace(/\/+$/, ""), pushAfterMin };
 }

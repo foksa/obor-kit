@@ -1,9 +1,12 @@
 // The decision: which records push a message or end one, what a message says, and the cursor. A record at or before
 // the project's cursor is skipped (the feed's cursor rule: handle by seq, idempotently); the cursor moves after the
-// record was handled, send failures included.
+// record was handled, send failures included. An agent's wait on the owner (a waiting fact, task msg) is kept
+// pending in the state file and pushed once it has stood PUSH_AFTER_MIN minutes; its waiting.ended before then
+// drops it unsent, after the push edits its message to answered.
 import type { Project, Rec } from "./feed";
 import { parseRecord } from "./feed";
-import type { State } from "./state";
+import type { PendingWait, State } from "./state";
+import { waitKey } from "./state";
 import type { Telegram } from "./telegram";
 
 export type NotifyDeps = {
@@ -11,10 +14,11 @@ export type NotifyDeps = {
   state: State;
   webUrl: string;
   log: (msg: string) => void;
+  now: () => number;
+  pushAfterMs: number;
 };
 
-const REASON_MAX = 300;
-const QUESTION_MAX = 200;
+const NOTE_MAX = 300;
 
 // one line of a phone's width: whitespace collapsed, cut with an ellipsis (the tail keeps the end instead)
 export function trim(s: string, max: number, tail = false): string {
@@ -23,54 +27,67 @@ export function trim(s: string, max: number, tail = false): string {
   return tail ? "…" + t.slice(t.length - max + 1) : t.slice(0, max - 1) + "…";
 }
 
-// A task key that is a task (T-12, T-12a) gets its page; a project's own key (nightly, disk, review, lane:L-01)
-// gets the project's page. Projects may set another task id pattern, which the script cannot read.
+// A task id gets its page; no task (or a key that is no task) gets the project's page, names encoded.
 export function linkFor(webUrl: string, project: string, task: string): string {
   const p = encodeURIComponent(project);
   return /^[A-Za-z]+-\d+[a-z]?$/.test(task) ? `${webUrl}/#/t/${p}/${encodeURIComponent(task)}` : `${webUrl}/#/p/${p}`;
 }
 
-export function needsYouText(project: string, r: Rec, webUrl: string): string {
-  const d = typeof r.data === "object" && r.data ? r.data : {};
-  const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
-  const where = [str("lane") && `lane ${str("lane")}`, str("agent")].filter(Boolean).join(" · ");
-  return [
-    `🔔 ${project} · ${r.task}`,
-    where,
-    trim(str("reason") || "needs you", REASON_MAX),
-    // a blocked pane's reason is "blocked"; what it asks is the question, its last lines
-    str("question") && "❓ " + trim(str("question"), QUESTION_MAX, true),
-    linkFor(webUrl, project, r.task),
-  ]
+// waitingText is a wait's message: project, agent and its task, the dialog it waits at, the pane's note or first
+// line when the fact carries it, and the obor web link.
+export function waitingText(project: string, w: PendingWait, webUrl: string): string {
+  const title = [project, w.agent, w.task].filter(Boolean).join(" · ");
+  return [`🔔 ${title}`, w.dialog, w.note && trim(w.note, NOTE_MAX), linkFor(webUrl, project, w.task ?? "")]
     .filter(Boolean)
     .join("\n");
 }
 
-// The facts that end a needs-you of a task, and the word its message gets: an answer says answered; a merged or
-// dropped task says which. Empty for every other step.
-function endText(step: string): string {
-  switch (step) {
-    case "unblocked":
-    case "resumed":
-    case "answered":
-      return "✅ answered";
-    case "merged":
-      return "✅ merged";
-    case "dropped":
-      return "dropped";
+const markedText = (original: string) => `✅ answered · ` + (original.startsWith("🔔 ") ? original.slice("🔔 ".length) : original);
+
+function dataOf(r: Rec): Record<string, unknown> {
+  return typeof r.data === "object" && r.data ? r.data : {};
+}
+
+function strOf(d: Record<string, unknown>, k: string): string {
+  return typeof d[k] === "string" ? (d[k] as string) : "";
+}
+
+// sweepWaits pushes every pending wait of proj that has stood pushAfterMs (by the fact's ts against now), in key
+// order; a wait whose send Telegram gave up on stays pending for the next sweep.
+export async function sweepWaits(proj: Project, d: NotifyDeps): Promise<void> {
+  const waits = d.state.waits(proj.path);
+  for (const key of Object.keys(waits).sort()) {
+    const w = waits[key];
+    if (!w || w.sent) continue;
+    if (d.now() - w.ts < d.pushAfterMs) continue;
+    const text = waitingText(proj.name, w, d.webUrl);
+    const id = await d.tg.send(text);
+    if (id !== null) {
+      d.state.markSent(proj.path, key, { id, text });
+      d.log(`${proj.name}: waiting ${w.agent} sent as ${id}`);
+    } else {
+      d.log(`${proj.name}: waiting ${w.agent} (since ${w.since}) not sent`);
+    }
   }
-  return "";
 }
 
-// The task whose needs-you a fact ends: an answered fact's own task is msg and its data names the task it ends.
-function endedTask(r: Rec): string {
-  if (r.step !== "answered") return r.task;
-  const d = typeof r.data === "object" && r.data ? r.data : {};
-  return typeof d.task === "string" ? d.task : "";
+// endWait settles one waiting.ended fact: its wait is dropped unsent, or its pushed message edited to answered.
+async function endWait(proj: Project, r: Rec, d: NotifyDeps): Promise<void> {
+  const data = dataOf(r);
+  const agent = strOf(data, "agent");
+  if (!agent) return;
+  const w = d.state.takeWait(proj.path, waitKey(agent, strOf(data, "since")));
+  if (!w) return;
+  if (!w.sent) {
+    d.log(`${proj.name}: waiting ${agent} ended before the push, dropped`);
+    return;
+  }
+  if (await d.tg.edit(w.sent.id, markedText(w.sent.text))) {
+    d.log(`${proj.name}: waiting ${agent} ${w.sent.id} marked waiting.ended`);
+  } else {
+    d.log(`${proj.name}: message ${w.sent.id} of ${agent} not edited`); // gone or unchanged: skipped
+  }
 }
-
-const markedText = (how: string, original: string) =>
-  `${how} · ` + (original.startsWith("🔔 ") ? original.slice("🔔 ".length) : original);
 
 export async function handleLine(proj: Project, line: string, d: NotifyDeps): Promise<void> {
   const r = parseRecord(line);
@@ -79,27 +96,34 @@ export async function handleLine(proj: Project, line: string, d: NotifyDeps): Pr
     return;
   }
   if (r.seq <= (d.state.project(proj.path)?.cursor ?? 0)) return;
-  if (r.kind === "fact" && r.step === "needs-you") {
-    const text = needsYouText(proj.name, r, d.webUrl);
-    const id = await d.tg.send(text);
-    if (id !== null) {
-      d.state.addOpen(proj.path, r.task, { id, text });
-      d.log(`${proj.name}: needs-you ${r.task} sent as ${id}`);
+  await sweepWaits(proj, d); // a wait due by now is pushed before this record's own decision (its ended edits it)
+  if (r.kind === "fact" && r.task === "msg" && r.step === "waiting") {
+    const data = dataOf(r);
+    const agent = strOf(data, "agent");
+    if (!agent) {
+      d.log(`${proj.name}: waiting fact without an agent (seq ${r.seq}) skipped`);
     } else {
-      d.log(`${proj.name}: needs-you ${r.task} (seq ${r.seq}) not sent`);
-    }
-  } else if (r.kind === "fact") {
-    const how = endText(r.step);
-    const task = endedTask(r);
-    if (how && task) {
-      for (const sent of d.state.takeOpen(proj.path, task)) {
-        if (await d.tg.edit(sent.id, markedText(how, sent.text))) {
-          d.log(`${proj.name}: needs-you ${task} ${sent.id} marked ${r.step}`);
-        } else {
-          d.log(`${proj.name}: message ${sent.id} of ${task} not edited`); // gone or unchanged: skipped
-        }
+      const since = strOf(data, "since");
+      const key = waitKey(agent, since);
+      if (!d.state.waits(proj.path)[key]) {
+        const ts = Date.parse(r.ts ?? "") || Date.parse(since) || d.now();
+        d.state.addWait(
+          proj.path,
+          key,
+          {
+            agent,
+            task: strOf(data, "task") || undefined,
+            pane: strOf(data, "pane") || undefined,
+            dialog: strOf(data, "dialog") || undefined,
+            note: strOf(data, "note") || undefined,
+            since,
+            ts,
+          },
+        );
       }
     }
+  } else if (r.kind === "fact" && r.task === "msg" && r.step === "waiting.ended") {
+    await endWait(proj, r, d);
   }
   d.state.setCursor(proj.path, proj.name, r.seq);
 }

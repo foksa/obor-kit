@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -165,6 +166,192 @@ func TestBlockedRule(t *testing.T) {
 		pass(h)
 		if len(h.panes.notes) != 1 {
 			t.Errorf("toasts %q, want none again for the same wait", h.panes.notes)
+		}
+	})
+}
+
+// TestOwnerWaitingFacts is the owner-wait facts' table: a blocked agent the observation resolves (lead, worker,
+// role) gets one waiting fact per wait and one waiting.ended at its end, none while it stays blocked, none twice
+// for a wait a reload already recorded; obor status (and the view built on it) and the lead's lines show nothing
+// new for them.
+func TestOwnerWaitingFacts(t *testing.T) {
+	t.Parallel()
+	pass := func(h *harness) {
+		h.a.rulePass(context.Background(), []rule{{name: ruleOwnerWaiting, when: ownerWaitingRule}}, withAppCfg(h.a, &Loop{}))
+	}
+	role := func(h *harness) {
+		addRecord(t, h, event.MsgTask, event.StepBriefed, event.KindFact, event.Message{To: "pj-rev"})
+		h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p4", Group: "pj", Cwd: h.root, Label: "pj-rev",
+			Agent: "claude", Status: "blocked", Note: "permission: approve Bash"})
+		h.connect()
+		assertResolved(t, h, "w1:p4")
+	}
+	waitsOf := func(h *harness) (starts, ends []event.Waiting) {
+		for _, r := range readLog(t, h.root) {
+			if r.Task != event.MsgTask || r.Kind != event.KindFact {
+				continue
+			}
+			var d event.Waiting
+			switch r.Step {
+			case event.StepWaiting:
+				if json.Unmarshal(r.Data, &d) == nil {
+					starts = append(starts, d)
+				}
+			case event.StepWaitingEnded:
+				if json.Unmarshal(r.Data, &d) == nil {
+					ends = append(ends, d)
+				}
+			}
+		}
+		return starts, ends
+	}
+	obsSince := func(h *harness, id string) int64 {
+		h.a.mu.Lock()
+		defer h.a.mu.Unlock()
+		return h.a.obs[id].since.UnixNano()
+	}
+
+	t.Run("a blocked role agent: one waiting, ended at unblock, one more for a new wait", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		role(h)
+		pass(h)
+		pass(h)
+		starts, ends := waitsOf(h)
+		if len(starts) != 1 || len(ends) != 0 {
+			t.Fatalf("starts %v ends %v, want one waiting and no end", starts, ends)
+		}
+		d := starts[0]
+		if d.Agent != "pj-rev" || d.Task != "" || d.Pane != "w1:p4" || d.Dialog != "permission" ||
+			!strings.Contains(d.Note, "permission: approve Bash") {
+			t.Fatalf("waiting %+v, want pj-rev, no task, pane w1:p4, a permission dialog with its note", d)
+		}
+		if waitSinceNano(d.Since) != obsSince(h, "w1:p4") {
+			t.Fatalf("waiting since %q, want the observation's %d", d.Since, obsSince(h, "w1:p4"))
+		}
+		h.now = h.now.Add(time.Minute)
+		h.status("w1:p4", func(p *port.Pane) { p.Status = "idle" })
+		pass(h)
+		pass(h)
+		starts, ends = waitsOf(h)
+		if len(starts) != 1 || len(ends) != 1 || ends[0].Agent != "pj-rev" || ends[0].Since != d.Since {
+			t.Fatalf("starts %v ends %v, want the one wait ended by its since", starts, ends)
+		}
+		h.now = h.now.Add(time.Minute)
+		h.status("w1:p4", func(p *port.Pane) { p.Status = "blocked" })
+		assertResolved(t, h, "w1:p4")
+		pass(h)
+		starts, _ = waitsOf(h)
+		if len(starts) != 2 || starts[1].Since == d.Since {
+			t.Fatalf("starts %v, want a second waiting at a new since", starts)
+		}
+	})
+	t.Run("a blocked worker: waiting with its task", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		h.a.mu.Lock()
+		p := h.proj()
+		if p.tasks["T-1"] == nil || p.lanes[0].Agent != "pj-l-01" {
+			h.a.mu.Unlock()
+			t.Fatalf("precondition: task T-1 open %v on lane %q", p.tasks["T-1"] != nil, p.lanes[0].Agent)
+		}
+		h.a.mu.Unlock()
+		h.status("w1:p1", func(p *port.Pane) { p.Status = "blocked" })
+		assertResolved(t, h, "w1:p1")
+		pass(h)
+		starts, _ := waitsOf(h)
+		if len(starts) != 1 || starts[0].Agent != "pj-l-01" || starts[0].Task != "T-1" {
+			t.Fatalf("starts %v, want pj-l-01's waiting with task T-1", starts)
+		}
+	})
+	t.Run("after a reload while blocked: no second waiting; ended after it", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		role(h)
+		pass(h)
+		reloadRig(t, h)
+		h.connect()
+		assertResolved(t, h, "w1:p4")
+		pass(h)
+		starts, ends := waitsOf(h)
+		if len(starts) != 1 || len(ends) != 0 {
+			t.Fatalf("starts %v ends %v, want the recorded wait kept, nothing new", starts, ends)
+		}
+		h.now = h.now.Add(time.Minute)
+		h.status("w1:p4", func(p *port.Pane) { p.Status = "idle" })
+		pass(h)
+		starts, ends = waitsOf(h)
+		if len(starts) != 1 || len(ends) != 1 || ends[0].Since != starts[0].Since {
+			t.Fatalf("starts %v ends %v, want waiting.ended for the recorded wait", starts, ends)
+		}
+	})
+	t.Run("its pane goes: waiting.ended", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		role(h)
+		pass(h)
+		h.remove("w1:p4", port.EventClosed)
+		pass(h)
+		starts, ends := waitsOf(h)
+		if len(starts) != 1 || len(ends) != 1 {
+			t.Fatalf("starts %v ends %v, want the wait ended when its pane went", starts, ends)
+		}
+	})
+	t.Run("status and the lead's lines show nothing new; the toast stays", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		role(h)
+		lines := 0
+		for _, r := range readLog(t, h.root) {
+			if r.Task == event.MsgTask && r.Step == event.StepMessage && r.Kind == event.KindFact {
+				lines++
+			}
+		}
+		both := []rule{{name: ruleBlocked, when: blockedRule}, {name: ruleOwnerWaiting, when: ownerWaitingRule}}
+		h.a.rulePass(context.Background(), both, withAppCfg(h.a, &Loop{}))
+		h.a.rulePass(context.Background(), both, withAppCfg(h.a, &Loop{}))
+		starts, _ := waitsOf(h)
+		if len(starts) != 1 {
+			t.Fatalf("precondition: starts %v, want the one waiting", starts)
+		}
+		if len(h.panes.notes) != 1 {
+			t.Errorf("toasts %q, want the blocked wait's one (the desktop toast stays)", h.panes.notes)
+		}
+		st := h.a.Status()
+		if st.Project == nil {
+			t.Fatal("precondition: serve's status has no project")
+		}
+		for _, f := range st.Project.Facts {
+			if f.Step == event.StepWaiting || f.Step == event.StepWaitingEnded || f.Step == event.StepNeedsYou {
+				t.Errorf("status facts show %s %s, want nothing new for an owner wait", f.Step, f.Task)
+			}
+		}
+		for _, ts := range st.Project.Tasks {
+			if ts.Task == event.MsgTask {
+				t.Errorf("status tasks show msg, want no task for an owner wait")
+			}
+		}
+		after := 0
+		for _, r := range readLog(t, h.root) {
+			if r.Task == event.MsgTask && r.Step == event.StepMessage && r.Kind == event.KindFact {
+				after++
+			}
+		}
+		if after != lines {
+			t.Errorf("lead lines %d -> %d, want none new for an owner wait", lines, after)
+		}
+	})
+	t.Run("a blocked lead: waiting with no task", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Label: "pj-lead",
+			Agent: "claude", Status: "blocked", Note: "question: which colour?"})
+		h.connect()
+		assertResolved(t, h, "w1:p3")
+		pass(h)
+		starts, _ := waitsOf(h)
+		if len(starts) != 1 || starts[0].Agent != "pj-lead" || starts[0].Task != "" || starts[0].Dialog != "question" {
+			t.Fatalf("starts %v, want pj-lead's waiting at a question, no task", starts)
 		}
 	})
 }

@@ -130,6 +130,10 @@ type App struct {
 	// start. Both are the process's, like obs.
 	blocked map[string]int64
 	toasts  map[[2]string]bool
+	// screens: by pane, what its screen showed at the last check (blockedRead): the watchdog, the toast rule and
+	// the owner-wait facts read one pane's screen once per check between them (cleared at each check).
+	screensMu sync.Mutex
+	screens   map[string]blockedScreen
 	// behind is, by agent, the obor version its calls carry when that is another release than serve's (version.Release):
 	// Status's skew line. An agent's entry goes at a started request (a launcher's confirmed start: a new process,
 	// status.go's startedCall) or at a session request (a hook's, a plugin's, a start's of the session it runs).
@@ -329,13 +333,15 @@ type folded struct {
 	reviewEnd     idleEnd
 	// versions: each tool's newest version fact, by tool (versions.go).
 	versions map[string]versionAt
+	// waits: the agents' open owner waits (waiting facts not yet ended), by agent (blocked.go).
+	waits map[string]event.Waiting
 }
 
 // newFolded is the folded state before the log's first record.
 func newFolded() folded {
 	return folded{active: map[string][]event.Record{}, woke: map[string]time.Time{}, interrupted: map[string]interruptWait{}, calls: map[string]string{},
 		refusals: map[string]string{}, loop: map[string]*mtask{}, starts: map[string]time.Time{}, delivered: map[string]idleEnd{}, watches: map[string]*mergeWatch{}, did: map[event.Of]time.Time{},
-		briefEnds: map[string]idleEnd{}, versions: map[string]versionAt{}, lr: laneRows{rows: map[string]store.LaneRow{}, submitted: map[string]int64{}}}
+		briefEnds: map[string]idleEnd{}, versions: map[string]versionAt{}, waits: map[string]event.Waiting{}, lr: laneRows{rows: map[string]store.LaneRow{}, submitted: map[string]int64{}}}
 }
 
 // watch is what the watchdogs know of one open task beyond its facts. A new task, a replay and a new lane start one

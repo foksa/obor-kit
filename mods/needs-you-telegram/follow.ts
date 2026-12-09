@@ -2,7 +2,7 @@
 // `obor projects` to pick up a new project and drop a gone one.
 import { feedEnd, listProjects, spawnFeed } from "./feed";
 import type { Obor, Project } from "./feed";
-import { handleLine } from "./notify";
+import { handleLine, sweepWaits } from "./notify";
 import type { NotifyDeps } from "./notify";
 
 export type FollowDeps = {
@@ -11,6 +11,8 @@ export type FollowDeps = {
   // sleep ends early when the signal aborts
   sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   backoff?: { minMs: number; maxMs: number; healthyMs: number };
+  // pollMs is how often a quiet feed is swept for waits due their push (default 30 s)
+  pollMs?: number;
 };
 
 export const sleepFor = (ms: number, signal: AbortSignal) =>
@@ -48,7 +50,31 @@ export async function followProject(proj: Project, d: FollowDeps, signal: AbortS
       const stop = () => feed.kill();
       signal.addEventListener("abort", stop);
       try {
-        for await (const line of feed.lines) await handleLine(proj, line, d.notify);
+        // Race the next feed line against the poll: a quiet feed still pushes a wait when its delay runs out.
+        const pollMs = d.pollMs ?? 30_000;
+        const it = feed.lines[Symbol.asyncIterator]();
+        let next: Promise<IteratorResult<string>> | undefined;
+        let tick: Promise<null> | undefined;
+        while (!signal.aborted) {
+          next ??= it.next();
+          tick ??= d.sleep(pollMs, signal).then(() => null); // one poll timer, reused while lines keep winning
+          const res = await Promise.race([next, tick]);
+          if (res === null) {
+            tick = undefined;
+            if (!signal.aborted) {
+              try {
+                await sweepWaits(proj, d.notify);
+              } catch (e) {
+                log(String((e as Error)?.message ?? e));
+              }
+            }
+            continue;
+          }
+          next = undefined;
+          if (res.done) break;
+          await handleLine(proj, res.value, d.notify);
+        }
+        void it.return?.().catch(() => {});
       } finally {
         signal.removeEventListener("abort", stop);
         feed.kill();

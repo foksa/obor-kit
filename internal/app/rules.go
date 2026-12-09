@@ -51,7 +51,8 @@ var rules = []rule{
 	{name: ruleTrust, when: trustRule}, // before needs: an answered dialog's needs-you is not lined again
 	{name: ruleNeeds, when: needsRule},
 	{name: ruleStopAlarm, when: stopAlarmRule},
-	{name: ruleBlocked, when: blockedRule}, // every other blocked agent: one toast per wait
+	{name: ruleBlocked, when: blockedRule},           // every other blocked agent: one toast per wait
+	{name: ruleOwnerWaiting, when: ownerWaitingRule}, // every blocked agent: one waiting fact per wait, one ended at its end
 	{name: ruleWatch, when: watchRule},
 	{name: ruleReviewOnMerge, when: reviewOnMergeRule}, // before idle: the request it records is work in flight
 	{name: ruleVerify, when: verifyRule},               // before idle: the brief it records is work in flight
