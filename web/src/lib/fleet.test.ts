@@ -47,6 +47,13 @@ describe("the agents waiting on you", () => {
     expect(needsYouOf(p)).toBe(0);
     expect(ownerWaitsOf(p).map((w) => w.agent)).toEqual(["pj-lead"]);
   });
+  it("a working lead with no waiting row counts as working, not waiting", () => {
+    const p = project({ working: 1, roles: [lead], waiting: [] });
+    expect(p.working, "precondition: one agent at work").toBe(1);
+    expect(p.waiting, "precondition: no waiting row while the lead works").toEqual([]);
+    expect(projectState(p)).toBe("working");
+    expect(ownerWaitsOf(p)).toEqual([]);
+  });
   it("a recorded wait ranks between needs-you and working", () => {
     expect(projectState(project({ busy: 1, free: 1, working: 1, roles: [lead], waiting: [ownerWait] }))).toBe("waiting");
     expect(projectState(project({ needs_you: 1, waiting: [ownerWait] }))).toBe("needs-you");

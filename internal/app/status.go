@@ -371,8 +371,8 @@ const (
 )
 
 // agentWait is the wait on the owner serve knows of as now (under mu), if any: its lane task's interrupt, its open
-// brief's interrupted turn, or the owner-wait in force on the lead. It returns the line the page shows as is and since
-// when. A blocked pane's dialog is no wait of its own.
+// brief's interrupted turn, or, while its pane is not working, the owner-wait in force on the lead. It returns the
+// line the page shows as is and since when. A blocked pane's dialog is no wait of its own.
 func (p *proj) agentWait(as wire.AgentStatus, owner ownerWait, waiting bool) (why string, since time.Time, ok bool) {
 	if as.Task != "" && p.interrupted(as.Task) {
 		return waitTaskInterrupted, p.interruptAt(as.Task), true
@@ -380,7 +380,7 @@ func (p *proj) agentWait(as wire.AgentStatus, owner ownerWait, waiting bool) (wh
 	if b := p.out.Brief(as.Name); b != nil && b.Interrupted() {
 		return waitBriefInterrupted, b.InterruptAt(), true
 	}
-	if waiting && as.Name == p.out.Lead() {
+	if waiting && as.Name == p.out.Lead() && as.Status != "working" {
 		return owner.why, owner.at, true
 	}
 	return "", time.Time{}, false
