@@ -40,7 +40,8 @@ func verdictMethod(step string) (method, callID string) {
 // needs-you) and a resume (its unblocked) store theirs. Which job is open is the merge loop's (mtask.openJob).
 func (p *proj) foldJob(r event.Record) {
 	switch {
-	case r.Kind == event.KindFact && (r.Step == event.StepDispatched || r.Step == event.StepWaiting):
+	case r.Kind == event.KindFact && r.Step == event.StepDispatched ||
+		r.Kind == event.KindFact && r.Step == event.StepWaiting && r.Task != event.MsgTask:
 		var d event.Dispatch
 		_ = json.Unmarshal(r.Data, &d)
 		method := wire.MethodDispatch

@@ -383,6 +383,19 @@ type VerdictResult struct {
 	Lead  bool   `json:"lead,omitempty"` // a sendback of the lead's or the owner's (leadSendback)
 }
 
+// Waiting is a waiting or waiting.ended fact's data (task MsgTask): the agent blocked at a dialog, the open
+// task of its lane's worker ("" for any other agent), its pane, the dialog it waits at, the moment its blocked
+// observation began (Since, RFC 3339: the wait's key with Agent) and the pane's note or its screen's first line
+// ("": none known). An ended fact carries Agent and Since alone.
+type Waiting struct {
+	Agent  string `json:"agent"`
+	Task   string `json:"task,omitempty"`
+	Pane   string `json:"pane,omitempty"`
+	Dialog string `json:"dialog,omitempty"`
+	Since  string `json:"since"`
+	Note   string `json:"note,omitempty"`
+}
+
 // Version is fact version's data: the tool (an agent kind's name, or the project's terminal kind), its version as
 // read, and the one the log held before ("": the first sighting).
 type Version struct {

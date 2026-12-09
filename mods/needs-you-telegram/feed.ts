@@ -5,6 +5,7 @@ export type Project = { name: string; path: string; serve: string };
 
 export type Rec = {
   seq: number;
+  ts?: string;
   task: string;
   step: string;
   kind: string;

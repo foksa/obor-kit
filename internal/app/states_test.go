@@ -370,6 +370,8 @@ var nonKernelSteps = map[string]bool{
 	event.StepAnswered: true, // an answer's fact (task msg)
 	// A dispatch's and a drop's facts
 	event.StepDispatched: true, event.StepWaiting: true, event.StepDropping: true,
+	// An owner wait's end (task msg; its waiting fact shares the dispatch's step)
+	event.StepWaitingEnded: true,
 	// The project's facts: a watch, a prune, a setup edit, a pause, a tool's version
 	event.StepWatch: true, event.StepUnwatch: true, event.StepPruned: true, event.StepConfigSet: true,
 	event.StepPaused: true, event.StepUnpaused: true, event.StepVersion: true,

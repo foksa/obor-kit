@@ -233,5 +233,6 @@ func dispatchedTasks(db *sql.DB) map[string]bool {
 	if err != nil {
 		return map[string]bool{}
 	}
+	delete(out, event.MsgTask) // an owner wait's waiting fact (step waiting on msg) dispatches nothing
 	return out
 }

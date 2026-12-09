@@ -1,4 +1,5 @@
-// needs-you-telegram: every needs-you of every obor project on this Mac, as a Telegram message.
+// needs-you-telegram: every agent wait on the owner in every obor project on this Mac, pushed to Telegram
+// once the wait has stood PUSH_AFTER_MIN minutes (default 5).
 //   bun run mods/needs-you-telegram/main.ts
 // Settings: ~/.config/obor-mods/telegram.env (see README). State: ~/.obor/mods/needs-you-telegram/state.json.
 import { run, sleepFor } from "./follow";
@@ -27,6 +28,8 @@ await run(
       state: new State(process.env.OBOR_MOD_STATE || defaultStatePath()),
       webUrl: settings.webUrl,
       log,
+      now: Date.now,
+      pushAfterMs: settings.pushAfterMin * 60_000,
     },
     sleep: sleepFor,
     refreshMs: 5 * 60_000,

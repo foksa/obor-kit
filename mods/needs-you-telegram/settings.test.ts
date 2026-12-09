@@ -18,7 +18,28 @@ function write(name: string, env: Record<string, string>, mode = 0o600): string 
 
 describe("loadSettings", () => {
   test("reads the three keys and drops the web url's trailing slash", () => {
-    expect(loadSettings(write("ok.env", FULL))).toEqual({ token: "123:SECRET", chatId: "42", webUrl: "http://mac.local:8787" });
+    expect(loadSettings(write("ok.env", FULL))).toEqual({
+      token: "123:SECRET",
+      chatId: "42",
+      webUrl: "http://mac.local:8787",
+      pushAfterMin: 5,
+    });
+  });
+
+  test("PUSH_AFTER_MIN is honoured when set, minutes as a number", () => {
+    expect(loadSettings(write("push1.env", { ...FULL, PUSH_AFTER_MIN: "1" })).pushAfterMin).toBe(1);
+    expect(loadSettings(write("push25.env", { ...FULL, PUSH_AFTER_MIN: "2.5" })).pushAfterMin).toBe(2.5);
+  });
+
+  test("a PUSH_AFTER_MIN that is no positive number of minutes is refused, naming it", () => {
+    for (const [name, v] of [
+      ["soon", "soon"],
+      ["zero", "0"],
+      ["neg", "-3"],
+    ] as const) {
+      const path = write(`push-${name}.env`, { ...FULL, PUSH_AFTER_MIN: v });
+      expect(() => loadSettings(path)).toThrow("PUSH_AFTER_MIN");
+    }
   });
 
   for (const key of KEYS) {
