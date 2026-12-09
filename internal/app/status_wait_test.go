@@ -24,8 +24,8 @@ func statusAgent(a *App, agent string) *wire.AgentStatus {
 }
 
 // Serve ships on an agent's status row why it waits on the owner and since when, for the three states its fold holds —
-// an interrupted lane worker's task, a role agent's interrupted brief, the lead's owner-wait — and drops it when the
-// wait ends.
+// an interrupted lane worker's task, a role agent's interrupted brief, the lead's owner-wait while its pane is not
+// working — and drops it when the wait ends, or, for the lead, while its pane works.
 func TestStatusCarriesTheWaitOnTheOwner(t *testing.T) {
 	t.Parallel()
 	t.Run("interrupted worker", func(t *testing.T) {
@@ -67,8 +67,36 @@ func TestStatusCarriesTheWaitOnTheOwner(t *testing.T) {
 		if as == nil || as.Waits == nil {
 			t.Fatalf("the lead's row %+v, want a wait on the owner", as)
 		}
+		if as.Status != "idle" {
+			t.Fatalf("precondition: the lead's pane is %q, want idle", as.Status)
+		}
 		if as.Waits.Why != "the API key" || as.Waits.Since != now.Unix() {
 			t.Errorf("the lead's wait %+v, want the owner-wait since %d", as.Waits, now.Unix())
+		}
+		lineStatus(a, "w:lead", "working", now) // the lead goes on working in its own turn
+		as = statusAgent(a, p.out.Lead())
+		if as == nil {
+			t.Fatal("the lead's row, want a row while its pane works")
+		}
+		if as.Status != "working" {
+			t.Fatalf("precondition: the lead's pane is %q, want working", as.Status)
+		}
+		if as.Waits != nil {
+			t.Errorf("while its pane works: %+v, want no wait on the lead's row", as.Waits)
+		}
+		if got := a.Status().Project.OwnerWait; got == nil || got.Why != "the API key" || got.Since != now.Unix() {
+			t.Errorf("the owner-wait in force %+v, want the API key since %d while the lead works", got, now.Unix())
+		}
+		lineStatus(a, "w:lead", "idle", now)
+		as = statusAgent(a, p.out.Lead())
+		if as == nil || as.Waits == nil {
+			t.Fatalf("once its pane stops working: the lead's row %+v, want the wait again", as)
+		}
+		if as.Status != "idle" {
+			t.Fatalf("precondition: the lead's pane is %q, want idle", as.Status)
+		}
+		if as.Waits.Why != "the API key" || as.Waits.Since != now.Unix() {
+			t.Errorf("the lead's wait %+v, want the owner-wait since %d once it stops working", as.Waits, now.Unix())
 		}
 		if !a.record(p, event.Record{Task: event.IdleTask, Step: event.StepIdleAck, Kind: event.KindFact},
 			idleAck{Why: "nothing next", By: p.out.Lead()}) {

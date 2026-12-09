@@ -111,6 +111,30 @@ func TestWaitingAtPerSource(t *testing.T) {
 	}
 }
 
+// TestOverviewWorkingLeadWithOwnerWaitInForce: /api/projects for a working lead whose owner-wait stays in force:
+// serve ships no wait on its row while its pane works, so its waiting list has no row for the lead and the entry
+// counts the lead as working (1); the owner-wait itself still rides on the entry.
+func TestOverviewWorkingLeadWithOwnerWaitInForce(t *testing.T) {
+	t.Parallel()
+	ow := &wire.OwnerWaitStatus{Why: "the API key", Since: 100}
+	v := view.Project{Serve: view.Serve{Up: true}, OwnerWait: ow,
+		Lead:   &view.Role{Role: "lead", Agent: "pj-lead", Status: "working", Age: 21},
+		Agents: []wire.AgentStatus{{Name: "pj-lead", Status: "working", Age: 21}}}
+	e := overviewOf(t, v)
+	if e.OwnerWait == nil || *e.OwnerWait != *ow {
+		t.Fatalf("precondition: /api/projects owner_wait %+v, want %+v in force", e.OwnerWait, ow)
+	}
+	if e.Working != 1 {
+		t.Errorf("working %d, want 1: the working lead", e.Working)
+	}
+	if e.Waiting == nil || len(e.Waiting) != 0 {
+		t.Errorf("waiting %+v, want no row for the working lead", e.Waiting)
+	}
+	if len(e.Roles) != 1 || e.Roles[0].Agent != "pj-lead" || e.Roles[0].Status != "working" {
+		t.Errorf("roles %+v, want the working lead alone", e.Roles)
+	}
+}
+
 // TestRowsListTheOwnerWait: an agent row copies serve's wait on the owner (why, since, why line) and the waiting list
 // lists an agent that waits without a dialog once, an agent that is both blocked and waiting once with both on its
 // entry, and a blocked one once; /api/projects' waiting list counts each agent once.
