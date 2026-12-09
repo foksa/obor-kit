@@ -462,8 +462,15 @@ func TestInstallWeb(t *testing.T) {
 	if added := string(after[len(before):]); strings.Contains(added, "bootstrap") || strings.Contains(added, "bootout") {
 		t.Errorf("launchd loaded or unloaded a current agent: %q", added)
 	}
+	// Another PATH than the plist's alone: current too, so installWeb leaves it alone.
+	moved := w
+	moved.Path = "/opt/bin"
+	if line, err := installWeb(ctx, moved); err != nil || line != "" {
+		t.Errorf("an agent differing only in PATH: %q, %v; want nothing done", line, err)
+	}
 	stale := w
-	stale.Path = "/opt/bin"
+	stale.Env = []service.EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h.sock"}}
+	after, _ = os.ReadFile(calls)
 	line, err := installWeb(ctx, stale)
 	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
 		t.Errorf("a stale agent: %q, %v; want it installed", line, err)
@@ -477,4 +484,65 @@ func TestInstallWeb(t *testing.T) {
 		!strings.Contains(added, "bootstrap gui/") {
 		t.Errorf("a loaded stale agent was not reloaded: %q", added)
 	}
+}
+
+// init's installer (serveInstaller) with both agents loaded and their plists differing only in PATH (a new
+// shell's): already, and no bootout or bootstrap for either — launchd is only asked whether they are loaded.
+func TestServeInstallerLeavesPathOnlyAgentsAlone(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd: darwin only")
+	}
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	calls, loaded := webLaunchd(t)
+	env := p.Env("PATH=/usr/bin:/bin")
+	state, line, err := serveInstaller(env)(ctx, cfg)
+	if err != nil || state != "done" {
+		t.Fatalf("the installer's first run: state %q, %q, %v", state, line, err)
+	}
+	s, w := serviceOf(cfg, env), webOf(cfg, env)
+	if !loaded[s.Label()] || !loaded[w.Label()] {
+		t.Fatal("precondition: both agents loaded after the installer's first run")
+	}
+	// A new shell's PATH: both plists on disk differ from what an install would write, only in PATH.
+	env2 := p.Env("PATH=/opt/bin:/usr/bin:/bin")
+	s2, w2 := serviceOf(cfg, env2), webOf(cfg, env2)
+	for agent, a := range map[string]struct {
+		onDisk, wouldWrite string
+		current            bool
+	}{
+		"serve": {mustRead(t, s.PlistPath()), string(s2.Plist()), s2.Current(ctx)},
+		"web":   {mustRead(t, w.PlistPath()), string(w2.Plist()), w2.Current(ctx)},
+	} {
+		if a.onDisk == a.wouldWrite {
+			t.Fatalf("precondition: the %s agent's plist differs only in PATH: it is the same", agent)
+		}
+		if !a.current {
+			t.Fatalf("precondition: the %s agent differing only in PATH is current", agent)
+		}
+	}
+	before, _ := os.ReadFile(calls)
+	state, line, err = serveInstaller(env2)(ctx, cfg)
+	if err != nil || state != "already" || line != s.Label()+" installed and loaded ("+s.PlistPath()+")" {
+		t.Fatalf("the installer with PATH-only plists: state %q, line %q, %v", state, line, err)
+	}
+	after, _ := os.ReadFile(calls)
+	if added := string(after[len(before):]); strings.Contains(added, "bootstrap") || strings.Contains(added, "bootout") {
+		t.Errorf("launchd loaded or unloaded a PATH-only agent: %q", added)
+	}
+}
+
+// mustRead reads path (failing the test on an error).
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

@@ -603,7 +603,9 @@ allows silently.
 
 ## launchd (darwin)
 Two LaunchAgents per user, both in `~/Library/LaunchAgents`, both `RunAtLoad` + `KeepAlive`, each with the caller's
-PATH and the terminal's own variables as the installing caller had them (`internal/service`):
+PATH and the terminal's own variables as the installing caller had them (`internal/service`): a per-shell fnm entry
+on that PATH (`fnm_multishells/<id>/bin`) is written as fnm's stable default alias when it exists and dropped
+otherwise, and a plist differing only in PATH is current, so a new shell's PATH alone reinstalls neither agent.
 - **`obor.serve.<name>`**, one per project: `<kit>/bin/obor serve` in the project's main checkout, its output in
   `.obor/state/logs/serve.log`. `obor serve install` writes and bootstraps it (`obor init` runs that), `obor serve
   uninstall` boots it out and removes it, `obor serve restart` kickstarts it.

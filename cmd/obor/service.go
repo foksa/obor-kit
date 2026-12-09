@@ -22,14 +22,14 @@ import (
 func serviceOf(cfg *config.Config, env project.Env) service.Service {
 	name := cfg.ProjectName()
 	return service.Service{Name: name, Root: cfg.Root, Kit: project.KitRoot(env), Home: env.Get("HOME"),
-		UID: os.Getuid(), GOOS: runtime.GOOS, Path: env.Get("PATH"), Env: terminalEnv(cfg, env)}
+		UID: os.Getuid(), GOOS: runtime.GOOS, Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
 }
 
 // webOf is the machine's obor web launchd agent: one per user, labelled obor.web, running the kit's bin/obor web
 // from the user's home with the caller's PATH and the terminal's variables.
 func webOf(cfg *config.Config, env project.Env) service.Web {
 	return service.Web{Kit: project.KitRoot(env), Home: env.Get("HOME"), UID: os.Getuid(), GOOS: runtime.GOOS,
-		Path: env.Get("PATH"), Env: terminalEnv(cfg, env)}
+		Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
 }
 
 // launchdAgent is a launchd agent this binary asks about: serve's Service and the machine's Web both answer a pid.

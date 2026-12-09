@@ -30,25 +30,27 @@ type EnvVar struct {
 
 // Service is one project's LaunchAgent.
 type Service struct {
-	Name string   // the project's config name: the label is obor.serve.<Name>
-	Root string   // the project's main checkout: the agent's WorkingDirectory
-	Kit  string   // the obor kit: the agent runs <Kit>/bin/obor serve
-	Home string   // the user's home: the plist is in <Home>/Library/LaunchAgents
-	UID  int      // the gui/<uid> domain
-	GOOS string   // runtime.GOOS: launchd only on darwin
-	Path string   // the caller's PATH (launchd's own has no claude, codex, herdr or jq)
-	Env  []EnvVar // the terminal's variables as the caller has them (none: not written)
+	Name   string   // the project's config name: the label is obor.serve.<Name>
+	Root   string   // the project's main checkout: the agent's WorkingDirectory
+	Kit    string   // the obor kit: the agent runs <Kit>/bin/obor serve
+	Home   string   // the user's home: the plist is in <Home>/Library/LaunchAgents
+	UID    int      // the gui/<uid> domain
+	GOOS   string   // runtime.GOOS: launchd only on darwin
+	Path   string   // the caller's PATH (launchd's own has no claude, codex, herdr or jq)
+	FNMDir string   // the caller's FNM_DIR ("" : <Home>/.local/share/fnm; for the plist's PATH)
+	Env    []EnvVar // the terminal's variables as the caller has them (none: not written)
 }
 
 // Web is the machine's page agent: one LaunchAgent per machine (obor web's page covers every project), labelled
 // obor.web. It runs <Kit>/bin/obor web on its default listen and logs to ~/.obor/web.log, a machine path.
 type Web struct {
-	Kit  string   // the obor kit: the agent runs <Kit>/bin/obor web
-	Home string   // the user's home: the plist is in <Home>/Library/LaunchAgents, the log in <Home>/.obor
-	UID  int      // the gui/<uid> domain
-	GOOS string   // runtime.GOOS: launchd only on darwin
-	Path string   // the caller's PATH
-	Env  []EnvVar // the terminal's variables as the caller has them (none: not written)
+	Kit    string   // the obor kit: the agent runs <Kit>/bin/obor web
+	Home   string   // the user's home: the plist is in <Home>/Library/LaunchAgents, the log in <Home>/.obor
+	UID    int      // the gui/<uid> domain
+	GOOS   string   // runtime.GOOS: launchd only on darwin
+	Path   string   // the caller's PATH
+	FNMDir string   // the caller's FNM_DIR ("" : <Home>/.local/share/fnm; for the plist's PATH)
+	Env    []EnvVar // the terminal's variables as the caller has them (none: not written)
 }
 
 // Supported: launchd is there (darwin).
@@ -131,7 +133,8 @@ func RotateServeLog(root string) error {
 func (s Service) target() string { return fmt.Sprintf("gui/%d/%s", s.UID, s.Label()) }
 
 // agent is what a launchd agent's plist carries: its label, the program and its arguments, the working directory,
-// the file its stdout and stderr go to, and the caller's PATH and variables.
+// the file its stdout and stderr go to, and the caller's PATH — with a per-shell fnm entry replaced by fnm's stable
+// default alias when there is one, and dropped when there is not (pathForPlist) — and the caller's variables.
 type agent struct {
 	label string
 	args  []string
@@ -139,6 +142,58 @@ type agent struct {
 	log   string
 	path  string
 	env   []EnvVar
+}
+
+// pathForPlist is path with each per-shell fnm entry (…/fnm_multishells/<id>/…) replaced by fnm's stable default
+// alias when that directory exists, and dropped when it does not: the per-shell directory is gone with its shell,
+// the alias is fnm's standing one. A replacement already on the PATH is not written again. Other entries are kept
+// as they are, present or not.
+func pathForPlist(path, fnmDir, home string) string {
+	alias := fnmDefaultBin(fnmDir, home)
+	sep := string(os.PathListSeparator)
+	var out []string
+	seen, replaced := map[string]bool{}, map[string]bool{}
+	for _, entry := range strings.Split(path, sep) {
+		if isFnmMultishell(entry) {
+			if alias == "" || seen[alias] {
+				continue
+			}
+			out, seen[alias], replaced[alias] = append(out, alias), true, true
+			continue
+		}
+		if replaced[entry] {
+			continue
+		}
+		out, seen[entry] = append(out, entry), true
+	}
+	return strings.Join(out, sep)
+}
+
+// fnmDefaultBin is fnmDir's (else home's .local/share/fnm) aliases/default/bin when it is a directory, else "".
+func fnmDefaultBin(fnmDir, home string) string {
+	dir := fnmDir
+	if dir == "" {
+		if home == "" {
+			return ""
+		}
+		dir = filepath.Join(home, ".local", "share", "fnm")
+	}
+	alias := filepath.Join(dir, "aliases", "default", "bin")
+	if fi, err := os.Stat(alias); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return alias
+}
+
+// isFnmMultishell is entry's carrying a fnm_multishells/<id> component pair.
+func isFnmMultishell(entry string) bool {
+	parts := strings.Split(entry, "/")
+	for i, p := range parts {
+		if p == "fnm_multishells" && i+1 < len(parts) && parts[i+1] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // plist is the agent's plist: started at load, kept alive, its output in log, run in its working directory, PATH
@@ -189,7 +244,7 @@ func (a agent) plist() []byte {
 // terminal's own variables (Env).
 func (s Service) agent() agent {
 	return agent{label: s.Label(), args: []string{filepath.Join(s.Kit, "bin", "obor"), "serve"}, dir: s.Root,
-		log: s.LogPath(), path: s.Path, env: s.Env}
+		log: s.LogPath(), path: pathForPlist(s.Path, s.FNMDir, s.Home), env: s.Env}
 }
 
 // Plist is the agent's plist: obor serve in the project, started at load, kept alive, its output in LogPath, the
@@ -260,11 +315,19 @@ func (i agentInstall) install(ctx context.Context, loaded bool) (string, error) 
 	return fmt.Sprintf("INSTALLED %s (%s; log %s)", i.a.label, i.path, i.a.log), nil
 }
 
-// current: the plist on disk is the one install would write and launchd has the label loaded, so a present plist
-// launchd does not have loaded is not current (an install left it unloaded).
+// plistPATH is a plist's PATH entry: its key and its value, on their own lines as plist writes them.
+var plistPATH = regexp.MustCompile(`(?ms)^[ \t]*<key>PATH</key>\n[ \t]*<string>.*?</string>\n`)
+
+// withoutPATH is b with its PATH entry left out: the comparison current makes, where a PATH difference alone is
+// current (each shell's PATH differs, the agent it names does not).
+func withoutPATH(b []byte) []byte { return plistPATH.ReplaceAll(b, nil) }
+
+// current: the plist on disk is the one install would write, its PATH value left out, and launchd has the label
+// loaded, so a present plist launchd does not have loaded is not current (an install left it unloaded) and a PATH
+// difference alone is current.
 func (i agentInstall) current(ctx context.Context) bool {
 	b, err := os.ReadFile(i.path)
-	if err != nil || !bytes.Equal(b, i.a.plist()) {
+	if err != nil || !bytes.Equal(withoutPATH(b), withoutPATH(i.a.plist())) {
 		return false
 	}
 	_, loaded := runPID(ctx, true, i.target())
@@ -297,7 +360,7 @@ func (w Web) LogPath() string { return filepath.Join(w.Home, ".obor", "web.log")
 // and the terminal's own variables (Env).
 func (w Web) agent() agent {
 	return agent{label: w.Label(), args: []string{filepath.Join(w.Kit, "bin", "obor"), "web"}, dir: w.Home,
-		log: w.LogPath(), path: w.Path, env: w.Env}
+		log: w.LogPath(), path: pathForPlist(w.Path, w.FNMDir, w.Home), env: w.Env}
 }
 
 // Plist is the agent's plist: obor web from the kit in the user's home, started at load, kept alive, its output in
@@ -363,8 +426,9 @@ func (s Service) owner(ctx context.Context) (pid int, loaded bool, err error) {
 	return pid, loaded, nil
 }
 
-// Current: the plist on disk is the one Install would write and launchd has the label loaded (obor init's rerun
-// leaves such an agent alone instead of restarting its serve).
+// Current: the plist on disk is the one Install would write, its PATH value left out, and launchd has the label
+// loaded (obor init's rerun and obor start leave such an agent alone instead of restarting its serve; a PATH
+// difference alone is current).
 func (s Service) Current(ctx context.Context) bool {
 	if !s.Supported() {
 		return false
@@ -504,8 +568,9 @@ func runPID(ctx context.Context, supported bool, target string) (pid int, loaded
 	return pid, true
 }
 
-// Current: the plist on disk is the one Install would write and launchd has the label loaded (obor serve install
-// leaves such a web agent alone instead of restarting its page).
+// Current: the plist on disk is the one Install would write, its PATH value left out, and launchd has the label
+// loaded (obor init's installer and obor serve install leave such a web agent alone instead of restarting its
+// page; a PATH difference alone is current).
 func (w Web) Current(ctx context.Context) bool {
 	if !w.Supported() {
 		return false

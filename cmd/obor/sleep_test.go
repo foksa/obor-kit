@@ -597,6 +597,42 @@ func TestStopStepsAndStart(t *testing.T) {
 	}
 }
 
+// obor start with serve's agent loaded and its plist differing only in PATH (a new shell's): the agent is
+// already there, said, and launchd gets no bootout or bootstrap for it.
+func TestStartLeavesPathOnlyServeAlone(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd's serve: darwin only")
+	}
+	p, s, out, _, _ := sleepFx(t)
+	log, _ := fakeLaunchctl(t)
+	ctx := context.Background()
+	svc := serviceOf(s.Cfg, s.Env)
+	if _, err := svc.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, loaded := svc.PID(ctx); !loaded {
+		t.Fatal("precondition: the agent is loaded")
+	}
+	s.Env = p.Env("PATH=/opt/bin:/usr/bin")
+	if moved := serviceOf(s.Cfg, s.Env); !moved.Current(ctx) {
+		t.Fatal("precondition: the agent differing only in PATH is current")
+	} else if b, _ := os.ReadFile(svc.PlistPath()); string(b) == string(moved.Plist()) {
+		t.Fatal("precondition: the plist on disk differs from the new PATH's only in PATH: it is the same")
+	}
+	before, _ := os.ReadFile(log)
+	out.Reset()
+	if rc := s.start(ctx); rc != 0 {
+		t.Fatalf("start: exit %d\n%s", rc, out)
+	}
+	if want := "serve: " + svc.Label() + " installed and loaded (already)"; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q line:\n%s", want, out)
+	}
+	after, _ := os.ReadFile(log)
+	if added := string(after[len(before):]); strings.Contains(added, "bootstrap") || strings.Contains(added, "bootout") {
+		t.Errorf("launchd loaded or unloaded the PATH-only agent: %q", added)
+	}
+}
+
 // obor start leaves a pause that is not obor stop's.
 func TestStartClearsOnlyTheStopsPause(t *testing.T) {
 	_, s, out, _, f := sleepFx(t)

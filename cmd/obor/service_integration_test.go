@@ -29,7 +29,19 @@ func TestServeServiceVerbs(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := bin + ":" + os.Getenv("PATH")
-	env := []string{"HOME=" + home, "PATH=" + path, "OBOR_STATE_HOME=" + t.TempDir(), "HERDR_SOCKET_PATH="}
+	// The plist's PATH with the caller's per-shell fnm entries dropped (FNM_DIR here has no default alias): the
+	// entries a shell carries (internal/service's TestPlistPathFnmMultishell pins the alias in their place).
+	wantPath := path
+	{
+		var kept []string
+		for _, entry := range strings.Split(path, ":") {
+			if !strings.Contains(entry, "fnm_multishells/") {
+				kept = append(kept, entry)
+			}
+		}
+		wantPath = strings.Join(kept, ":")
+	}
+	env := []string{"HOME=" + home, "PATH=" + path, "FNM_DIR=" + t.TempDir(), "OBOR_STATE_HOME=" + t.TempDir(), "HERDR_SOCKET_PATH="}
 	if rc, stdout, stderr := run(t, p.Root, env, "status"); rc != 0 || !strings.HasPrefix(stdout, "serve: down (obor serve install)\n") {
 		t.Fatalf("status before install: %d %q %q", rc, stdout, stderr)
 	}
@@ -52,7 +64,7 @@ func TestServeServiceVerbs(t *testing.T) {
 	}
 	b, _ := os.ReadFile(plists[0])
 	for _, want := range []string{"<string>" + p.Root + "</string>", "/bin/obor</string>", "<string>serve</string>",
-		"<string>" + path + "</string>", p.Root + "/.obor/state/logs/serve.log"} {
+		"<string>" + wantPath + "</string>", p.Root + "/.obor/state/logs/serve.log"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("plist has no %q:\n%s", want, b)
 		}

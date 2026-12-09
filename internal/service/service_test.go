@@ -61,6 +61,54 @@ func TestWebPlistGolden(t *testing.T) {
 	}
 }
 
+// The plist's PATH: a per-shell fnm entry is fnm's stable default alias in its place when fnm has one (FNM_DIR,
+// else ~/.local/share/fnm), dropped when it has none, written once however many per-shell entries the caller's
+// PATH carries; an entry that is no per-shell directory is kept as it is, present or not.
+func TestPlistPathFnmMultishell(t *testing.T) {
+	makeAlias := func(dir string) string {
+		t.Helper()
+		alias := filepath.Join(dir, "aliases", "default", "bin")
+		if err := os.MkdirAll(alias, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return alias
+	}
+	fnmdir := t.TempDir()
+	alias := makeAlias(fnmdir)
+	home := t.TempDir()
+	multi := filepath.Join(home, ".local", "state", "fnm_multishells", "123_456", "bin")
+	s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home,
+		Path: "/usr/bin:" + multi + ":/opt/bin", FNMDir: fnmdir}
+	if got := string(s.Plist()); !strings.Contains(got, "<string>/usr/bin:"+alias+":/opt/bin</string>") ||
+		strings.Contains(got, "fnm_multishells") {
+		t.Errorf("the alias in the per-shell entry's place:\n%s", got)
+	}
+	w := Web{Kit: "/kit", Home: home, Path: multi + ":/usr/bin", FNMDir: fnmdir}
+	if got := string(w.Plist()); !strings.Contains(got, "<string>"+alias+":/usr/bin</string>") {
+		t.Errorf("the web plist's PATH with the alias:\n%s", got)
+	}
+	// No alias directory (an FNM_DIR without one): the entry is dropped.
+	s.FNMDir = t.TempDir()
+	if got := string(s.Plist()); !strings.Contains(got, "<string>/usr/bin:/opt/bin</string>") ||
+		strings.Contains(got, "fnm_multishells") {
+		t.Errorf("the per-shell entry with no alias:\n%s", got)
+	}
+	// No FNM_DIR: ~/.local/share/fnm's alias, and two per-shell entries write it once.
+	homeAlias := makeAlias(filepath.Join(home, ".local", "share", "fnm"))
+	other := filepath.Join(home, ".local", "state", "fnm_multishells", "789_0", "bin")
+	s.FNMDir = ""
+	s.Path = multi + ":/usr/bin:" + other
+	if got := string(s.Plist()); !strings.Contains(got, "<string>"+homeAlias+":/usr/bin</string>") ||
+		strings.Count(got, homeAlias) != 1 || strings.Contains(got, "fnm_multishells") {
+		t.Errorf("two per-shell entries with the home alias, written once:\n%s", got)
+	}
+	// Nothing else is rewritten: an entry naming no directory there is kept.
+	s.Path = "/no/such/bin:/usr/bin"
+	if got := string(s.Plist()); !strings.Contains(got, "<string>/no/such/bin:/usr/bin</string>") {
+		t.Errorf("a PATH with no per-shell entry:\n%s", got)
+	}
+}
+
 // webAgent is the machine's web agent in a temp home, on darwin's launchd.
 func webAgent(t *testing.T) Web {
 	return Web{Kit: "/kit", Home: t.TempDir(), UID: 501, GOOS: "darwin", Path: "/usr/bin"}
@@ -403,17 +451,23 @@ func TestWebVerbs(t *testing.T) {
 	if !w.Current(ctx) {
 		t.Error("not current after its install")
 	}
-	// another PATH than the plist's: stale, so the next install writes and reloads it
+	// another PATH than the plist's alone: current, so the agent is left alone; another terminal variable is
+	// stale, so the next install writes and reloads it (and writes its PATH with it).
 	moved := w
 	moved.Path = "/opt/bin:/usr/bin"
-	if moved.Current(ctx) {
-		t.Error("current with another PATH than the plist's")
+	if !moved.Current(ctx) {
+		t.Error("not current with only another PATH than the plist's")
+	}
+	stale := w
+	stale.Env = []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h.sock"}}
+	if stale.Current(ctx) {
+		t.Error("current with another terminal variable than the plist's")
 	}
 	f.calls = nil
-	if line, err := moved.Install(ctx); err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
+	if line, err := stale.Install(ctx); err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
 		t.Fatalf("install of the stale plist: %q, %v", line, err)
 	}
-	if b, _ := os.ReadFile(moved.PlistPath()); string(b) != string(moved.Plist()) {
+	if b, _ := os.ReadFile(stale.PlistPath()); string(b) != string(stale.Plist()) {
 		t.Errorf("stale plist not rewritten:\n%s", b)
 	}
 	if !strings.Contains(f.joined(), "bootout gui/501/obor.web") || !strings.Contains(f.joined(), "bootstrap gui/501 ") {
@@ -469,8 +523,9 @@ func TestWebUninstallLast(t *testing.T) {
 	}
 }
 
-// Current: only after an install of this very plist that launchd has loaded; a changed plist (another PATH), an
-// unloaded label and off darwin are not current.
+// Current: only after an install of this very plist that launchd has loaded; a PATH difference alone is current,
+// a changed program, working directory, log or another variable is not, and neither are an unloaded label and
+// off darwin. An explicit Install still writes the new PATH.
 func TestCurrent(t *testing.T) {
 	f := fakeLaunchctl(t)
 	s := darwin(t)
@@ -482,12 +537,55 @@ func TestCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !s.Current(ctx) {
-		t.Error("not current after the install")
+		t.Fatal("not current after the install")
+	}
+	installed, err := os.ReadFile(s.PlistPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(installed) != string(s.Plist()) {
+		t.Fatal("precondition: the plist on disk is the installed one")
+	}
+	swap := func(old, new string) []byte {
+		return []byte(strings.ReplaceAll(string(installed), old, new))
+	}
+	otherKit, otherEnv := s, s
+	otherKit.Kit = "/other-kit"
+	otherEnv.Env = []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h.sock"}}
+	for _, c := range []struct {
+		name  string
+		plist []byte
+		want  bool
+	}{
+		{"only the PATH differs", swap("<string>/usr/bin</string>", "<string>/opt/bin:/usr/bin</string>"), true},
+		{"the program differs", otherKit.Plist(), false},
+		{"the working directory differs", swap("<string>"+s.Root+"</string>", "<string>/elsewhere/pj</string>"), false},
+		{"the log differs", swap("<string>"+s.LogPath()+"</string>", "<string>/elsewhere.log</string>"), false},
+		{"another variable differs", otherEnv.Plist(), false},
+	} {
+		if string(c.plist) == string(installed) {
+			t.Fatalf("precondition: %s: the plist differs from the installed one", c.name)
+		}
+		if err := os.WriteFile(s.PlistPath(), c.plist, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Current(ctx); got != c.want {
+			t.Errorf("%s: current %v, want %v", c.name, got, c.want)
+		}
+		if err := os.WriteFile(s.PlistPath(), installed, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !s.Current(ctx) {
+		t.Fatal("not current after the installed plist is restored")
 	}
 	moved := s
 	moved.Path = "/opt/bin:/usr/bin"
-	if moved.Current(ctx) {
-		t.Error("current with another PATH than the plist's")
+	if _, err := moved.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(moved.PlistPath()); err != nil || string(b) != string(moved.Plist()) {
+		t.Errorf("an explicit install with another PATH: the plist it wrote:\n%s\n%v", b, err)
 	}
 	f.loaded = false
 	if s.Current(ctx) {
