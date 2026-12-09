@@ -18,8 +18,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **Open, owner:** list B and A4 (BACKLOG
   "Cleanup candidates").
 - **Next (no owner needed):** (T-2034 merged: the guard now validates the candidate's config)
-  at the next release: delete the `obor hook question` no-op and the `project.terminal` upgrade read once
-  city-defender and multiply-game dropped the key (verdict "Expires at the next release").
+  T-2044 deletes the `obor hook question` stub and the `project.terminal` read (both projects dropped the key 12-09).
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")
