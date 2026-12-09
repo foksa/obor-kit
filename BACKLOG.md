@@ -56,6 +56,9 @@ with the owner; nothing is removed until he says so.
   old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
 
 ## Later candidates
+- (12-09) VACUUM `~/.local/share/opencode/opencode.db` (984 MB, mostly freed pages after the prune) when no opencode
+  process runs on the Mac (other projects' lanes too): checkpoint, back up, VACUUM, integrity_check. Codex's
+  thread history done 12-09 (781 → 268 MB; backup in the lead's scratchpad until the next Codex review runs).
 - (RV-375 verify note) `underDir` in `kinds/pi/kind/kind.go` duplicates the containment/symlink check of
   `RemovePaths`/`under` (`internal/agents/deletesession.go`): one helper; take with the next change there.
 - **2026-12-15: ember's free tier ends** (`opencode-go/muse-ember-1.1-free`, owner 12-09: smoke test T-2049, then first for
