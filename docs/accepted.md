@@ -104,3 +104,23 @@ wave (owner 2026-11-11).
 - (RV-366, accepted) RV-366 #1: on hc and Rex the pane's note names the question, and the worker's needs-you line and toast show it in the parenthesis (the fact keeps the note). By design (lead 12-08): obor reads no question itself; the terminal's note is shown as any note. Cost to strip: 5-15 lines.
 - (RV-371, accepted) RV-371 verify: live row AG-L20 (tests/conformance/live_agy.go:1210) passes on final file contents without requiring the edit_file call and order; non-gating live probe, P16 addendum records the edit call was seen. Fix: assert the transcript calls (~10 lines) when the row is next touched.
 - (RV-376, accepted) RV-376 #3 (P2): obor sessions prune can delete an unrecorded worktree session a person resumes by hand during a long --yes batch (one pane snapshot per project). Accepted: a one-time cleanup the lead runs with the lanes idle; closing it needs a coordination protocol, ~60-150 lines.
+- (DD-v0.53.0 agy F2, accepted) `session.delete` acts on one observation: a role agent's current session with no
+  open work is deleted in the pass that first sees no agent in its pane (`internal/app/sessiondelete.go:144-155`,
+  no settle in `rules.go:64`). Needs a start by hand in a role's labelled pane, or a terminal that reports the agent
+  late (hc, Rex), with no brief open; what goes is a seconds-old session. Fix about 15 lines plus two rows: a
+  current role session is done only after its agent had no live pane for `opt.Gone`, tracked per agent in memory as
+  `jobs.go:39-47` tracks a job's; take it if a live session is seen deleted, or before hc or Rex leaves experimental.
+- (DD-v0.53.0 agy F3, accepted) `codex delete` of a session already gone says `failed to delete session`, which is
+  recorded as the delete's warning and logged once. Telling it from a real failure needs a read of Codex's sqlite
+  (about 15 lines on a private schema).
+- (DD-v0.53.0 agy F5, accepted) prune decodes Claude's project dir against worktree paths, so a non-obor directory
+  named as a worktree's path with dashes (`proj-wt-L-01-x` beside `proj-wt/L-01`) is planned as that worktree's.
+  Fix about 20 lines: read `cwd` from the transcript first.
+- (DD-v0.53.0 agy F7, accepted) after a session's delete, a plain `obor restart` of an agent whose pane runs a
+  different, unrecorded session stops it and starts fresh (`internal/launch/launch.go:843`). Fix about 3 lines.
+- (DD-v0.53.0 agy F8.1 and opus constructed, accepted) a kind's delete reads serve's environment and its default
+  dirs: a session kept under `PI_CODING_AGENT_DIR` with no recorded transcript, or under another config dir set in
+  `lanes.env`, is reported gone and its files stay. A leak, never a wrong delete.
+- (T-2062, accepted, if the reviewer agrees) a serve restart ends every open `agent.waiting` and opens a new one
+  with a new `since`, because a pane's `since` is the process's (`internal/app/app.go:379`): the phone mod's clock
+  starts again, and a wait already pushed is marked ended and pushed again 5 minutes later. The class of RV-299 #2.

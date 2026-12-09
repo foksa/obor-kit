@@ -56,6 +56,16 @@ with the owner; nothing is removed until he says so.
   old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
 
 ## Later candidates
+- (v0.53.0 release plan, take with the next change to each file):
+  - `kinds/claude/kind/sessions.go:107-109`: the gone-scratchpad branch never classifies (M8): make it work or
+    delete it.
+  - `mods/needs-you-telegram/telegram.ts:57`: `AbortSignal.timeout` on the fetch (M16).
+  - `tests/conformance/live_dialogs.go:177`, `:205`: stop the agents before `cleanupSessions` (M17).
+  - `internal/app/roleworktree.go:19-20`: the comment on the integrator's candidate checkout (M11).
+  - opus design note: sessions recorded under an agent the config no longer names (about 25 in obor-kit) are removed
+    by neither serve nor prune; a third prune class would close it, about 20 lines, if an adopter renames agents.
+  - opus design note: `"disabled": true` in OpenCode's `service.json`, written at setup with the owner's consent,
+    would make the `--standalone` rule unnecessary for most commands. Decide after this release.
 - (12-09) VACUUM `~/.local/share/opencode/opencode.db` (984 MB, mostly freed pages after the prune) when no opencode
   process runs on the Mac (other projects' lanes too): checkpoint, back up, VACUUM, integrity_check. Codex's
   thread history done 12-09 (781 → 268 MB; backup in the lead's scratchpad until the next Codex review runs).
