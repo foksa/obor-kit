@@ -115,7 +115,7 @@
 }
 
 /* the screen's safe-area insets (index.html's viewport-fit=cover): what the system draws over the page's edges, 0 where
-   nothing does (desktop, Android, Safari with its bars). The shell and the Terminal's full screen pad by them; a test
+   nothing does (desktop, Android, Safari with its bars). The shell, the agent's console and Setup's dock pad by them; a test
    sets these on the root to simulate them */
 :root {
   --sat: env(safe-area-inset-top, 0px);

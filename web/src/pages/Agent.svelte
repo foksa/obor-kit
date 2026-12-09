@@ -205,9 +205,13 @@
 
 <style>
   /* the console fills what App's shell gives it (the viewport's height on this route) and never scrolls itself */
+  /* --foot is the bottom safe-area inset (app.css), in Full screen and out of it: the slot, the Keys row and the
+     terminal's last row keep above the home indicator, unless a keyboard covers it (the screen above it, --vvh, is
+     shorter by more) */
   :global(.agent-console) {
+    --foot: max(0px, calc(var(--sab) - (100dvh - var(--vvh, 100dvh))));
     display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; flex: 1 1 auto; width: 100%; min-height: 0;
-    max-width: 1600px; margin: 0 auto; padding: 0 28px; overflow: hidden;
+    max-width: 1600px; margin: 0 auto; padding: 0 28px var(--foot); overflow: hidden;
   }
   .switch { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 12px; border-bottom: 1px solid var(--line-soft); }
   .switch :global(.tabs) { display: flex; gap: 4px; }
@@ -235,10 +239,8 @@
   }
   /* the Terminal's full screen: the view alone, edge to edge (App's shell hides its bars) */
   /* edge to edge but the safe-area insets (app.css; App's shell keeps the sides): the bar below the status bar, the
-     last row above the home indicator, unless a keyboard covers it (the screen above it, --vvh, shorter by more) */
-  :global(.agent-console[data-full]) {
-    max-width: none; padding: var(--sat) 0 max(0px, calc(var(--sab) - (100dvh - var(--vvh, 100dvh)))) 0;
-  }
+     last row above the home indicator (--foot) */
+  :global(.agent-console[data-full]) { max-width: none; padding: var(--sat) 0 var(--foot) 0; }
   :global(.agent-console[data-full] > :is(.ahead, .slot)), :global(.agent-console[data-full]) :is(.switch, .strips) { display: none; }
   :global(.agent-console[data-full]) .body, :global(.agent-console[data-full] .term-pane) { padding: 0; }
   .pad { padding: 12px 16px; }
@@ -253,14 +255,17 @@
   .sess { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
   .sbody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .r { text-align: right; min-width: 90px; }
-  @media (max-width: 860px) { :global(.agent-console) { padding: 0; } }
+  @media (max-width: 860px) { :global(.agent-console) { padding: 0 0 var(--foot); } }
   @media (max-width: 700px) {
     .sess { grid-template-columns: 70px minmax(0, 1fr); }
     .body { padding: 6px 8px; }
     /* the keyboard is open (a box has the focus): the view switch gives its row to the view, and the header is one
-       line, the agent's name and its status (App's shell hides its own bar) */
+       line, the agent's name and its status (App's shell hides its own bar, so the header is the top: it keeps below
+       the status bar, the top safe-area inset; Full screen hides it and pads by the inset itself) */
     :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus)) .switch { display: none; }
-    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead) { min-height: 0; padding: 4px 12px; }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead) {
+      min-height: 0; padding: calc(4px + var(--sat)) 12px 4px;
+    }
     :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead :is(.back, .acts)) { display: none; }
     :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead .who) {
       flex-direction: row; align-items: center; gap: 8px;

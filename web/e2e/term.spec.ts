@@ -1,7 +1,7 @@
 // The Terminal view on the scripted pane: obor web's socket paints the script's frame as the pane's screen, and what is
 // typed in it reaches the pane (serve's record: a write of method term) and moves the script, whose next frame the
 // socket paints.
-import { expect, open, record, scripted, test, writesWhen } from "./kit";
+import { backend, expect, insets, iosKeyboard, open, record, scripted, test, writesWhen } from "./kit";
 import type { Page } from "@playwright/test";
 
 // paints is the text of every binary message the page's terminal socket gets, in order (the pane's bytes).
@@ -207,5 +207,61 @@ test.describe("an iPad's Home Screen app", () => {
     await page.getByRole("button", { name: "Full screen", exact: true }).click();
     await expect(page.getByRole("button", { name: "Exit full screen" })).toBeVisible();
     expect(await shown(), "in Full screen the band is still there, unchanged").toEqual(first);
+  });
+
+  // footOf is how far the bottom of q's element is above the bottom of the page's window (the layout viewport), in px.
+  const footOf = (page: Page, q: string) =>
+    page.evaluate((q) => Math.round(innerHeight - document.querySelector(q)!.getBoundingClientRect().bottom), q);
+
+  test("Home Screen app, Terminal outside Full screen with the slot hidden: the Keys row moves up by the bottom safe-area inset; with the keyboard over the page (the visual viewport shorter) no inset is added", async ({ page, request }) => {
+    const s = await scripted(request, "keys");
+    await open(page, s);
+    await expect(page.locator(".term-view")).toHaveAttribute("data-state", "live");
+    await expect(page.getByRole("button", { name: "Full screen", exact: true }), "the precondition: not Full screen").toBeVisible();
+    await expect(page.locator(".agent-console > .slot"), "the precondition: the slot hidden, the view the console's last row").toBeHidden();
+    await expect(page.getByRole("button", { name: "Keys", exact: true }), "the precondition: a touch screen opens the Keys row")
+      .toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("toolbar", { name: "Keys" })).toBeVisible();
+    const keys = () => footOf(page, ".term-view .keys");
+    const flat = await keys();
+    expect(flat, "the precondition, insets 0: the Keys row at the foot but the body's padding").toBeLessThanOrEqual(16);
+
+    await insets(page, { "--sat": "24px", "--sab": "20px" });
+    await expect.poll(keys, { message: "the Keys row above the home indicator" }).toBe(flat + 20);
+
+    await page.locator(".term-view canvas").click({ position: { x: 40, y: 40 } });
+    await expect(page.locator(".term-view .screen textarea"), "the terminal focused").toBeFocused();
+    await iosKeyboard(page, 300);
+    await expect.poll(keys, { message: "the Keys row right above the keyboard: the inset not added" }).toBe(flat + 300);
+    await expect(page.getByRole("toolbar", { name: "Keys" }), "the Keys row still open").toBeVisible();
+  });
+
+  test("Home Screen app, Terminal of a stopped agent outside Full screen: the slot with its Start ends at the bottom safe-area inset; with insets 0 at the foot", async ({ page, request }) => {
+    const s = await scripted(request, "stopped");
+    await open(page, s);
+    await expect(page.getByRole("button", { name: "Start " + s.agent, exact: true }), "the precondition: the slot shows Start").toBeVisible();
+    const slot = () => footOf(page, ".agent-console > .slot");
+    expect(await slot(), "the precondition, insets 0: the slot at the screen's foot").toBe(0);
+
+    await insets(page, { "--sat": "24px", "--sab": "20px" });
+    await expect.poll(slot, { message: "the slot ends above the home indicator" }).toBe(20);
+  });
+
+  test("Home Screen app, Setup with a staged change: the dock of unsaved changes sticks 16px above the bottom safe-area inset; with insets 0 16px above the foot", async ({ page, request }) => {
+    const s = await scripted(request, "keys");
+    await page.goto(`${backend()}/#/s/${encodeURIComponent(s.project)}`);
+    const web = page.getByRole("radiogroup", { name: "Web control" });
+    await expect(web).toBeVisible();
+    await web.getByRole("radio", { name: "off" }).click();
+    const dock = page.getByRole("region", { name: "Unsaved changes" });
+    await expect(dock, "the change staged: the dock shows").toBeVisible();
+    expect(await page.evaluate(() => document.scrollingElement!.scrollHeight > innerHeight),
+      "the precondition: the page is taller than the window (the dock is stuck, not in its place)").toBe(true);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const foot = () => footOf(page, ".dock");
+    expect(await foot(), "the precondition, insets 0: 16px above the foot").toBe(16);
+
+    await insets(page, { "--sat": "24px", "--sab": "20px" });
+    await expect.poll(foot, { message: "16px above the home indicator" }).toBe(36);
   });
 });

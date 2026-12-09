@@ -3,7 +3,7 @@
 // prompt box is on screen and takes a tap, the Terminal's Full screen gives it the whole screen (kept when a tap opens the keyboard), and a repaint of the
 // pane reads the terminal's cells once per frame. A soft keyboard's text comes as input events with no key event per
 // letter (insertText); its opening is the viewport shrinking to the screen above it.
-import { expect, open, record, scripted, step, test, writesWhen } from "./kit";
+import { expect, insets, iosKeyboard, open, record, scripted, step, test, writesWhen } from "./kit";
 import type { Locator, Page } from "@playwright/test";
 
 // keyboard is the height an iPhone's soft keyboard (its suggestion bar included) takes from the screen.
@@ -194,6 +194,56 @@ test("History: the prompt box is on screen at its foot and takes a tap (16 px: n
   await expect.poll(() => onScreen(box), { message: "the prompt box is on screen above the keyboard" }).toBe(true);
   expect(await atFoot(box), "the prompt box stays at the foot, right above the keyboard").toBeLessThanOrEqual(24);
   expect(await tappable(box), "the prompt box still takes a tap").toBe(true);
+});
+
+// The Home Screen app (the safe-area insets simulated, kit's insets): the home indicator under the screen's foot, the
+// status bar over its top.
+
+// footOf is how far the bottom of q's element is above the bottom of the page's window (the layout viewport), in px.
+const footOf = (page: Page, q: string) =>
+  page.evaluate((q) => Math.round(innerHeight - document.querySelector(q)!.getBoundingClientRect().bottom), q);
+
+test("Home Screen app, History: the docked prompt's slot ends at the bottom safe-area inset (the box takes a tap); with an iPhone's keyboard open it ends right above the keyboard, no inset added", async ({ page, request }) => {
+  const s = await scripted(request, "chat");
+  await open(page, s, "history");
+  const box = page.getByRole("textbox", { name: "Prompt " + s.agent });
+  await expect(box).toBeVisible();
+  const slot = ".agent-console > .slot";
+  expect(await footOf(page, slot), "the precondition, insets 0: the slot at the screen's foot").toBe(0);
+
+  await insets(page, { "--sat": "47px", "--sab": "34px" });
+  await expect.poll(() => footOf(page, slot), { message: "the slot ends above the home indicator" }).toBe(34);
+  expect(await tappable(box), "a tap on the prompt box lands on it").toBe(true);
+
+  await box.tap();
+  await expect(box, "the tap focused the prompt box").toBeFocused();
+  await iosKeyboard(page, keyboard);
+  await expect.poll(() => footOf(page, slot), { message: "the slot right above the keyboard: the inset not added" }).toBe(keyboard);
+});
+
+test("Home Screen app, Terminal focused on a phone: the page's bar hidden, the one-line header is the top, its line below the top safe-area inset", async ({ page, request }) => {
+  const s = await scripted(request, "keys");
+  const input = await openTerm(page, s);
+  await page.tap(".term-view canvas", { position: { x: 40, y: 40 } });
+  await expect(input).toBeFocused();
+  await openKeyboard(page);
+  await expect.poll(() => heights(page), { message: "the precondition: the page's bar gone" }).toEqual({ bar: 0, header: expect.any(Number) });
+  // header is where the header's box and its line (the name and status) start, below the console's shell's top
+  const header = () => page.evaluate(() => {
+    const top = (q: string) => document.querySelector(q)!.getBoundingClientRect().top;
+    const shell = top(".shell");
+    return { box: Math.round(top(".agent-console > .ahead") - shell), line: Math.round(top(".agent-console > .ahead .who") - shell) };
+  });
+  const flat = await header();
+  expect(flat.box, "the precondition, insets 0: the header is the top").toBe(0);
+  expect(flat.line, "the precondition, insets 0: its line near the top").toBeLessThan(47);
+
+  await insets(page, { "--sat": "47px", "--sab": "34px" });
+  await expect.poll(header, { message: "the header's box still the top, its line moved below the status bar" })
+    .toEqual({ box: 0, line: flat.line + 47 });
+  expect((await heights(page)).header, "still one line below the inset").toBeLessThanOrEqual(44 + 47);
+  await expect(page.locator(".agent-console > .ahead .name"), "its name shows").toContainText(s.agent);
+  await expect(input, "the terminal keeps the focus").toBeFocused();
 });
 
 test("Terminal: a repaint of the pane reads the terminal's cells a few times, not once per row", async ({ page, request }) => {
