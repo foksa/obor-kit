@@ -146,6 +146,32 @@ func TestServeStartKeepsLivePanesRecordedClaim(t *testing.T) {
 	})
 }
 
+// Serve's start with a labelled pane at its shell (no agent running in it) and its agent's recorded
+// session claimed: the claim is released (a pane at its shell is not a live agent).
+func TestServeStartReleasesClaimOfPaneAtShell(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := newLoopRig(t)
+		path := claimFixture(t, r, struct{ id, title, dir string }{"ses-shell", "Obor job T-7/1/work", r.lane})
+		r.p.SessionOf("pj-l-09", "opencode", "ses-shell", "/t/ses-shell.jsonl")
+		shell := agentPane("w1:p9", "pj-l-09", r.lane)
+		shell.Agent, shell.Group = "", "proj"
+		r.addPane(shell)
+		if !claimedAt(t, path, "ses-shell") {
+			t.Fatal("precondition: ses-shell is not claimed")
+		}
+
+		r.start()
+		r.waitFor("the release line", func() bool {
+			return strings.Contains(r.out.String(), "released the suspended claim of session(s) ses-shell")
+		})
+
+		if claimedAt(t, path, "ses-shell") {
+			t.Error("ses-shell (its agent's pane is at its shell) still claimed after serve's start")
+		}
+	})
+}
+
 // Serve's start with a claimed session under this project's own directory and no fact here (the owner's
 // own TUI in this checkout): the claim is kept, said as left.
 func TestServeStartLeavesUnrecordedClaimInOwnDir(t *testing.T) {
