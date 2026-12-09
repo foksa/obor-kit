@@ -4,13 +4,16 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -18,6 +21,7 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
+	"obor/internal/project"
 	"obor/internal/testkit"
 )
 
@@ -133,6 +137,345 @@ func TestEventsCommand(t *testing.T) {
 		return a.Seq == b.Seq && a.Step == b.Step && a.Task == b.Task && a.Ref == b.Ref && string(a.Data) == string(b.Data)
 	}) {
 		t.Errorf("serve down: %d records, want serve's %d first (the same records)", len(down), len(up))
+	}
+}
+
+// allFeedLine is one `obor events --all --json` line decoded: the record and its project.
+type allFeedLine struct {
+	wire.FeedRecord
+	Project string `json:"project"`
+}
+
+// decodeAllLines is stdout's --all JSON lines decoded (fatal on a line that is no record).
+func decodeAllLines(t *testing.T, stdout string) []allFeedLine {
+	t.Helper()
+	var out []allFeedLine
+	for _, line := range strings.Split(strings.TrimSuffix(stdout, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		var r allFeedLine
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("obor events --all --json: %q is no record: %v", line, err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// lockedBuffer is an exec writer both the copying goroutine and the test read under its mutex.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// eventsFollower is a running `obor events --follow …` binary: its stdout lines on a channel, its stderr
+// kept whole.
+type eventsFollower struct {
+	cmd    *exec.Cmd
+	lines  chan string
+	stderr *lockedBuffer
+}
+
+// startEventsFollower starts the binary's events --follow (args after "events") in dir with env.
+func startEventsFollower(t *testing.T, dir string, env []string, args ...string) *eventsFollower {
+	t.Helper()
+	f := &eventsFollower{lines: make(chan string, 64), stderr: &lockedBuffer{}}
+	f.cmd = exec.Command(oborBin, append([]string{"events"}, args...)...)
+	f.cmd.Dir, f.cmd.Stderr = dir, f.stderr
+	f.cmd.Env = append(os.Environ(), env...)
+	pipe, err := f.cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.cmd.Process.Kill(); _ = f.cmd.Wait() })
+	go func() {
+		sc := bufio.NewScanner(pipe)
+		sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+		for sc.Scan() {
+			f.lines <- sc.Text()
+		}
+		close(f.lines)
+	}()
+	return f
+}
+
+// next is the follower's next stdout line decoded, fatal when none comes within timeout.
+func (f *eventsFollower) next(t *testing.T, timeout time.Duration) allFeedLine {
+	t.Helper()
+	select {
+	case line, ok := <-f.lines:
+		if !ok {
+			t.Fatalf("the follower's stdout ended; stderr: %q", f.stderr.String())
+		}
+		var r allFeedLine
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("the follower's line %q is no record: %v", line, err)
+		}
+		return r
+	case <-time.After(timeout):
+		t.Fatalf("no line within %v; stderr: %q", timeout, f.stderr.String())
+		return allFeedLine{}
+	}
+}
+
+// stop ends the follower on TERM and wants exit 0.
+func (f *eventsFollower) stop(t *testing.T) {
+	t.Helper()
+	_ = f.cmd.Process.Signal(syscall.SIGTERM)
+	if err := f.cmd.Wait(); err != nil {
+		t.Errorf("the follower on TERM: %v, want exit 0 (stderr: %q)", err, f.stderr.String())
+	}
+}
+
+// A --all cursor the usage refuses, from any directory (the argument rows: TestEventsArguments).
+func TestEventsUsageErrors(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"events", "--all", "--after", "5"},
+		{"events", "--after", "alpha=3"},
+		{"events", "--all", "--after", "alpha="},
+	} {
+		if rc, _, stderr := run(t, t.TempDir(), nil, args...); rc != 2 || !strings.Contains(stderr, "usage: obor events") {
+			t.Errorf("obor %q: exit %d, %q; want the usage, exit 2", args, rc, stderr)
+		}
+	}
+}
+
+// obor events --all over two projects (alpha's serve up, beta's down), from a directory in no project: every
+// record of both after the list cursor, each naming its project, per-project seq order kept; a project the
+// list does not name starts at its end; the text form leads with the project name.
+func TestEventsAllCommand(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	neutral := t.TempDir()
+	envHome := []string{"OBOR_STATE_HOME=" + home}
+
+	alpha := testkit.NewPlain(t)
+	alpha.Config(testkit.Set("project.name", "alpha"), testkit.Set("project.agent_prefix", "al"))
+	f := herdrtest.New()
+	f.Workspaces = []herdr.Workspace{{ID: "w1", Label: "alpha"}}
+	srv := herdrtest.Serve(t, f)
+	envServe := []string{"OBOR_STATE_HOME=" + home, "HERDR_SOCKET_PATH=" + srv.Path}
+	_, serveOut := startServe(t, alpha.Root, envServe)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(wire.SocketPath(alpha.Root)); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("serve never bound its socket:\n%s", serveOut.String())
+		}
+	}
+	for _, task := range []string{"T-01", "T-02"} {
+		path := alpha.Write(".obor/drafts/"+task+".md",
+			"# "+task+" — Ticket work\n\nDifficulty: medium\nRef: REF-"+task+"\n")
+		if rc, stdout, stderr := run(t, alpha.Root, envServe, "spec", "set", task, path); rc != 0 {
+			t.Fatalf("spec set %s on alpha's serve: exit %d, %q, %q", task, rc, stdout, stderr)
+		}
+	}
+
+	beta := testkit.NewPlain(t)
+	beta.Config(testkit.Set("project.name", "beta"), testkit.Set("project.agent_prefix", "bt"))
+	for i, task := range []string{"T-11", "T-12", "T-13"} {
+		if seq := appendFeedRecord(t, beta.Root, task); seq != int64(i+1) {
+			t.Fatalf("precondition: beta's record %s seq %d, want %d", task, seq, i+1)
+		}
+	}
+	writeProjects(t, alpha.Env("OBOR_STATE_HOME="+home), map[string]string{
+		"alpha": project.Physical(alpha.Root),
+		"beta":  project.Physical(beta.Root),
+	})
+
+	alphaBase := eventLines(t, alpha.Root, envServe)
+	if len(alphaBase) < 2 {
+		t.Fatalf("precondition: %d alpha records, want the two spec sets at least", len(alphaBase))
+	}
+	for i, r := range alphaBase {
+		if r.Seq != int64(i+1) {
+			t.Fatalf("precondition: alpha's line %d has seq %d, want %d", i, r.Seq, i+1)
+		}
+	}
+	betaBase := eventLines(t, beta.Root, envHome)
+	if len(betaBase) != 3 || betaBase[0].Seq != 1 || betaBase[2].Seq != 3 {
+		t.Fatalf("precondition: beta's store records %v, want seq 1..3", betaBase)
+	}
+
+	rc, stdout, stderr := run(t, neutral, envHome, "events", "--all", "--json", "--after", "alpha=0,beta=1")
+	if rc != 0 || stderr != "" {
+		t.Fatalf("events --all: exit %d, %q, %q", rc, stdout, stderr)
+	}
+	lines := decodeAllLines(t, stdout)
+	var alphaSeqs, betaSeqs []int64
+	for _, l := range lines {
+		switch l.Project {
+		case "alpha":
+			alphaSeqs = append(alphaSeqs, l.Seq)
+		case "beta":
+			betaSeqs = append(betaSeqs, l.Seq)
+			if want := betaBase[l.Seq-1]; l.Task != want.Task {
+				t.Errorf("beta's line seq %d task %s, want %s", l.Seq, l.Task, want.Task)
+			}
+		default:
+			t.Errorf("a line names project %q, want alpha or beta: %+v", l.Project, l)
+		}
+	}
+	if len(alphaSeqs) != len(alphaBase) {
+		t.Fatalf("alpha in --all: seqs %v, want serve's %d records in order", alphaSeqs, len(alphaBase))
+	}
+	for i, seq := range alphaSeqs {
+		if seq != alphaBase[i].Seq {
+			t.Errorf("alpha in --all: position %d seq %d, want %d (per-project order kept)", i, seq, alphaBase[i].Seq)
+		}
+	}
+	if fmt.Sprint(betaSeqs) != "[2 3]" {
+		t.Errorf("beta in --all after beta=1: seqs %v, want [2 3]", betaSeqs)
+	}
+
+	// A name of no known project is ignored.
+	rc, stdout, stderr = run(t, neutral, envHome, "events", "--all", "--json", "--after", "alpha=0,beta=1,ghost=9")
+	if rc != 0 || stderr != "" {
+		t.Fatalf("events --all with an unknown name: exit %d, %q, %q", rc, stdout, stderr)
+	}
+	if got := decodeAllLines(t, stdout); len(got) != len(lines) {
+		t.Errorf("--all with ghost=9: %d lines, want the %d of alpha=0,beta=1 alone", len(got), len(lines))
+	}
+
+	// beta is not named: it starts at its end, so only alpha's records print.
+	rc, stdout, stderr = run(t, neutral, envHome, "events", "--all", "--json", "--after", "alpha=0")
+	if rc != 0 || stderr != "" {
+		t.Fatalf("events --all alpha=0: exit %d, %q, %q", rc, stdout, stderr)
+	}
+	for _, l := range decodeAllLines(t, stdout) {
+		if l.Project != "alpha" {
+			t.Errorf("--all alpha=0: a beta record seq %d printed; want beta at its end, none printed", l.Seq)
+		}
+	}
+
+	// The text form leads with the project name.
+	rc, stdout, stderr = run(t, neutral, envHome, "events", "--all", "--after", "alpha=0,beta=0")
+	if rc != 0 || stderr != "" {
+		t.Fatalf("events --all (text): exit %d, %q, %q", rc, stdout, stderr)
+	}
+	var textLines []string
+	for _, line := range strings.Split(strings.TrimSuffix(stdout, "\n"), "\n") {
+		if line != "" {
+			textLines = append(textLines, line)
+		}
+	}
+	if len(textLines) != len(alphaBase)+3 {
+		t.Fatalf("the text form: %d lines, want alpha's %d and beta's 3", len(textLines), len(alphaBase))
+	}
+	for _, lead := range []string{"alpha 1 ", "beta 1 "} {
+		if !slices.ContainsFunc(textLines, func(line string) bool { return strings.HasPrefix(line, lead) }) {
+			t.Errorf("the text form has no line leading %q: %q", lead, textLines)
+		}
+	}
+	for _, line := range textLines {
+		if !strings.HasPrefix(line, "alpha ") && !strings.HasPrefix(line, "beta ") {
+			t.Errorf("the text form line %q leads with neither project", line)
+		}
+	}
+}
+
+// --after end: without --follow nothing prints (one project and --all); with --follow only a record written
+// after the start prints, its line the first the follower hands on.
+func TestEventsAfterEndCommand(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	envHome := []string{"OBOR_STATE_HOME=" + home}
+	p := testkit.NewPlain(t)
+	p.Config()
+	for _, task := range []string{"T-11", "T-12"} {
+		appendFeedRecord(t, p.Root, task)
+	}
+	writeProjects(t, p.Env("OBOR_STATE_HOME="+home), map[string]string{"proj": project.Physical(p.Root)})
+
+	if rc, stdout, stderr := run(t, p.Root, envHome, "events", "--after", "end"); rc != 0 || stdout != "" {
+		t.Errorf("events --after end: exit %d, %q, %q; want nothing, exit 0", rc, stdout, stderr)
+	}
+	if rc, stdout, stderr := run(t, p.Root, envHome, "events", "--json", "--after", "end"); rc != 0 || stdout != "" {
+		t.Errorf("events --json --after end: exit %d, %q, %q; want nothing, exit 0", rc, stdout, stderr)
+	}
+	if rc, stdout, stderr := run(t, t.TempDir(), envHome, "events", "--all", "--after", "end"); rc != 0 || stdout != "" {
+		t.Errorf("events --all --after end: exit %d, %q, %q; want nothing, exit 0", rc, stdout, stderr)
+	}
+
+	f := startEventsFollower(t, p.Root, envHome, "--follow", "--json", "--after", "end")
+	time.Sleep(2 * time.Second) // the feed has read the project's end by now
+	if seq := appendFeedRecord(t, p.Root, "T-13"); seq != 3 {
+		t.Fatalf("precondition: the new record seq %d, want 3", seq)
+	}
+	line := f.next(t, 15*time.Second)
+	if line.Seq != 3 || line.Task != "T-13" || line.Project != "" {
+		t.Errorf("--follow --after end: %+v; want seq 3 of T-13 and no project (the first line handed on)", line)
+	}
+	f.stop(t)
+}
+
+// --all --follow with one project's store unreadable: it warns once on stderr and that project never ends the
+// other's records.
+func TestEventsAllFollowWarnsAndKeepsGoing(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	envHome := []string{"OBOR_STATE_HOME=" + home}
+	alpha := testkit.NewPlain(t)
+	alpha.Config(testkit.Set("project.name", "alpha"), testkit.Set("project.agent_prefix", "al"))
+	if seq := appendFeedRecord(t, alpha.Root, "T-A1"); seq != 1 {
+		t.Fatalf("precondition: alpha's record seq %d, want 1", seq)
+	}
+	beta := testkit.NewPlain(t)
+	beta.Config(testkit.Set("project.name", "beta"), testkit.Set("project.agent_prefix", "bt"))
+	stateDir := filepath.Join(beta.Root, ".obor", "state")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, "obor.db"), []byte("not a database\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeProjects(t, alpha.Env("OBOR_STATE_HOME="+home), map[string]string{
+		"alpha": project.Physical(alpha.Root),
+		"beta":  project.Physical(beta.Root),
+	})
+
+	f := startEventsFollower(t, t.TempDir(), envHome, "--all", "--follow", "--json")
+	if line := f.next(t, 15*time.Second); line.Project != "alpha" || line.Seq != 1 {
+		t.Fatalf("the follower's first line %+v; want alpha/1", line)
+	}
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if strings.Contains(f.stderr.String(), "WARN events beta:") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no WARN for beta's unreadable store; stderr: %q", f.stderr.String())
+		}
+	}
+	if seq := appendFeedRecord(t, alpha.Root, "T-A2"); seq != 2 {
+		t.Fatalf("precondition: alpha's new record seq %d, want 2", seq)
+	}
+	if line := f.next(t, 15*time.Second); line.Project != "alpha" || line.Seq != 2 {
+		t.Errorf("alpha after beta's warning: %+v; want alpha/2 (beta never ends it)", line)
+	}
+	f.stop(t)
+	if n := strings.Count(f.stderr.String(), "WARN events beta:"); n != 1 {
+		t.Errorf("beta's unreadable store warned %d times, want one line: %q", n, f.stderr.String())
+	}
+	if strings.Contains(f.stderr.String(), "WARN events alpha:") {
+		t.Errorf("alpha warned though its store is readable: %q", f.stderr.String())
 	}
 }
 

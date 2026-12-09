@@ -40,16 +40,18 @@ the owner:
 
 ## The event feed
 
-`obor events [--follow] [--after <seq>] [--json]` prints the project's event log after the cursor `<seq>` (0, the
-default: from the first record), one line per record, in seq order.
+`obor events [--follow] [--all] [--after <cursor>] [--json]` prints an event log after a cursor, one line per
+record, in seq order within a project. Without `--all` it is the cwd project's log and `--after <seq>` (0, the
+default: from the first record) is its cursor.
 
 - `--json`: each line is one record as serve wrote it plus its task's ref:
   `{"seq":42,"ts":"2026-11-08T10:00:00Z","task":"T-xx","attempt":1,"step":"merged","kind":"fact","data":{"head":"…"},"ref":"TICKET-1"}`.
   `seq` is the cursor; `kind` is `intent`, `result` or `fact`; `step` and `data` are the log's
   (`internal/app/event`: `merged`, `dispatched`, `submitted`, `needs-you` …); `ref` is the task's stored spec's
-  `Ref:` line (absent when the task has none, and on records of no task: messages, sessions, pauses).
+  `Ref:` line (absent when the task has none, and on records of no task: messages, sessions, pauses). With
+  `--all` each line also carries `"project":"<name>"`, the project the record belongs to.
 - Without `--json`: `<seq> <ts> <task> <kind> <step>[ ref <ref>][ — <line>]`, the line as `obor status` and obor web
-  word the record.
+  word the record; with `--all` the line starts `<name> ` before `<seq>`.
 - **The cursor rule**: a record is printed once per cursor, in seq order, nothing skipped. The integration stores the
   seq of the last record it handled and asks `--after` that seq next time: a restart repeats nothing it had and misses
   nothing after it. Handle a record idempotently by its seq.
@@ -57,6 +59,19 @@ default: from the first record), one line per record, in seq order.
   (`.obor/state/obor.db`, read-only). A cursor past the end prints nothing and exits 0.
 - `--follow` keeps the connection and prints each new record as serve writes it; across a serve restart (or while
   serve is down) it reads the store, then serve again, from the last seq it printed. INT or TERM ends it, exit 0.
+- `--after end` (with or without `--all`): start at each project's last seq at the moment the feed first reads it.
+  Without `--follow` it prints nothing and exits 0; with `--follow` only records written after the start print.
+- `--all` follows every project `obor projects` lists, from any directory (no project needed), each through the same
+  serve/store path side by side, one writer so lines never interleave: across projects, records print in the order
+  they arrive; within a project, in seq order. Its `--after` is `end` or a list `<name>=<seq>,…` (seqs are per
+  project, so a plain `--after <seq>` with `--all` is a usage error, and a list without `--all` is one): a named
+  project starts after its seq, a project the list does not name starts at its end, and a name that is not a known
+  project is ignored. With no `--after`, the projects listed at the start start at 0. One project's failure (an
+  unreadable store) prints one `WARN events <name>: …` line to stderr and, with `--follow`, that project is retried
+  after a second; it never ends the others.
+- `--all --follow` rereads the project list every 5 s: a project registered while following joins at its end when
+  first seen (the rule for every project the cursor does not name), and a project the list does not name stops.
+  Without `--follow`, `--all` prints each listed project's records after its cursor, then exits.
 
 ## The sample: a ticket to merged
 
