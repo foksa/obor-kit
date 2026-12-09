@@ -69,9 +69,19 @@ default: from the first record) is its cursor.
   project is ignored. With no `--after`, the projects listed at the start start at 0. One project's failure (an
   unreadable store) prints one `WARN events <name>: …` line to stderr and, with `--follow`, that project is retried
   after a second; it never ends the others.
+- With `--all`, each project's feed prints one **caught_up** line when that project's records after its cursor are
+  all printed (its backlog up to the end read at join; with `--after end`, at once; once per join of that project):
+  JSON `{"project":"<name>","kind":"feed","step":"caught_up","seq":<N>}` or text `<name> caught up at <N>`, where N is
+  the last seq printed for that project, or the cursor it started at when none was printed (the end, for `end`).
+  Store N as that project's cursor: it is a correct cursor for it, including when the project printed no record.
+  A project that fails before catching up prints none until a retry gets there. Without `--follow`, each project
+  that completes prints its line; the exit code is unchanged (1 when any project failed). A single project's feed
+  prints no caught_up line.
 - `--all --follow` rereads the project list every 5 s: a project registered while following joins at its end when
-  first seen (the rule for every project the cursor does not name), and a project the list does not name stops.
-  Without `--follow`, `--all` prints each listed project's records after its cursor, then exits.
+  first seen, whatever a cursor list says for its name, and a project the list does not name stops. A project that
+  leaves and comes back resumes after the last seq this feed printed for it (nothing repeated, nothing skipped), or
+  at its end if it printed none, and prints its own caught_up line again. Without `--follow`, `--all` prints each
+  listed project's records after its cursor, then exits.
 
 ## The sample: a ticket to merged
 

@@ -26,11 +26,14 @@ import (
 // project, each carrying its seq so an integration keeps its own cursor. --json prints each as a JSON line
 // (wire.FeedRecord: the record and its task's spec Ref:); with --all it also carries "project". Else the text
 // line is "<seq> <ts> <task> <kind> <step>[ ref <ref>][ — <line>]", with --all "<project> " before the seq.
-// Serve up: its feed (wire.Feed); serve down: the store, the same records (design rule 7). --follow keeps on:
-// serve's stream, and across serve's restart (or while it is down) the store's records then serve again, from
-// the last seq printed; with --all it also rereads the project list every 5 s (a new project joins at its end,
-// a departed one stops). It ends on INT or TERM (exit 0). FAIL: serve's refusal or an unreadable store
-// (exit 1); a usage error exit 2. With --all no project in the cwd is needed.
+// With --all each project's feed also prints one caught_up line once its records after its cursor are all
+// printed (docs/agents/integrations.md "The event feed"); a single project's prints none. Serve up: its feed
+// (wire.Feed); serve down: the store, the same records (design rule 7). --follow keeps on: serve's stream,
+// and across serve's restart (or while it is down) the store's records then serve again, from the last seq
+// printed; with --all it also rereads the project list every 5 s (a new project joins at its end, a departed
+// one stops, a returning one resumes after its last printed seq). It ends on INT or TERM (exit 0). FAIL:
+// serve's refusal or an unreadable store (exit 1); a usage error exit 2. With --all no project in the cwd is
+// needed.
 func eventsCmd(args []string) int {
 	opts, ok := eventsArgs(args)
 	if !ok {
@@ -43,6 +46,8 @@ func eventsCmd(args []string) int {
 		return eventsAll(ctx, opts, func() []project.Project { return project.Projects(project.OSEnv) },
 			eventsAllReread, func(name string, r wire.FeedRecord) error {
 				return printAndFlush(r, opts.asJSON, true, name)
+			}, func(name string, seq int64) error {
+				return printCaughtUpAndFlush(name, seq, opts.asJSON)
 			})
 	}
 	cfg, _, rc := loadReader()
@@ -163,11 +168,14 @@ func parseProjectCursors(s string) (map[string]int64, bool) {
 
 // feedOpts is one project's feed: follow it, in --all company (failures warn and retry instead of failing the
 // command), and its starting cursor: after, or atEnd (resolved from the store when the feed first reads it).
+// caughtUp, when set (--all), is handed the seq of the project's caught_up line once its records after the
+// cursor are all printed; nil (a single project's feed) prints none.
 type feedOpts struct {
-	follow bool
-	all    bool
-	atEnd  bool
-	after  int64
+	follow   bool
+	all      bool
+	atEnd    bool
+	after    int64
+	caughtUp func(seq int64) error
 }
 
 // runFeed is one project's feed loop, the one path the single-project and --all commands share: serve's feed,
@@ -177,9 +185,45 @@ type feedOpts struct {
 // store or serve failure warns once per episode ("WARN events <name>: …" on stderr) and, with follow, is
 // retried after feedRetry instead of returning; without follow it is returned after the warning. A failed
 // write of a record returns its *writeFailure.
+//
+// With opts.caughtUp set, runFeed hands it one seq once this join's backlog is printed and then never again:
+// the backlog is the records after the starting cursor up to the end read at join (started, for an at-end
+// join, whose backlog is empty and which, with follow, is caught up at once). The seq is the last printed,
+// or the starting cursor when none was printed. Without follow the drained log's return is the moment; with
+// follow a printed record reaching the end, a drained store and an already-empty backlog are. A failure
+// before that moment hands none, and a retry that gets there hands it then.
 func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wire.FeedRecord) error) error {
 	after := opts.after
 	resolved := !opts.atEnd
+	started := opts.after
+	var last int64
+	hasLast := false
+	backlogEnd, backlogKnown := int64(0), false
+	caughtUpSent := false
+	emitCaughtUp := func() error {
+		if caughtUpSent || opts.caughtUp == nil {
+			return nil
+		}
+		seq := started
+		if hasLast {
+			seq = last
+		}
+		if err := opts.caughtUp(seq); err != nil {
+			return err
+		}
+		caughtUpSent = true
+		return nil
+	}
+	eachRecord := func(r wire.FeedRecord) error {
+		if err := each(r); err != nil {
+			return err
+		}
+		last, hasLast = r.Seq, true
+		if backlogKnown && last >= backlogEnd {
+			return emitCaughtUp()
+		}
+		return nil
+	}
 	warned := ""
 	warnOnce := func(err error) {
 		if err.Error() == warned {
@@ -208,17 +252,40 @@ func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wi
 				continue
 			}
 			after, resolved, warned = end, true, ""
+			started = end
+			backlogEnd, backlogKnown = end, true
+			if opts.follow {
+				if err := emitCaughtUp(); err != nil {
+					return err
+				}
+			}
+		} else if opts.follow && opts.caughtUp != nil && !caughtUpSent {
+			if !backlogKnown {
+				if end, err := feedEnd(root); err == nil {
+					backlogEnd, backlogKnown = end, true
+				}
+			}
+			if backlogKnown && ((hasLast && last >= backlogEnd) || (!hasLast && started >= backlogEnd)) {
+				if err := emitCaughtUp(); err != nil {
+					return err
+				}
+			}
 		}
-		seq, err := wire.Feed(ctx, wire.SocketPath(root), root, after, opts.follow, each)
+		seq, err := wire.Feed(ctx, wire.SocketPath(root), root, after, opts.follow, eachRecord)
 		after = seq
 		var wf *writeFailure
 		switch {
-		case err == nil || ctx.Err() != nil:
+		case err == nil:
+			if err := emitCaughtUp(); err != nil {
+				return err
+			}
+			return nil
+		case ctx.Err() != nil:
 			return nil
 		case errors.As(err, &wf):
 			return wf
 		case wire.Absent(err) || opts.follow && wire.FeedAgain(err):
-			newSeq, ferr := feedFromStore(ctx, root, after, each)
+			newSeq, ferr := feedFromStore(ctx, root, after, eachRecord)
 			after = newSeq
 			var fw *writeFailure
 			switch {
@@ -236,6 +303,9 @@ func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wi
 				}
 			default:
 				warned = ""
+				if err := emitCaughtUp(); err != nil {
+					return err
+				}
 				if !opts.follow {
 					return nil
 				}
@@ -284,9 +354,19 @@ func (e *writeFailure) Unwrap() error { return e.err }
 // printAndFlush prints r and flushes it (a follower's reader sees each line as it comes), serialized so
 // side-by-side projects' lines never interleave.
 func printAndFlush(r wire.FeedRecord, asJSON, all bool, name string) error {
+	return flushPrinted(func() error { return printFeedRecord(r, asJSON, all, name) })
+}
+
+// printCaughtUpAndFlush prints name's caught_up line at seq and flushes it under the same lock as the records.
+func printCaughtUpAndFlush(name string, seq int64, asJSON bool) error {
+	return flushPrinted(func() error { return printCaughtUp(name, seq, asJSON) })
+}
+
+// flushPrinted runs print under outMu and flushes it, a failure of either as a *writeFailure.
+func flushPrinted(print func() error) error {
 	outMu.Lock()
 	defer outMu.Unlock()
-	if err := printFeedRecord(r, asJSON, all, name); err != nil {
+	if err := print(); err != nil {
 		return &writeFailure{err: err}
 	}
 	if err := out.Flush(); err != nil {
@@ -338,19 +418,23 @@ func feedFromStore(ctx context.Context, root string, seq int64, each func(wire.F
 	}
 }
 
-// projectCursor is name's starting cursor under opts: a named seq from a list, else its end (end and a list's
-// unnamed projects, and a project that joins while following). The projects listed at the start with no
-// --after start at 0, as one project's does.
-func projectCursor(opts eventsOptions, name string, initial bool) (after int64, atEnd bool) {
+// projectCursor is name's starting cursor under opts. A join that is not at the start (initial false) takes
+// its end whatever a cursor list says, unless this feed printed a record for the name before it left, in
+// which case it resumes after that seq (last, printed). At the start: end takes the end, a list names a
+// project's seq (an unnamed project its end), and with no --after the project starts at 0, as one project's
+// does.
+func projectCursor(opts eventsOptions, name string, initial bool, last int64, printed bool) (after int64, atEnd bool) {
 	switch {
+	case !initial && printed:
+		return last, false
+	case !initial:
+		return 0, true
 	case opts.afterEnd:
 		return 0, true
 	case opts.cursors != nil:
 		if seq, ok := opts.cursors[name]; ok {
 			return seq, false
 		}
-		return 0, true
-	case !initial:
 		return 0, true
 	default:
 		return opts.after, false
@@ -359,12 +443,14 @@ func projectCursor(opts eventsOptions, name string, initial bool) (after int64, 
 
 // eventsAll is `obor events --all`: every project list() names, each through runFeed side by side, its records
 // handed to emit (the printed line, serialized there) in arrival order across projects and seq order within
-// one. Without follow each project's records after its cursor, then exit (1 when a project failed, its WARN
-// already printed). With follow it rereads list() every reread: a new project joins at its end, a project
-// list() no longer names stops; ctx's end stops all and exits 0. A cursor name list() does not know is
-// ignored (projectCursor only ever looks a listed project's name up).
+// one, and its caught_up seq to caughtUp once per join. Without follow each project's records after its
+// cursor, then exit (1 when a project failed, its WARN already printed). With follow it rereads list() every
+// reread: a new project joins at its end, a project list() no longer names stops, and one that comes back
+// resumes after the last seq this feed printed for it (its end when it printed none); ctx's end stops all and
+// exits 0. A cursor name list() does not know is ignored (projectCursor only ever looks a listed project's
+// name up).
 func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Project, reread time.Duration,
-	emit func(name string, r wire.FeedRecord) error) int {
+	emit func(name string, r wire.FeedRecord) error, caughtUp func(name string, seq int64) error) int {
 	noteFailure := func(name string, err error) {
 		var wf *writeFailure
 		if errors.As(err, &wf) {
@@ -377,12 +463,14 @@ func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Pr
 		var mu sync.Mutex
 		bad := false
 		for _, p := range projects {
-			after, atEnd := projectCursor(opts, p.Name, true)
+			after, atEnd := projectCursor(opts, p.Name, true, 0, false)
 			wg.Add(1)
 			go func(p project.Project, after int64, atEnd bool) {
 				defer wg.Done()
 				each := func(r wire.FeedRecord) error { return emit(p.Name, r) }
-				if err := runFeed(ctx, p.Root, p.Name, feedOpts{all: true, atEnd: atEnd, after: after}, each); err != nil {
+				feed := feedOpts{all: true, atEnd: atEnd, after: after,
+					caughtUp: func(seq int64) error { return caughtUp(p.Name, seq) }}
+				if err := runFeed(ctx, p.Root, p.Name, feed, each); err != nil {
 					noteFailure(p.Name, err)
 					mu.Lock()
 					bad = true
@@ -403,17 +491,31 @@ func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Pr
 	}
 	runningByName := map[string]*running{}
 	var dones []chan struct{}
+	var printedMu sync.Mutex
+	printed := map[string]int64{} // the last seq handed on for a name, across its joins (a rejoin resumes there)
 	start := func(p project.Project, initial bool) {
-		after, atEnd := projectCursor(opts, p.Name, initial)
+		printedMu.Lock()
+		last, wasPrinted := printed[p.Name]
+		printedMu.Unlock()
+		after, atEnd := projectCursor(opts, p.Name, initial, last, wasPrinted)
 		pctx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		runningByName[p.Name] = &running{root: p.Root, cancel: cancel, done: done}
 		dones = append(dones, done)
 		go func() {
 			defer close(done)
-			each := func(r wire.FeedRecord) error { return emit(p.Name, r) }
-			if err := runFeed(pctx, p.Root, p.Name,
-				feedOpts{follow: true, all: true, atEnd: atEnd, after: after}, each); err != nil {
+			each := func(r wire.FeedRecord) error {
+				if err := emit(p.Name, r); err != nil {
+					return err
+				}
+				printedMu.Lock()
+				printed[p.Name] = r.Seq
+				printedMu.Unlock()
+				return nil
+			}
+			feed := feedOpts{follow: true, all: true, atEnd: atEnd, after: after,
+				caughtUp: func(seq int64) error { return caughtUp(p.Name, seq) }}
+			if err := runFeed(pctx, p.Root, p.Name, feed, each); err != nil {
 				noteFailure(p.Name, err) // a write failure: runFeed's other failures warn and retry inside
 			}
 		}()
@@ -453,6 +555,29 @@ func eventsAll(ctx context.Context, opts eventsOptions, list func() []project.Pr
 			syncList(false)
 		}
 	}
+}
+
+// feedCaughtUpLine is one --all caught_up line as JSON: its project and the seq a consumer stores as that
+// project's cursor.
+type feedCaughtUpLine struct {
+	Project string `json:"project"`
+	Kind    string `json:"kind"`
+	Step    string `json:"step"`
+	Seq     int64  `json:"seq"`
+}
+
+// printCaughtUp prints name's caught_up line at seq: its JSON line, or "<name> caught up at <seq>".
+func printCaughtUp(name string, seq int64, asJSON bool) error {
+	if asJSON {
+		b, err := json.Marshal(feedCaughtUpLine{Project: name, Kind: "feed", Step: "caught_up", Seq: seq})
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(out, "%s\n", b)
+		return err
+	}
+	_, err := fmt.Fprintf(out, "%s caught up at %d\n", name, seq)
+	return err
 }
 
 // feedRecordNamed is one --all record as JSON: the record, its task's ref, and its project.
