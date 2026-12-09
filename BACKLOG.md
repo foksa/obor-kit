@@ -7,21 +7,25 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-09 (lead): **v0.52.0 shipped** (T-2034..T-2045: validate checks its own checkout, agy probe dir and dialogs,
-  iPad Full screen / Home Screen app / safe areas, HTTPS via `tailscale serve`, `project.terminal` retired). RV-371..373
-  closed. Nothing in flight.
-- 2026-12-08 late (lead; previous Handoff: `git show 11845ce2e:BACKLOG.md`). **v0.51.0 shipped** earlier today.
-  Since: the question hook deleted (T-2011, owner), dead row fields (T-2010), the cleanup deep dive (agy + opus,
-  fable's `docs/research/cleanup-verdict.md`): list A done (T-2012..T-2024, T-2032, T-2033: probes, captures, dead
-  helpers, migrations, twins, docs sweep, one effort reader, key names; `internal/app` test cuts T-2021, T-2025..T-2031,
-  stopped after four lost assertions, `docs/observations.md`). List B kept by the owner ("Cleanup candidates" below).
-  RV-366..RV-370 closed. Nothing in flight. Decisions of 12-08 at the top of `docs/decisions.md`.
-- **Dev web:** `make -s build`, then `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &`
-  (kill the old one by its port: `lsof -t -iTCP:8788 -sTCP:LISTEN`). Owner's phone Galaxy S25 Ultra, Chrome.
-- **Open, owner:** list B and A4 (BACKLOG
-  "Cleanup candidates").
-- **Next (no owner needed):** (T-2034 merged: the guard now validates the candidate's config)
-  T-2044 deletes the `obor hook question` stub and the `project.terminal` read (both projects dropped the key 12-09).
+- 2026-12-09 (lead; previous Handoff: `git show ff55fd2d8:BACKLOG.md`). **v0.52.0 shipped** (`make ship` done, leads
+  told). Since v0.51.0: T-2034 (validate reads its own checkout: the merge guard now checks the candidate's config),
+  T-2035..T-2037 (agy role agents write/edit their probe dir with no prompt in every project; agy file-access and edit
+  dialogs read blocked; P16 in `docs/research/agy-probes.md`), T-2038/T-2041/T-2042/T-2045 (iPad: Full screen keeps
+  the keyboard, Home Screen app, safe areas, the top-edge band: `docs/research/ipad-home-screen-edge.md`),
+  T-2039/T-2040 (HTTPS via `tailscale serve`: obor web accepts this Mac's ts.net name, retried until Tailscale is up),
+  T-2043/T-2044 (dead helper; `obor hook question` stub and `project.terminal` read deleted, the key retired).
+  RV-371..RV-373 closed. Nothing in flight, no watches, no pause.
+- **Owner's devices:** phone Galaxy S25 Ultra (Chrome), iPad (Home Screen app at
+  `https://djordjes-mac-mini.tail7ae3ed.ts.net`, `tailscale serve` already set to `127.0.0.1:8787`). The launchd obor web
+  follows main's `dist/obor` after `make -s build`. Dev web on 8788 is optional now (HTTPS goes to the launchd one).
+- **Standing rule (new, `docs/agents/lead.md`):** a release with `web/` changes gets the owner's iPad Home Screen check
+  (open on Fleet, Terminal, Full screen right away) before `make ship`.
+- **Watch:** agy 1.5.27 and Claude Code 2.1.340 arrived untested; T-2035..T-2037's captures are agy 1.5.26. Suspect
+  agy first if the next deep dive stalls or reads `done` at a dialog.
+- **Open, owner:** list B and A4 ("Cleanup candidates", owner 12-08: keep all for now). The Docs page stays and is to be
+  restructured by the owner's design later ("Later candidates", first line). Framework question (htmx/SvelteKit)
+  answered: stay on Svelte, serve owns derived state; not recorded as a decision.
+- **Next (no owner needed):** nothing queued. Candidates (grep git log first): "Later candidates" in this file.
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")
