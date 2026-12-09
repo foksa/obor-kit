@@ -60,6 +60,13 @@ func ReleaseClaimsAt(path string, ids []string) (released []string, warning stri
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), claimTimeout)
 	defer cancel()
+	return releaseByIDs(ctx, db, path, ids)
+}
+
+// releaseByIDs is the one claim release both paths share (a stop's ReleaseClaimsAt and the startup sweep's
+// ReleaseOrphanClaimsAt): it clears the claim of each id in ids, in order, and names those it released. A
+// failure is the one warning and stops the batch: released holds what was cleared before it.
+func releaseByIDs(ctx context.Context, db *sql.DB, path string, ids []string) (released []string, warning string) {
 	for _, id := range ids {
 		id = claimSessionID(id)
 		if id == "" {
@@ -76,71 +83,61 @@ func ReleaseClaimsAt(path string, ids []string) (released []string, warning stri
 	return released, ""
 }
 
-// ReleaseOrphanClaimsAt clears the claim of every claimed root session in the database at path that is obor's
-// (its title starts "Obor job", or its directory is under one of dirs, this project's worktrees) and whose id
-// keep (the sessions live panes own) does not name: never any other claim (the owner's own TUI mid-turn has one
-// too, and no column says who owns a claim). A failure is the one warning, as ReleaseClaimsAt's. No database
-// is no failure here: with no database there is no claimed session to sweep, and serve starts on machines that
-// never ran OpenCode say nothing.
-func ReleaseOrphanClaimsAt(path string, dirs, keep []string) (released []string, warning string) {
+// ReleaseOrphanClaimsAt is the startup sweep, under the one rule both release paths share: a claim is
+// released only for a session id recorded (by this project, for this kind) that keep (the sessions of live
+// panes' agents) does not name. A claimed root session whose id recorded does not name is never released —
+// another project's worker shares this database, and the owner's own TUI in this project's checkout has a
+// claim too — and is counted in left, so the caller can say how many it left (no ids needed). Title and
+// directory never decide. A failure is the one warning, as ReleaseClaimsAt's. No database is no failure
+// here: with no database there is no claimed session to sweep, and serve starts on machines that never ran
+// OpenCode say nothing.
+func ReleaseOrphanClaimsAt(path string, recorded, keep []string) (released []string, left int, warning string) {
 	db, warn := openClaimsDB(path, true)
 	if db == nil {
-		return nil, warn
+		return nil, 0, warn
 	}
 	defer db.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), claimTimeout)
 	defer cancel()
-	rows, err := db.QueryContext(ctx, `SELECT id, title, directory FROM session_v2 WHERE time_suspended IS NOT NULL AND parent_id IS NULL`)
+	rows, err := db.QueryContext(ctx, `SELECT id FROM session_v2 WHERE time_suspended IS NOT NULL AND parent_id IS NULL`)
 	if err != nil {
-		return nil, fmt.Sprintf("cannot read the claimed opencode sessions in %s: %v (the background service may resume a dead worker)", path, err)
+		return nil, 0, fmt.Sprintf("cannot read the claimed opencode sessions in %s: %v (the background service may resume a dead worker)", path, err)
 	}
-	type claimed struct{ id, title, dir string }
-	var found []claimed
+	var found []string
 	for rows.Next() {
-		var c claimed
-		if err := rows.Scan(&c.id, &c.title, &c.dir); err != nil {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return nil, fmt.Sprintf("cannot read the claimed opencode sessions in %s: %v (the background service may resume a dead worker)", path, err)
+			return nil, 0, fmt.Sprintf("cannot read the claimed opencode sessions in %s: %v (the background service may resume a dead worker)", path, err)
 		}
-		found = append(found, c)
+		found = append(found, id)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, fmt.Sprintf("cannot read the claimed opencode sessions in %s: %v (the background service may resume a dead worker)", path, err)
+		return nil, 0, fmt.Sprintf("cannot read the claimed opencode sessions in %s: %v (the background service may resume a dead worker)", path, err)
 	}
 	rows.Close()
+	rec := map[string]bool{}
+	for _, id := range recorded {
+		if id = claimSessionID(id); id != "" {
+			rec[id] = true
+		}
+	}
 	kept := map[string]bool{}
 	for _, id := range keep {
 		kept[claimSessionID(id)] = true
 	}
-	for _, c := range found {
-		if kept[c.id] || !claimOurs(c.title, c.dir, dirs) {
-			continue
-		}
-		res, err := db.ExecContext(ctx, claimReleaseSQL, c.id)
-		if err != nil {
-			return released, fmt.Sprintf("cannot release the opencode claim of session %s in %s: %v (the background service may resume it)", c.id, path, err)
-		}
-		if n, err := res.RowsAffected(); err == nil && n > 0 {
-			released = append(released, c.id)
+	var ids []string
+	for _, id := range found {
+		switch {
+		case !rec[id]:
+			left++
+		case !kept[id]:
+			ids = append(ids, id)
 		}
 	}
-	return released, ""
-}
-
-// claimOurs is whether a claimed session is obor's: its title starts "Obor job" (obor's work jobs are titled
-// "Obor job <task>/<attempt>/<step>") or its directory is one of dirs or below one.
-func claimOurs(title, dir string, dirs []string) bool {
-	if strings.HasPrefix(title, "Obor job") {
-		return true
-	}
-	dir = filepath.Clean(dir)
-	for _, d := range dirs {
-		if d = filepath.Clean(d); d != "" && (dir == d || strings.HasPrefix(dir, d+string(filepath.Separator))) {
-			return true
-		}
-	}
-	return false
+	released, warning = releaseByIDs(ctx, db, path, ids)
+	return released, left, warning
 }
 
 // claimSessionID is a session id as recorded (a bare id), or a path naming one (its base name without its
@@ -212,8 +209,11 @@ func releaseClaims(in request) map[string]any {
 }
 
 // releaseOrphanClaims answers release-orphan-claims: ReleaseOrphanClaimsAt on the database env names, for
-// in.Dirs (this project's worktrees) keeping in.Keep (the sessions live panes own).
+// in.Recorded (this project's recorded session ids for the kind) keeping in.Keep (the sessions live panes'
+// agents own). The reply also counts left: the claimed sessions no recorded id named, left alone.
 func releaseOrphanClaims(in request) map[string]any {
-	released, warning := ReleaseOrphanClaimsAt(DBPath(claimEnv(in.Env)), in.Dirs, in.Keep)
-	return releaseClaimsReply(released, warning)
+	released, left, warning := ReleaseOrphanClaimsAt(DBPath(claimEnv(in.Env)), in.Recorded, in.Keep)
+	reply := releaseClaimsReply(released, warning)
+	reply["left"] = left
+	return reply
 }

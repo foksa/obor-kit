@@ -433,15 +433,17 @@ type Headless struct {
 }
 
 // ClaimReleaser is a kind whose CLI keeps a resumable claim on a session in its own database (opencode's
-// background service resumes every root session a turn claimed and no terminal event released): after obor has
-// confirmed the agent's process is gone, ReleaseClaims clears the claim of each session id obor recorded for it
-// (the session stays: a later obor start may resume it) and ReleaseOrphanClaims clears the claims of the kind's
-// own orphaned sessions under dirs that no live pane owns (keep). Both fail soft: a missing database, a missing
+// background service resumes every root session a turn claimed and no terminal event released). One rule for
+// both releases: a claim is cleared only for a session id this project recorded for the kind — after obor has
+// confirmed the agent's process is gone, ReleaseClaims clears each id recorded for that agent (the session
+// stays: a later obor start may resume it), and at serve's start ReleaseOrphanClaims clears the ids recorded
+// (for the kind) whose agent has no live pane (keep names the live panes' agents' session ids), counting in
+// left the claimed sessions no recorded id named, left alone. Both fail soft: a missing database, a missing
 // column or a busy database comes back as the one warning, never an error, and nothing is released past it. env
 // is the environment the kind's database path is read from (HOME and the kind's own data dir variable).
 type ClaimReleaser interface {
 	ReleaseClaims(env func(string) string, ids []string) (released []string, warning string)
-	ReleaseOrphanClaims(env func(string) string, dirs, keep []string) (released []string, warning string)
+	ReleaseOrphanClaims(env func(string) string, recorded, keep []string) (released []string, left int, warning string)
 }
 
 // ProjectMCPFile is the project file where a kind registers MCP servers beside the project's own (Install's Where

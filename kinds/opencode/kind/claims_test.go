@@ -110,8 +110,8 @@ func TestReleaseClaimsFailSoft(t *testing.T) {
 		t.Errorf("the missing db was created (%v): a release creates nothing", err)
 	}
 	// The orphan sweep on a machine with no database has nothing to sweep and says nothing (serve's start).
-	if released, warning := kind.ReleaseOrphanClaimsAt(missing, []string{"/wt"}, nil); len(released) != 0 || warning != "" {
-		t.Errorf("orphans with no db: released %q warning %q; want none and silence", released, warning)
+	if released, left, warning := kind.ReleaseOrphanClaimsAt(missing, nil, nil); len(released) != 0 || left != 0 || warning != "" {
+		t.Errorf("orphans with no db: released %q left %d warning %q; want none, 0 left and silence", released, left, warning)
 	}
 
 	path := filepath.Join(t.TempDir(), "old.db")
@@ -127,14 +127,16 @@ func TestReleaseClaimsFailSoft(t *testing.T) {
 	if len(released) != 0 || !strings.Contains(warning, "cannot release") {
 		t.Errorf("missing column: released %q warning %q; want none released and the failure said", released, warning)
 	}
-	released, warning = kind.ReleaseOrphanClaimsAt(path, []string{"/wt"}, nil)
-	if len(released) != 0 || !strings.Contains(warning, "cannot read the claimed") {
-		t.Errorf("orphans in a db of another schema: released %q warning %q; want none released and the failure said", released, warning)
+	released, left, warning := kind.ReleaseOrphanClaimsAt(path, nil, nil)
+	if len(released) != 0 || left != 0 || !strings.Contains(warning, "cannot read the claimed") {
+		t.Errorf("orphans in a db of another schema: released %q left %d warning %q; want none released, 0 left and the failure said", released, left, warning)
 	}
 }
 
-// The backstop's rule: an obor claimed root session under the project's worktrees with no live pane owning it
-// is released; one a live pane owns (keep), a non-obor claim and a child session's claim are kept.
+// The backstop's rule: only a claimed root session whose id this project recorded (recorded) and no live
+// pane's agent owns (keep) is released. Title and directory never decide: another project's claimed
+// "Obor job" session and a claimed session under this project's own worktrees with no fact are kept and
+// counted in left; a recorded live session and a child session's claim are kept (not counted left).
 func TestReleaseOrphanClaims(t *testing.T) {
 	wt := filepath.Join(t.TempDir(), "proj-wt")
 	row := func(id, title, dir, parent string, claim int) struct {
@@ -149,16 +151,21 @@ func TestReleaseOrphanClaims(t *testing.T) {
 	path := claimsDB(t, filepath.Join(t.TempDir(), "opencode.db"),
 		row("ses-orphan", "Obor job T-9/1/work", filepath.Join(wt, "L-01"), "", 42),
 		row("ses-by-dir", "a title of its own", filepath.Join(wt, "L-02"), "", 42),
+		row("ses-b", "Obor job T-10/1/work", "/other-proj-wt/L-01", "", 42),
 		row("ses-live", "Obor job T-8/1/work", filepath.Join(wt, "L-01"), "", 42),
 		row("ses-other", "mine", "/elsewhere", "", 42),
 		row("ses-child", "Obor job T-9/1/work", filepath.Join(wt, "L-01"), "ses-orphan", 42),
 		row("ses-free", "Obor job T-7/1/work", filepath.Join(wt, "L-01"), "", 0),
 	)
-	released, warning := kind.ReleaseOrphanClaimsAt(path, []string{wt}, []string{"ses-live"})
-	if warning != "" || !slices.Equal(released, []string{"ses-orphan", "ses-by-dir"}) {
-		t.Fatalf("ReleaseOrphanClaimsAt = %q, %q; want the two orphan obor claims released", released, warning)
+	recorded := []string{"ses-orphan", "ses-live", "ses-child", "ses-free"}
+	released, left, warning := kind.ReleaseOrphanClaimsAt(path, recorded, []string{"ses-live"})
+	if warning != "" || !slices.Equal(released, []string{"ses-orphan"}) {
+		t.Fatalf("ReleaseOrphanClaimsAt = %q, %d, %q; want only ses-orphan released", released, left, warning)
 	}
-	for id, want := range map[string]bool{"ses-orphan": false, "ses-by-dir": false, "ses-live": true, "ses-other": true, "ses-child": true} {
+	if left != 3 {
+		t.Errorf("left = %d, want 3 (ses-by-dir, ses-b, ses-other: claimed, no recorded id)", left)
+	}
+	for id, want := range map[string]bool{"ses-orphan": false, "ses-by-dir": true, "ses-b": true, "ses-live": true, "ses-other": true, "ses-child": true, "ses-free": false} {
 		if claimed, _ := claimOf(t, path, id); claimed != want {
 			t.Errorf("%s claimed %v, want %v", id, claimed, want)
 		}

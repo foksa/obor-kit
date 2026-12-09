@@ -148,13 +148,13 @@ var calls = []call{
 			released, warning := k.ReleaseClaims(func(string) string { return "/h" }, []string{"ses-1"})
 			return strings.Join(released, ","), warning
 		}},
-	{"release-orphan-claims", `{"version":1,"released":["ses-2"],"warning":"careful"}`,
+	{"release-orphan-claims", `{"version":1,"released":["ses-2"],"left":2,"warning":"careful"}`,
 		func(k *plugin.Kind, _ *bytes.Buffer) (string, string) {
-			released, warning := k.ReleaseOrphanClaims(func(string) string { return "/h" }, []string{"/wt"}, []string{"ses-9"})
+			released, left, warning := k.ReleaseOrphanClaims(func(string) string { return "/h" }, []string{"ses-2"}, []string{"ses-9"})
 			if len(released) == 0 && warning != "" {
 				return "", warning
 			}
-			return strings.Join(released, ",") + " " + warning, ""
+			return fmt.Sprintf("%s %s %d", strings.Join(released, ","), warning, left), ""
 		}},
 }
 
@@ -169,7 +169,7 @@ func TestCalls(t *testing.T) {
 		"deliver":               "/s a,b",
 		"dialog":                "question 3 true",
 		"release-claims":        "ses-1",
-		"release-orphan-claims": "ses-2 careful",
+		"release-orphan-claims": "ses-2 careful 2",
 	}
 	for _, c := range calls {
 		for _, r := range []struct{ name, body, err string }{

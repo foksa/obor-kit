@@ -111,6 +111,53 @@ func TestStopReleasesOpencodeClaim(t *testing.T) {
 		contains(t, out, "released the suspended claim of session(s) ses-1", "the release is said")
 		contains(t, x.startCall(), "--session ses-1", "the restart resumes the kept session")
 	})
+	t.Run("only the stopped agent's recorded ids: another agent's and an unrecorded claim are kept", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t)
+		path := claimDBAt(t, x, "ses-1")
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []struct{ id, title, dir string }{
+			{"ses-2", "Obor job T-2/1/work", x.lane},
+			{"ses-b", "Obor job T-3/1/work", "/other-proj-wt/L-01"},
+		} {
+			if _, err := db.Exec(`INSERT INTO session_v2 (id, title, directory, parent_id, time_suspended, resume_attempts) VALUES (?, ?, ?, NULL, 42, 1)`,
+				row.id, row.title, row.dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		recordSessions(t, x.p.Root,
+			store.Session{Agent: "pj-l-01", Kind: "opencode", ID: "ses-1", Started: time.Now().Unix()},
+			store.Session{Agent: "pj-l-02", Kind: "opencode", ID: "ses-2", Started: time.Now().Unix()})
+		x.agent("w1:p3", "pj-l-01", "opencode", "idle")
+		for _, id := range []string{"ses-1", "ses-2", "ses-b"} {
+			if !claimedAt(t, path, id) {
+				t.Fatalf("precondition: %s is not claimed", id)
+			}
+		}
+		out, ok := x.stop("pj-l-01", "", false)
+		if !ok {
+			t.Fatal(out)
+		}
+		if claimedAt(t, path, "ses-1") {
+			t.Errorf("ses-1 (the stopped agent's recorded session) still claimed after the stop:\n%s", out)
+		}
+		if !claimedAt(t, path, "ses-2") {
+			t.Errorf("ses-2 (another agent's recorded session) released by pj-l-01's stop:\n%s", out)
+		}
+		if !claimedAt(t, path, "ses-b") {
+			t.Errorf("ses-b (no recorded id) released by pj-l-01's stop:\n%s", out)
+		}
+		contains(t, out, "released the suspended claim of session(s) ses-1", "the release is said")
+		if strings.Contains(out, "ses-2") || strings.Contains(out, "ses-b") {
+			t.Errorf("a release was said for ses-2 or ses-b:\n%s", out)
+		}
+	})
 	t.Run("a kind with no claim release: untouched", func(t *testing.T) {
 		t.Parallel()
 		x := setup(t)
