@@ -9,8 +9,8 @@ import (
 
 // Discover lists every saved session of the kinds listers name, by kind name, with the environment env names (HOME,
 // XDG_DATA_HOME, CODEX_HOME, CLAUDE_CONFIG_DIR, PI_CODING_AGENT_DIR); warnings are stores a kind could not read (the
-// rest is still read). known are the paths a Claude transcript's encoded project dir is decoded against: each
-// project's main checkout and lanes dir. probes are the probe dirs whose scratch stores and session files are read
+// rest is still read). known are the worktree paths a Claude transcript's encoded project dir is decoded against:
+// each project's lanes and role worktrees. probes are the probe dirs whose scratch stores and session files are read
 // too (nil: none). Discovery only reads: nothing is deleted.
 func Discover(env project.Env, known, probes []string, listers map[string]agents.SessionLister) ([]Found, []string) {
 	names := make([]string, 0, len(listers))
@@ -23,7 +23,7 @@ func Discover(env project.Env, known, probes []string, listers map[string]agents
 	for _, name := range names {
 		ls, ws := listers[name](env.Get, known, probes)
 		for _, l := range ls {
-			found = append(found, Found{Kind: name, ID: l.ID, Cwd: l.Cwd, Transcript: l.Transcript,
+			found = append(found, Found{Kind: name, ID: l.ID, Cwd: l.Cwd, Ambiguous: l.Ambiguous, Transcript: l.Transcript,
 				Bytes: l.Bytes, Env: l.Env, Probe: IsProbeCwd(l.Cwd)})
 		}
 		warns = append(warns, ws...)

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 
 	"obor/internal/agents"
@@ -49,6 +50,7 @@ type Found struct {
 	Kind       string
 	ID         string
 	Cwd        string // the session's cwd ("" when the store does not record one)
+	Ambiguous  bool   // its encoded cwd matched two or more known worktrees (Claude): kept, counted in the dry run
 	Transcript string // its transcript file ("" when the kind keeps none)
 	Bytes      int64  // what the session takes on disk now
 	Probe      bool   // its cwd is under an obor probe root (Claude's encoded dir decides it too)
@@ -120,7 +122,11 @@ func (g Group) Bytes() int64 {
 }
 
 // Plan is every session the prune would delete, in class, project and kind order.
-type Plan struct{ Groups []Group }
+type Plan struct {
+	Groups []Group
+	// Ambiguous is the count of unrecorded sessions kept because their encoded cwd matches two or more worktrees.
+	Ambiguous int
+}
 
 // Sessions is every item in the plan, in report order.
 func (p Plan) Sessions() []Item {
@@ -159,7 +165,8 @@ type Options struct {
 // again: a session whose worktree then has a running agent is skipped, and a project whose panes cannot be read
 // again is skipped whole, said. A project, store or terminal it cannot read is a WARN line and never the run's
 // failure; a failed session delete is a FAIL line for that session and never the run's failure. The dry run also
-// prints, per project, its recorded not-yet-deleted count (serve deletes those itself).
+// prints, per project, its recorded not-yet-deleted count (serve deletes those itself), and how many sessions an
+// ambiguous encoding kept.
 func Run(env project.Env, opt Options) error {
 	out := opt.Out
 	if out == nil {
@@ -176,6 +183,9 @@ func Run(env project.Env, opt Options) error {
 		fmt.Fprintf(out, "WARN %s\n", w)
 	}
 	plan := PlanSessions(found, projects)
+	if !opt.Yes && plan.Ambiguous > 0 {
+		fmt.Fprintf(out, "%d ambiguous, kept: an encoded cwd matches more than one worktree\n", plan.Ambiguous)
+	}
 	if len(plan.Groups) == 0 {
 		fmt.Fprintln(out, "nothing to prune: no session obor started is disposable")
 		if !opt.Yes {
@@ -330,12 +340,25 @@ func loadProjects(env project.Env, live func(cfg *config.Config) ([]Live, error)
 	return out, warns
 }
 
-// projectDirs are the paths discovery uses to place a Claude transcript's encoded project dir: every project's root
-// and lanes dir (a role worktree lies under the lanes dir).
+// projectDirs are the paths discovery uses to place a Claude transcript's encoded project dir: every project's
+// configured lane and role worktrees, and every dir actually under its lanes dir (a lane beyond the count, a
+// worktree made by hand). A transcript in none of them (a root session, a gone worktree's) decodes to "" and is kept.
 func projectDirs(ps []Project) []string {
 	var out []string
 	for _, p := range ps {
-		out = append(out, p.Root, p.LanesDir)
+		if p.cfg != nil {
+			for _, l := range p.cfg.Lanes() {
+				out = append(out, l.Dir)
+			}
+			out = append(out, p.cfg.RoleWorktrees()...)
+		}
+		if entries, err := os.ReadDir(p.LanesDir); err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					out = append(out, filepath.Join(p.LanesDir, e.Name()))
+				}
+			}
+		}
 	}
 	return out
 }
