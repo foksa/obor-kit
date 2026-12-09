@@ -56,6 +56,8 @@ with the owner; nothing is removed until he says so.
   old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
 
 ## Later candidates
+- Move `mods/needs-you-telegram/` to its own repo (owner 12-09, trial default) once the feed contract is documented and
+  versioned: after the machine-wide feed (`obor events --follow --all`, first-mod gap 1).
 - (RV-377 design concern) `agent.waiting`/`agent.waiting.ended` add two `msg` facts per wait, kept forever like every
   `msg` fact (`docs/research/event-log-pruning.md:115-116`). Remeasure log growth after a few weeks of real waits; if
   material, a paired-wait prune that keeps open waits and the feed cursor safe.

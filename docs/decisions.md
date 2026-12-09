@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-09 (trial default, the owner took the recommendation): **the phone-push mod ships inside the kit in
+  v0.53.0 and moves to its own repo later**, once the feed's event names are a documented, versioned contract (after
+  the machine-wide feed, `obor events --all`); until then `docs/agents/integrations.md` names it the reference mod.
 - 2026-12-09 (trial defaults, the owner took both recommendations): **opencode's background service is off on this
   Mac** (`"disabled": true` in `~/.config/opencode/service.json`, set by the lead; undo: delete the key), and **obor's
   Codex agents run with `-c history.persistence=none`** (obor-kit's `agents.kinds.codex.args`; the kit's seed for every
