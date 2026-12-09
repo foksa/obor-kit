@@ -33,7 +33,7 @@ From `docs/research/cleanup-verdict.md` section 2 (who uses each, what removing 
 with the owner; nothing is removed until he says so.
 - B1 `merge.workflow` key (one legal value, no user; ~25 lines). B2 per-kind `job_note` key (validate already points to
   AGENTS.md; ~15). B3 `gemini_advisor` role + `hydrogen` model (last 11-25 / 12-05). B9 integration verbs
-  `agents.roles.<r>.verbs` (no user; ~300). Fable: remove, one config task.
+  `agents.roles.<r>.verbs`: **stays** (owner 12-09: the first mod uses the plugin door). Fable (12-08): remove, one config task.
 - B4 pi kind: **stays** (owner 12-09: kinds stay).
 - B6 `obor drive`/`land`/`tell-lead`: **stays** (owner 12-09).
 - B5 `obor answer` (no CLI use; ~1.1k lines). Fable: remove.
@@ -139,7 +139,7 @@ with the owner; nothing is removed until he says so.
   C1/C2 on an isolated instance, adapter ~ Rex-sized.
 - More machines (user 2026-10-12): Steam Deck, a 2019 MBP; herdr has saved SSH machines. First use: heavy merge checks
   remotely rather than remote lanes.
-- Phone push via Telegram (user 2026-10-08: later). Until then notify = `herdr notification show`.
+- Phone push on needs-you: **the first mod** (owner 12-09, `docs/decisions.md`), a Bun script on the event feed; channel open (Telegram named 10-08).
 - Optional Jev (TypeSafe) step that picks extra e2e specs relevant to a diff, on top of the deterministic set,
   measured against the nightly (user 2026-10-08, low priority).
 - (DD-routing #1 (b), deferred) If workers still re-ask after T-655's template line: keep the lead's hold decision
