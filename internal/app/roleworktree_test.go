@@ -3,11 +3,15 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"obor/internal/app/event"
+	"obor/internal/app/port"
 	"obor/internal/app/review"
 	"obor/internal/app/wire"
 )
@@ -164,5 +168,143 @@ func TestPublishDuringAReviewStart(t *testing.T) {
 	r.released(ctx)
 	if got := h.state("T-1"); got != stMerged {
 		t.Errorf("released: T-1 %s, want merged", got)
+	}
+}
+
+// Before an integrator start that launches it while no integrator runs in its pane, serve detaches the
+// integrator's role worktree at the target branch's head (Detach, then Launch: the launch sees the head), adding
+// it when it is missing; an integrator that runs keeps its worktree where it is, and a failing Detach fails the
+// start with nothing launched. (The fake records a detach by the dir it was given; adding a missing worktree is
+// the workflow Detach's own contract, tested over real git.)
+func TestIntegratorStartMovesItsWorktree(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name      string
+		runs      bool // the integrator's pane is in the snapshot
+		fresh     bool
+		older     bool // the worktree sits at an older sha (the fake's record) before the start
+		detachErr error
+		wantLine  string
+		wantErr   string // substring ("": none)
+		launches  int
+	}{
+		{"not running at an older sha: detached at the target head before the launch", false, true, true, nil,
+			"STARTED pj-int", "", 1},
+		{"worktree missing: the detach adds it at the target head before the launch", false, true, false, nil,
+			"STARTED pj-int", "", 1},
+		{"running, fresh: no move, the fresh start still launches", true, true, false, nil, "STARTED pj-int", "", 1},
+		{"running, not fresh: no move, nothing started", true, false, false, nil, "running", "", 0},
+		{"detach fails: the start fails, nothing launched", false, true, false, errors.New("no worktree"), "",
+			"pj-int's worktree: no worktree", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.write(filepath.Join(h.root, ".obor", "config.json"),
+				`{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"agents":{"roles":{"integrator":""}}}`)
+			if c.runs {
+				h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p9", Group: "pj", Label: "pj-int", Agent: "claude",
+					Status: "idle", Cwd: h.root})
+			}
+			h.connect()
+			ctx := context.Background()
+			dir := loadCfg(t, h.root).RoleWorktree("integrator")
+			f := NewFakeWorkflow("base1") // the target head
+			if c.older {
+				if err := f.Detach(ctx, dir, "older1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.detachErr != nil {
+				f.SetDetachErr(c.detachErr)
+			}
+			h.a.mu.Lock()
+			w := h.a.whereIs(h.proj(), "pj-int")
+			h.a.mu.Unlock()
+			if (w.State == Identified) != c.runs {
+				t.Fatalf("precondition: pj-int %v in its pane, want identified %v", w.State, c.runs)
+			}
+			if !c.older {
+				if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("precondition: the integrator worktree %s: stat %v, want missing", dir, err)
+				}
+			}
+			if c.older && f.Detached(dir) != "older1" {
+				t.Fatalf("precondition: the worktree at %q, want older1", f.Detached(dir))
+			}
+			atLaunch := "<no launch>"
+			ag := &FakeAgents{OnLaunch: func(context.Context, port.Launch) (port.Started, error) {
+				atLaunch = f.Detached(dir)
+				return port.Started{Line: "STARTED pj-int"}, nil
+			}}
+			fx := withAppCfg(h.a, &Loop{Workflow: WorkflowOf(f), Agents: ag})
+			s, err := h.a.startIntegrator(ctx, fx, h.root, port.Launch{Fresh: c.fresh, Prompt: "wake"})
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("start: %v, want an error containing %q", err, c.wantErr)
+				}
+			} else if err != nil || s.Line != c.wantLine {
+				t.Fatalf("start: %q, %v; want %q", s.Line, err, c.wantLine)
+			}
+			if len(ag.Launches()) != c.launches {
+				t.Fatalf("launches %d (%+v), want %d", len(ag.Launches()), ag.Launches(), c.launches)
+			}
+			wantDetached, wantAtLaunch := "", "<no launch>"
+			switch {
+			case !c.runs && c.launches == 1: // detached before the launch, at the target head
+				wantDetached, wantAtLaunch = "base1", "base1"
+			case c.launches == 1: // running fresh: launched, never detached
+				wantAtLaunch = ""
+			}
+			if got := f.Detached(dir); got != wantDetached {
+				t.Errorf("the integrator worktree detached at %q, want %q", got, wantDetached)
+			}
+			if atLaunch != wantAtLaunch {
+				t.Errorf("at the launch the worktree was at %q, want %q", atLaunch, wantAtLaunch)
+			}
+		})
+	}
+}
+
+// A failing detach at an integrator job's start is that start's failure, counted as a failed start is today (a
+// failed fact of the start step, its reason naming the worktree): nothing launched, the job not sent.
+func TestIntegratorDetachFailureCountsAsAStartFailure(t *testing.T) {
+	t.Parallel()
+	h, f := seedSched(t, true)
+	ctx := context.Background()
+	addRecord(t, h, "T-1", nth(event.StepGate, 2), event.KindIntent, event.GateIn{Kind: port.InputLane, Lane: "L-01", Input: "s1"})
+	addRecord(t, h, "T-1", nth(event.StepGate, 2), event.KindResult, event.GateOut{Outcome: outGreen, SpecRev: 1,
+		Candidate: port.Candidate{Task: "T-1", SHA: "candidate1", Target: "base1", Patch: "same-diff"}})
+	p := h.a.p
+	mt := *p.folded.loop["T-1"]
+	if mt.state != stGreen || len(f.Launches()) != 0 || countStep(t, h, event.StepFailed) != 0 {
+		t.Fatalf("precondition: T-1 %s, %d launches, %d failed facts; want green, none, none", mt.state,
+			len(f.Launches()), countStep(t, h, event.StepFailed))
+	}
+	f.SetDetachErr(errors.New("detach boom"))
+	fx := withAppCfg(h.a, &Loop{Workflow: WorkflowOf(f), Agents: f, Prompter: f})
+	if h.a.job(ctx, p, fx, mt, event.StepReview) {
+		t.Fatal("the review job was sent though its start's detach failed")
+	}
+	if len(f.Launches()) != 0 {
+		t.Errorf("%d launches, want none (the detach failed first)", len(f.Launches()))
+	}
+	h.a.mu.Lock()
+	fails := p.folded.loop["T-1"].fails[stepStart+event.StepReview].n
+	h.a.mu.Unlock()
+	if fails != 1 {
+		t.Errorf("the start step's counted failures %d, want 1", fails)
+	}
+	reason := ""
+	for _, r := range readLog(t, h.root) {
+		if r.Task == "T-1" && r.Step == event.StepFailed {
+			var d event.FactData
+			_ = json.Unmarshal(r.Data, &d)
+			reason = d.Reason
+		}
+	}
+	want := stepStart + event.StepReview + ": integrator pj-int not started: pj-int's worktree: detach boom"
+	if reason != want {
+		t.Errorf("the failed fact's reason %q, want %q", reason, want)
 	}
 }

@@ -10,16 +10,16 @@ import (
 	"obor/internal/config"
 )
 
-// Role worktrees: the reviewer and the deep dive read their own worktree,
-// <lanes.dir>/<role> (config.RoleWorktree), detached at the head serve hands them, so a merge never waits for them
-// (the integrator has one too, which serve does not move: a review job checks out its candidate there itself).
+// Role worktrees: the reviewer, the deep dive and the integrator read their own worktree,
+// <lanes.dir>/<role> (config.RoleWorktree), detached at the head serve hands them, so a merge never waits for them.
 // Serve moves a role worktree (port.Review.Detach, which adds it when it is missing and gives it a lane's ready/setup)
-// at the start that hands the role a
-// head, to the sha that start read (no publish admission): the reviewer's at a review's start and at each
-// verify once it is idle (never under its turn), to the head it reviews; the deep dive's at a brief while it is
-// idle, to the integration branch's head. A brief to a working deep dive leaves its worktree where it is (the code
-// does not move under its turn), and a plain brief to the reviewer never moves it (its head is the reviewed one). The
-// role may check out any commit there (the guard); its files go to the main checkout's reviews.dir.
+// at the start that hands the role a head, to the sha that start read (no publish admission): the reviewer's at a
+// review's start and at each verify once it is idle (never under its turn), to the head it reviews; the deep dive's
+// at a brief while it is idle, to the integration branch's head; the integrator's before its start, at the target
+// branch's head, only while no integrator runs in its pane (never under its turn; its own candidate checkout in
+// the job stays). A brief to a working deep dive leaves its worktree where it is (the code does not move under its
+// turn), and a plain brief to the reviewer never moves it (its head is the reviewed one). The reviewer and the deep
+// dive may check out any commit there (the guard); their files go to the main checkout's reviews.dir.
 
 // wtAgent is a role agent whose role worktree serve moves.
 type wtAgent struct{ role, agent string }
@@ -78,11 +78,26 @@ func (a *App) briefMove(ctx context.Context, p *proj, fx *Loop, role, agent stri
 	return fx.Workflow.Detach(ctx, fx.Cfg.RoleWorktree(role), head)
 }
 
+// integratorMove detaches the integrator's role worktree at the target branch's head for its start: the caller
+// (startIntegrator) has checked that no integrator runs in its pane, so the code does not move under its turn.
+// An error names the worktree; the start then fails as a failed start does (nothing launched).
+func integratorMove(ctx context.Context, fx *Loop, agent string) error {
+	head, err := fx.Workflow.Head(ctx, fx.Cfg.MainBranch())
+	if err == nil {
+		err = fx.Workflow.Detach(ctx, fx.Cfg.RoleWorktree("integrator"), head)
+	}
+	if err != nil {
+		return fmt.Errorf("%s's worktree: %w", agent, err)
+	}
+	return nil
+}
+
 // Admission: a call that commits in the main checkout (config_set) passes one serve-owned point first.
 // It waits while a publish runs (both move main there), and once admitted no publish starts (scratchStep refuses one)
 // until its commit is in and it released. The admission and a publish's start are decided together under App.mu at
 // the publish's actual start (scratchStep), so one of them is first. A call waits at most admitWait. A start
-// that hands a role a head (a review's start, a verify, a brief to the reviewer or the deep dive) is not admitted:
+// that hands a role a head (a review's start, a verify, a brief to the reviewer or the deep dive, the
+// integrator's start) is not admitted:
 // it reads the head once and uses that sha after (the merges, the files, Detach, the brief), the role reads
 // its own worktree, and a publish moves only main in the main checkout; a merge published meanwhile falls into the
 // next review's scope.
