@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-09 (owner): **sessions obor starts are disposable, except the lead's**: workers, integrator, reviewer, deep
+  dive, researcher, designer, every kind; obor deletes each right when obor is done with it, no grace period ("we still
+  have git and obor tasks"). Reason: they fill the owner's CLI histories and disk (~2.8 GB measured 12-09), and a kept
+  opencode session was resumed by opencode's service (12-09 incident). Trial default (owner took the recommendation):
+  the advisor's sessions are disposable too. Mechanism per kind: `docs/research/disposable-sessions.md` (pending).
 - 2026-12-09 (trial default, the owner took the advisor's recommendation): **Go stays; no Bun rewrite, no TypeScript
   plugin layer now** (`docs/research/bun-rewrite-advice.md`). Reopen when: someone outside the owner's projects wants
   an extension a script on today's points cannot do; three requests in a quarter need a decision inside serve; obor
