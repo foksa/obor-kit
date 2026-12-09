@@ -124,3 +124,4 @@ wave (owner 2026-11-11).
 - (T-2062, accepted, if the reviewer agrees) a serve restart ends every open `agent.waiting` and opens a new one
   with a new `since`, because a pane's `since` is the process's (`internal/app/app.go:379`): the phone mod's clock
   starts again, and a wait already pushed is marked ended and pushed again 5 minutes later. The class of RV-299 #2.
+- (RV-377, accepted) RV-377 #1 remainder (P2): the phone mod's follower processes the feed and Telegram sends in one loop, so a send stalled past the delay (no fetch timeout, a long retry_after) lets a wait opened and answered meanwhile be pushed and at once marked answered. Accepted: the mod is outside the binary and optional; the fetch timeout (BACKLOG, 2 lines) narrows it; separating ingestion from delivery is ~40-90 lines, with the next mod change.
