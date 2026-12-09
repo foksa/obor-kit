@@ -59,9 +59,9 @@ export class State {
   }
 
   // cursorArg is the `--after` value for `obor events --all`: `end` with no saved cursors to name, else one
-  // `<name>=<seq>` per project, comma-joined in name order, leaving out a name holding a `,`.
+  // `<name>=<seq>` per project, comma-joined in name order.
   cursorArg(): string {
-    const names = this.projectNames().filter((n) => !n.includes(","));
+    const names = this.projectNames();
     return names.length ? names.map((n) => `${n}=${this.data.projects[n].cursor}`).join(",") : "end";
   }
 
