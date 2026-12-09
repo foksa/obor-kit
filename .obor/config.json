@@ -38,11 +38,13 @@
         "opus:high"
       ],
       "medium": [
+        "ember",
         "deepseek",
         "sonnet:high",
         "opus:medium"
       ],
       "simple": [
+        "ember",
         "deepseek",
         "sonnet:medium",
         "opus:medium"
