@@ -66,8 +66,9 @@ default: from the first record) is its cursor.
   they arrive; within a project, in seq order. Its `--after` is `end` or a list `<name>=<seq>,…` (seqs are per
   project, so a plain `--after <seq>` with `--all` is a usage error, and a list without `--all` is one): a named
   project starts after its seq, a project the list does not name starts at its end, and a name that is not a known
-  project is ignored. A name may hold a space or `=` (a list part cuts at its last `=`); a project name holds
-  no comma. Read `--json`: the text line `<name> <seq> …`
+  project is ignored. A name may hold a space or `=` (a list part cuts at its last `=`); a new project name
+  holds no comma, but the list reads an existing name with a comma — a part that does not end in `=<digits>`
+  belongs to the next part's name, rejoined with its `,`. Read `--json`: the text line `<name> <seq> …`
   is ambiguous for a name with a space. With no `--after`, the projects listed at the start start at 0. One
   project's failure (an unreadable store) prints one `WARN events <name>: …` line to stderr and, with
   `--follow`, that project is retried after a second; it never ends the others. A failed write to stdout is the

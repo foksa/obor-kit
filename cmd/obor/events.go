@@ -147,18 +147,29 @@ func eventsArgs(args []string) (eventsOptions, bool) {
 	return opts, true
 }
 
-// parseProjectCursors is --all's --after list <name>=<seq>,… read: each part splits on "," and cuts at its
-// last "=", so a name may hold spaces or "=" (not a ",", which separates parts); names and seqs
-// (non-negative), no name twice, no empty part.
+// parseProjectCursors is --all's --after list <name>=<seq>,… read: a comma-separated part that does not
+// end in "=<digits>" belongs to the next part's name (rejoined with its ","), so a name with a comma
+// reads; a part that ends in "=<digits>" cuts at its last "=", so a name may also hold spaces or "=".
+// Text left over with no "=<digits>" at the end, an empty name, a duplicate name, a negative seq and an
+// empty part are usage errors. A name holding "=<digits>," reads as two cursors.
 func parseProjectCursors(s string) (map[string]int64, bool) {
 	out := map[string]int64{}
+	pending := ""
 	for _, part := range strings.Split(s, ",") {
-		i := strings.LastIndex(part, "=")
-		if i < 0 {
+		if part == "" {
 			return nil, false
 		}
+		if pending != "" {
+			part = pending + "," + part
+		}
+		if !endsInSeq(part) {
+			pending = part
+			continue
+		}
+		pending = ""
+		i := strings.LastIndex(part, "=")
 		name, seq := part[:i], part[i+1:]
-		if name == "" || seq == "" {
+		if name == "" {
 			return nil, false
 		}
 		if _, dup := out[name]; dup {
@@ -170,10 +181,24 @@ func parseProjectCursors(s string) (map[string]int64, bool) {
 		}
 		out[name] = n
 	}
-	if len(out) == 0 {
+	if pending != "" || len(out) == 0 {
 		return nil, false
 	}
 	return out, true
+}
+
+// endsInSeq reports whether part ends in "=<digits>".
+func endsInSeq(part string) bool {
+	i := strings.LastIndex(part, "=")
+	if i < 0 || i+1 == len(part) {
+		return false
+	}
+	for _, c := range part[i+1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // feedOpts is one project's feed: follow it, in --all company (failures warn and retry instead of failing the
