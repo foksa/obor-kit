@@ -359,8 +359,6 @@ func TestSessionDeleteReplayFinishes(t *testing.T) {
 	}
 }
 
-// The watchdog's transcript reads skip a deleted session: a pane whose agent's current session obor deleted is read
-// from the pane's own transcript and kind, never the deleted session's.
 // Serve's status carries the rule's to-delete count (obor stop waits on it): a stopped role agent's session counts,
 // the stopped lead's does not; once the rule ran, none is left.
 func TestStatusSessionsToDelete(t *testing.T) {
@@ -416,6 +414,8 @@ func TestSessionDeleteRunsUnderStopPause(t *testing.T) {
 	}
 }
 
+// The watchdog's transcript reads skip a deleted session: a pane whose agent's current session obor deleted is read
+// from the pane's own transcript and kind, never the deleted session's.
 func TestSessionPaneSkipsDeleted(t *testing.T) {
 	t.Parallel()
 	h := deleteRig(t)
