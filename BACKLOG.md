@@ -55,6 +55,8 @@ with the owner; nothing is removed until he says so.
 - **Next release notes must say:** the first serve on it deletes each project's backlog of finished obor sessions
   (T-2051's rule works from state; obor-kit's ran 12-09 11:32: 896+ in minutes, lead's kept). One codex delete of an
   old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
+- **v0.55 upgrade guide must say** (T-2085, RV-381 #1 accepted by spec): a project stopped before v0.55 is still off
+  the project list; `obor start` then `obor stop` in it lists it again and deletes its sessions.
 - (12-09 late) **The prune covers only registered projects:** `projects.json` lists 6 projects. Ten other obor projects
   (tunnel-game, foksa-dev, codex-image-tool, …; the projects.json registry never listed them) kept 127 Codex
   reviewer threads. The lead deleted them by hand with `codex delete` (owner OK), plus all 279 of Codex's own
