@@ -70,7 +70,7 @@ var Commands = []Command{
 	{"pause", `obor pause [--model <name>] [--for <dur>] "<why>" | obor pause [--model <name>] --clear`,
 		"stop dispatching (quota, waiting on you), or stop using one model; --clear ends it", "project"},
 	{"stop", `obor stop ["<why>"] [--force]`,
-		"put the project to sleep: its agents stop, serve deletes the sessions those stops made disposable (up to 2 min; what is left, the next obor start deletes) and goes; files, config and its entry in the machine's project list stay (obor projects leaves a stopped project out); --force keeps open tasks open", "project"},
+		"put the project to sleep: its agents stop, serve handles the sessions those stops made disposable (up to 2 min; what is left, the next obor start deletes) and goes; files, config and its entry in the machine's project list stay (obor projects leaves a stopped project out); --force keeps open tasks open", "project"},
 	{"start", "obor start", "wake a stopped project", "project"},
 	{"projects", "obor projects",
 		"the obor projects this machine knows, with serve up or down", "project"},

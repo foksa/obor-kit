@@ -447,14 +447,15 @@ const sessionsWait = 2 * time.Minute
 // rule still has sessions to delete (its status' SessionsToDelete: the sessions those stops made disposable among
 // them, as the rule alone decides) or serve still shows one of the stopped panes running an agent (it has not seen
 // that stop yet, so its count does not hold the session yet). The rule runs under stop's pause (a pause gates
-// dispatches, never the rule pass). Bounded by sessionsWait (SessionsWait in tests); it never refuses the stop: what
-// is left, the next obor start's serve deletes.
+// dispatches, never the rule pass). The count reported is what left the rule's list, success or failure: a failed
+// delete leaves the count too, and serve logs it. Bounded by sessionsWait (SessionsWait in tests); it never refuses
+// the stop: what is left, the next obor start's serve deletes.
 func (s *sleeper) awaitDeletes(ctx context.Context, stopped []string) {
 	bound := s.SessionsWait
 	if bound <= 0 {
 		bound = sessionsWait
 	}
-	deadline, deleted, last := time.Now().Add(bound), 0, -1
+	deadline, handled, last := time.Now().Add(bound), 0, -1
 	for {
 		ps, err := s.status(ctx)
 		if err != nil {
@@ -463,21 +464,18 @@ func (s *sleeper) awaitDeletes(ctx context.Context, stopped []string) {
 		}
 		left, running := ps.SessionsToDelete, runningIn(ps, stopped)
 		if last > left {
-			deleted += last - left // a count that fell between two answers: the rule deleted that many
+			handled += last - left // a count that fell between two answers: the rule handled that many
 		}
 		last = left
 		switch {
-		case left == 0 && running == "" && deleted == 0:
+		case left == 0 && running == "" && handled == 0:
 			s.say("sessions: none to delete")
 			return
 		case left == 0 && running == "":
-			s.say("sessions: %d deleted", deleted)
+			s.say("sessions: %d handled (a failed delete is a line in serve's log)", handled)
 			return
 		case time.Now().After(deadline) || ctx.Err() != nil:
-			done := ""
-			if deleted > 0 {
-				done = fmt.Sprintf("%d deleted, ", deleted)
-			}
+			done := fmt.Sprintf("%d handled, ", handled)
 			if running != "" {
 				s.say("sessions: %sserve still shows an agent in pane %s after %s: the next obor start deletes "+
 					"what is left", done, running, bound)

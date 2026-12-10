@@ -534,7 +534,7 @@ func TestStopForceKeepsTasksOpen(t *testing.T) {
 
 // obor stop waits, after the agents' stops and before serve's exit, while serve's status says its session.delete
 // rule still has sessions to delete or still shows a stopped pane running (it has not seen that stop): it says
-// what was deleted, or past the bound (SessionsWait) what is left, and stops either way. With nothing to delete it
+// what was handled, or past the bound (SessionsWait) what is left, and stops either way. With nothing to delete it
 // asks once and does not wait. The project's entry stays in the machine's list, with no projects line.
 func TestStopWaitsForSessionDeletes(t *testing.T) {
 	for _, c := range []struct {
@@ -544,13 +544,15 @@ func TestStopWaitsForSessionDeletes(t *testing.T) {
 		want    string
 		asks    func(n int) bool // the status answers after the stops
 	}{
-		{"3, then 0: waits, 3 deleted", []deleteAnswer{{n: 3}, {n: 3}, {n: 0}}, 0, "sessions: 3 deleted",
+		{"3, then 0: waits, 3 handled", []deleteAnswer{{n: 3}, {n: 3}, {n: 0}}, 0,
+			"sessions: 3 handled (a failed delete is a line in serve's log)",
 			func(n int) bool { return n >= 2 }},
-		{"still 3 past the bound: 3 left", []deleteAnswer{{n: 3}}, 300 * time.Millisecond,
-			"sessions: 3 left: the next obor start deletes them", func(n int) bool { return n >= 2 }},
+		{"still 3 past the bound: 0 handled, 3 left", []deleteAnswer{{n: 3}}, 300 * time.Millisecond,
+			"sessions: 0 handled, 3 left: the next obor start deletes them", func(n int) bool { return n >= 2 }},
 		{"0: no wait", []deleteAnswer{{n: 0}}, 0, "sessions: none to delete", func(n int) bool { return n == 1 }},
 		{"serve still shows the stopped pane: waits until it sees the stop", []deleteAnswer{{n: 0, panes: []string{"w1:p1"}},
-			{n: 2}, {n: 0}}, 0, "sessions: 2 deleted", func(n int) bool { return n >= 2 }},
+			{n: 2}, {n: 0}}, 0, "sessions: 2 handled (a failed delete is a line in serve's log)",
+			func(n int) bool { return n >= 2 }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, s, out, stops, f := sleepFx(t)
