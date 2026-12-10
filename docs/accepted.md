@@ -139,3 +139,4 @@ wave (owner 2026-11-11).
   same name) is taken as is: nothing prints, and the mod pushes nothing for that project, until the store passes it.
   A feed-side reset alone does not fix it (the mod never moves a cursor back); the fix is a store id on the `joined`
   line, with the feed's contract version (plan M7).
+- (RV-381, accepted) RV-381 #1: a project stopped before v0.55 stays off the project list, so prune skips it; obor start then obor stop lists it again (v0.55 upgrade guide). Fix: discovery from worktree paths, ~60–150 lines.
