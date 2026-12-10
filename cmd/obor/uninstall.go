@@ -51,7 +51,7 @@ func teardownOf(env project.Env, cwd string, t port.PaneControl) *setup.Teardown
 			if dry {
 				return s.agentsWould(ctx)
 			}
-			if err := s.stopAgents(ctx); err != nil {
+			if _, err := s.stopAgents(ctx); err != nil {
 				return "", "", err
 			}
 			state := "done"

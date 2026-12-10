@@ -326,7 +326,9 @@ matches `[a-z][a-z0-9_]{0,23}`, is no table role's name or agent suffix (nor `no
 write path outside the project or into `.obor/`, a missing doc (naming the file to write) and a `rules.may_push` that
 lists a custom role; it warns of a role doc (`# Role:` first line) of a custom name whose row is missing (not a kit
 default row's: `obor init` stubs those). A custom role works like the advisor:
-main checkout, git reads only, never lane-bound or dispatchable, no push, no MCP tools; the lead places
+main checkout, git reads only, never lane-bound or dispatchable, no push; its start is not strict-MCP (as a role
+agent's: obor's server from the plugin, the user's `~/.claude.json` servers stay), and a role's own MCP servers go
+through its args (`"args": {"claude": ["--mcp-config", "<file>"]}`); the lead places
 it with `obor setup role <name>`, briefs it with `obor brief`, stops it with `obor restart --stop`. Its writes are
 exactly its `write` list (the guard). `config.Role` is the one lookup of table and custom roles (identity, guard,
 SessionStart role text, `obor status`, obor web's role list and Setup page); removing a row leaves a running agent of
@@ -1001,6 +1003,15 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   `<root>/.obor/state/serve.sock`, so the request goes to `<target root>/.obor/state/serve.sock`. That serve records
   fact `message` (task key `msg`) and posts `[obor <sender project>] <text>` to its lead's session.
   The own project is refused. A repeated call id gets the stored reply.
+- **The machine's project list** (`${OBOR_STATE_HOME:-~/.obor}/projects.json`, `{"<name>": "<root>"}`, `internal/project`
+  `projects.go`): obor init, obor serve's start and obor start register a project; obor uninstall removes its entry.
+  A stopped project (`obor stop`, its `.obor/state/stopped` marker) keeps its entry: `obor projects`, `obor send
+  <name>`, `obor events --all` and obor web leave it out (`project.Projects`; obor start's `starting` marker counts as
+  running), and `obor sessions prune` reads it with the running ones (`project.Listed`), so a stopped project's
+  unrecorded worktree sessions are pruned too. Before it takes serve down, `obor stop` waits (2 min at most) while serve's
+  `session.delete` rule still has sessions to delete (its status' `sessions_to_delete`: the stopped role agents'
+  sessions among them, as the rule alone decides; the rule pass runs under stop's pause) and says `sessions: N
+  deleted`, or `sessions: N left: the next obor start deletes them`.
 - **Briefs:** `obor brief <role-agent> "<text>"` records fact `briefed` with a line `[obor <caller>] <text>`
   delivered to the role agent once its pane is idle (a verify into the running session); a stopped one (its labelled
   pane at a shell) is started fresh in that pane with the line as its first prompt. A brief to the reviewer or

@@ -79,6 +79,9 @@ type ProjectStatus struct {
 	// (the integrator after its last verdict, the reviewer once its review closed) or the lead did (obor restart
 	// <agent> --stop for any role) — sorted: their next use starts them fresh.
 	Stopped []string `json:"stopped,omitempty"`
+	// SessionsToDelete is how many recorded sessions serve's session.delete rule still has to delete (sessiondelete.go:
+	// the ones it would delete now and those it deletes now): obor stop waits on it before it takes serve down.
+	SessionsToDelete int `json:"sessions_to_delete,omitempty"`
 }
 
 // RunningStep is one step that runs without an agent, as obor status' running line lists it: the merge loop's

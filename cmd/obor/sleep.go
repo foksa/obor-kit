@@ -1,7 +1,8 @@
 package main
 
 // obor stop / obor start: put a project to sleep and wake it. A stopped project runs no serve and no agents,
-// is not in the machine's project list, and its hooks stand down (project.Stopped); its files stay.
+// keeps its entry in the machine's project list (obor projects leaves it out, obor sessions prune reads it), and its
+// hooks stand down (project.Stopped); its files stay.
 //
 // obor stop is one guarded transition: serve must answer, it is paused first so nothing new starts,
 // and STOPPED is said only once serve is confirmed down. The pause is always stop's own, untimed: a pause in
@@ -15,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,10 +52,12 @@ type sleeper struct {
 	Call func(ctx context.Context, r wire.Req) (string, error)
 	Stop func(ctx context.Context, agent, pane string, force bool) (string, error)
 	Now  func() time.Time
-	// Wait bounds the wait for serve to go down (stop) or to answer (start); 0: 30 s.
-	Wait  time.Duration
-	Force bool
-	Why   string
+	// Wait bounds the wait for serve to go down (stop) or to answer (start); 0: 30 s. SessionsWait bounds stop's
+	// wait for serve's session deletes (awaitDeletes); 0: sessionsWait.
+	Wait         time.Duration
+	SessionsWait time.Duration
+	Force        bool
+	Why          string
 }
 
 func (s *sleeper) say(format string, a ...any) { fmt.Fprintf(s.Out, format+"\n", a...) }
@@ -125,10 +129,10 @@ func (s *sleeper) name() string { return s.Cfg.ProjectName() }
 // dispatched (a pause in force already is replaced, and recorded); (3) the tasks in progress, asked of serve: refused,
 // or with --force kept open (the agents stop; the tasks continue at obor start) — never the lane whose agent runs in
 // the caller's own pane (project.PaneOf); (4) herdr's panes listed (an error refuses) and every agent obor
-// started in the project stopped but the caller's own;
-// (5) serve ended (launchd's agent uninstalled; one in a pane or run by hand asked to exit over its socket) and
-// confirmed down (its socket and lock gone); (6) the project unregistered and the marker written, with the replaced
-// pause. A refusal after (2) restores the replaced pause while it has not expired, else clears stop's. A stopped
+// started in the project stopped but the caller's own; (5) a wait, bounded, while serve's session.delete rule still
+// has sessions to delete (those stops made disposable among them: awaitDeletes); (6) serve ended (launchd's agent
+// uninstalled; one in a pane or run by hand asked to exit over its socket) and confirmed down (its socket and lock
+// gone); (7) the marker written, with the replaced pause (the project's entry in the machine's list stays). A refusal after (2) restores the replaced pause while it has not expired, else clears stop's. A stopped
 // project's stop says so and does nothing.
 func (s *sleeper) stop(ctx context.Context) int {
 	root := s.Cfg.Root
@@ -191,22 +195,15 @@ func (s *sleeper) stop(ctx context.Context) int {
 			"owner's or the lead's pane", own, pane)
 	}
 
-	if err := s.stopAgents(ctx); err != nil {
+	stopped, err := s.stopAgents(ctx)
+	if err != nil {
 		return refuse("%v", err)
 	}
+	s.awaitDeletes(ctx, stopped)
 	if err := s.stopServe(ctx, c); err != nil {
 		return refuse("%v", err)
 	}
 
-	switch changed, err := project.Unregister(root, s.Env); {
-	case err != nil:
-		fmt.Fprintf(s.Out, "FAIL the project list: %v\n", err)
-		return 1
-	case changed:
-		s.say("projects: %s removed from %s", s.name(), project.ProjectsFile(s.Env))
-	default:
-		s.say("projects: %s not in %s (already)", s.name(), project.ProjectsFile(s.Env))
-	}
 	m.At = s.now()
 	if err := project.WriteStopMarker(root, m); err != nil {
 		fmt.Fprintf(s.Out, "FAIL the marker: %v\n", err)
@@ -411,18 +408,18 @@ func busyList(bs []busyTask) string {
 
 // stopAgents stops every agent of the project that runs in a labelled pane (a lane's worker, a role agent, an agents
 // entry), except the caller's own pane and agent: each pane stays labelled, at its shell (launch.Launcher.Stop, with
-// --force a working one too). An error: herdr's panes not listed (no proof that no agent runs), or an agent that did
-// not stop.
-func (s *sleeper) stopAgents(ctx context.Context) error {
+// --force a working one too); it returns the panes it stopped. An error: herdr's panes not listed (no proof that no
+// agent runs), or an agent that did not stop.
+func (s *sleeper) stopAgents(ctx context.Context) ([]string, error) {
 	panes, err := s.H.Panes(ctx)
 	if err != nil {
-		return fmt.Errorf("the terminal's panes not listed (%v): its agents may still run; obor stop again once "+
+		return nil, fmt.Errorf("the terminal's panes not listed (%v): its agents may still run; obor stop again once "+
 			"the terminal answers", err)
 	}
 	repo, _ := project.Find(s.Cwd)
 	ownPane, _ := project.PaneOf(s.Cfg, s.Env)   // none: no pane of the caller's to spare
 	ownAgent := project.Self(repo, s.Cfg, s.Env) // derived
-	stopped := 0
+	var stopped []string
 	for _, p := range panes {
 		if p.ID == ownPane || ownAgent != "" && p.Label == ownAgent || !projectAgent(s.Cfg, p) {
 			continue
@@ -432,15 +429,75 @@ func (s *sleeper) stopAgents(ctx context.Context) error {
 			if ev := launch.Evidence(err); ev != "" {
 				s.say("%s", ev)
 			}
-			return fmt.Errorf("agent %s (pane %s): %v", p.Label, p.ID, err)
+			return nil, fmt.Errorf("agent %s (pane %s): %v", p.Label, p.ID, err)
 		}
 		s.say("agents: %s", line)
-		stopped++
+		stopped = append(stopped, p.ID)
 	}
-	if stopped == 0 {
+	if len(stopped) == 0 {
 		s.say("agents: none running (already)")
 	}
-	return nil
+	return stopped, nil
+}
+
+// sessionsWait bounds obor stop's wait for serve's session.delete rule (awaitDeletes).
+const sessionsWait = 2 * time.Minute
+
+// awaitDeletes is obor stop's wait, after the agents' stops and before serve goes down, while serve's session.delete
+// rule still has sessions to delete (its status' SessionsToDelete: the sessions those stops made disposable among
+// them, as the rule alone decides) or serve still shows one of the stopped panes running an agent (it has not seen
+// that stop yet, so its count does not hold the session yet). The rule runs under stop's pause (a pause gates
+// dispatches, never the rule pass). Bounded by sessionsWait (SessionsWait in tests); it never refuses the stop: what
+// is left, the next obor start's serve deletes.
+func (s *sleeper) awaitDeletes(ctx context.Context, stopped []string) {
+	bound := s.SessionsWait
+	if bound <= 0 {
+		bound = sessionsWait
+	}
+	deadline, deleted, last := time.Now().Add(bound), 0, -1
+	for {
+		ps, err := s.status(ctx)
+		if err != nil {
+			s.say("sessions: serve does not answer (%v): the next obor start deletes what is left", err)
+			return
+		}
+		left, running := ps.SessionsToDelete, runningIn(ps, stopped)
+		if last > left {
+			deleted += last - left // a count that fell between two answers: the rule deleted that many
+		}
+		last = left
+		switch {
+		case left == 0 && running == "" && deleted == 0:
+			s.say("sessions: none to delete")
+			return
+		case left == 0 && running == "":
+			s.say("sessions: %d deleted", deleted)
+			return
+		case time.Now().After(deadline) || ctx.Err() != nil:
+			done := ""
+			if deleted > 0 {
+				done = fmt.Sprintf("%d deleted, ", deleted)
+			}
+			if running != "" {
+				s.say("sessions: %sserve still shows an agent in pane %s after %s: the next obor start deletes "+
+					"what is left", done, running, bound)
+				return
+			}
+			s.say("sessions: %s%d left: the next obor start deletes them", done, left)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// runningIn is the first of panes that serve's status shows running an agent ("": none).
+func runningIn(ps *wire.ProjectStatus, panes []string) string {
+	for _, a := range ps.Agents {
+		if slices.Contains(panes, a.Pane) {
+			return a.Pane
+		}
+	}
+	return ""
 }
 
 // projectAgent: p runs an agent of cfg's project in a pane labelled with its name (a lane's worker, a role agent, an

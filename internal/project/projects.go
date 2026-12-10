@@ -13,7 +13,8 @@ import (
 
 // The machine's obor projects by name: ${OBOR_STATE_HOME:-$HOME/.obor}/projects.json, {"<name>": "<root>"},
 // written by obor serve at its start and by obor init, so obor send and obor projects can name a project instead of
-// spelling a path into it.
+// spelling a path into it. A stopped project keeps its entry (obor stop leaves it): Projects leaves it out, Listed
+// marks it; obor uninstall removes the entry (Unregister).
 
 // Project is an obor project this machine knows: its config name and its main checkout.
 type Project struct{ Name, Root string }
@@ -49,9 +50,35 @@ func NameAt(root string) (string, bool) {
 	return filepath.Base(root), true
 }
 
-// Projects lists the projects this machine knows, in name order: an entry whose root does not hold a config file, or
-// whose config names another project, is left out (the entry stays in the file: a stale entry costs nothing).
-func Projects(env Env) []Project { return live(readProjects(env)) }
+// Projects lists the running projects this machine knows, in name order: an entry whose root does not hold a config
+// file, or whose config names another project, is left out (the entry stays in the file: a stale entry costs
+// nothing), and so is a stopped project's (Stopped: obor stop keeps its entry; obor start's starting marker counts as
+// running). obor projects, obor send and obor events --all read it.
+func Projects(env Env) []Project {
+	out := []Project{}
+	for _, p := range Listed(env) {
+		if !p.Stopped {
+			out = append(out, p.Project)
+		}
+	}
+	return out
+}
+
+// ListedProject is one project of the machine's list and whether it is stopped (Stopped(Root)).
+type ListedProject struct {
+	Project
+	Stopped bool
+}
+
+// Listed is every project the machine's list holds, stopped ones too (each marked), in name order, the stale entries
+// left out as Projects leaves them: obor sessions prune reads it, so a stopped project's sessions are pruned too.
+func Listed(env Env) []ListedProject {
+	var out []ListedProject
+	for _, p := range live(readProjects(env)) {
+		out = append(out, ListedProject{Project: p, Stopped: Stopped(p.Root)})
+	}
+	return out
+}
 
 // live is the entries of list whose project is there under that name, in name order.
 func live(list map[string]string) []Project {

@@ -502,7 +502,7 @@ func (s *Setup) uninstallPlugin(ctx context.Context, p *uninstallPlan, o uninsta
 func (s *Setup) uninstallRegistration(o uninstallOpts, add func(name, state, format string, a ...any) *ustep) error {
 	file := project.ProjectsFile(s.Env)
 	if o.dry {
-		listed := slices.ContainsFunc(project.Projects(s.Env), func(p project.Project) bool { return p.Name == s.cfg.Name() })
+		listed := slices.ContainsFunc(project.Listed(s.Env), func(p project.ListedProject) bool { return p.Name == s.cfg.Name() })
 		if listed {
 			add("projects", "done", "%s would leave %s", s.cfg.Name(), file)
 		} else {

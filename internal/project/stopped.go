@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// A stopped project: `obor stop` put it to sleep (no serve, no agents, not in the machine's project list) and
-// `obor start` wakes it. The marker is <root>/.obor/state/stopped; while it is there every obor hook and the git hooks
+// A stopped project: `obor stop` put it to sleep (no serve, no agents; its entry in the machine's project list stays,
+// and Projects leaves it out) and `obor start` wakes it. The marker is <root>/.obor/state/stopped; while it is there every obor hook and the git hooks
 // stand down, serve's restore leaves the project alone, and obor init says to run obor start.
 // obor start moves the marker to <root>/.obor/state/starting first (serve may start then) and removes that once obor
 // stop's pause is ended: an obor start that failed before that finds it on its rerun.
@@ -110,7 +110,7 @@ func EndStart(root string) error {
 }
 
 // Unregister removes the project at root from the machine's list (every entry naming that root), under the list's
-// lock as Register writes it: changed false when it held none.
+// lock as Register writes it: changed false when it held none. obor uninstall runs it.
 func Unregister(root string, env Env) (changed bool, err error) {
 	lock := NewLock(filepath.Join(StateHome(env), "projects.lock"))
 	ctx, cancel := context.WithTimeout(context.Background(), registerWait)

@@ -1,12 +1,49 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"obor/internal/app"
 	"obor/internal/project"
 	"obor/internal/testkit"
 )
+
+// A stopped project keeps its entry in the machine's list (obor stop leaves it) and stays out of what the list's
+// readers show, as before: obor projects does not list it, obor send <its name> does not find it, obor events --all
+// does not follow it. Precondition: the entry is in the file.
+func TestStoppedProjectNotListedOrFound(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	q := testkit.NewPlain(t)
+	q.Config(testkit.Set("project.name", "other"), testkit.Set("project.agent_prefix", "ot"))
+	home := t.TempDir()
+	penv := p.Env("OBOR_STATE_HOME=" + home)
+	for _, root := range []string{p.Root, q.Root} {
+		if _, err := project.Register(root, penv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := project.WriteStopMarker(q.Root, project.StopMarker{Why: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if ls := project.Listed(penv); len(ls) != 2 || ls[0].Name != "other" || !ls[0].Stopped {
+		t.Fatalf("precondition: the list %+v, want other kept and stopped", ls)
+	}
+	env := []string{"OBOR_STATE_HOME=" + home, "OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"}
+	if rc, stdout, _ := run(t, p.Root, env, "projects"); rc != 0 || stdout != "proj "+p.Root+" serve down\n" {
+		t.Errorf("obor projects: exit %d, %q; want proj alone", rc, stdout)
+	}
+	if rc, stdout, _ := run(t, p.Root, env, "send", "other", "x"); rc != 1 ||
+		stdout != "FAIL no obor project named other (known: proj)\n" {
+		t.Errorf("obor send other: exit %d, %q; want the stopped project unknown", rc, stdout)
+	}
+	rc, stdout, stderr := run(t, p.Root, env, "events", "--all")
+	if strings.Contains(stdout, "other") || !strings.Contains(stdout, "proj") {
+		t.Errorf("obor events --all: exit %d, %q (stderr %q); want proj's feed alone", rc, stdout, stderr)
+	}
+}
 
 // obor projects lists the projects this machine knows by name, by name: "<name> <root> serve <up|down>", a
 // stale entry left out (its root now holds another project); serve is up while the project's serve holds its lock.

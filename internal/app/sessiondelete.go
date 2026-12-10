@@ -120,6 +120,22 @@ func (a *App) sessionsToDelete(p *proj, cfg *config.Config) []toDelete {
 	return out
 }
 
+// sessionsLeft is the rule's to-delete count now (under mu; serve's status carries it, so obor stop waits on it
+// before it takes serve down): the sessions it would delete (sessionsToDelete) and the deletes whose effect runs now.
+// 0 where the rule does not run (no Env, a project that does not merge).
+func (a *App) sessionsLeft(p *proj, cfg *config.Config) int {
+	if a.opt.Env == nil || !p.merging {
+		return 0
+	}
+	n := len(a.sessionsToDelete(p, cfg))
+	for k := range p.exec {
+		if k.Task == store.SessionTask && strings.HasPrefix(k.Step, store.StepDelete+":") {
+			n++
+		}
+	}
+	return n
+}
+
 // sessionState is what serve knows of s now (under mu).
 func (a *App) sessionState(p *proj, cfg *config.Config, s store.Session) sessionState {
 	st := sessionState{Lead: s.Agent == p.out.Lead()}

@@ -140,6 +140,7 @@ func (a *App) Status() wire.Status {
 		ps.ReviewOpen = a.reviewOpen(p, cfg)
 		ps.Briefs = a.briefStatus(p, now)
 		ps.Stopped = a.stoppedRoles(p, cfg)
+		ps.SessionsToDelete = a.sessionsLeft(p, cfg)
 		for _, f := range ps.Facts {
 			if f.Step != event.StepNeedsYou {
 				continue

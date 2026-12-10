@@ -729,6 +729,46 @@ func TestRunYesDeletesUnrecordedWorktreeAndProbe(t *testing.T) {
 	}
 }
 
+// A stopped project (obor stop: its entry stays in the list, its marker written) is pruned as a running one is: its
+// unrecorded worktree session is planned and deleted, its recorded session kept (serve's).
+func TestRunPrunesStoppedProject(t *testing.T) {
+	home, _ := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	if err := project.WriteStopMarker(root, project.StopMarker{Why: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if !project.Stopped(root) || len(project.Projects(project.OSEnv)) != 0 {
+		t.Fatalf("precondition: stopped %v, listed as running %v", project.Stopped(root), project.Projects(project.OSEnv))
+	}
+	noneFile := claudeSession(t, home, filepath.Join(lanes, "L-02"), "work-none", "none-body")
+	recFile := claudeSession(t, home, filepath.Join(lanes, "L-01"), "work-rec", "rec-body")
+	projectStore(t, root, []store.Session{{Agent: "pj-l-01", Kind: "claude", ID: "work-rec", Transcript: recFile, Task: "T-1"}})
+	live := func(*config.Config) ([]Live, error) { return nil, nil }
+
+	var dry strings.Builder
+	if err := Run(project.OSEnv, Options{Out: &dry, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"worktree sessions:", "    L-02: 1 sessions", "proj: 1 recorded sessions: serve deletes these itself"} {
+		if !strings.Contains(dry.String(), want) {
+			t.Errorf("dry run lacks %q:\n%s", want, dry.String())
+		}
+	}
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(noneFile); !os.IsNotExist(err) {
+		t.Errorf("the stopped project's unrecorded worktree session is still there (%v), want deleted:\n%s", err, out.String())
+	}
+	if _, err := os.Stat(recFile); err != nil {
+		t.Errorf("the stopped project's recorded session was deleted (%v), want kept: recorded sessions are serve's", err)
+	}
+	if !strings.Contains(out.String(), "deleted 1 of 1 sessions") {
+		t.Errorf("report lacks the delete count:\n%s", out.String())
+	}
+}
+
 // A Claude session started in a worktree subdirectory is that worktree's: without a live pane it is a
 // candidate, and a live pane in the worktree keeps it. Precondition first, with no live pane, so the kept
 // reading cannot pass because nothing was discovered.
