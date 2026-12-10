@@ -173,8 +173,9 @@ type Options struct {
 	Listers map[string]agents.SessionLister
 }
 
-// Run discovers the machine's sessions and every project obor projects lists, plans the prune and reports it; with
-// opt.Yes it deletes the plan through the kinds' deletes. Before a project's batch is deleted its panes are read
+// Run discovers the machine's sessions and every project the machine's list holds (a stopped one too: project.Listed),
+// plans the prune and reports it; with opt.Yes it deletes the plan through the kinds' deletes. Before a project's
+// batch is deleted its panes are read
 // again: a session whose worktree then has a running agent is skipped, and a project whose panes cannot be read
 // again is skipped whole, said. A project, store or terminal it cannot read is a WARN line and never the run's
 // failure; a failed session delete is a FAIL line for that session and never the run's failure. The dry run also
@@ -361,13 +362,14 @@ func groupProject(g Group) string {
 	return g.Project
 }
 
-// loadProjects reads every live project obor projects lists: its config, its recorded sessions (deleted
-// included), its panes and its kinds' deletes. A project it cannot read is a warning and left out (its sessions
-// are kept).
+// loadProjects reads every project the machine's list holds, a stopped one too (project.Listed: obor stop keeps
+// its entry, and its unrecorded worktree sessions are prune's as a running project's are): its config, its
+// recorded sessions (deleted included), its panes and its kinds' deletes. A project it cannot read is a warning and
+// left out (its sessions are kept).
 func loadProjects(env project.Env, live func(cfg *config.Config) ([]Live, error)) ([]Project, []string) {
 	var out []Project
 	var warns []string
-	for _, known := range project.Projects(env) {
+	for _, known := range project.Listed(env) {
 		cfg, err := config.Load(known.Root)
 		if err != nil {
 			warns = append(warns, fmt.Sprintf("%s: %v: its sessions are kept", known.Name, err))

@@ -43,6 +43,16 @@ type sleepServe struct {
 	asks   int
 	// onExit is serve's graceful exit on the exit request (nil: it answers, nothing ends).
 	onExit func()
+	// deletes is what its status says of the session.delete rule, one answer each (the first until armed, then the
+	// next on each ask, the last staying): its to-delete count and the panes it still shows running an agent.
+	deletes []deleteAnswer
+	armed   bool
+}
+
+// deleteAnswer is one status answer's session.delete count and the panes it shows running an agent.
+type deleteAnswer struct {
+	n     int
+	panes []string
 }
 
 func (f *sleepServe) ask(context.Context) (wire.Status, error) {
@@ -50,7 +60,18 @@ func (f *sleepServe) ask(context.Context) (wire.Status, error) {
 	if !f.up {
 		return wire.Status{}, errors.New("serve down")
 	}
-	return wire.Status{Project: &wire.ProjectStatus{Root: f.root, Tasks: f.tasks, Paused: f.paused}}, nil
+	ps := &wire.ProjectStatus{Root: f.root, Tasks: f.tasks, Paused: f.paused}
+	if len(f.deletes) > 0 {
+		d := f.deletes[0]
+		if f.armed && len(f.deletes) > 1 {
+			f.deletes = f.deletes[1:]
+		}
+		ps.SessionsToDelete = d.n
+		for _, pane := range d.panes {
+			ps.Agents = append(ps.Agents, wire.AgentStatus{Pane: pane, Agent: "claude"})
+		}
+	}
+	return wire.Status{Project: ps}, nil
 }
 
 func (f *sleepServe) call(_ context.Context, r wire.Req) (string, error) {
@@ -120,6 +141,19 @@ func nothingDone(t *testing.T, p *testkit.Project, s *sleeper, stops []stopCall,
 	}
 	if f.paused != nil {
 		t.Errorf("pause %q left in force", f.paused.Why)
+	}
+}
+
+// listedStopped: the project at root keeps its entry in the machine's list, marked stopped (project.Listed), and
+// is not one obor projects or obor send find (RootOf).
+func listedStopped(t *testing.T, env project.Env, root string) {
+	t.Helper()
+	if !slices.Contains(project.Listed(env), project.ListedProject{Project: project.Project{Name: "proj",
+		Root: project.Physical(root)}, Stopped: true}) {
+		t.Errorf("the machine's list %+v: want proj kept, marked stopped", project.Listed(env))
+	}
+	if _, ok := project.RootOf("proj", env); ok {
+		t.Error("RootOf finds the stopped project")
 	}
 }
 
@@ -447,7 +481,7 @@ func fakeLaunchctl(t *testing.T) (log, state string) {
 // stop, STOPPED is said. That the tasks continue at obor start is serve's (the worker start rule,
 // internal/app TestWorkerStartAfterStopForce), not this fake's. The serve is not launchd's (in a pane or run by hand,
 // any OS): asked to exit over its socket and confirmed down (serve.flock released, no socket), the marker written, the
-// project unregistered.
+// project's entry kept in the machine's list (stopped: obor projects and obor send leave it out).
 func TestStopForceKeepsTasksOpen(t *testing.T) {
 	p, s, out, stops, f := sleepFx(t)
 	p.PlainLane("L-02", "task/T-03")
@@ -495,15 +529,73 @@ func TestStopForceKeepsTasksOpen(t *testing.T) {
 	if !project.Stopped(p.Root) {
 		t.Error("no marker")
 	}
-	if _, ok := project.RootOf("proj", s.Env); ok {
-		t.Error("the project is still in the machine's list")
+	listedStopped(t, s.Env, p.Root)
+}
+
+// obor stop waits, after the agents' stops and before serve's exit, while serve's status says its session.delete
+// rule still has sessions to delete or still shows a stopped pane running (it has not seen that stop): it says
+// what was deleted, or past the bound (SessionsWait) what is left, and stops either way. With nothing to delete it
+// asks once and does not wait. The project's entry stays in the machine's list, with no projects line.
+func TestStopWaitsForSessionDeletes(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		deletes []deleteAnswer
+		bound   time.Duration
+		want    string
+		asks    func(n int) bool // the status answers after the stops
+	}{
+		{"3, then 0: waits, 3 deleted", []deleteAnswer{{n: 3}, {n: 3}, {n: 0}}, 0, "sessions: 3 deleted",
+			func(n int) bool { return n >= 2 }},
+		{"still 3 past the bound: 3 left", []deleteAnswer{{n: 3}}, 300 * time.Millisecond,
+			"sessions: 3 left: the next obor start deletes them", func(n int) bool { return n >= 2 }},
+		{"0: no wait", []deleteAnswer{{n: 0}}, 0, "sessions: none to delete", func(n int) bool { return n == 1 }},
+		{"serve still shows the stopped pane: waits until it sees the stop", []deleteAnswer{{n: 0, panes: []string{"w1:p1"}},
+			{n: 2}, {n: 0}}, 0, "sessions: 2 deleted", func(n int) bool { return n >= 2 }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, s, out, stops, f := sleepFx(t)
+			p.Herdr().Agent("w1:p1", "pj-l-01", "idle", p.LaneDir("L-01")).Label = "pj-l-01"
+			if held := paneServe(t, s, f, true); !held.Held() {
+				t.Fatal("precondition: serve.flock not held")
+			}
+			s.Env = p.Env("PATH=" + os.Getenv("PATH"))
+			s.SessionsWait = c.bound
+			f.deletes = c.deletes
+			armedAt, stop := 0, s.Stop
+			s.Stop = func(ctx context.Context, agent, pane string, force bool) (string, error) {
+				f.armed, armedAt = true, f.asks
+				return stop(ctx, agent, pane, force)
+			}
+			start := time.Now()
+			if rc := s.stop(context.Background()); rc != 0 {
+				t.Fatalf("stop: exit %d\n%s", rc, out)
+			}
+			if len(*stops) != 1 || !f.armed {
+				t.Fatalf("precondition: agents stopped %+v", *stops)
+			}
+			text := out.String()
+			at, exit := strings.Index(text, c.want), strings.Index(text, "serve: EXITING")
+			if at < 0 || exit < 0 || at > exit {
+				t.Errorf("want %q before serve's exit:\n%s", c.want, text)
+			}
+			if n := f.asks - armedAt; !c.asks(n) {
+				t.Errorf("%d status answers after the stops", n)
+			}
+			if c.bound > 0 && time.Since(start) < c.bound {
+				t.Errorf("stop took %s, want the bound %s waited out", time.Since(start), c.bound)
+			}
+			if !strings.Contains(text, "STOPPED proj") || strings.Contains(text, "projects:") {
+				t.Errorf("want STOPPED and no projects line:\n%s", text)
+			}
+			listedStopped(t, s.Env, p.Root)
+		})
 	}
 }
 
 // obor stop's transition against fakes: serve paused, the tasks in progress kept open with
 // --force (no drop), herdr's panes (the worker and the integrator stopped; the caller's own pane and agent, a pane at
 // its shell, an unknown label and another project's agent not), launchd's serve booted out
-// and confirmed down, the project out of the machine's list, the marker; a second stop says it is stopped already and
+// and confirmed down, the project's entry kept in the machine's list (stopped), the marker; a second stop says it is stopped already and
 // sends nothing. obor start reverses it: no marker, the agent installed again, the project in the list, the stop's
 // pause cleared.
 func TestStopStepsAndStart(t *testing.T) {
@@ -547,9 +639,7 @@ func TestStopStepsAndStart(t *testing.T) {
 	if !project.Stopped(p.Root) || !strings.Contains(p.Read(".obor/state/stopped"), "why: obor stop") {
 		t.Errorf("marker: %v", project.Stopped(p.Root))
 	}
-	if _, ok := project.RootOf("proj", s.Env); ok {
-		t.Error("the project is still in the machine's list")
-	}
+	listedStopped(t, s.Env, p.Root)
 	b, _ := os.ReadFile(log)
 	if _, err := os.Stat(svc.PlistPath()); err == nil || !strings.Contains(string(b), "bootout gui/") ||
 		!strings.Contains(out.String(), "serve: down (pid 4242: serve.flock and serve.sock released)") {

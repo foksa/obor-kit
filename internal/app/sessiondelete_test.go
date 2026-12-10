@@ -16,6 +16,7 @@ import (
 	"obor/internal/agents/plugin"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
+	"obor/internal/app/wire"
 	"obor/internal/project"
 	"obor/internal/store"
 	"obor/internal/testkit"
@@ -360,6 +361,61 @@ func TestSessionDeleteReplayFinishes(t *testing.T) {
 
 // The watchdog's transcript reads skip a deleted session: a pane whose agent's current session obor deleted is read
 // from the pane's own transcript and kind, never the deleted session's.
+// Serve's status carries the rule's to-delete count (obor stop waits on it): a stopped role agent's session counts,
+// the stopped lead's does not; once the rule ran, none is left.
+func TestStatusSessionsToDelete(t *testing.T) {
+	t.Parallel()
+	h := deleteRig(t)
+	h.recordSession(store.Session{Agent: "pj-int", ID: "int-st", Started: 10})
+	h.recordSession(store.Session{Agent: "pj-lead", ID: "lead-st", Started: 10})
+	h.snap.Panes = []port.Pane{shellPane("w1:lead", "pj-lead", h.root), shellPane("w1:int", "pj-int", h.root)}
+	h.connect()
+	count := func() int {
+		st := h.a.Status()
+		if st.Project == nil {
+			t.Fatal("no project in the status")
+		}
+		return st.Project.SessionsToDelete
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("status counts %d sessions to delete, want 1 (the integrator's, not the lead's)", n)
+	}
+	if got := h.runDelete(); !slices.Equal(got, []string{"pj-int int-st"}) {
+		t.Fatalf("deleted %q, want the integrator's session", got)
+	}
+	if n := count(); n != 0 {
+		t.Errorf("status counts %d sessions to delete after the rule ran, want 0", n)
+	}
+}
+
+// The rule pass runs session.delete while obor stop's pause is in force (a pause gates dispatches, not the rules):
+// a stopped role agent's session is deleted through the pass itself.
+func TestSessionDeleteRunsUnderStopPause(t *testing.T) {
+	t.Parallel()
+	h := deleteRig(t)
+	p := h.proj()
+	if !h.a.record(p, event.Record{Task: event.PauseTask, Step: event.StepPaused, Kind: event.KindFact},
+		event.Pause{Why: wire.StopPause}) {
+		t.Fatal("the pause fact did not record")
+	}
+	h.recordSession(store.Session{Agent: "pj-advisor", ID: "adv-pause", Started: 10})
+	h.panesNow(shellPane("w1:adv", "pj-advisor", h.root))
+	h.a.mu.Lock()
+	held := p.paused(h.a.opt.Now())
+	h.a.mu.Unlock()
+	if held == nil || held.Why != wire.StopPause {
+		t.Fatalf("precondition: pause in force %+v, want obor stop's", held)
+	}
+	h.a.rulePass(context.Background(), []rule{{name: ruleSessionDelete, when: sessionDeleteRule}}, withCfg(h.root, &Loop{}))
+	h.a.mu.Lock()
+	deleted := p.folded.sessions.Deleted("pj-advisor", "adv-pause")
+	h.a.mu.Unlock()
+	if !deleted || deleteCalls("adv-pause") != 1 {
+		t.Errorf("under the pause: deleted %v, delkind asked %d times; want the session deleted once", deleted,
+			deleteCalls("adv-pause"))
+	}
+}
+
 func TestSessionPaneSkipsDeleted(t *testing.T) {
 	t.Parallel()
 	h := deleteRig(t)

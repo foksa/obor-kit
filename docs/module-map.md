@@ -29,8 +29,9 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   terminal's `HERDR_PANE_ID` for a pane obor did not start, else `ErrNoPane`; here, not in `herdr`, because adapters
   never import each other), the identity names a terminal server must not pass to its panes (`identity.go`:
   `ForeignIdentity`, read by hc and rex),
-  the machine's list of obor projects by name (`projects.go`: `Register`, `Projects`, `RootOf`); a stopped
-  project (`stopped.go`: `Stopped`, `WriteStopMarker`, `BeginStart`/`EndStart`, `Unregister`: obor stop / obor start);
+  the machine's list of obor projects by name (`projects.go`: `Register`, `Projects` (running), `Listed` (stopped
+  ones too, marked), `RootOf`); a stopped project (`stopped.go`: `Stopped`, `WriteStopMarker`,
+  `BeginStart`/`EndStart`: obor stop / obor start; `Unregister`: obor uninstall);
   `sweep.go`: the nightly sweep of `.obor` (daily backups past the newest 7 dates, gzip'd or the older
   uncompressed ones, and only after a successful backup; files of lanes and agents the config does not
   names, the retired state names, the cache files of a kit kind the config answers in process, old drafts, the logs

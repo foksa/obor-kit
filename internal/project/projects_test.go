@@ -186,3 +186,45 @@ func TestProjectsRegisterAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// A stopped project keeps its entry (obor stop leaves it): Projects and RootOf leave it out (obor projects, obor
+// send, obor events --all), a starting one (obor start's marker moved aside) is running and listed; Listed has all
+// three, the stopped one marked.
+func TestProjectsLeavesOutStopped(t *testing.T) {
+	t.Parallel()
+	env := stateEnv(t)
+	dir := t.TempDir()
+	run, stop, start := filepath.Join(dir, "run"), filepath.Join(dir, "stop"), filepath.Join(dir, "start")
+	for _, root := range []string{run, stop, start} {
+		configAt(t, root, filepath.Base(root))
+		if _, err := Register(root, env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, root := range []string{stop, start} {
+		if err := WriteStopMarker(root, StopMarker{Why: "test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, moved, _, err := BeginStart(start); err != nil || !moved {
+		t.Fatalf("precondition: start's marker moved %v, %v", moved, err)
+	}
+	if !Stopped(stop) || Stopped(start) {
+		t.Fatalf("precondition: stopped %v (stop), %v (start)", Stopped(stop), Stopped(start))
+	}
+	want := []Project{{"run", Physical(run)}, {"start", Physical(start)}}
+	if got := Projects(env); !slices.Equal(got, want) {
+		t.Errorf("Projects = %+v; want %+v (the stopped one left out, the starting one kept)", got, want)
+	}
+	if _, ok := RootOf("stop", env); ok {
+		t.Error("RootOf(stop) found the stopped project")
+	}
+	if root, ok := RootOf("start", env); !ok || root != Physical(start) {
+		t.Errorf("RootOf(start) = %q, %v; want the starting project", root, ok)
+	}
+	wantAll := []ListedProject{{Project{"run", Physical(run)}, false}, {Project{"start", Physical(start)}, false},
+		{Project{"stop", Physical(stop)}, true}}
+	if got := Listed(env); !slices.Equal(got, wantAll) {
+		t.Errorf("Listed = %+v; want %+v (all three, the stopped one marked)", got, wantAll)
+	}
+}
