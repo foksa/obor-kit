@@ -1011,7 +1011,8 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   unrecorded worktree sessions are pruned too. Before it takes serve down, `obor stop` waits (2 min at most) while serve's
   `session.delete` rule still has sessions to delete (its status' `sessions_to_delete`: the stopped role agents'
   sessions among them, as the rule alone decides; the rule pass runs under stop's pause) and says `sessions: N
-  deleted`, or `sessions: N left: the next obor start deletes them`.
+  handled (a failed delete is a line in serve's log)`, or past the bound `sessions: N handled, M left: the next obor
+  start deletes them`. N is what left the rule's list, deleted or failed.
 - **Briefs:** `obor brief <role-agent> "<text>"` records fact `briefed` with a line `[obor <caller>] <text>`
   delivered to the role agent once its pane is idle (a verify into the running session); a stopped one (its labelled
   pane at a shell) is started fresh in that pane with the line as its first prompt. A brief to the reviewer or
