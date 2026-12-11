@@ -476,13 +476,15 @@ func (v *validator) denyCommands(rules []DenyCommand) {
 // customRoles: each agents.roles.<name> that is no table role defines a custom role: a name
 // roles.CheckCustomName takes, write paths inside the project and outside .obor/, and its doc
 // <agents.docs_dir>/<name>.md (a kit default row may use the kit's). A table role takes a model ref string, or
-// an object with only model and subagents; the driver's is never configured (obor drive starts it).
+// an object with only model and subagents; the drive agent's takes only subagents (obor drive starts it, so its
+// row names no model).
 func (v *validator) customRoles() {
 	for _, k := range v.d.Agents.Roles.Keys {
 		e, path := v.d.Agents.Roles.M[k], ".agents.roles"+key(k)
 		if r, table := roles.Lookup(k); table {
 			switch {
-			case r.Name == roles.Driver:
+			case r.Name == roles.Driver &&
+				!(e.Object && e.Subagents != nil && e.Model == "" && e.Write == nil && len(e.Verbs) == 0 && len(e.Args) == 0):
 				v.fail(path, "the drive agent's role is not configured: obor drive starts it")
 			case len(e.Verbs) > 0:
 				v.fail(path+".verbs", "a built-in role's rights are its own: verbs are a custom role's")
