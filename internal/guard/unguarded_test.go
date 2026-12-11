@@ -40,22 +40,29 @@ func TestUnguardedDeniedButTheOwners(t *testing.T) {
 // A call that starts a subagent whose sessions the transport binds to the agent's (tool_name "subagent", agy's
 // invoke_subagent with its root conversation) follows the session role's subagents switch (config.Subagents:
 // agents.roles.<role>.subagents, else the default rule): no opinion where it is on, a deny with exactly the
-// transport's reason where it is off; a role-less session in the main checkout has no opinion. The same tool sent as
-// unguarded (agy's invoke_subagent whose event names no root conversation) stays denied where the switch is on.
+// transport's reason where it is off; a role-less session in the main checkout has no opinion; a role the config
+// does not know (no row, and no kit default row) is denied the same way, the switch's default notwithstanding.
+// The same tool sent as unguarded (agy's invoke_subagent whose event names no root conversation) stays denied
+// where the switch is on.
 func TestSubagentCallFollowsTheRolesSubagentsSwitch(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
 	P, L := f.P, f.L
 	const offWhy = "the role's subagents switch is off (agents.roles.<role>.subagents): this agent starts no agy subagent"
 	const unboundWhy = "agy's hook event names no root conversation (rootConversationId)"
-	if cfg := f.Cfg(); cfg.Subagents("worker") || !cfg.Subagents("reviewer") {
-		t.Fatalf("precondition: default Subagents(worker)=%v reviewer=%v, want false/true",
-			cfg.Subagents("worker"), cfg.Subagents("reviewer"))
+	if cfg := f.Cfg(); cfg.Subagents("worker") || !cfg.Subagents("reviewer") || !cfg.Subagents("ux_buddy") {
+		t.Fatalf("precondition: default Subagents(worker)=%v reviewer=%v ux_buddy=%v, want false/true/true",
+			cfg.Subagents("worker"), cfg.Subagents("reviewer"), cfg.Subagents("ux_buddy"))
+	}
+	if _, ok := f.Cfg().Role("ux_buddy"); ok {
+		t.Fatalf("precondition: config knows ux_buddy, want a role it does not know")
 	}
 	check(t, f.Project, []tc{
 		subagentCall("worker", L, offWhy, offWhy),                                   // default off: denied
 		subagentCall("reviewer", P, offWhy, ""),                                     // default on: no opinion
 		subagentCall("-", P, offWhy, ""),                                            // role-less in main: no opinion
+		subagentCall("ux_buddy", P, offWhy, offWhy),                                 // unknown role: denied, switch default notwithstanding
+		subagentCall("advisor", P, offWhy, ""),                                      // a kit default row: known, default on
 		unguardedToolCall("reviewer", P, "invoke_subagent", unboundWhy, unboundWhy), // unbound: denied, switch on
 	})
 	if code, reason := runAs(f.Project, "worker", subagentCall("worker", L, offWhy, "").input(nil)); code != 2 || reason != offWhy {
