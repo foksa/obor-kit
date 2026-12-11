@@ -1253,7 +1253,10 @@ A subagent's conversation fires the same hooks in the agent's agy process; agy's
 `rootConversationId` in each event binds it: the agent's own id in the agent's conversation, the root's in a child
 (a child's child too). A child's SessionStart, PreInvocation and Stop run nothing (a child is never recorded, never
 ends a turn and never takes the agent's inbox), and its tool calls go to the guard as the agent's, under the root's
-session id. `invoke_subagent` whose event names its root conversation goes to the guard as a `subagent` call, which
+session id. `invoke_subagent` whose event names its root conversation and whose `Workspace` is absent or `inherit`
+goes to the guard as a `subagent` call; any other `Workspace` (`branch`, `share`: a child outside the agent's
+workspace, whose calls obor would not guard as the agent's) goes as `unguarded` and is denied for every agent with a
+role, whatever the switch says. A `subagent` call
 follows the agent role's subagents switch (`agents.roles.<role>.subagents`, else the default rule: off for a worker,
 the drive agent and the integrator, on for the rest): no opinion where it is on, agy's reason as a deny where it is
 off. Without the field (an agy that does not set it) a child cannot be told from the agent, so `invoke_subagent`
