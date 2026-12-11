@@ -116,15 +116,20 @@ name.
   axis-alies runs `~/.obor/kit` since 10-31 (migrated, 54543f08).
 - obor-kit's `scripts/release` refuses while a review is due; `UNREVIEWED="<why>"` overrides it, only on the owner's word.
 - No hotfix skips review: a tiny fix still goes through a lane and a review round before its tag.
-- Tag only after the merges since the last tag are reviewed and verified, and `make check` is green. Steps
-  (`RELEASING.md`): in the main checkout, on the loop's branch (`staging`), write
-  `docs/UPGRADE-v<x.y>.md` (with the `v<x.y.z>` heading) and
-  `docs/releases/v<x.y.z>.md` (the GitHub notes: a summary line, `- **Name:**` bullets, no task ids) and commit both;
-  then `make release V=x.y.z` does the rest (version commit, full check, scratch worktree with marketplace `name`
-  `obor-kit`, the eight binaries (obor and the OpenCode kind per platform) and `bin/checksums.txt`, `git tag -a v<x.y.z>`, the catalog committed on the branch and
-  `main` fast-forwarded to it; no checkout of `main`, no worktree at it). The owner
-  runs `make ship` (push, `make publish`, `install.sh`, then one `obor send <project>` per other project, each telling
-  its lead "obor v<x.y.z> is installed. <the release notes>"); the classifier refuses the lead's push. A pushed tag never
+- Tag only after the merges since the last tag are reviewed and verified. Steps (`RELEASING.md`): in the main
+  checkout, on the loop's branch (`staging`), write `docs/UPGRADE-v<x.y>.md` (with the `v<x.y.z>` heading) and
+  `docs/releases/v<x.y.z>.md` (the GitHub notes: a summary line, `- **Name:**` bullets, no task ids) and commit
+  both; then, with nothing in flight, `make release V=x.y.z`: version commit, full check, upgrade check, release
+  check, a scratch worktree with marketplace `name` `obor-kit`, the four binaries (obor per platform) and
+  `bin/checksums.txt`. It stops there, exit 0 (**the hold**: `built v<x.y.z> in <scratch>; next (owner): make
+  ship`); nothing is tagged.
+- **During the hold merge only docs**, and not this release's notes or guide, nor anything under `skills/` or
+  `templates/`: anything else makes the build stale, `make ship` refuses it, and `make release V=x.y.z` builds it
+  again. Dispatch nothing that can merge before the owner has shipped.
+- The owner runs `make ship`: it signs and notarizes the two darwin binaries (up to 2 h; a re-run waits on the same
+  submission), tags, commits the catalog, moves `main`, pushes, publishes, runs `install.sh`, then sends each other
+  project's lead "obor v<x.y.z> is installed. <the release notes>". No agent runs it: signing and the push are the
+  owner's. `make release V=x.y.z SIGN=0` is the unsigned release in one run, on the owner's word only. A pushed tag never
   moves. No `obor send` of what changed follows ship; the serve restarts do (RELEASING.md step 4). A release
   whose projects need a config change says so in its notes, and you `obor send` that change to the project's lead
   before shipping.
