@@ -121,6 +121,45 @@ func TestBuiltInRoleObjectSubagents(t *testing.T) {
 	}
 }
 
+// the drive agent's row takes only subagents: an object holding only subagents (true or false) validates and
+// Config.Subagents reads it; a string row, an object with a model or with any other field is refused.
+func TestDriverRoleSubagentsOnly(t *testing.T) {
+	p := newProject(t)
+	for _, want := range []bool{true, false} {
+		row := `{"subagents": false}`
+		if want {
+			row = `{"subagents": true}`
+		}
+		if got := validate(t, p, set("agents.roles.driver", row)); len(got) != 0 {
+			t.Fatalf("driver %s: validate = %q, want OK", row, got)
+		}
+		c, err := config.Load(p.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Subagents("driver"); got != want {
+			t.Errorf("driver %s: Subagents(driver) = %v, want %v", row, got, want)
+		}
+	}
+	want := "FAIL .agents.roles.driver: the drive agent's role is not configured: obor drive starts it"
+	for _, cc := range []struct {
+		name string
+		row  string
+	}{
+		{"string", "opus"},
+		{"model only", `{"model": "opus"}`},
+		{"subagents and model", `{"subagents": true, "model": "opus"}`},
+		{"write", `{"write": ["x/"]}`},
+		{"subagents and verbs", `{"subagents": true, "verbs": ["send"]}`},
+		{"subagents and args", `{"subagents": true, "args": {"claude": ["--x"]}}`},
+	} {
+		got := validate(t, p, set("agents.roles.driver", cc.row))
+		if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, want) }) {
+			t.Errorf("driver %s (%s): validate = %q, want a line starting %q", cc.row, cc.name, got, want)
+		}
+	}
+}
+
 // a custom role is an agents.roles.<name> row (a model ref string, or an object with a write list) and its
 // doc; it validates, is a role agent (in config order after the table and default rows) named <prefix>-<name, _ → ->.
 func TestValidCustomRoles(t *testing.T) {
