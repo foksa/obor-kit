@@ -144,10 +144,12 @@ func (f *releaseFixture) env() []string {
 		}
 		env = append(env, kv)
 	}
+	// SIGN=0: these tests are the unsigned release, straight through to the tag (release_hold_test.go has the hold).
 	return append(env,
 		"PATH="+filepath.Join(f.Root, "stub")+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"TMPDIR="+f.tmp,
-		"HOME="+filepath.Join(f.Base, "home"))
+		"HOME="+filepath.Join(f.Base, "home"),
+		"SIGN=0")
 }
 
 // make runs `make -s -C root <args…>` with the fixture's go stub first on PATH.
