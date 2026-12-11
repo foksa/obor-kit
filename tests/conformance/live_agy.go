@@ -646,6 +646,7 @@ func (l *lab) agyUp(k agents.Kind, pane, model, role string, in agents.Start) (s
 		}
 		return path, os.WriteFile(path, data, 0o644)
 	}
+	in.NoSubagents = !cfg.Subagents(role)
 	launch, err := m.LaunchOf(k, role, in)
 	if err != nil {
 		return started{}, 0, launch, "", err

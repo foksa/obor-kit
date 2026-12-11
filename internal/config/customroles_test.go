@@ -88,6 +88,39 @@ func TestFoldedRolesFromStrings(t *testing.T) {
 	}
 }
 
+// a built-in role's object may carry subagents (with or without model): "worker": {"subagents": true} loads and
+// validates though a worker's model comes from agents.difficulty, and a model on its object is a model ref like
+// the string form's (validated, still not its dispatch's model). A non-bool subagents is refused at the load.
+func TestBuiltInRoleObjectSubagents(t *testing.T) {
+	p := newProject(t)
+	got := validate(t, p,
+		set("agents.roles.worker", `{"subagents": true}`),
+		set("agents.roles.reviewer", `{"model": "opus", "subagents": false}`),
+		set("agents.roles.lead", `{"subagents": true}`))
+	if len(got) != 0 {
+		t.Fatalf("validate = %q, want OK", got)
+	}
+	c, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc, _ := c.Role("worker"); !rc.Configured || rc.Type != "" {
+		t.Errorf("Role(worker) = %+v, want configured, no model named (difficulty picks it)", rc)
+	}
+	if rc, _ := c.Role("reviewer"); rc.Type != "opus" {
+		t.Errorf("Role(reviewer) = %+v, want its object's model opus", rc)
+	}
+	if !c.Subagents("worker") || c.Subagents("reviewer") || !c.Subagents("lead") {
+		t.Errorf("Subagents worker=%v reviewer=%v lead=%v, want true false true",
+			c.Subagents("worker"), c.Subagents("reviewer"), c.Subagents("lead"))
+	}
+
+	p.Config(set("agents.roles.reviewer", `{"model": "opus", "subagents": "yes"}`))
+	if _, _, err := config.LoadForValidate(p.Root); err == nil || !strings.Contains(err.Error(), "subagents") {
+		t.Errorf("a non-bool subagents: LoadForValidate err = %v, want one naming subagents", err)
+	}
+}
+
 // a custom role is an agents.roles.<name> row (a model ref string, or an object with a write list) and its
 // doc; it validates, is a role agent (in config order after the table and default rows) named <prefix>-<name, _ → ->.
 func TestValidCustomRoles(t *testing.T) {
@@ -178,7 +211,7 @@ func TestCustomRoleRefusals(t *testing.T) {
 		{"table suffix: drive", []edit{set("agents.roles.drive", "sonnet")}, "FAIL .agents.roles.drive: collides with the built-in role driver"},
 		{"reserved", []edit{set("agents.roles.none", "sonnet")}, "FAIL .agents.roles.none: none is reserved"},
 		{"driver", []edit{set("agents.roles.driver", "sonnet")}, "FAIL .agents.roles.driver: the drive agent's role is not configured: obor drive starts it"},
-		{"table object", []edit{set("agents.roles.reviewer", `{"model": "opus", "write": ["x/"]}`)}, "FAIL .agents.roles.reviewer: a built-in role takes a model ref string, not an object"},
+		{"table object", []edit{set("agents.roles.reviewer", `{"model": "opus", "write": ["x/"]}`)}, "FAIL .agents.roles.reviewer: a built-in role's object takes only model and subagents"},
 		{"write in .obor", []edit{set("agents.roles.buddy", `{"model": "sonnet", "write": [".obor/state/"]}`)}, `FAIL .agents.roles.buddy.write[0]: in .obor/: obor's own state is no role's to write, got ".obor/state/"`},
 		{"write .obor itself", []edit{set("agents.roles.buddy", `{"model": "sonnet", "write": ["docs/", ".obor"]}`)}, "FAIL .agents.roles.buddy.write[1]: in .obor/"},
 		{"write the root", []edit{set("agents.roles.buddy", `{"model": "sonnet", "write": ["./"]}`)}, "FAIL .agents.roles.buddy.write[0]: in .obor/"},

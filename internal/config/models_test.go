@@ -158,6 +158,38 @@ func TestUnknownModelRefused(t *testing.T) {
 	}
 }
 
+// Subagents resolves agents.roles.<role>.subagents: unset (a string row, or no row) is the default rule (a worker,
+// the drive agent and the integrator run none; a lead's, a read-only role's and a custom role's keep them); false
+// turns a role's off, true a default-off role's on.
+func TestSubagents(t *testing.T) {
+	unset := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+
+		`,"roles":{"worker":"opus","buddy":"opus"}}}`, "")
+	for role, want := range map[string]bool{
+		"worker": false, "driver": false, "integrator": false,
+		"lead": true, "reviewer": true, "deep_dive": true, "buddy": true,
+	} {
+		if got := unset.Subagents(role); got != want {
+			t.Errorf("unset Subagents(%s) = %v, want %v", role, got, want)
+		}
+	}
+	set := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+
+		`,"roles":{"worker":{"subagents":true},"integrator":{"model":"opus","subagents":true},`+
+		`"reviewer":{"subagents":false},"lead":{"model":"opus","subagents":false},`+
+		`"buddy":{"model":"opus","subagents":false}}}}`, "")
+	for role, want := range map[string]bool{
+		"worker": true, "integrator": true, "reviewer": false, "lead": false, "buddy": false,
+		"driver": false, // no row: the default stands
+	} {
+		if got := set.Subagents(role); got != want {
+			t.Errorf("set Subagents(%s) = %v, want %v", role, got, want)
+		}
+	}
+	var none *Config
+	if none.Subagents("worker") || !none.Subagents("lead") {
+		t.Errorf("no config: Subagents(worker)=%v (lead %v), want the default rule", none.Subagents("worker"), none.Subagents("lead"))
+	}
+}
+
 // stateNamed is a start's state writer that writes nothing: the file's path is /state/<name>.
 func stateNamed(name string, _ []byte) (string, error) { return "/state/" + name, nil }
 

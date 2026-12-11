@@ -283,6 +283,27 @@ func TestLaunchArgs(t *testing.T) {
 	}
 }
 
+// A configured agents.roles.<role>.subagents reaches the start: Model.Launch (LaunchOf's caller) sets
+// agents.Start.NoSubagents from Config.Subagents, so codex carries -c agents.enabled=false exactly for a role
+// whose subagents resolve off — a worker's and the integrator's configured true turns it off, a reviewer's
+// configured false turns it on, and an unset role keeps the default rule.
+func TestLaunchSubagentsConfigured(t *testing.T) {
+	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+`,"kinds":`+seededKinds+`,`+
+		`"roles":{"worker":{"subagents":true},"integrator":{"model":"luna","subagents":true},`+
+		`"reviewer":{"subagents":false}}}}`, "")
+	if !c.Subagents("worker") || !c.Subagents("integrator") || c.Subagents("reviewer") || !c.Subagents("lead") {
+		t.Fatalf("precondition: Subagents worker=%v integrator=%v reviewer=%v lead=%v, want true true false true",
+			c.Subagents("worker"), c.Subagents("integrator"), c.Subagents("reviewer"), c.Subagents("lead"))
+	}
+	luna, _ := c.Model("luna")
+	for role, wantOff := range map[string]bool{"worker": false, "integrator": false, "reviewer": true, "lead": false} {
+		args := strings.Join(launchArgs(t, luna, role, ""), " ")
+		if got := strings.Contains(args, "agents.enabled=false"); got != wantOff {
+			t.Errorf("%s start: agents.enabled=false present=%v, want %v: %q", role, got, wantOff, args)
+		}
+	}
+}
+
 // Lookup (obor config get) knows the unset fields of existing collection members, not invented members or Go names.
 func TestLookupCollectionDefaults(t *testing.T) {
 	t.Parallel()
