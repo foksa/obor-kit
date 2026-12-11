@@ -242,8 +242,8 @@ func (o *Outbox) Move(q *Line, e Event) {
 // followed (its start seen, its end not yet: app's stopped.go turnDecide), and whether its agent's turn was
 // interrupted (fact interrupted; until its next turn, fact turned, its end-of-turn is no finish) with that turn's id
 // ("": its kind's evidence gives none) and the fact's time. Those are the fold's
-// (worked also SawWork's), and Running (fact hold; a turn's start, fact turned, ends it). Logging (app's logWorked
-// records its fact worked now: its claim, not folded), where its agent was last seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
+// (worked also SawWork's), and Running (fact hold; a turn's start, fact turned, ends it). Where its agent was last
+// seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
 type Brief struct {
 	seq         int64
 	at          time.Time
@@ -258,10 +258,9 @@ type Brief struct {
 	interruptOf string
 	interruptAt time.Time
 
-	Logging bool
-	Term    string    // the terminal (identity.TermOf) its agent was last identified in ("": not seen since replay)
-	PaneID  string    // that pane's id then
-	Lost    time.Time // since when its agent is not identified while connected (zero: identified, or not connected)
+	Term   string    // the terminal (identity.TermOf) its agent was last identified in ("": not seen since replay)
+	PaneID string    // that pane's id then
+	Lost   time.Time // since when its agent is not identified while connected (zero: identified, or not connected)
 	// IdleSeen: its agent's pane was ready since the interrupt (app's roleTurns): with no interrupted turn's id, a
 	// transcript's turn read before that is the interrupted turn's
 	IdleSeen bool
