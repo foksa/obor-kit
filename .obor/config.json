@@ -143,6 +143,16 @@
       {
         "match": "^(?:go(?: (?:-C [^ ]+|--?[^ ]+))* test|[^ ]*\\.test)(?: |$)",
         "message": "two or more test commands at once (a background &, xargs -P, parallel) are a load run — one plain `go test <pkgs>` run; the gate and nightly run the rest"
+      },
+      {
+        "match": "^(?:xcrun(?: --?[^ ]+)* )?codesign(?: [^ ]+)* (?:-[A-Za-z]*s[A-Za-z]*|--sign)(?:[ =]|$)",
+        "alone": true,
+        "message": "signing with the owner's Developer ID is the owner's (make ship); agents may only verify (codesign --verify, -dv)"
+      },
+      {
+        "match": "^(?:xcrun(?: --?[^ ]+)* )?notarytool (?:submit|store-credentials)(?: |$)",
+        "alone": true,
+        "message": "notarizing with the owner's key is the owner's (make ship); agents may only read (notarytool info, history, log)"
       }
     ]
   },
