@@ -1,5 +1,5 @@
-# release-lib.sh: what scripts/release and scripts/ship both prove about a release tag, sourced by both.
-# Needs $tag (v<version>). POSIX sh.
+# release-lib.sh: what scripts/release, scripts/ship, scripts/sign and scripts/publish prove about a release,
+# sourced by all of them. Needs $tag (v<version>) for its tag checks. POSIX sh.
 
 # The release's files: obor (the kit's agent kinds are linked into it), one per platform,
 # dist/<binary>-<version>-<os>-<arch> and the asset of that name on the GitHub release.
@@ -173,6 +173,19 @@ require_fresh_tag() {
   [ -z "$extra" ] || fail "$tag's commit changes $extra, not only its catalog and marketplace name: release a new patch version"
   predates=$(tag_predates "${1:-HEAD}")
   [ -z "$predates" ] || fail "$tag predates $predates: release a new patch version"
+}
+
+# The signed release's darwin files: make ship signs them (scripts/sign), and scripts/release --finish tags only
+# signed ones. One predicate owns the check, for scripts/sign's skip and recheck and scripts/release's require_signed.
+
+# sign_id: the identifier the darwin files are signed with (docs/decisions.md 12-11).
+sign_id=dev.foksa.obor
+
+# signed_file <file>: the file verifies as signed (codesign --verify --strict) with the identifier $sign_id (the
+# Identifier= line codesign -dv prints).
+signed_file() {
+  codesign --verify --strict "$1" > /dev/null 2>&1 || return 1
+  [ "$(codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)" = "$sign_id" ]
 }
 
 # The held build of a signed release: make release builds it in the scratch worktree and stops before the tag;
