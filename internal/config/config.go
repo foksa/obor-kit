@@ -106,7 +106,8 @@ type Lanes struct {
 
 // Agents is `agents`: which model does what, and how each agent CLI starts.
 type Agents struct {
-	// Roles is the model of each role, `<model>[:<effort>]`; an object {model, write, verbs} defines a custom role.
+	// Roles is the model of each role, `<model>[:<effort>]`; an object {model, write, verbs, subagents} defines a
+	// custom role (a built-in's object takes only model and subagents).
 	Roles Roles `json:"roles"`
 	// Difficulty is the models a hard, medium or simple task goes to, first free one first; every level is required.
 	Difficulty map[string][]string `json:"difficulty,omitempty"`
@@ -373,17 +374,20 @@ func (r *Roles) entry(name string) (RoleEntry, bool) {
 }
 
 // RoleEntry is agents.roles.<name>: a model ref string ("": configured, no model named), or a custom role's
-// object {"model": "<ref>", "write": ["<dir>/", "<file>"], "verbs": ["spec_set", …], "args": {"<kind>": […]}}
-// (Object). Write is nil when the entry names no write list (a string, or an object without write: a kit default row
+// object {"model": "<ref>", "write": ["<dir>/", "<file>"], "verbs": ["spec_set", …], "args": {"<kind>": […]},
+// "subagents": true|false} (Object; a built-in's object takes only model and subagents: validate fails the rest).
+// Write is nil when the entry names no write list (a string, or an object without write: a kit default row
 // keeps its own). Verbs are the wire methods serve admits the role to (roles.Verbs; a built-in role has none: validate
 // fails them). Args are the CLI's own flags a start of the role appends for the kind of its model
-// (agents.roles.<name>.args.<kind>: a list for another kind is ignored).
+// (agents.roles.<name>.args.<kind>: a list for another kind is ignored). Subagents is whether a start of the role
+// keeps its CLI's subagent tools (Config.Subagents resolves it; nil is unset, the default rule).
 type RoleEntry struct {
-	Model  string              `json:"model"`
-	Write  []string            `json:"write,omitzero"`
-	Verbs  []string            `json:"verbs,omitzero"`
-	Args   map[string][]string `json:"args,omitzero"`
-	Object bool                `json:"-"`
+	Model     string              `json:"model"`
+	Write     []string            `json:"write,omitzero"`
+	Verbs     []string            `json:"verbs,omitzero"`
+	Args      map[string][]string `json:"args,omitzero"`
+	Subagents *bool               `json:"subagents,omitempty"`
+	Object    bool                `json:"-"`
 }
 
 func (e *RoleEntry) UnmarshalJSON(b []byte) error {
@@ -392,15 +396,16 @@ func (e *RoleEntry) UnmarshalJSON(b []byte) error {
 		return json.Unmarshal(b, &e.Model)
 	}
 	var o struct {
-		Model string              `json:"model"`
-		Write *[]string           `json:"write"`
-		Verbs []string            `json:"verbs"`
-		Args  map[string][]string `json:"args"`
+		Model     string              `json:"model"`
+		Write     *[]string           `json:"write"`
+		Verbs     []string            `json:"verbs"`
+		Args      map[string][]string `json:"args"`
+		Subagents *bool               `json:"subagents"`
 	}
 	if err := strict(b, &o); err != nil {
 		return err
 	}
-	e.Model, e.Object, e.Verbs, e.Args = o.Model, true, o.Verbs, o.Args
+	e.Model, e.Object, e.Verbs, e.Args, e.Subagents = o.Model, true, o.Verbs, o.Args, o.Subagents
 	if o.Write != nil {
 		e.Write = append([]string{}, *o.Write...)
 	}
@@ -1015,7 +1020,7 @@ func (c *Config) Role(name string) (RoleConfig, bool) {
 
 // RoleArgs are a role's args for kind (agents.roles.<name>.args.<kind>): the CLI's own flags a start of the role
 // carries after agents.kinds.<kind>.args, apart from them (agents.Start.RoleArgs). nil: the role names none for kind,
-// or it is a built-in role (its row is a model ref string, so a lane's or the drive agent's start never takes one).
+// or it is a built-in role (its row takes no args, so a lane's or the drive agent's start never takes one).
 func (c *Config) RoleArgs(name, kind string) []string {
 	if _, builtin := roles.Lookup(name); builtin {
 		return nil
@@ -1025,6 +1030,19 @@ func (c *Config) RoleArgs(name, kind string) []string {
 		return nil
 	}
 	return e.Args[kind]
+}
+
+// Subagents is whether an agent of role keeps its CLI's subagents (agents.roles.<role>.subagents): the caller of a
+// start sets agents.Start.NoSubagents to not it (Model.Launch and launch's buildStart do; a kind's guard reads it
+// the same way). Unset (or no row): the default rule, roles.NoSubagents (a worker, the drive agent and the
+// integrator run none; every other role keeps them).
+func (c *Config) Subagents(role string) bool {
+	if c != nil {
+		if e, ok := c.Data.Agents.Roles.entry(role); ok && e.Subagents != nil {
+			return *e.Subagents
+		}
+	}
+	return !roles.NoSubagents(role)
 }
 
 // AgentsDir is agents.docs_dir (default docs/agents): the project's role docs, relative to the root.

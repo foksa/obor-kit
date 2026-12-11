@@ -103,6 +103,28 @@ func TestSetupShowListsVerbs(t *testing.T) {
 	}
 }
 
+// the roles line names a role's subagents only when the config sets the key ("[subagents: on]" or
+// "[subagents: off]" after its model, beside any verbs); a role with no key shows none (the default rule).
+func TestSetupShowListsSubagents(t *testing.T) {
+	t.Parallel()
+	x := newFx(t, testkit.Set("agents.roles", `{"lead": "opus", "integrator": {"model": "opus", "subagents": false},
+		"reviewer": {"model": "opus", "subagents": true},
+		"tracker": {"model": "sonnet", "verbs": ["spec_set"], "subagents": false}}`))
+	out := x.ok(t, "show")
+	for _, want := range []string{
+		"integrator opus (claude opus) [subagents: off]",
+		"reviewer opus (claude opus) [subagents: on]",
+		"tracker sonnet (claude sonnet) [verbs spec_set] [subagents: off]",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("obor setup show lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "lead opus (claude opus) [subagents") {
+		t.Errorf("a role with no subagents key shows one:\n%s", out)
+	}
+}
+
 // obor setup show marks a paused model in each level's list with its end ("cleared" for none), and stops
 // marking it once serve records the clear.
 func TestSetupShowMarksPausedModels(t *testing.T) {

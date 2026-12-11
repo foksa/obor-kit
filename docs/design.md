@@ -182,10 +182,12 @@ an object of typed lanes) is dropped with a WARN by every command and serve (its
 `obor config validate` alone fails, naming the key: delete it from the file it names.
 
 A kind's code holds its wiring, the parsing of what it reads and the role-class trim below; its policy flags are config (above). A lead keeps the user's own settings untrimmed; every other agent's start
-is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the user's plugins and skills), and a
-worker's, the drive agent's and the integrator's start runs no subagents (`agents.Start.NoSubagents`: the kind's
-switch below removes their tools: Codex `agents.enabled=false`, Claude a deny of its subagent tools in the start's
-settings file). A project's settings are its CLI's own committed project files — `.claude/settings.json`,
+is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the user's plugins and skills), and by
+default a worker's, the drive agent's and the integrator's start runs no subagents while every other role's keeps
+them (`agents.Start.NoSubagents`: the kind's switch below removes their tools: Codex `agents.enabled=false`, Claude
+a deny of its subagent tools in the start's settings file; pi has no built-in tool that starts a subagent, so the
+switch has nothing to remove there). `agents.roles.<role>.subagents` (true or false) overrides the default for its
+role. A project's settings are its CLI's own committed project files — `.claude/settings.json`,
 `.codex/config.toml`, `opencode.json`, `.pi/settings.json` — which each kind's `agents.ProjectConfig` names and the kind
 reads itself from the start dir where its CLI does; agy keeps no project settings file, so a setting for its agents is in
 the user's saved settings (`~/.gemini/antigravity-cli/settings.json`). `obor config validate` warns on a file left in
@@ -206,8 +208,8 @@ all it loads: other plugins' MCP servers, claude.ai connectors and the user's `~
 lead's and a role agent's start passes no `--mcp-config` of obor's: obor's server comes from the plugin, and the
 user's `~/.claude.json` servers stay. Codex: `-c features.plugins=false -c features.apps=false
 -c skills.bundled.enabled=false` and `-c skills.config=[{name="<skill>",enabled=false},…]` for each skill of the user's
-skills dir (`$CODEX_HOME` or `~/.codex`, `skills/`: a dir holding a `SKILL.md`), and, for a worker, the drive agent or
-the integrator, `-c agents.enabled=false` (their multi-agent tools off). obor's own `-c` options follow
+skills dir (`$CODEX_HOME` or `~/.codex`, `skills/`: a dir holding a `SKILL.md`), and, for a start that runs no
+subagents, `-c agents.enabled=false` (their multi-agent tools off). obor's own `-c` options follow
 (`mcp_servers.obor` on every start, the update check off). Codex lays each `-c` over the user's config key by key and
 has no option that deletes a user key: an entry is switched off the CLI's own way (`enabled = false` under
 `[mcp_servers.<name>]`). A key the project's `.codex/config.toml` sets is left to it: a top-level `sandbox_mode` drops

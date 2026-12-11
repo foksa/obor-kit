@@ -1378,6 +1378,7 @@ func (l *Launcher) buildStart(b startSpec) (startBuilt, error) {
 	if b.Bare {
 		r, err = agents.StartOf(k, in)
 	} else {
+		in.NoSubagents = !l.Cfg.Subagents(b.Role)
 		r, err = config.Model{Kind: b.Kind, Args: b.Args}.LaunchOf(k, b.Role, in)
 	}
 	if err != nil {

@@ -153,9 +153,22 @@ func (s *Setup) rolesLine() string {
 			ref := config.ModelRef(rc.Type, rc.Effort)
 			part = role + " " + ref + s.cfg.ModelDetail(ref)
 		}
-		parts = append(parts, part+verbsDetail(rc.Role.Verbs))
+		parts = append(parts, part+verbsDetail(rc.Role.Verbs)+subagentsDetail(s.cfg, role))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// subagentsDetail is a role's configured subagents as the roles line shows them after its model: " [subagents:
+// on]" or " [subagents: off]"; "" when the config sets no subagents key for the role (the default rule applies,
+// and the roles line says nothing of it).
+func subagentsDetail(cfg *config.Config, role string) string {
+	if e, ok := cfg.Data.Agents.Roles.M[role]; ok && e.Subagents != nil {
+		if *e.Subagents {
+			return " [subagents: on]"
+		}
+		return " [subagents: off]"
+	}
+	return ""
 }
 
 // verbsDetail is a custom role's verbs as the roles line shows them after its model: " [verbs spec_set

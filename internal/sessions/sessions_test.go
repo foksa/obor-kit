@@ -49,6 +49,16 @@ func fakeHome(t *testing.T) (home, tmp string) {
 	return home, tmp
 }
 
+// runPrune is Run as the tests call it: discovery reads the fixture's probe root (under fakeHome's TMPDIR), never
+// the machine's probe roots — a leftover probe in /tmp or /Users/Shared is no fixture's session.
+func runPrune(t *testing.T, opt Options) error {
+	t.Helper()
+	if opt.Probes == nil {
+		opt.Probes = []string{filepath.Join(os.Getenv("TMPDIR"), "obc-claude-1")}
+	}
+	return Run(project.OSEnv, opt)
+}
+
 // write puts data at path, making its dirs.
 func write(t *testing.T, path, data string) {
 	t.Helper()
@@ -502,7 +512,7 @@ func TestRunDryRunCountsAndDeletesNothing(t *testing.T) {
 
 	live := func(*config.Config) ([]Live, error) { return nil, nil } // no panes: everything stopped
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	report := out.String()
@@ -560,7 +570,7 @@ func TestRunYesCallsKindDeletesAndListsFailures(t *testing.T) {
 
 	live := func(*config.Config) ([]Live, error) { return nil, nil }
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatalf("a failed delete ended the run: %v", err)
 	}
 	report := out.String()
@@ -604,7 +614,7 @@ func TestReviewPruneLeavesCurrentFact(t *testing.T) {
 	}
 	live := func(*config.Config) ([]Live, error) { return nil, nil }
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(roleFile); err != nil {
@@ -637,7 +647,7 @@ func TestRunYesSkipsWorktreeWithPaneGainedAfterPlan(t *testing.T) {
 		return []Live{{Agent: "person", Session: "someone-else", Cwd: filepath.Join(lanes, "L-01")}}, nil
 	}
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 {
@@ -674,7 +684,7 @@ func TestRunYesSkipsProjectWhenPanesUnreadableAtDelete(t *testing.T) {
 		return nil, errors.New("boom")
 	}
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(workFile); err != nil {
@@ -709,7 +719,7 @@ func TestRunYesDeletesUnrecordedWorktreeAndProbe(t *testing.T) {
 	}
 	live := func(*config.Config) ([]Live, error) { return nil, nil }
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	for _, file := range []string{workFile, probeFile} {
@@ -746,7 +756,7 @@ func TestRunPrunesStoppedProject(t *testing.T) {
 	live := func(*config.Config) ([]Live, error) { return nil, nil }
 
 	var dry strings.Builder
-	if err := Run(project.OSEnv, Options{Out: &dry, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Out: &dry, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"worktree sessions:", "    L-02: 1 sessions", "proj: 1 recorded sessions: serve deletes these itself"} {
@@ -755,7 +765,7 @@ func TestRunPrunesStoppedProject(t *testing.T) {
 		}
 	}
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(noneFile); !os.IsNotExist(err) {
@@ -783,7 +793,7 @@ func TestVerifyClaudeSubdirectoryLive(t *testing.T) {
 	run := func(live func(*config.Config) ([]Live, error)) string {
 		t.Helper()
 		var out strings.Builder
-		if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+		if err := runPrune(t, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()
@@ -814,7 +824,7 @@ func TestVerifyClaudeSubdirectoryDelete(t *testing.T) {
 		return []Live{{Agent: "person", Session: "elsewhere", Cwd: filepath.Join(lanes, "L-01")}}, nil
 	}
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(file); err != nil {
@@ -834,7 +844,7 @@ func TestClaudeSubdirectoryNoLiveIsCandidate(t *testing.T) {
 	projectStore(t, root, nil)
 	live := func(*config.Config) ([]Live, error) { return nil, nil }
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	report := out.String()
@@ -882,7 +892,7 @@ func TestClaudeAmbiguousEncodingKept(t *testing.T) {
 	projectStore(t, root2, nil)
 	live := func(*config.Config) ([]Live, error) { return nil, nil }
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	report := out.String()
@@ -893,7 +903,7 @@ func TestClaudeAmbiguousEncodingKept(t *testing.T) {
 		t.Errorf("dry-run report:\n%s\nwant nothing to prune (an ambiguous session is no candidate)", report)
 	}
 	var yes strings.Builder
-	if err := Run(project.OSEnv, Options{Yes: true, Out: &yes, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Yes: true, Out: &yes, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(file); err != nil {
@@ -922,7 +932,7 @@ func TestReviewClaudeKeptWorktreeReported(t *testing.T) {
 	projectStore(t, root, nil)
 	live := func(*config.Config) ([]Live, error) { return nil, nil }
 	var out strings.Builder
-	if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+	if err := runPrune(t, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
 		t.Fatal(err)
 	}
 	report := out.String()
@@ -1027,7 +1037,7 @@ func TestDeleteUsesTheSessionsStoreEnvAndListsFailures(t *testing.T) {
 }
 
 func TestRunWithoutListersFails(t *testing.T) {
-	if err := Run(project.OSEnv, Options{Out: io.Discard}); err == nil {
+	if err := runPrune(t, Options{Out: io.Discard}); err == nil {
 		t.Fatal("Run with no kind's listing: nil, want its refusal")
 	}
 }

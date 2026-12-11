@@ -171,6 +171,8 @@ type Options struct {
 	Live func(cfg *config.Config) ([]Live, error)
 	// Listers are the kinds' session listings, by kind name (cmd/obor's kit kinds; nil: nothing is read).
 	Listers map[string]agents.SessionLister
+	// Probes are the probe roots discovery reads scratch stores and leftovers from (agents.ProbeRoots; nil: those).
+	Probes []string
 }
 
 // Run discovers the machine's sessions and every project the machine's list holds (a stopped one too: project.Listed),
@@ -193,7 +195,11 @@ func Run(env project.Env, opt Options) error {
 	}
 	projects, warns := loadProjects(env, opt.Live)
 	known := projectDirs(projects)
-	found, foundWarns := Discover(env, known, probeRoots(), opt.Listers)
+	probes := opt.Probes
+	if probes == nil {
+		probes = probeRoots()
+	}
+	found, foundWarns := Discover(env, known, probes, opt.Listers)
 	warns = append(warns, foundWarns...)
 	for _, w := range warns {
 		fmt.Fprintf(out, "WARN %s\n", w)

@@ -357,6 +357,7 @@ type Model struct {
 	Args           []string
 	PromptExtra    string
 	kinds          agents.Kinds // the kinds of the config that resolved it (Config.Model; a literal: NoConfigKinds)
+	cfg            *Config      // the config that resolved it (Config.Model; a literal: nil, the default subagents rule)
 }
 
 // ParseModelRef splits a model ref `<model>[:<effort>]`: the model's name and the effort ("": the kind's default).
@@ -380,7 +381,7 @@ func (c *Config) Model(name string) (Model, bool) {
 	if !ok || e.Kind == "" {
 		return Model{}, false
 	}
-	m := Model{Name: name, Kind: e.Kind, ID: e.ID, kinds: c.Kinds()}
+	m := Model{Name: name, Kind: e.Kind, ID: e.ID, kinds: c.Kinds(), cfg: c}
 	var args []string
 	if m.ID != "" {
 		if with, err := m.kinds.ModelArgs(m.Kind, args, m.ID); err == nil {
@@ -470,13 +471,16 @@ func (c *Config) checkModelRef(ref string, described map[string]agents.Kind) err
 // it; a lane's agent starts strict (obor's MCP server and the project's approved .mcp.json servers, none of the user's).
 // Every agent but a lead starts trimmed (agents.Start.TrimUser: the kind's default part of the user's own settings
 // off, and the kind's own keys for a non-lead agent, Claude's Remote Control and auto memory off); a
-// lead's start keeps the user's own settings untrimmed. A worker's, the owner's drive agent's and the integrator's
-// start has its subagent tools off (agents.Start.NoSubagents); a lead's and a read-only role's keeps them. role is
-// the agent's (roles.Role.Name; "": none). A kind obor has no bridge for: the args alone, no env. What the env does
+// lead's start keeps the user's own settings untrimmed. The start's subagent tools are off exactly when the
+// config's Subagents(role) is false (agents.roles.<role>.subagents, else the default rule: a worker's, the drive
+// agent's and the integrator's run none; a lead's and a read-only role's keep them): Launch sets
+// agents.Start.NoSubagents from it, as a caller of LaunchOf does itself. role is the agent's (roles.Role.Name;
+// "": none). A kind obor has no bridge for: the args alone, no env. What the env does
 // not set the start unsets (agents.Kinds.StartVars): an earlier OpenCode start's model never carries into another
 // kind's.
 // An error: the start cannot carry the effort, or a kind's start failed.
 func (m Model) Launch(role string, in agents.Start) (agents.Launch, error) {
+	in.NoSubagents = !m.cfg.Subagents(role)
 	k, ok := m.kinds.Lookup(m.Kind)
 	if !ok {
 		return agents.Launch{Args: append([]string(nil), m.Args...)}, nil
@@ -485,9 +489,8 @@ func (m Model) Launch(role string, in agents.Start) (agents.Launch, error) {
 }
 
 // LaunchOf is Launch as the kind k builds it, k the model's kind as the start has it (agents.AsNow), not the
-// config's.
+// config's. The caller sets in.NoSubagents (Launch does, from Config.Subagents).
 func (m Model) LaunchOf(k agents.Kind, role string, in agents.Start) (agents.Launch, error) {
 	in.Args, in.Settings, in.StrictMCP, in.TrimUser = m.Args, nil, roles.LaneBound(role), role != "lead"
-	in.NoSubagents = roles.NoSubagents(role)
 	return agents.StartOf(k, in)
 }
