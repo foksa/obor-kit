@@ -12,16 +12,33 @@ import (
 	"time"
 )
 
+// relayBinary makes home's ~/.obor/bin/obor an executable file: the signed binary a plist starts when it is
+// there (programArgs' relay form).
+func relayBinary(t *testing.T, home string) {
+	t.Helper()
+	dir := filepath.Join(home, ".obor", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "obor"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The plist: obor serve from the kit in the project, at load, kept alive, its output in serve.log, the caller's PATH
 // then the terminal's own variables (escaped, in the order the adapter names them); with none of them set, no such key.
+// The golden's home is /Users/p&j (escaped as the plist writes it); the agent's home is a temp dir holding the
+// relay binary, so its path is swapped for the golden's before the comparison.
 func TestPlistGolden(t *testing.T) {
-	s := Service{Name: "pj", Root: "/work/p&j", Kit: "/kit", Path: "/opt/bin:/usr/bin",
+	home := t.TempDir()
+	relayBinary(t, home)
+	s := Service{Name: "pj", Root: "/work/p&j", Kit: "/kit", Home: home, Path: "/opt/bin:/usr/bin",
 		Env: []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/herdr.sock"}}}
 	want, err := os.ReadFile(filepath.Join("testdata", "serve.plist"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(s.Plist()); got != string(want) {
+	if got := strings.ReplaceAll(string(s.Plist()), home, "/Users/p&amp;j"); got != string(want) {
 		t.Errorf("plist:\n%s\nwant:\n%s", got, want)
 	}
 	s.Env = nil
@@ -35,15 +52,18 @@ func TestPlistGolden(t *testing.T) {
 
 // The web agent's plist: obor web from the kit in the user's home (the page is every project's), at load, kept
 // alive, its output in ~/.obor/web.log, the caller's PATH then the terminal's own variables; with none of them
-// set, no such key.
+// set, no such key. The agent's home is a temp dir holding the relay binary, swapped for the golden's
+// /Users/p&j (escaped) before the comparison, as TestPlistGolden's.
 func TestWebPlistGolden(t *testing.T) {
-	w := Web{Kit: "/kit", Home: "/Users/p&j", Path: "/opt/bin:/usr/bin",
+	home := t.TempDir()
+	relayBinary(t, home)
+	w := Web{Kit: "/kit", Home: home, Path: "/opt/bin:/usr/bin",
 		Env: []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/herdr.sock"}}}
 	want, err := os.ReadFile(filepath.Join("testdata", "web.plist"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(w.Plist()); got != string(want) {
+	if got := strings.ReplaceAll(string(w.Plist()), home, "/Users/p&amp;j"); got != string(want) {
 		t.Errorf("plist:\n%s\nwant:\n%s", got, want)
 	}
 	w.Env = nil
@@ -58,6 +78,92 @@ func TestWebPlistGolden(t *testing.T) {
 	}
 	if w.LogPath() != filepath.Join(w.Home, ".obor", "web.log") {
 		t.Errorf("log path %s", w.LogPath())
+	}
+}
+
+// Without an executable ~/.obor/bin/obor (none there, or one that is not executable) both agents run the kit's
+// shim directly: [<kit>/bin/obor, serve|web], no relay path, no "from".
+func TestPlistFallbackWithoutRelayBinary(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		prepare func(t *testing.T, home string)
+	}{
+		{"no relay binary", func(t *testing.T, home string) {
+			t.Helper()
+			if _, err := os.Stat(filepath.Join(home, ".obor", "bin", "obor")); !os.IsNotExist(err) {
+				t.Fatalf("precondition: no relay binary: %v", err)
+			}
+		}},
+		{"a relay file that is not executable", func(t *testing.T, home string) {
+			t.Helper()
+			dir := filepath.Join(home, ".obor", "bin")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "obor"), []byte("#!/bin/sh\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if fi, err := os.Stat(filepath.Join(dir, "obor")); err != nil || fi.Mode()&0o111 != 0 {
+				t.Fatalf("precondition: the relay file is not executable: %v %v", fi, err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			c.prepare(t, home)
+			s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home, Path: "/usr/bin"}
+			w := Web{Kit: "/kit", Home: home, Path: "/usr/bin"}
+			for name, plist := range map[string]string{"serve": string(s.Plist()), "web": string(w.Plist())} {
+				verb := "serve"
+				if name == "web" {
+					verb = "web"
+				}
+				want := "<string>/kit/bin/obor</string>\n\t\t<string>" + verb + "</string>"
+				if !strings.Contains(plist, want) {
+					t.Errorf("%s plist is not the direct form:\n%s", name, plist)
+				}
+				if strings.Contains(plist, "<string>from</string>") ||
+					strings.Contains(plist, filepath.Join(home, ".obor", "bin", "obor")) {
+					t.Errorf("%s plist names the relay binary:\n%s", name, plist)
+				}
+			}
+		})
+	}
+}
+
+// A plist installed in the direct form (no relay binary then) is not current once ~/.obor/bin/obor is
+// executable: what an install would write is now the relay form, so obor serve install, obor start and obor
+// init reinstall it. With the file gone the same plist is current again.
+func TestCurrentOldPlistWhenRelayBinaryAppears(t *testing.T) {
+	fakeLaunchctl(t)
+	s := darwin(t)
+	ctx := context.Background()
+	if _, err := s.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Current(ctx) {
+		t.Fatal("precondition: current after the install")
+	}
+	b, err := os.ReadFile(s.PlistPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "<string>/kit/bin/obor</string>\n\t\t<string>serve</string>") ||
+		strings.Contains(string(b), "<string>from</string>") {
+		t.Fatalf("precondition: the installed plist is the direct form:\n%s", b)
+	}
+	relayBinary(t, s.Home)
+	if got := string(s.Plist()); !strings.Contains(got, "<string>from</string>") {
+		t.Fatalf("precondition: an install would now write the relay form:\n%s", got)
+	}
+	if s.Current(ctx) {
+		t.Error("current with the old-form plist once the relay binary is there")
+	}
+	if err := os.Remove(filepath.Join(s.Home, ".obor", "bin", "obor")); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Current(ctx) {
+		t.Error("not current with the relay binary gone")
 	}
 }
 

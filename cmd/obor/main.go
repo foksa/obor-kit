@@ -91,6 +91,8 @@ func main() {
 		exit(kindCmd(args))
 	case "has":
 		exit(has(args))
+	case "from":
+		exit(fromCmd(args))
 	case "restart":
 		exit(restart(args))
 	case "read":
@@ -243,6 +245,7 @@ var commands = map[string][]string{
 	"hook":      {"noop", "pre-tool-use", "stop", "stop-failure", "session-start", "user-prompt-submit"},
 	"version":   nil,
 	"has":       nil,
+	"from":      nil,
 	"kind":      nil,
 	"restart":   nil,
 	"read":      nil,
