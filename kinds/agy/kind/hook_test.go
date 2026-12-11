@@ -192,33 +192,37 @@ func TestHookChildEvents(t *testing.T) {
 // invoke_subagent whose event names its root conversation goes to the guard as a subagent call, the reason for a
 // deny where the role's subagents switch is off in tool_input.why: the guard's allow is ask, its deny comes back. A
 // child's own invoke_subagent (a grandchild) goes as the agent's, session_id the root's. Without rootConversationId
-// it goes as unguarded with the reason naming the missing field, whatever the guard would say of a subagent call.
+// it goes as unguarded with the reason naming the missing field, whatever the guard would say of a subagent call; a
+// Workspace other than inherit goes as unguarded with the reason naming the value, whatever the switch says.
 func TestHookInvokeSubagent(t *testing.T) {
 	const off = "the role's subagents switch is off (agents.roles.<role>.subagents): this agent starts no agy subagent"
 	const unbound = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
-	call := func(ids string) string {
-		return `{"hookEventName": "PreToolUse", ` + ids + `, "cwd": "/p/wt/L-01", "toolCall": {"name": "invoke_subagent", "args": {}}}`
+	const branch = "invoke_subagent with Workspace \"branch\" runs the subagent outside this agent's workspace, which obor cannot guard; omit Workspace or use \"inherit\""
+	call := func(ids, args string) string {
+		return `{"hookEventName": "PreToolUse", ` + ids + `, "cwd": "/p/wt/L-01", "toolCall": {"name": "invoke_subagent", "args": ` + args + `}}`
 	}
 	for _, c := range []struct {
-		name, ids, tool, why, session string
-		code                          int
-		want                          map[string]any
+		name, ids, args, tool, why, session string
+		code                                int
+		want                                map[string]any
 	}{
-		{"bound, switch on", `"conversationId": "c1", "rootConversationId": "c1"`, "subagent", off, "c1", 0,
+		{"bound, switch on", `"conversationId": "c1", "rootConversationId": "c1"`, `{}`, "subagent", off, "c1", 0,
 			map[string]any{"decision": "ask"}},
-		{"bound, switch off", `"conversationId": "c1", "rootConversationId": "c1"`, "subagent", off, "c1", 2,
+		{"bound, switch off", `"conversationId": "c1", "rootConversationId": "c1"`, `{}`, "subagent", off, "c1", 2,
 			map[string]any{"decision": "deny", "reason": "obor: " + off}},
-		{"a child's, switch on", `"conversationId": "k1", "rootConversationId": "c1"`, "subagent", off, "c1", 0,
+		{"a child's, switch on", `"conversationId": "k1", "rootConversationId": "c1"`, `{}`, "subagent", off, "c1", 0,
 			map[string]any{"decision": "ask"}},
-		{"unbound", `"conversationId": "c1"`, "unguarded", unbound, "c1", 2,
+		{"unbound", `"conversationId": "c1"`, `{}`, "unguarded", unbound, "c1", 2,
 			map[string]any{"decision": "deny", "reason": "obor: " + unbound}},
+		{"bound, Workspace branch", `"conversationId": "c1", "rootConversationId": "c1"`, `{"Workspace": "branch"}`, "unguarded", branch, "c1", 2,
+			map[string]any{"decision": "deny", "reason": "obor: " + branch}},
 	} {
 		var runs []ran
 		errOut := ""
 		if c.code == 2 {
 			errOut = "obor: " + c.why + "\n"
 		}
-		got, _ := hook(t, call(c.ids), fake(&runs, "", errOut, c.code, nil))
+		got, _ := hook(t, call(c.ids, c.args), fake(&runs, "", errOut, c.code, nil))
 		if len(runs) != 1 || runs[0].name != "pre-tool-use" {
 			t.Fatalf("%s: ran %+v, want one run of pre-tool-use", c.name, runs)
 		}
