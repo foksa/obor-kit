@@ -16,6 +16,7 @@ import (
 	"obor/internal/config"
 	"obor/internal/help"
 	"obor/internal/project"
+	"obor/internal/service"
 	agykind "obor/kinds/agy/kind"
 	clkind "obor/kinds/claude/kind"
 	cxkind "obor/kinds/codex/kind"
@@ -141,13 +142,13 @@ func rootWarnFiles(cfg *config.Config, slot string) []string {
 	return out
 }
 
-// appendServeLog appends line to the project's serve.log (logs/serve.log under its state dir).
+// appendServeLog appends line to the project's serve.log (service.ServeLog).
 func appendServeLog(cfg *config.Config, line string) error {
-	dir := filepath.Join(project.StateDir(cfg.Root), "logs")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	log := service.ServeLog(cfg.Root)
+	if err := os.MkdirAll(filepath.Dir(log), 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "serve.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return err
 	}
