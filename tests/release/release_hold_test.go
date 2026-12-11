@@ -203,6 +203,78 @@ func TestMakeReleaseHoldRebuildsAStaleBuild(t *testing.T) {
 	}
 }
 
+// A shipped-instruction change, or a change to this release's notes or guide, while the release waits for the
+// owner makes the held build stale: --finish refuses it naming what HEAD may have past the build, and a re-run
+// builds it again at HEAD and holds again. (A change to another doc keeps the build fresh:
+// TestMakeReleaseHoldRerunBuildsNothing.)
+func TestMakeReleaseHoldStaleOnShippedInstructionsAndReleaseFiles(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		path    string
+		prepare func(t *testing.T, f *releaseFixture)
+	}{
+		{"a skills change", "skills/example/SKILL.md", func(t *testing.T, f *releaseFixture) {
+			writeFile(t, filepath.Join(f.Root, "skills", "example", "SKILL.md"), "# shipped instructions\n")
+		}},
+		{"a release notes change", notesPath("1.2.4"), func(t *testing.T, f *releaseFixture) {
+			p := filepath.Join(f.Root, notesPath("1.2.4"))
+			writeFile(t, p, readFile(t, p)+"A correction while the release waits.\n")
+		}},
+		{"a release guide change", "docs/UPGRADE-v1.2.md", func(t *testing.T, f *releaseFixture) {
+			p := filepath.Join(f.Root, "docs", "UPGRADE-v1.2.md")
+			writeFile(t, p, readFile(t, p)+"A correction while the release waits.\n")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newReleaseFixture(t)
+			f.held(t)
+			old := f.Git(f.scratch("1.2.4"), "rev-parse", "HEAD")
+			tc.prepare(t, f)
+			f.Git(f.Root, "add", "-A")
+			f.Git(f.Root, "commit", "-q", "-m", "a change while the release waits")
+			head := f.Git(f.Root, "rev-parse", "HEAD")
+			// Precondition: HEAD really has the change past the held build (else the refusal below is vacuous).
+			if diff := f.Git(f.Root, "diff", "--name-only", old, "HEAD"); !strings.Contains(diff, tc.path) {
+				t.Fatalf("precondition: the diff past the build lacks %s:\n%s", tc.path, diff)
+			}
+			if err := os.Remove(f.log); err != nil {
+				t.Fatal(err)
+			}
+
+			out, failed := f.finish(t, "1.2.4")
+			if !failed || !strings.Contains(out, "only docs other than this release's notes and guide, and no shipped instructions") ||
+				!strings.Contains(out, "nothing is tagged") {
+				t.Errorf("--finish must refuse the stale build naming what may be past it (failed %v):\n%s", failed, out)
+			}
+			if f.hasTag("v1.2.4") {
+				t.Errorf("the refused --finish made the tag")
+			}
+			if got := f.Git(f.scratch("1.2.4"), "rev-parse", "HEAD"); got != old {
+				t.Errorf("the refused --finish moved the scratch worktree from %s to %s", old, got)
+			}
+
+			out, failed = f.releaseSigned(t, "1.2.4")
+			if failed {
+				t.Fatalf("the re-run failed:\n%s", out)
+			}
+			if got := f.Git(f.scratch("1.2.4"), "rev-parse", "HEAD"); got != head {
+				t.Errorf("the scratch worktree is at %s, want HEAD %s (the build was not redone)", got, head)
+			}
+			if calls := readFile(t, f.log); !strings.Contains(calls, "-o dist/obor-1.2.4-linux-amd64") {
+				t.Errorf("the stale build was not built again:\n%s", calls)
+			}
+			if !strings.Contains(out, "built v1.2.4 in ") || !strings.Contains(out, holdLine) {
+				t.Errorf("the rebuild does not hold:\n%s", out)
+			}
+			if f.hasTag("v1.2.4") {
+				t.Errorf("the rebuild made the tag")
+			}
+		})
+	}
+}
+
 // --finish refuses while a darwin file is unsigned, naming it, and tags nothing; once both are signed with
 // dev.foksa.obor it takes the catalog again (the signed bytes), tags, copies back and moves main.
 func TestReleaseFinishNeedsSignedDarwinFiles(t *testing.T) {
