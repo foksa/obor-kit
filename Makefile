@@ -153,6 +153,9 @@ check:
 #                    (scratch_integration_test.go: the kit's chain hooks in a scratch repo)
 #   opencode/**      cmd/obor (plugin_test.go: the plugin's package dir and its package.json)
 #   pi/**            cmd/obor (plugin_test.go: the extension's file)
+#   **/*.go          internal/checks (boundary_test.go: TestNoKindLiterals, TestImportBoundaries and the other whole-tree
+#                    scans read every .go file without importing its package, so no Go import selects them: a change
+#                    to any Go file runs them in the lane)
 # tests/conformance reads hooks/hooks.json too, but that suite is `make conformance`, nightly. docs/** is merge.by_path.no_check
 # (guard only): docs/agents/*.md, read by cmd/obor (skills_test.go) and internal/app (worktext_test.go), run no test.
 # In .obor/config.json the web class must stay before go (internal/web/dist/** lies under internal/**) and the release
@@ -167,7 +170,8 @@ AFFECTED_READS := \
 	-reads 'bin/obor=cmd/obor' \
 	-reads 'githooks/**=cmd/obor,internal/checks,internal/setup' \
 	-reads 'opencode/**=cmd/obor' \
-	-reads 'pi/**=cmd/obor'
+	-reads 'pi/**=cmd/obor' \
+	-reads '**/*.go=internal/checks'
 
 # check-affected always runs TestImportBoundaries over ./internal/checks when its list lacks it (an empty list and the full suite included): an import break must fail the task that made it.
 check-affected:

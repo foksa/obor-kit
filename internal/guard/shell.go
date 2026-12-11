@@ -844,16 +844,12 @@ func (g *guard) agentapiNewConversation(W []string) {
 			break
 		}
 	}
-	matched := false
-	switch base(W[0]) {
-	case "agy":
-		matched = pair
-	case "agentapi": // the exe itself, at any path: `agentapi new-conversation`, and `$EXE agentapi new-conversation` expanded
-		matched = pair || (len(words) > 0 && words[0] == "new-conversation")
-	default: // $ANTIGRAVITY_AGENTAPI_EXE unresolved (the guard's env need not carry it): its source text is the word
-		if W[0] == "$ANTIGRAVITY_AGENTAPI_EXE" || W[0] == "${ANTIGRAVITY_AGENTAPI_EXE}" {
-			matched = pair || (len(words) > 0 && words[0] == "new-conversation")
-		}
+	// The pair denies whatever the program (the agy binary at any path, a wrapper, an alias); a word list that opens
+	// with new-conversation is the agentapi exe itself, or $ANTIGRAVITY_AGENTAPI_EXE unresolved (the guard's env
+	// need not carry it: its source text is the word).
+	matched := pair
+	if !matched && len(words) > 0 && words[0] == "new-conversation" {
+		matched = base(W[0]) == "agentapi" || W[0] == "$ANTIGRAVITY_AGENTAPI_EXE" || W[0] == "${ANTIGRAVITY_AGENTAPI_EXE}"
 	}
 	if matched {
 		deny("agy agentapi new-conversation starts a conversation obor's hooks never see; obor agents do not run it")
