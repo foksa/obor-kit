@@ -64,6 +64,14 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
+- (v0.56.0 plan, next wave after the tag; `docs/research/v0.56.0-release-plan.md` tasks 2-5, specs there) 2: a rejected
+  notarization is repaired by re-running `make ship` (+ M5 submit output/zip trap, M10 a/b); 3: install.sh moves the kit
+  link last on darwin; 4: the agy WARN reads the environment first, `obor from` records nothing (NOT dropping `has`:
+  pi/OpenCode need it); 5: the guard reads `obor from <kit> <verb>` as `<verb>`. After the ship: delete RV-392's line
+  from `docs/accepted.md`.
+- (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,
+  a new signature and notarization. Cheap: the hold line prints the window; real: serve holds non-docs merges while
+  `<git dir>/obor-release-*/obor-built` exists. Weigh after two signed releases.
 - (RV-393 accepted rest) `scripts/release-lib.sh`: move `build_done`'s notes/guide check into `main_neutral` (one place, version-derived paths; closes the interrupted-tag gap and deletes the duplicate). Take with the next change there.
 - **After v0.55, once the owner's Apple Developer account is active (owner 12-11):** Developer ID signing and
   notarization of the darwin binaries in `make release`/`make ship` (secrets stay the owner's), and each launchd plist
