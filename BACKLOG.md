@@ -65,6 +65,8 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
+- (RV-382 verify design note) `internal/config/json.go`: the generic recursive `merge` now duplicates `mergeAt`'s object
+  merge (role rows go through the string-is-model rule at the row boundary); fold the common loop when either is next touched.
 - (DD-v0.54.0 agy F5, plan M10) `agents.ResetIn`'s dated form reads no time zone, takes any word's first three letters
   as a month, and not `<date> at <time>`; a yearless date just past rolls a year. No kit kind prints these. Take it
   (3-25 lines; cheap part: `(?: at)?` and a whole-word month) when a kind's real message shows one.
