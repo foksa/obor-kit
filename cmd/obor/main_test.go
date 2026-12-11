@@ -604,7 +604,8 @@ func TestStopFailureHook(t *testing.T) {
 // a worker's UserPromptSubmit and Stop hooks each tell serve its next turn began or ended (one turn request
 // with the agent, its role and lane), which ends a stop in force; the hooks' own output is unchanged (the Stop hook
 // still blocks with no task_done). Each says its phase: the Stop hook's is the turn's end, UserPromptSubmit's its
-// start. SessionStart and the hooks of a lead with a live inbox send none; serve down: exit 0 all the same. Whose turn
+// start. A Stop event's running background work reaches serve as the request's running: Claude's background_tasks,
+// and agy's fullyIdle false through its hook transport (obor kind agy hook). SessionStart and the hooks of a lead with a live inbox send none; serve down: exit 0 all the same. Whose turn
 // is told (a role agent's, never the lead's): guard's TestTurnAndStopFailureResolveTheLaneAgent.
 func TestTurnHooks(t *testing.T) {
 	t.Parallel()
@@ -635,13 +636,26 @@ func TestTurnHooks(t *testing.T) {
 	}
 
 	p.Dispatched("L-01") // a task without task_done: the Stop hook blocks, and tells serve all the same
-	rc, stdout, _, _ := shimRun(t, lane, event("Stop", lane), worker, oborBin, "hook", "stop")
+	stop, _ := json.Marshal(map[string]any{"hook_event_name": "Stop", "cwd": lane,
+		"background_tasks": []any{map[string]any{"status": "completed"}, map[string]any{"status": "running"}}})
+	rc, stdout, _, _ := shimRun(t, lane, string(stop), worker, oborBin, "hook", "stop")
 	if rc != 0 || !strings.Contains(stdout, `"decision":"block"`) {
 		t.Errorf("stop: exit %d, stdout %q; want the block verdict", rc, stdout)
 	}
 	if calls, _ = serve.requests(); len(calls) != 2 || serve.sentMethods()[1] != wire.MethodTurn || calls[1].Agent != "pj-l-01" ||
-		!calls[1].Ended {
-		t.Fatalf("after stop serve got %v %+v, want a second turn request, its end", serve.sentMethods(), calls)
+		!calls[1].Ended || !calls[1].Running {
+		t.Fatalf("after stop serve got %v %+v, want a second turn request, its end, its work running", serve.sentMethods(), calls)
+	}
+
+	// agy's Stop in a stop loop (allowed), not fully idle: its transport's background_tasks reach serve as running.
+	agyStop, _ := json.Marshal(map[string]any{"hookEventName": "Stop", "conversationId": "c1", "cwd": lane,
+		"terminationReason": "NO_TOOL_CALL", "executionNum": 1, "fullyIdle": false})
+	if rc, stdout, stderr, _ := shimRun(t, lane, string(agyStop), worker, oborBin, "kind", "agy", "hook"); rc != 0 || stdout != "{}" {
+		t.Errorf("agy's stop: exit %d, stdout %q, stderr %q; want 0, no opinion", rc, stdout, stderr)
+	}
+	if calls, _ = serve.requests(); len(calls) != 3 || serve.sentMethods()[2] != wire.MethodTurn || calls[2].Agent != "pj-l-01" ||
+		!calls[2].Ended || !calls[2].Running {
+		t.Fatalf("after agy's stop serve got %v %+v, want a third turn request, its end, its work running", serve.sentMethods(), calls)
 	}
 
 	shimRun(t, lane, event("SessionStart", lane), worker, oborBin, "hook", "session-start")
@@ -655,8 +669,8 @@ func TestTurnHooks(t *testing.T) {
 	lead := []string{"OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"}
 	shimRun(t, p.Root, event("UserPromptSubmit", p.Root), lead, oborBin, "hook", "user-prompt-submit")
 	shimRun(t, p.Root, event("Stop", p.Root), lead, oborBin, "hook", "stop")
-	if calls, _ = serve.requests(); len(calls) != 2 {
-		t.Fatalf("session-start and the lead's hooks sent %v, want none", serve.sentMethods()[2:])
+	if calls, _ = serve.requests(); len(calls) != 3 {
+		t.Fatalf("session-start and the lead's hooks sent %v, want none", serve.sentMethods()[3:])
 	}
 }
 

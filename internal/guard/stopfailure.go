@@ -20,10 +20,12 @@ import (
 const StopFailureLog = project.StopFailureLog
 
 // Stopped is what the StopFailure hook tells serve: the project, the agent and its role (a worker's lane), the error
-// and its details as text (a turn's: none).
+// and its details as text (a turn's: none); a turn's (Turn) Running: its Stop event's background_tasks has a running
+// entry.
 type Stopped struct {
 	Root, Agent, Role, Lane string
 	Error, Details          string
+	Running                 bool
 }
 
 // stopFailureEvent is the part of the StopFailure event the hook reads; error and error_details stay raw for the log.
@@ -64,12 +66,14 @@ func StopFailure(input []byte, env project.Env, now time.Time) (s Stopped, ok bo
 }
 
 // Turn is what a worker's or role agent's UserPromptSubmit or Stop hook tells serve besides its own job:
-// the agent's next turn began or ended, which ends a stop in force; ok false outside an obor project, on an
-// unreadable event, for the lead or a session of no role, or with no agent name. The agent is the session's derived
-// name (project.SelfAgent).
+// the agent's next turn began or ended, which ends a stop in force, and whether a Stop event reported background work
+// still running (Running; serve's brief completion waits for the next turn or a stop with none); ok false outside an
+// obor project, on an unreadable event, for the lead or a session of no role, or with no agent name. The agent is the
+// session's derived name (project.SelfAgent).
 func Turn(input []byte, env project.Env) (s Stopped, ok bool) {
 	var ev struct {
-		Cwd string `json:"cwd"`
+		Cwd             string          `json:"cwd"`
+		BackgroundTasks backgroundTasks `json:"background_tasks"`
 	}
 	if json.Unmarshal(input, &ev) != nil {
 		return Stopped{}, false
@@ -82,7 +86,8 @@ func Turn(input []byte, env project.Env) (s Stopped, ok bool) {
 		return Stopped{}, false
 	}
 	role := project.DetectRole(repo, cfg, env)
-	s = Stopped{Root: cfg.Root, Agent: project.SelfAgent(cfg, role), Role: role.Role, Lane: role.Lane}
+	s = Stopped{Root: cfg.Root, Agent: project.SelfAgent(cfg, role), Role: role.Role, Lane: role.Lane,
+		Running: ev.BackgroundTasks.running() > 0}
 	return s, role.Role != "lead" && role.Role != "none" && role.Role != "" && s.Agent != ""
 }
 

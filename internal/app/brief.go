@@ -134,14 +134,16 @@ func (a *App) gone(p *proj, agent string, b *outbox.Brief, w Where, now time.Tim
 
 // briefDone: agent's brief b, its agent resolved now as w, is done (under mu): worked, no stop in force, and its pane
 // identified and ready with no interrupt in force (an interrupted turn's end is no finish: the brief's next turn ends
-// the interrupt, turnDecide), or its agent gone while no restore is pending or running (a gone agent's pane may be one
-// the restore restarts). briefsDone records "<agent> finished" for it, which closes it; status shows it as
-// wire.BriefDone.
+// the interrupt, turnDecide) and no background work its last stop reported running (b.Running, turnCall's: a
+// subagent or background task still works behind the idle pane; its next turn or a stop with none ends it), or its
+// agent gone while no restore is pending or running (a gone agent's pane may be one the restore restarts).
+// briefsDone records "<agent> finished" for it, which closes it; status shows it as wire.BriefDone.
 func (a *App) briefDone(p *proj, agent string, b *outbox.Brief, w Where, now time.Time) bool {
 	if !b.Worked() || b.Stop() != nil {
 		return false
 	}
-	return w.State == Identified && Ready(w.Pane.Status) && !b.Interrupted() || a.gone(p, agent, b, w, now) && !a.restoring()
+	return w.State == Identified && Ready(w.Pane.Status) && !b.Interrupted() && !b.Running ||
+		a.gone(p, agent, b, w, now) && !a.restoring()
 }
 
 // briefStatus is p's open briefs as obor status lists them (under mu): each with its stage (briefStage) and the head

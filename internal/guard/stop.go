@@ -41,13 +41,28 @@ func Stop(input []byte, env project.Env, out, errw io.Writer, lines LeadLines) {
 
 // stopEvent is the part of the Stop event the hook reads.
 type stopEvent struct {
-	Cwd             string `json:"cwd"`
-	SessionID       string `json:"session_id"`
-	TranscriptPath  string `json:"transcript_path"`
-	StopHookActive  any    `json:"stop_hook_active"` // only true counts (not "true")
-	BackgroundTasks []struct {
-		Status string `json:"status"`
-	} `json:"background_tasks"`
+	Cwd             string          `json:"cwd"`
+	SessionID       string          `json:"session_id"`
+	TranscriptPath  string          `json:"transcript_path"`
+	StopHookActive  any             `json:"stop_hook_active"` // only true counts (not "true")
+	BackgroundTasks backgroundTasks `json:"background_tasks"`
+}
+
+// backgroundTasks is a Stop event's background_tasks: the agent's background work as its turn ended (Claude's own;
+// agy's transport fills one running entry when its Stop is not fullyIdle).
+type backgroundTasks []struct {
+	Status string `json:"status"`
+}
+
+// running is how many of them still run.
+func (ts backgroundTasks) running() int64 {
+	var n int64
+	for _, t := range ts {
+		if t.Status == "running" {
+			n++
+		}
+	}
+	return n
 }
 
 type stopHook struct {
@@ -91,11 +106,7 @@ func runStop(input []byte, env project.Env, lines LeadLines) (reason string, err
 	h.root = repo.Root
 	h.role = project.DetectRole(repo, cfg, env)
 	h.now = time.Now().Unix()
-	for _, t := range h.ev.BackgroundTasks {
-		if t.Status == "running" {
-			h.bgRunning++
-		}
-	}
+	h.bgRunning = h.ev.BackgroundTasks.running()
 
 	// A background run this session started and that still runs blocks any agent's stop: the turn it ended is
 	// not over, and obor would read the silence as finished work. First, so the reason is the run, not the task.

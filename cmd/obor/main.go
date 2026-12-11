@@ -385,7 +385,7 @@ func stopFailure(input []byte, env project.Env, log io.Writer) {
 
 // turn is a worker's or role agent's UserPromptSubmit or Stop hook (ended) telling the project's serve its next turn
 // began or ended (wire.MethodTurn; the phase tells a start from an end): a stop in force (its last turn ended on an API
-// error) ends. The call's deadline is wire.Verdict's (8 s, retried through a serve restart). Serve down, a
+// error) ends; a Stop event's running background work (guard.Turn's Running) keeps its brief open. The call's deadline is wire.Verdict's (8 s, retried through a serve restart). Serve down, a
 // refusal, the lead or no role: nothing (no line: the hook's own output is its verdict).
 func turn(input []byte, env project.Env, ended bool) {
 	s, ok := guard.Turn(input, env)
@@ -393,7 +393,7 @@ func turn(input []byte, env project.Env, ended bool) {
 		return
 	}
 	c := &wire.TurnReq{Envelope: wire.Envelope{Root: s.Root, Agent: s.Agent, Role: s.Role, CallID: wire.NewCallID()},
-		Lane: s.Lane, Ended: ended}
+		Lane: s.Lane, Ended: ended, Running: s.Running}
 	_, _ = wire.Verdict(context.Background(), wire.SocketPath(s.Root), c)
 }
 

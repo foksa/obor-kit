@@ -61,3 +61,29 @@ func TestTurnAndStopFailureResolveTheLaneAgent(t *testing.T) {
 		})
 	}
 }
+
+// Turn's Running: a Stop event's background_tasks with a running entry; entries that all ended, or none, are no
+// running work.
+func TestTurnRunningBackgroundWork(t *testing.T) {
+	t.Parallel()
+	f, o1 := sessionFx(t, true)
+	f.runs("opus")
+	for _, c := range []struct {
+		name, tasks string // tasks: the event's background_tasks ("": the key absent)
+		want        bool
+	}{
+		{"one running among ended", `[{"status":"completed"},{"status":"running"}]`, true},
+		{"all ended", `[{"status":"completed"},{"status":"failed"}]`, false},
+		{"empty", `[]`, false},
+		{"absent", ``, false},
+	} {
+		ev := `{"hook_event_name": "Stop", "cwd": "` + o1 + `"`
+		if c.tasks != "" {
+			ev += `, "background_tasks": ` + c.tasks
+		}
+		s, ok := Turn([]byte(ev+"}"), f.Env())
+		if !ok || s.Agent != "pj-l-01" || s.Running != c.want {
+			t.Errorf("%s: %+v, %v; want pj-l-01's turn, running %v", c.name, s, ok, c.want)
+		}
+	}
+}

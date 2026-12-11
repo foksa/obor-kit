@@ -243,7 +243,8 @@ func (o *Outbox) Move(q *Line, e Event) {
 // interrupted (fact interrupted; until its next turn, fact turned, its end-of-turn is no finish) with that turn's id
 // ("": its kind's evidence gives none) and the fact's time. Those are the fold's
 // (worked also SawWork's). Logging (app's logWorked records its fact worked now: its claim, not folded), where its
-// agent was last seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
+// agent was last seen (Term, PaneID, Lost; app's gone), IdleSeen and Running (its agent's turn hooks') are the
+// delivery's, live.
 type Brief struct {
 	seq         int64
 	at          time.Time
@@ -265,6 +266,10 @@ type Brief struct {
 	// IdleSeen: its agent's pane was ready since the interrupt (app's roleTurns): with no interrupted turn's id, a
 	// transcript's turn read before that is the interrupted turn's
 	IdleSeen bool
+	// Running: its agent's last Stop hook reported background work still running (a running entry of its
+	// background_tasks: a Claude background task, agy's subagent or daemon), and no turn has begun since: its idle pane
+	// is no finish (app's turnCall sets and clears it, briefDone reads it)
+	Running bool
 }
 
 // Seq is the brief's fact's seq.

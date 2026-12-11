@@ -1031,7 +1031,10 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   A role agent is any agent of the config but the lead, the integrator and the workers. Once that pane has
   worked after the brief (after its line was delivered) and is idle again, serve records and posts
   `[obor] <agent> finished (briefed <age> ago)` to the lead's session: one line per brief, nothing for task or merge
-  flow. A turn that ends on an API error (the StopFailure hook) ends the brief with
+  flow. An idle pane is no finish while the agent's last Stop hook reported background work still running (a running
+  entry of the event's `background_tasks`: a Claude background task, agy's subagent or daemon behind `fullyIdle:
+  false`; the hook's `turn` request carries it): the brief stays working until a later stop reports none or a
+  new turn begins. A gone agent ends the brief all the same. A turn that ends on an API error (the StopFailure hook) ends the brief with
   `[obor] <agent> stopped: <error> (<details>)` instead.
 - **Delivery** is one function in serve (`deliver`, each merge-loop pass): the oldest line per agent, the lead's queued lines as one post per target, one per row; a post's result settles exactly the lines its intent names. The lines
   survive a restart (the log) and a crash may deliver one twice, never not at all; `obor status` lists the ones

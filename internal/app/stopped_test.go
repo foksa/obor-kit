@@ -420,6 +420,108 @@ func TestTurnClaudeStartThenStop(t *testing.T) {
 	}
 }
 
+// A role agent's Stop hook that reports running background work (a subagent, a background task) keeps its worked
+// brief open though its pane is idle, obor status showing it working; a later stop with none running, or its next
+// turn's start, ends that and the finished line follows, once. A gone agent ends the brief with the mark set; a stop
+// with nothing running finishes it as before.
+func TestBriefWaitsForRunningBackgroundWork(t *testing.T) {
+	t.Parallel()
+	// worked is the line core with pj-rev (Claude) briefed (a fresh start's brief) and its work seen: no stop, unlike
+	// newTurnRig's.
+	worked := func(t *testing.T) *turnRig {
+		now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+		r := &turnRig{t: t, now: &now, kind: "claude", out: &FakeAgents{}}
+		r.a, r.p = lineApp(t, lineRoot(t), r.now)
+		r.setKind()
+		if _, err := r.a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: r.p.root, CallID: "b1", Role: "lead"},
+			To: "pj-rev"}); err != nil {
+			t.Fatal(err)
+		}
+		r.status("working")
+		r.deliver()
+		if s := r.state(); s != "open worked" || r.finished() != 0 {
+			t.Fatalf("precondition: briefed, working: %s, %d finished; want open worked, 0", s, r.finished())
+		}
+		return r
+	}
+	hook := func(r *turnRig, ended, running bool) {
+		r.t.Helper()
+		if _, err := r.a.turnCall(wire.TurnReq{Envelope: wire.Envelope{Root: r.p.root, Agent: "pj-rev", Role: "reviewer"},
+			Ended: ended, Running: running}); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	stage := func(r *turnRig) string {
+		bs := r.a.Status().Project.Briefs
+		if len(bs) != 1 {
+			r.t.Fatalf("want one open brief, got %+v", bs)
+		}
+		return bs[0].Stage
+	}
+	// held: the Stop hook reports running work, the pane goes idle, two passes: the brief stays open, working.
+	held := func(t *testing.T) *turnRig {
+		r := worked(t)
+		hook(r, true, true)
+		if b := r.p.out.Brief("pj-rev"); b == nil || !b.Running {
+			t.Fatalf("precondition: the stop's running work marks the brief: %+v", b)
+		}
+		r.status("idle")
+		r.deliver()
+		r.deliver()
+		if s := r.state(); s != "open worked" || r.finished() != 0 {
+			t.Fatalf("idle, the last stop's work running: %s, %d finished; want open worked, 0", s, r.finished())
+		}
+		if got := stage(r); got != wire.BriefWorking {
+			t.Fatalf("idle, the last stop's work running: stage %q, want %q", got, wire.BriefWorking)
+		}
+		return r
+	}
+
+	t.Run("a later stop with none running", func(t *testing.T) {
+		t.Parallel()
+		r := held(t)
+		hook(r, true, false)
+		r.deliver()
+		r.deliver()
+		if s := r.state(); s != "closed" || r.finished() != 1 {
+			t.Errorf("a stop with none running: %s, %d finished; want closed, 1", s, r.finished())
+		}
+	})
+	t.Run("the next turn's start", func(t *testing.T) {
+		t.Parallel()
+		r := held(t)
+		hook(r, false, false)
+		if b := r.p.out.Brief("pj-rev"); b == nil || b.Running {
+			t.Fatalf("the next prompt: %+v; want the brief open, unmarked", b)
+		}
+		r.deliver()
+		if s := r.state(); s != "closed" || r.finished() != 1 {
+			t.Errorf("the next prompt, the pane idle: %s, %d finished; want closed, 1", s, r.finished())
+		}
+	})
+	t.Run("its agent gone", func(t *testing.T) {
+		t.Parallel()
+		r := held(t)
+		pane := r.a.obs["w:rev"].pane
+		pane.Agent, pane.Status = "", ""
+		eventNow(r.a, port.Event{Kind: port.EventStatus, Pane: pane.ID, New: pane})
+		r.deliver()
+		if s := r.state(); s != "closed" || r.finished() != 1 {
+			t.Errorf("its agent at its shell, the mark set: %s, %d finished; want closed, 1", s, r.finished())
+		}
+	})
+	t.Run("no running work", func(t *testing.T) {
+		t.Parallel()
+		r := worked(t)
+		hook(r, true, false)
+		r.status("idle")
+		r.deliver()
+		if s := r.state(); s != "closed" || r.finished() != 1 {
+			t.Errorf("a stop with nothing running, idle: %s, %d finished; want closed, 1", s, r.finished())
+		}
+	})
+}
+
 // An aborted turn after the stop, its work seen → finished; a turn that ends on a new error at once → a new stop.
 func TestTurnCodexAbortedAndNewError(t *testing.T) {
 	t.Parallel()
