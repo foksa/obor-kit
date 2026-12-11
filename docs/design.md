@@ -238,7 +238,8 @@ too: agy's sandbox runs its commands with no prompt, and its reviewer approves t
 then asks for a file outside the workspace, and the session start names the role text there; a start with a probe dir
 (`project.ProbeDir`, the reviewer's and the deep dive's) also `read_file(<dir>)` and `write_file(<dir>)`: a probe
 creates and reads files outside every checkout, and agy's check asks for them in its default mode; the rule names the
-dir resolved, the path agy's check sees), and `trustedWorkspaces`
+dir resolved, the path agy's check sees; the agent's bookkeeping tools need no rule, which agy's
+`permissions.allow` has no spelling for: the hook transport answers them `{}`, "agy lanes" below), and `trustedWorkspaces`
 gaining the start dir when it is a worktree obor made (a lane's or a role's: agy loads the workspace's
 `.agents/mcp_config.json` and hooks only in a folder trusted when it starts, so a lane answered at the dialog would
 run without obor's server); a start in the main checkout leaves trust to the owner's answer to agy's dialog. agy has
@@ -1253,7 +1254,11 @@ follows the agent role's subagents switch (`agents.roles.<role>.subagents`, else
 the drive agent and the integrator, on for the rest): no opinion where it is on, agy's reason as a deny where it is
 off. Without the field (an agy that does not set it) a child cannot be told from the agent, so `invoke_subagent`
 goes as `unguarded` and is denied whatever the switch says (fail-closed: no minimum agy version is checked); the
-rest only read or talk and get no opinion. A stopped project
+rest only read or talk and get no opinion. The agent's own bookkeeping tools and its read-only web search, the
+transport's `quietTool` rows (agy's step checklist `update_steps`, `manage_task`, `schedule`, `send_message` to its own
+subagents, `finish`, `define_subagent`, `manage_subagents`, `search_web`), get no opinion as `{}`: agy then raises no
+confirmation for them, where the answer `ask` makes it prompt for each one on every start, and neither a
+`permissions.allow` rule nor the dialog's "always" answer stops that prompt. `ask_question` (its dialog is the owner's to see) and `read_file` keep `ask`. A stopped project
 runs none of it. `obor kind agy hook` runs the first obor that has `kind` (no kind binary beside it is needed) and
 never fetches; with none it answers by event: PreToolUse in a running
 project is the deny naming the repair, PreToolUse anywhere else `ask` (agy's own check decides), and SessionStart,

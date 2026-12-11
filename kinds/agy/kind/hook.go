@@ -24,7 +24,9 @@ import (
 //	                                     a deny → {"decision":"deny","reason":…}; an allow → {"decision":"ask"}
 //	PreToolUse call_mcp_tool / list_resources / read_resource
 //	                                   → pre-tool-use, mcp (args.ServerName → mcp_server)
-//	PreToolUse, a tool that only reads → no opinion ({"decision":"ask"}), obor not run
+//	PreToolUse, a tool that only reads, searches or asks the user
+//	                                   → no opinion ({"decision":"ask"}: agy's own check), obor not run
+//	PreToolUse, a bookkeeping tool     → no opinion ({}: agy runs it with no prompt), obor not run
 //	PreToolUse, a tool obor cannot guard, or one with no row
 //	                                   → pre-tool-use, unguarded (the tool's name → tool; the row's reason, or
 //	                                     "obor has no rule for agy tool <X>: update obor" → why)
@@ -85,15 +87,17 @@ type toolRule int
 const (
 	unknownTool  toolRule = iota // no row: obor hook pre-tool-use decides it as unguarded, naming the tool
 	guardTool                    // obor hook pre-tool-use decides (toClaude maps it)
-	passTool                     // no opinion: agy's own check decides
+	passTool                     // no opinion: agy's own check decides (the answer ask)
+	quietTool                    // a bookkeeping tool of the agent's own: no prompt (the answer {}), obor not run
 	denyTool                     // obor cannot guard what it runs: obor hook pre-tool-use decides it as unguarded
 	subagentTool                 // starts a subagent: obor hook pre-tool-use decides it as a subagent call, or unguarded
 )
 
 // tools is the transport's table of agy's tools (19 rows: agy 1.5.17 offers the 17 of docs/research/agy-probes.md P13
 // and update_steps, its own step checklist, and a workflow agent adds finish): the ones obor's guard checks (a command,
-// a write, an MCP call) go to the guard; the ones that only read, talk, ask the user (ask_question: its dialog shows),
-// define or list subagents, record the agent's own plan, or set a timer's prompt are no opinion; a workflow script
+// a write, an MCP call) go to the guard; the ones that only read or ask the user (ask_question: its
+// dialog shows) are no opinion with the answer ask, which hands the call to agy's own check; the bookkeeping tools
+// (the quietTool rows) are no opinion with the answer {}; a workflow script
 // (run_workflow, swarm), whose Python runs with no hook at all, goes to the guard as unguarded with its reason. A
 // subagent (invoke_subagent) goes to the guard as a subagent call when its event names its root conversation: the
 // child's hooks carry the same root, so the transport keeps them off the agent's session and guards the child's tool
@@ -104,10 +108,20 @@ const (
 var tools = map[string]toolRule{
 	"run_command": guardTool, "write_file": guardTool, "edit_file": guardTool,
 	"call_mcp_tool": guardTool, "list_resources": guardTool, "read_resource": guardTool,
-	"read_file": passTool, "search_web": passTool,
-	"ask_question": passTool, "manage_task": passTool, "manage_subagents": passTool, "define_subagent": passTool,
-	"update_steps": passTool, "schedule": passTool, "send_message": passTool, "finish": passTool,
-	"run_workflow": denyTool, "swarm": denyTool, "invoke_subagent": subagentTool,
+	"read_file": passTool, "ask_question": passTool,
+	// The quietTool rows are the agent's own bookkeeping, which answer {} (no opinion) so that agy raises no
+	// confirmation for them: agy asks for each whenever the hook answers ask, and no permissions.allow rule stops it
+	// (docs/research/agy-probes.md P17). Not here: ask_question, whose dialog is the owner's to see; read_file, which agy
+	// asks for only outside the workspace (the kit's rules cover the kit's templates and a probe dir).
+	"update_steps":     quietTool, // the agent's own step checklist
+	"manage_task":      quietTool, // its task list
+	"schedule":         quietTool, // a timer that later prompts the agent itself
+	"send_message":     quietTool, // a message to one of the agent's own subagents
+	"finish":           quietTool, // the end of a workflow agent's run
+	"define_subagent":  quietTool, // the definition of a subagent of the agent's
+	"search_web":       quietTool, // a read-only web search: it changes nothing
+	"manage_subagents": quietTool, // the list of them (invoke_subagent, which starts one, is the guard's subagent call)
+	"run_workflow":     denyTool, "swarm": denyTool, "invoke_subagent": subagentTool,
 }
 
 // denied is the reason each tool the guard decides as unguarded gives it (tool_input.why): a denyTool row's, and a
@@ -196,8 +210,13 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 	if perr != nil {
 		return answer(deny("obor: cannot read agy's hook event: " + perr.Error()))
 	}
-	if ev.Event == "PreToolUse" && tools[ev.ToolCall.Name] == passTool {
-		return answer(ask)
+	if ev.Event == "PreToolUse" {
+		switch tools[ev.ToolCall.Name] {
+		case passTool:
+			return answer(ask)
+		case quietTool:
+			return answer(noOpinion)
+		}
 	}
 	if ev.child() && ev.Event != "PreToolUse" { // a child's lifecycle is never the agent's session's
 		return answer(noOpinion)
