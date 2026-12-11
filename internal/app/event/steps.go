@@ -155,6 +155,7 @@ const (
 	StepMessage = "message" // fact: a line to type (data: Message)
 	StepBriefed = "briefed" // fact: a role agent was briefed (data: Message; Line "" when its start carried it)
 	StepWorked  = "worked"  // fact: a briefed agent's pane worked since its brief (data: workedData)
+	StepHold    = "hold"    // fact: a briefed role agent's running-work hold set or cleared (data: outbox.Hold)
 )
 
 // StepIdleAck is the fact of the lead's or the owner's acknowledgement of the project's idle state (no task in flight,

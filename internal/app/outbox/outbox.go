@@ -242,9 +242,8 @@ func (o *Outbox) Move(q *Line, e Event) {
 // followed (its start seen, its end not yet: app's stopped.go turnDecide), and whether its agent's turn was
 // interrupted (fact interrupted; until its next turn, fact turned, its end-of-turn is no finish) with that turn's id
 // ("": its kind's evidence gives none) and the fact's time. Those are the fold's
-// (worked also SawWork's). Logging (app's logWorked records its fact worked now: its claim, not folded), where its
-// agent was last seen (Term, PaneID, Lost; app's gone), IdleSeen and Running (its agent's turn hooks') are the
-// delivery's, live.
+// (worked also SawWork's), and Running (fact hold). Logging (app's logWorked records its fact worked now: its claim, not
+// folded), where its agent was last seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
 type Brief struct {
 	seq         int64
 	at          time.Time
@@ -268,7 +267,7 @@ type Brief struct {
 	IdleSeen bool
 	// Running: its agent's last Stop hook reported background work still running (a running entry of its
 	// background_tasks: a Claude background task, agy's subagent or daemon), and no turn has begun since: its idle pane
-	// is no finish (app's turnCall sets and clears it, briefDone reads it)
+	// is no finish (fact hold, folded: app's turnCall records each change, briefDone reads it)
 	Running bool
 }
 
@@ -366,6 +365,14 @@ func (o *Outbox) Woke(agent string, at time.Time) {
 type Worked struct {
 	To    string `json:"to"`
 	Brief int64  `json:"brief"`
+}
+
+// Hold is fact hold's data: the briefed agent, the seq of its brief and whether its running-work hold is set (On: its
+// last stop reported background work running) or cleared (a later stop with none, or a turn's start).
+type Hold struct {
+	To    string `json:"to"`
+	Brief int64  `json:"brief"`
+	On    bool   `json:"on,omitempty"`
 }
 
 // ViaHook is a delivery intent's Via for lines handed to the lead's hook (app's leadLinesCall), not posted or typed.
@@ -523,6 +530,12 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 		_ = json.Unmarshal(r.Data, &d)
 		if b := o.briefs[d.To]; b != nil && b.seq == d.Brief { // an older brief's work does not arm a newer one
 			b.worked, b.logged = true, true
+		}
+	case r.Kind == event.KindFact && r.Step == event.StepHold:
+		var d Hold
+		_ = json.Unmarshal(r.Data, &d)
+		if b := o.briefs[d.To]; b != nil && b.seq == d.Brief { // an older brief's hold does not mark a newer one
+			b.Running = d.On
 		}
 	case r.Kind == event.KindFact && r.Step == event.StepFailed: // refused before a byte: its reason kept
 		d := r.Fact()

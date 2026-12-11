@@ -387,7 +387,8 @@ func (p *proj) foldStop(r event.Record, d outbox.Stopped) {
 // its interrupt wait, in force, ends at the turn's start: fact resumed (cause interrupted). Nothing in force (the usual
 // case), or no open task: nothing recorded. A repeat finds it ended: no call id needed. First, for any agent with an
 // open brief: a stop that reported running background work (c.Running) marks it (Brief.Running, briefDone), and any
-// other turn request clears that mark. A role agent's request goes on to roleTurn.
+// other turn request clears that mark; each change of it is a fact hold (none for an unchanged value), so a restart
+// keeps it. A role agent's request goes on to roleTurn.
 func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodTurn + ": the agent is required")
@@ -399,10 +400,16 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 		return "", fmt.Errorf("%s: no served project at %s", wire.MethodTurn, c.Root)
 	}
 	if b := p.out.Brief(c.Agent); b != nil {
-		was := b.Running
-		b.Running = c.Ended && c.Running // a turn's start, or a stop with none running, clears it (briefDone)
-		if was && !b.Running {
-			a.wake() // its idle pane may finish the brief now: the next pass looks
+		// a turn's start, or a stop with none running, clears it (briefDone)
+		was, on := b.Running, c.Ended && c.Running
+		if was != on {
+			if !a.recordLocked(p, event.Record{Task: event.MsgTask, Step: event.StepHold, Kind: event.KindFact},
+				outbox.Hold{To: c.Agent, Brief: b.Seq(), On: on}) {
+				return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodTurn, p.name)
+			}
+			if was {
+				a.wake() // its idle pane may finish the brief now: the next pass looks
+			}
 		}
 	}
 	if c.Role != "worker" {
