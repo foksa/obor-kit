@@ -5,8 +5,9 @@
 # checkout's branch or working tree. A signed release (make release's default) is held before the tag; ship's first
 # step makes that tag, so in signed mode ship makes two commits and the tag and moves main (scripts/release --finish):
 #   finish   taken only when there is no tag v<version> and the scratch worktree (<git common dir>/obor-release-<version>)
-#            holds make release's held build (its obor-built marker); a merge since the build that changes anything
-#            but docs and bin/checksums.txt refuses before signing (make release V=<version> builds it again)
+#            holds make release's held build (its obor-built marker); a stale build (release-lib.sh's build_done:
+#            a merge since it beyond docs other than this release's notes and guide, with no shipped instructions,
+#            apart from bin/checksums.txt) refuses before signing (make release V=<version> builds it again)
 #            sign      scripts/sign sign: both darwin files signed with the identifier dev.foksa.obor
 #                      done: a file that already verifies with that identifier is not signed again
 #            notarize  scripts/sign notarize: the two files zipped and submitted, the id kept beside them
@@ -52,28 +53,13 @@ say() { echo "ship: $*"; }
 [ -z "$(git status --porcelain)" ] || fail "the working tree is dirty: commit first (make ship pushes, it does not commit)"
 [ "$(tr -d '[:space:]' < VERSION)" = "$v" ] || fail "VERSION is $(cat VERSION), not $v: make ship ships the released version"
 
-# --- finish: a held build signed, notarized and tagged.
-# held_build: the scratch worktree is this repo's and holds make release's done build (its marker in the worktree's own
-# admin dir, and the four files).
-held_build() {
-  [ -e "$scratch" ] || return 1
-  git worktree list --porcelain | awk -v p="$scratch" '/^worktree / { if (substr($0, 10) == p) found = 1 } END { exit !found }' ||
-    return 1
-  adm=$(git -C "$scratch" rev-parse --absolute-git-dir 2> /dev/null) || return 1
-  [ -f "$adm/obor-built" ] || return 1
-  for a in $(release_assets "$v"); do
-    [ -f "$scratch/dist/$a" ] || return 1
-  done
-}
+# --- finish: a held build signed, notarized and tagged. A fresh held build is release-lib.sh's build_done, the rule
+# scripts/release --finish applies: a build it would refuse is refused here, before anything is signed or submitted.
 if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1; then
-  common=$(git rev-parse --git-common-dir)
-  common=$(cd "$common" && pwd -P)
-  scratch="$common/obor-release-$v"
+  scratch=$(scratch_path) || fail "cannot find this repo's git dir for the scratch worktree"
   held_build || fail "no tag $tag: run make release V=$v first"
-  built=$(git -C "$scratch" rev-parse HEAD)
-  stale=$(code_since "$built" HEAD)
-  [ -z "$stale" ] ||
-    fail "code merged since the held build of $v ($(git rev-parse --short "$built")): $stale; make release V=$v builds it again (nothing is signed)"
+  build_done ||
+    fail "merged since the held build of $v ($(git -C "$scratch" rev-parse --short HEAD)): $(build_stale); make release V=$v builds it again (nothing is signed)"
   set --
   for a in $(release_assets "$v"); do
     case $a in *-darwin-*) set -- "$@" "$scratch/dist/$a" ;; esac

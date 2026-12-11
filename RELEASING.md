@@ -95,8 +95,9 @@ The owner:
    (`xcrun notarytool history`); it prints what it found or the one thing missing. Then ship, in signed mode, makes
    the tag and moves main itself (two commits and the tag, the `--finish` of step 2), in these steps, each with its
    done evidence:
-   - a merge since the build that changes anything but docs and `bin/checksums.txt` refuses before anything is
-     signed, naming the merges: `make release V=x.y.z` (the lead) builds it again.
+   - a stale build (step 2's window: anything merged since the build but docs other than this release's notes and
+     guide, with no shipped instructions, apart from `bin/checksums.txt`) refuses before anything is signed or
+     submitted, naming the merges: `make release V=x.y.z` (the lead) builds it again.
    - **sign** (`scripts/sign sign`): each darwin binary in the scratch's `dist/`, `codesign --force --sign
      "$OBOR_SIGN_IDENTITY" --identifier dev.foksa.obor --options runtime --timestamp`, then `codesign --verify
      --strict`. A file that already verifies with `dev.foksa.obor` is not signed again (that would change its bytes

@@ -135,24 +135,26 @@ tag_extra() {
 tag_predates() {
   base=$(tag_source)
   [ -n "$base" ] || return 0
-  code_since "$base" "${1:-HEAD}"
+  changes_since main_neutral "$base" "${1:-HEAD}"
 }
 
-# code_since <base> <tip>: what <tip> has past <base> beyond main_neutral paths (empty when nothing), named as
-# tag_predates names it: the first-parent commits that bring it, or the paths when no such commit explains it.
-code_since() {
-  base=$1
-  tip=$2
+# changes_since <neutral> <base> <tip>: what <tip> has past <base> in paths the function <neutral> does not accept
+# (empty when nothing), named as tag_predates names it: the first-parent commits that bring it, as task ids
+# (Merge T-<n>: …) or short shas, or the paths when no such commit explains it.
+changes_since() {
+  neutral=$1
+  base=$2
+  tip=$3
   stale=
   for f in $(git diff --name-only "$base" "$tip"); do
-    main_neutral "$f" || stale="${stale:+$stale, }$f"
+    $neutral "$f" || stale="${stale:+$stale, }$f"
   done
   [ -n "$stale" ] || return 0
   ids=
   for sha in $(git log --first-parent --reverse --format=%H "$base..$tip"); do
     code=
     for f in $(git diff --name-only "$sha^1" "$sha"); do
-      main_neutral "$f" || { code=1; break; }
+      $neutral "$f" || { code=1; break; }
     done
     [ -n "$code" ] || continue
     id=$(git log -1 --format=%s "$sha" | sed -n 's/^Merge \(T-[0-9][0-9]*[a-z]*\):.*/\1/p')
@@ -171,4 +173,65 @@ require_fresh_tag() {
   [ -z "$extra" ] || fail "$tag's commit changes $extra, not only its catalog and marketplace name: release a new patch version"
   predates=$(tag_predates "${1:-HEAD}")
   [ -z "$predates" ] || fail "$tag predates $predates: release a new patch version"
+}
+
+# The held build of a signed release: make release builds it in the scratch worktree and stops before the tag;
+# make ship signs it and finishes it (scripts/release --finish). Both decide "a fresh held build" with build_done.
+
+# scratch_path: where the release's scratch worktree lives: this repo's own git dir, so two checkouts releasing the same
+# version never share a path. git prints the common dir relative to the cwd in a plain checkout; pwd -P gives the
+# physical path, the way git worktree list prints the worktrees it holds.
+scratch_path() {
+  sp_common=$(git rev-parse --git-common-dir) || return 1
+  sp_common=$(cd "$sp_common" && pwd -P) || return 1
+  echo "$sp_common/obor-release-${tag#v}"
+}
+
+# scratch_listed: git's worktree list has the scratch path ($scratch) for this repo.
+scratch_listed() {
+  git worktree list --porcelain | awk -v p="$scratch" '
+    /^worktree / { if (substr($0, 10) == p) found = 1 }
+    END { exit !found }'
+}
+
+# scratch_admin: the scratch worktree's own admin dir in this repo's git dir (git worktree remove deletes it with
+# the worktree), where the build's marker lives.
+scratch_admin() {
+  git -C "$scratch" rev-parse --absolute-git-dir 2> /dev/null
+}
+
+# build_neutral <path>: a path that may change after a held build without making it stale: main_neutral (docs but
+# shipped instructions, bin/checksums.txt) but this release's notes (docs/releases/v<version>.md) and guide
+# (docs/UPGRADE-v<x.y>.md): the tag ships them.
+build_neutral() {
+  bn_v=${tag#v}
+  case $1 in
+    "docs/releases/$tag.md" | "docs/UPGRADE-v${bn_v%.*}.md") return 1 ;;
+  esac
+  main_neutral "$1"
+}
+
+# held_build: the scratch worktree is this repo's and holds a finished build: its marker (obor-built, written once
+# `make release` in it succeeded) and the release's four files. Fresh or not: build_done says that.
+held_build() {
+  [ -e "$scratch" ] && scratch_listed || return 1
+  hb_adm=$(scratch_admin) || return 1
+  [ -f "$hb_adm/obor-built" ] || return 1
+  for hb_a in $(release_assets "${tag#v}"); do
+    [ -f "$scratch/dist/$hb_a" ] || return 1
+  done
+}
+
+# build_stale: what HEAD has past the held build's commit beyond build_neutral paths (empty when nothing), named as
+# changes_since names it.
+build_stale() {
+  bs_src=$(git -C "$scratch" rev-parse -q --verify HEAD 2> /dev/null) || { echo "(no build commit in $scratch)"; return 0; }
+  changes_since build_neutral "$bs_src" HEAD
+}
+
+# build_done: a fresh held build of HEAD: held_build, and HEAD has nothing past its commit beyond build_neutral paths.
+# The files' bytes are not compared: make ship's signature changes the darwin ones, and --finish takes their sums again.
+build_done() {
+  held_build || return 1
+  [ -z "$(build_stale)" ]
 }

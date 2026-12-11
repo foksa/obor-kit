@@ -322,29 +322,38 @@ func TestShipInvalidNotarizationStopsBeforeTheTag(t *testing.T) {
 	f.notFinished(t, main)
 }
 
-// A code merge since the held build refuses before anything is signed or submitted, naming the merge and the repair.
+// A merge since the held build that makes it stale (scripts/release's rule: code, or this release's own notes)
+// refuses before anything is signed or submitted, naming the merge and the repair.
 func TestShipRefusesAStaleHeldBuildBeforeSigning(t *testing.T) {
 	t.Parallel()
-	f, n, main := heldShip(t)
-	f.Git(f.Root, "checkout", "-q", "-b", "task/T-9")
-	writeFile(t, filepath.Join(f.Root, "cmd", "obor", "fix.go"), "package main\n")
-	f.Git(f.Root, "add", "-A")
-	f.Git(f.Root, "commit", "-q", "-m", "a code fix")
-	f.Git(f.Root, "checkout", "-q", "staging")
-	f.Git(f.Root, "merge", "-q", "--no-ff", "-m", "Merge T-9: a code fix", "task/T-9")
+	for _, tc := range []struct{ name, path string }{
+		{"code merge", "cmd/obor/fix.go"},
+		{"release notes merge", "docs/releases/v1.2.4.md"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f, n, main := heldShip(t)
+			f.Git(f.Root, "checkout", "-q", "-b", "task/T-9")
+			writeFile(t, filepath.Join(f.Root, tc.path), "a change after the build\n")
+			f.Git(f.Root, "add", "-A")
+			f.Git(f.Root, "commit", "-q", "-m", "a change")
+			f.Git(f.Root, "checkout", "-q", "staging")
+			f.Git(f.Root, "merge", "-q", "--no-ff", "-m", "Merge T-9: a change", "task/T-9")
 
-	out, failed := f.shipSigned(t, n)
-	if !failed || !strings.Contains(out, "code merged since the held build of 1.2.4") ||
-		!strings.Contains(out, "T-9; make release V=1.2.4 builds it again (nothing is signed)") {
-		t.Fatalf("ship must refuse the stale build naming T-9 and make release (failed %v):\n%s", failed, out)
+			out, failed := f.shipSigned(t, n)
+			if !failed || !strings.Contains(out, "merged since the held build of 1.2.4") ||
+				!strings.Contains(out, "T-9; make release V=1.2.4 builds it again (nothing is signed)") {
+				t.Fatalf("ship must refuse the stale build naming T-9 and make release (failed %v):\n%s", failed, out)
+			}
+			if got := n.calls(t, "codesign --force --sign"); len(got) != 0 {
+				t.Errorf("the refused ship signed: %v", got)
+			}
+			if got := n.calls(t, "notarytool"); len(got) != 0 {
+				t.Errorf("the refused ship called the notary: %v", got)
+			}
+			f.notFinished(t, main)
+		})
 	}
-	if got := n.calls(t, "codesign --force --sign"); len(got) != 0 {
-		t.Errorf("the refused ship signed: %v", got)
-	}
-	if got := n.calls(t, "notarytool"); len(got) != 0 {
-		t.Errorf("the refused ship called the notary: %v", got)
-	}
-	f.notFinished(t, main)
 }
 
 // scripts/sign --check signs nothing and reports what it found, or the one thing missing: the identity, the profile.

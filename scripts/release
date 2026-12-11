@@ -186,13 +186,6 @@ undo_bump() { restore VERSION .claude-plugin/plugin.json; }
 undo_catalog() { restore bin/checksums.txt; }
 undo_scratch() { remove_scratch || true; }
 
-# scratch_listed: git's worktree list has the scratch path for this repo.
-scratch_listed() {
-  git worktree list --porcelain | awk -v p="$scratch" '
-    /^worktree / { if (substr($0, 10) == p) found = 1 }
-    END { exit !found }'
-}
-
 # remove_scratch: the scratch worktree gone (from git's worktree list and the disk). git only removes a worktree it
 # lists for this repo, and this script only ever runs that on a path it made: never rm -rf.
 remove_scratch() {
@@ -298,31 +291,6 @@ copyback_done() {
   done
 }
 
-# scratch_admin: the scratch worktree's own admin dir in this repo's git dir (git worktree remove deletes it with
-# the worktree), where the build's marker lives.
-scratch_admin() {
-  git -C "$scratch" rev-parse --absolute-git-dir 2> /dev/null
-}
-
-# build_done: the scratch worktree holds a finished build of HEAD: it is this repo's worktree, its marker is there
-# (written once `make release` in it succeeded), so are the four files, and its commit differs from HEAD in
-# only docs other than this release's notes and guide, and no shipped instructions, apart from bin/checksums.txt
-# (release-lib.sh's main_neutral, plus the notes and guide check below: what may merge while a signed release waits).
-# The files' bytes are not compared: make ship's signature changes the darwin ones, and --finish takes their sums again.
-build_done() {
-  [ -e "$scratch" ] && scratch_listed || return 1
-  adm=$(scratch_admin) || return 1
-  [ -f "$adm/obor-built" ] || return 1
-  for a in $(release_assets "$v"); do
-    [ -f "$scratch/dist/$a" ] || return 1
-  done
-  bsrc=$(git -C "$scratch" rev-parse -q --verify HEAD 2> /dev/null) || return 1
-  for f in $(git diff --name-only "$bsrc" HEAD); do
-    if [ "$f" = "$notes" ] || [ "$f" = "$guide" ]; then return 1; fi
-    main_neutral "$f" || return 1
-  done
-}
-
 # tag_message: the tag's message: the owner's UNREVIEWED reason with the merges the tag ships past the last review, and
 # the SKIP_UPGRADE_CHECK reason. The build keeps it in its marker, so --finish (the owner's run, later) tags with it.
 tag_message() {
@@ -399,12 +367,8 @@ fi
 branch=$(git symbolic-ref --quiet --short HEAD 2> /dev/null) || branch=
 [ -n "$branch" ] || fail "on a detached HEAD, not a branch: make release commits the release on the branch it runs on"
 
-# The scratch worktree lives in this repo's own git dir, so two checkouts releasing the same version never share a path.
-# git prints the common dir relative to the cwd in a plain checkout; pwd -P gives the physical path, the way
-# git worktree list prints the worktrees it holds.
-common=$(git rev-parse --git-common-dir)
-common=$(cd "$common" && pwd -P)
-scratch="$common/obor-release-$v"
+# The scratch worktree: this repo's own git dir (release-lib.sh's scratch_path).
+scratch=$(scratch_path) || fail "cannot find this repo's git dir for the scratch worktree"
 
 cur=$(tr -d '[:space:]' < VERSION)
 if [ "$cur" != "$v" ]; then
