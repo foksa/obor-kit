@@ -88,15 +88,16 @@ func TestFoldedRolesFromStrings(t *testing.T) {
 	}
 }
 
-// a built-in role's object may carry subagents (with or without model): "worker": {"subagents": true} loads and
-// validates though a worker's model comes from agents.difficulty, and a model on its object is a model ref like
-// the string form's (validated, still not its dispatch's model). A non-bool subagents is refused at the load.
+// a built-in role's object may carry subagents: the worker's row may omit its model (its model comes from
+// agents.difficulty), every other built-in role's object row names its model, and a model on its object is a
+// model ref like the string form's (validated, still not its dispatch's model). A non-bool subagents is refused
+// at the load.
 func TestBuiltInRoleObjectSubagents(t *testing.T) {
 	p := newProject(t)
 	got := validate(t, p,
 		set("agents.roles.worker", `{"subagents": true}`),
 		set("agents.roles.reviewer", `{"model": "opus", "subagents": false}`),
-		set("agents.roles.lead", `{"subagents": true}`))
+		set("agents.roles.lead", `{"model": "opus", "subagents": true}`))
 	if len(got) != 0 {
 		t.Fatalf("validate = %q, want OK", got)
 	}
@@ -262,6 +263,7 @@ func TestCustomRoleRefusals(t *testing.T) {
 		{"allow_push lists it", []edit{set("agents.roles.buddy", "sonnet"), set("rules.may_push", `["lead", "buddy"]`)}, `FAIL .rules.may_push: "buddy" is a custom role: it never pushes (remove it)`},
 		{"allow_push lists a default row", []edit{set("agents.roles.advisor", "opus"), set("rules.may_push", `["advisor"]`)}, `FAIL .rules.may_push: "advisor" is a custom role`},
 		{"bad model", []edit{set("agents.roles.buddy", `{"model": "nosuch"}`)}, `FAIL .agents.roles.buddy.model: "nosuch" is not a model`},
+		{"object with no model", []edit{set("agents.roles.buddy", `{"subagents": false}`)}, "FAIL .agents.roles.buddy.model: required in an object row (only the worker's and the driver's row take none)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := validate(t, p, c.edits...)
@@ -379,7 +381,7 @@ func TestEditCustomRoleModel(t *testing.T) {
 func TestCustomRoleVerbs(t *testing.T) {
 	p := newProject(t)
 	p.Write("docs/agents/tracker.md", "# Role: tracker\n")
-	if got := validate(t, p, set("agents.roles.tracker", `{"verbs": ["spec_set", "dispatch"]}`),
+	if got := validate(t, p, set("agents.roles.tracker", `{"model": "sonnet", "verbs": ["spec_set", "dispatch"]}`),
 		set("agents.roles.triage", `{"model": "sonnet", "verbs": ["send"]}`)); len(got) != 0 {
 		t.Fatalf("validate = %q, want OK", got)
 	}
@@ -405,11 +407,11 @@ func TestCustomRoleVerbs(t *testing.T) {
 		edit edit
 		want string
 	}{
-		{"unknown method", set("agents.roles.tracker", `{"verbs": ["spec_set", "nope"]}`),
+		{"unknown method", set("agents.roles.tracker", `{"model": "sonnet", "verbs": ["spec_set", "nope"]}`),
 			`FAIL .agents.roles.tracker.verbs[1]: unknown wire method "nope": a verb is one of spec_set, dispatch, watch, send, brief`},
-		{"a method no role is granted", set("agents.roles.tracker", `{"verbs": ["accept"]}`),
+		{"a method no role is granted", set("agents.roles.tracker", `{"model": "sonnet", "verbs": ["accept"]}`),
 			`FAIL .agents.roles.tracker.verbs[0]: unknown wire method "accept"`},
-		{"twice", set("agents.roles.tracker", `{"verbs": ["dispatch", "dispatch"]}`), "FAIL .agents.roles.tracker.verbs[1]: dispatch is listed twice"},
+		{"twice", set("agents.roles.tracker", `{"model": "sonnet", "verbs": ["dispatch", "dispatch"]}`), "FAIL .agents.roles.tracker.verbs[1]: dispatch is listed twice"},
 		{"built-in role", set("agents.roles.reviewer", `{"model": "opus", "verbs": ["spec_set"]}`),
 			"FAIL .agents.roles.reviewer.verbs: a built-in role's rights are its own: verbs are a custom role's"},
 	} {

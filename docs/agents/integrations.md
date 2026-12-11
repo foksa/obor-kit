@@ -14,7 +14,7 @@ the owner:
 ```json
 "agents": {
   "roles": {
-    "tracker": {"verbs": ["spec_set", "dispatch"]}
+    "tracker": {"model": "sonnet", "verbs": ["spec_set", "dispatch"]}
   }
 }
 ```
@@ -30,7 +30,7 @@ the owner:
 - Verbs add rights, never remove one: the owner and the lead keep every method, a built-in role (worker,
   integrator, reviewer …) never takes verbs.
 - `obor config validate` refuses a verb that is not in the table (`unknown wire method`), one listed twice, and
-  `verbs` on a built-in role. `obor setup show` lists each role's verbs (`tracker - (no model named) [verbs spec_set
+  `verbs` on a built-in role. `obor setup show` lists each role's verbs (`tracker sonnet (claude sonnet) [verbs spec_set
   dispatch]`).
 - A call the role has no verb for is refused with the method's own refusal, then the verb and the key that grants it:
   `dispatch: the lead or the owner dispatches, not pj-tracker (role tracker): role tracker has no verb dispatch (add

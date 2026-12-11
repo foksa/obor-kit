@@ -205,7 +205,8 @@ func (v *validator) lanes() {
 // models: every agents.models entry has a name a model ref can carry (modelName) and names a kind with a bridge
 // (Config.Kind), every agents.kinds key too; no kinds args carry a bare `--` (obor adds the first prompt after its
 // own options, so a `--` would turn --settings and --resume into positionals); each role names a known model with an
-// effort its kind takes.
+// effort its kind takes, and an object row other than the worker's and the driver's names its model (modelRef
+// passes an empty ref, so the row is checked here, on the merged rows).
 func (v *validator) models() {
 	bridged := func(path, kind string) {
 		if _, ok := v.c.Kind(kind); !ok {
@@ -243,6 +244,9 @@ func (v *validator) models() {
 		e, path := a.Roles.M[k], ".agents.roles"+key(k)
 		if e.Object {
 			path += ".model"
+		}
+		if e.Object && e.Model == "" && k != "worker" && k != roles.Driver {
+			v.fail(path, "required in an object row (only the worker's and the driver's row take none)")
 		}
 		v.modelRef(path, e.Model, false)
 	}
