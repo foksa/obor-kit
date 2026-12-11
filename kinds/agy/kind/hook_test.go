@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -363,7 +364,7 @@ func TestCommittedHooksFile(t *testing.T) {
 // is asked: run_command, write_file, edit_file and the three MCP tools run it as the guard's tools (its deny comes
 // back); the tools that only read or ask the user are no opinion with the answer ask, and the
 // bookkeeping tools (the agent's plan, tasks, timers, messages to its subagents, the end of a workflow, the definition
-// and list of subagents, a web search) are no opinion with the answer {} (agy raises no prompt for it), obor not run; run_workflow and swarm (a workflow script), invoke_subagent whose event names no root
+// and list of subagents, a web search) are no opinion with no output at all (agy runs it with no prompt), obor not run; run_workflow and swarm (a workflow script), invoke_subagent whose event names no root
 // conversation (a subagent whose session cannot be told from the agent's) and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded,
 // the tool's name and the transport's reason in tool_input, and the guard's answer comes back.
 func TestHookToolTable(t *testing.T) {
@@ -371,7 +372,7 @@ func TestHookToolTable(t *testing.T) {
 	const subagent = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
 	guarded := map[string]any{"decision": "deny", "reason": "obor: denied by the guard"}
 	ask := map[string]any{"decision": "ask"}
-	quiet := map[string]any{}
+	var quiet map[string]any // no output: not even {}, which agy reads as a deny
 	unknown := func(name string) string { return "obor has no rule for agy tool " + name + ": update obor" }
 	for _, c := range []struct {
 		tool, why string // why: an unguarded tool's reason ("": a tool the guard checks or one that only reads)
@@ -394,7 +395,12 @@ func TestHookToolTable(t *testing.T) {
 		var runs []ran
 		in := `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": ` + mustJSON(c.tool) +
 			`, "args": {"CommandLine": "ls", "Path": "/p/wt/L-01/a", "Script": "import os", "ServerName": "probe-a"}}}`
-		got, _ := hook(t, in, fake(&runs, "", "obor: denied by the guard\n", 2, nil))
+		var stderr bytes.Buffer
+		raw := kind.Hook([]byte(in), "/p/.agents", fake(&runs, "", "obor: denied by the guard\n", 2, nil), inProject, &stderr)
+		var got map[string]any
+		if len(raw) > 0 && json.Unmarshal(raw, &got) != nil {
+			t.Fatalf("%q: the answer is no JSON object: %q", c.tool, raw)
+		}
 		if len(runs) != c.runs || (c.runs == 1 && runs[0].name != "pre-tool-use") {
 			t.Fatalf("%q: obor hook ran %+v, want %d run(s) of pre-tool-use", c.tool, runs, c.runs)
 		}
@@ -406,8 +412,12 @@ func TestHookToolTable(t *testing.T) {
 		} else if c.runs == 1 && runs[0].event["tool_name"] == "unguarded" {
 			t.Errorf("%q: sent as unguarded, want the guard's own tool", c.tool)
 		}
-		if !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%q: the answer = %v, want %v", c.tool, got, c.want)
+		if !reflect.DeepEqual(got, c.want) || (c.want == nil && len(raw) > 0) {
+			want := fmt.Sprint(c.want)
+			if c.want == nil {
+				want = "no output"
+			}
+			t.Errorf("%q: the answer = %q, want %s", c.tool, raw, want)
 		}
 	}
 	// The guard's no opinion on an unguarded call (the owner's own session) comes back as ask, never allow.

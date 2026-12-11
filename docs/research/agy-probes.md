@@ -1,4 +1,4 @@
-# agy probes: what Antigravity CLI does at run time (T-1458; P10: T-1460; P11: T-1468; P12: T-1481; P13: T-1497; P14: v0.44.1 deep-dive probe; P15: T-1551; P16: T-2035, T-2037)
+# agy probes: what Antigravity CLI does at run time (T-1458; P10: T-1460; P11: T-1468; P12: T-1481; P13: T-1497; P14: v0.44.1 deep-dive probe; P15: T-1551; P16: T-2035, T-2037; P17: T-2101; P18: T-2111)
 
 `docs/research/agent-kinds-advice.md` §1.1 lists nine questions (P1 to P9) the agy kind's design rests on, all
 answered from documents so far. This run started agy live and records what it did, with the command or screen that
@@ -54,6 +54,8 @@ Summary:
 | P13 | A session is offered 17 tools (the model's list), obor's matchers name 3. Every tool fires PreToolUse, and `*` (or `.*`, `""`, no matcher) catches all; the matcher is a regex on `toolCall.name`; a deny stops any tool. A subagent's and a workflow `agent()`'s tool calls fire the workspace hooks, obor's included, under a new conversationId with no parent field. A `run_workflow` script's own Python and shell fire nothing, and under `always-proceed` run unsandboxed (a write outside the workspace passed). `permissions.deny` refuses `mcp(<server>/*)` and `mcp(*)` even under `always-proceed` and over an allow; entries naming a tool (`run_workflow`, `tool(…)`, `…(*)`) load and do nothing. `call_mcp_tool` carries `ServerName`, `ToolName`, `Arguments`. | W10: a `*` PreToolUse group, deny unmapped tools by name; `run_workflow` is the escape; subagents need telling apart, not denying; other servers through the guard on `ServerName` |
 | P15 | A lane's first start in an untrusted worktree stops at the trust dialog, and the workspace's `.agents/mcp_config.json` does not load: answering it loads the hooks but not the MCP server (`tool job_next is not enabled for server obor`). A start whose `--settings` names the worktree in `trustedWorkspaces` loads it, and an `mcp(<server>/*)` rule runs its tool with no prompt beside a user-level server. With a PreToolUse hook answering `ask`, a `read_file` outside the workspace asks ("File access … outside workspace"); without the hook auto mode reads it. A `read_file(<dir>)` rule covers the files under the dir and nothing beside it. A bare base id (`gemini-4-neon`, `gemini-3.8-flash`) runs agy's default variant with no notice; `failed to apply model override`, `Failed to resolve GeminiDir` and `Not reloading plugin MCP servers` are logged at every start, a full slug's too. | the kind trusts every worktree start; a trimmed start allows `read_file(<kit>/templates)`; a bare id stays accepted |
 | P16 | In the CLI's default mode (`agentMode: ""`), a `write_file(<dir>)` and a `read_file(<dir>)` rule let a session create, write, edit and overwrite files under that dir, a subdir too, with no prompt, where a write to another dir outside the workspace still asks ("Allow creation of this file?"); the rule must name the dir resolved (`/var` → `/private/var`). An `edit_file` and an overwrite of an existing file under the dir need no rule of their own: the `write_file(<dir>)` rule covers both. An edit outside the workspace asks in its own frame ("Pending edit", `Accept this file edit?`). In auto mode (`agentMode: "auto"`, obor's seed) agy auto-approves every file write (and the rule changes nothing); a read outside the workspace still asks without a `read_file` rule (P15). | a role start's probe dir gains `read_file(<dir>)` and `write_file(<dir>)`, the dir resolved; auto mode needs no write rule |
+| P17 | In a role start the hook's `ask` raises a dialog for each bookkeeping tool (`update_steps`, `manage_task`, `schedule`, `send_message`, `define_subagent`, `manage_subagents`, `search_web`) on every call, and no `permissions.allow` spelling, `permissionOverrides` or the dialog's "always" answer stops it. Under `{}` no dialog showed, which was the deny (P18). | no allow rule for these tools; the hook answers them no opinion (P18: no output) |
+| P18 | Judged by the tool's result: no output (exit 0) runs `update_steps` with no dialog in default and auto mode, `{"decision":"allow"}` too; `{}` and `deny` deny it, `ask` asks; a second hook's `ask` asks whatever obor's answer. Through obor's transport `manage_task`, `search_web`, `define_subagent`, `manage_subagents` complete, `schedule` starts its timer, `send_message` runs to its own error; `finish` is not offered. | the `quietTool` rows answer nothing; AG-L20 checks the call's `DONE` result; the live tier's probe hook prints nothing on PreToolUse |
 
 ## P1: workspace config, plugins.json, worktrees, skills
 
@@ -1273,28 +1275,101 @@ Saw:
   `read_file`, `write_file`, `read_url`, `execute_url`, `command`, `unsandboxed`, `mcp`) names no tool rule.
 - A PreToolUse answer `{"decision":"ask","permissionOverrides":["custom(tool:update_steps)"]}` (hooks.md's temporary
   grants) did not stop the dialog.
-- With the answer `{}` (no opinion) `update_steps`, `manage_task`, `schedule`, `send_message`, `define_subagent`,
-  `manage_subagents` and `search_web` each ran with no dialog and the turn replied.
+- With the answer `{}` `update_steps`, `manage_task`, `schedule`, `send_message`, `define_subagent`,
+  `manage_subagents` and `search_web` each raised no dialog and the turn replied. That is no run: `{}` denies a
+  PreToolUse (P3, P14), the probe read no tool result, and P18, which does, has `update_steps` under `{}` end
+  `ERROR` `tool call denied by pre-tool hook: ` with no PostToolUse. The missing dialog was the deny.
 
 Why the dialog's "always" answer does not stick: an owner's run (2026-12-11, the log of a reviewer role start) answered
 `search_web`'s dialog with "always" seven times, each logging `persistGrants=[custom(tool:search_web)]`, and the next
-`search_web` asked again. The dialog is raised by the hook's `ask`, not by agy's own check: with the hook answering `{}`
-the same tools ran with no dialog and no rule at all, and with `ask` a `custom(tool:<name>)` rule in the start's allow
+`search_web` asked again. The dialog is raised by the hook's `ask`, not by agy's own check: with the hook printing nothing (P18)
+the same tools run to a `DONE` result with no dialog and no rule at all, and with `ask` a `custom(tool:<name>)` rule in the start's allow
 list did not stop it either. A grant (the conversation's, or the project's: each start logs
 `ApplyProjectPermissionGrants: no grants for project "CLI Project", cleared project permissions`) is therefore not
 consulted for a tool whose hook answer is `ask`. Where agy writes a grant of the "Persist to settings.json" answer is
 unknown (that probe would write the user's saved settings and was not run).
 
-Decides: no `permissions.allow` rule covers these tools; the transport answers `{}` for the bookkeeping tools and the
-read-only web search (the `quietTool` rows of `kinds/agy/kind/hook.go`'s table: `update_steps`, `manage_task`,
-`schedule`, `send_message`, `finish`, `define_subagent`, `manage_subagents`, `search_web`) and keeps `ask` for
-`ask_question` (its dialog is the owner's) and `read_file` (agy asks only outside the workspace, where the kit's and the
-probe dir's rules answer). The live row AG-L20's probe-dir turn also calls `update_steps` and fails when agy asks.
+Decides: no `permissions.allow` rule covers these tools; the transport answers no opinion for the bookkeeping tools and
+the read-only web search, as no output at all (P18: `{}` denies them) (the `quietTool` rows of
+`kinds/agy/kind/hook.go`'s table: `update_steps`, `manage_task`, `schedule`, `send_message`, `finish`,
+`define_subagent`, `manage_subagents`, `search_web`) and keeps `ask` for `ask_question` (its dialog is the owner's) and
+`read_file` (agy asks only outside the workspace, where the kit's and the probe dir's rules answer). The live row
+AG-L20's probe-dir turn also calls `update_steps` and fails when agy asks or the call's result is not `DONE` (P18).
 Footprint: the lab removed its dirs and throwaway session; the user's saved settings were not written.
+
+## P18: which PreToolUse answer runs the bookkeeping tools, by their result
+
+Question (owner 12-11): P17 took a missing dialog under the answer `{}` for a run, and two live transcripts of AG-L20
+show `update_steps` ending `ERROR` `tool call denied by pre-tool hook: ` under that answer. Which answer of obor's hook
+runs `update_steps` (and the other `quietTool` rows) in a role start with no dialog, judged by the tool's result, never
+by the request or a missing dialog?
+
+**Answer.** No output at all (exit 0) runs the tool with no dialog, in the CLI's default mode and in auto mode;
+`{"decision":"allow"}` does too. `{}` denies it (an empty reason, no dialog), `deny` denies it with its reason, `ask`
+raises the dialog. A second PreToolUse hook that answers `ask` raises the dialog whatever obor's hook answers (no
+output or `allow`). Through obor's own transport answering no output, `update_steps`, `manage_task`, `search_web`,
+`define_subagent` and `manage_subagents` completed (`DONE`, a PostToolUse with no error), `schedule` started its timer
+as a background task, and `send_message` ran to the tool's own error (`recipient "probe" not found`, after a
+PostToolUse), none with a dialog. `finish` was not offered.
+
+Ran (2026-12-11, agy 1.5.29, herdr 0.9.5, macOS, `gemini-4-neon-low`): a scratch row in the live tier's throwaway session
+(`make conformance TIER=live TURN=1 KIND=agy`, the lab's obor project, the stub serve, the lane, obor's committed
+`.agents/hooks.json` entry). The tier's first start (a worker's) ran first, as in the full tier; then each case was one
+reviewer role start built by obor's launcher (the role's args `{"agentMode":""}`, agy's `request-review`, as AG-L20;
+two cases in the seeded auto mode instead), one prompt asking for one call of the tool and a reply marker, and the
+agent quit. The `obor` the hook entry runs (the lab kit's `bin/obor`) was a wrapper: a PreToolUse of a `quietTool` row
+printed the case's answer, every other event and tool went to obor's own transport; the "real" cases sent every call to
+obor's transport (built from this tree: no output for a `quietTool` row). AG-L21's named hook `conf-root` was in the
+file too, saving every event (PostToolUse included); its PreToolUse printed nothing except in the two-hook cases. The
+oracle is the call's result: the transcript step after the model step at the call's place (`status`, `error`,
+`content`) and a PostToolUse event for the tool, which agy fires for a tool that ran and not for a denied one (P3). A
+dialog was recorded and declined with Esc.
+
+| obor's answer for `update_steps` | `conf-root`'s PreToolUse | Mode | Dialog | Result | PostToolUse |
+|---|---|---|---|---|---|
+| no output | no output | default | none | `DONE`, `OK` | yes, error "" |
+| `{}` | no output | default | none | `ERROR` `tool call denied by pre-tool hook: ` | none |
+| `{"decision":"allow"}` | no output | default | none | `DONE`, `OK` | yes, error "" |
+| `{"decision":"ask"}` | no output | default | `… permission for 'tool:update_steps' in this conversation` | `CANCELED` (Esc) | none |
+| `{"decision":"deny","reason":"P18 control deny"}` | no output | default | none | `ERROR` `tool call denied by pre-tool hook: P18 control deny` | none |
+| no output | `{"decision":"ask"}` | default | the same dialog | `CANCELED` (Esc) | none |
+| `{"decision":"allow"}` | `{"decision":"ask"}` | default | the same dialog | `CANCELED` (Esc) | none |
+| no output | no output | auto | none | `DONE`, `OK` | yes, error "" |
+| `{"decision":"allow"}` | no output | auto | none | `DONE`, `OK` | yes, error "" |
+
+The other rows, obor's own transport (no output), default mode, one start each:
+
+| Tool (prompt) | Dialog | Result | PostToolUse |
+|---|---|---|---|
+| `update_steps` (a one-step checklist) | none | `DONE`, `OK` | yes, error "" |
+| `manage_task` (action list) | none | `DONE`, `No background tasks are currently running.` | yes, error "" |
+| `search_web` (`golang release notes`) | none | `DONE`, the search's summary | yes, error "" |
+| `schedule` (a 30-minute reminder) | none | `RUNNING`, `Tool is running as a background task …` (a timer: its PostToolUse comes when it ends, P3) | not in the turn |
+| `define_subagent` (a subagent `probe`) | none | `DONE`, `Subagent "probe" defined successfully.` | yes, error "" |
+| `manage_subagents` (list) | none | `DONE`, `You have 0 active subagent(s)` | yes, error "" |
+| `send_message` (to a subagent `probe` that does not exist) | none | `ERROR` `recipient "probe" not found` (the tool's own) | yes, the same error |
+| `finish` | none | not called: a plain agent has no such tool | none |
+
+- A plain agent's `manage_task` offers only `list`, `status`, `send_input` and `kill` (the model said so when asked to
+  add a task, and called nothing).
+- `allow` and no output act alike for these tools, and P3 saw `allow` still prompt for a `run_command` in default
+  mode; no output is no opinion, which leaves agy's own check in place, so the transport prints nothing.
+- The two-hook rows: one hook's `ask` wins over another's no output or `allow`. A user's own PreToolUse hook that
+  answers `ask` therefore brings the dialog back for these tools; the live tier's `conf-root` hook prints nothing on
+  PreToolUse for that reason.
+- The wrapper's log showed each case's answer given to the call it was meant for, and the "real" cases passed each
+  call on to obor's transport.
+
+Decides: the `quietTool` rows answer nothing (exit 0) — `kinds/agy/kind/hook.go`; `ask_question` and `read_file` keep
+`ask`. AG-L20 checks that its `update_steps` call completed (the result `DONE`), and AG-L21's `conf-root` hook prints
+nothing on PreToolUse. Footprint: the lab removed its dirs and throwaway sessions; the user's saved settings were not
+written; the `schedule` case's timer ended with its agent.
 
 ## Not verified
 
 - `finish` (no plain agent offers it) and the file spelling of a persisted tool grant (P17).
+- P18: whether `{"decision":"allow"}` passes over a `permissions.deny` rule or agy's other checks for these tools (the
+  transport prints nothing, so it does not rely on it).
 - P14: a SessionStart, PreInvocation or Stop hook that outlives its timeout, a plugin's or `~/.gemini/config/hooks.json`'s
   hook of these events (only the workspace hook was probed), `terminationBehavior` combined with a deny on PreInvocation,
   and whether a later agy version starts to honour `decision` on those events. `jq` missing on the machine that runs the

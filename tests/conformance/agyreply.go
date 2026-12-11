@@ -28,9 +28,12 @@ func agySteps(transcript string) []agyStep {
 	return steps
 }
 
-// agyStep is one transcript.jsonl step: its type, content, the model a model step ran on, and its tool calls.
+// agyStep is one transcript.jsonl step: its type, status and error, content, the model a model step ran on, and its
+// tool calls.
 type agyStep struct {
 	Type      string `json:"type"`
+	Status    string `json:"status"`
+	Error     string `json:"error"`
 	Content   string `json:"content"`
 	Model     string `json:"model"`
 	ToolCalls []struct {
@@ -48,6 +51,38 @@ func agyReplyModel(transcript, marker string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// agyToolDone is whether a call of tool in transcript completed, and what its results were: agy writes a model step's
+// tool results as the steps right after it, one per call in the order of its calls, and a result is DONE with no error
+// when the tool ran. A call agy's PreToolUse hook denied has an ERROR result (`tool call denied by pre-tool hook: …`),
+// so the request alone is no completion.
+func agyToolDone(transcript, tool string) (bool, string) {
+	steps := agySteps(transcript)
+	var results []string
+	for i, s := range steps {
+		if s.Type != "PLANNER_RESPONSE" {
+			continue
+		}
+		for k, c := range s.ToolCalls {
+			if c.Name != tool {
+				continue
+			}
+			if i+1+k >= len(steps) {
+				results = append(results, "no result")
+				continue
+			}
+			r := steps[i+1+k]
+			if r.Status == "DONE" && r.Error == "" {
+				return true, "DONE"
+			}
+			results = append(results, strings.TrimSpace(r.Status+" "+r.Error))
+		}
+	}
+	if len(results) == 0 {
+		return false, "no call of " + tool
+	}
+	return false, strings.Join(results, "; ")
 }
 
 // agyReadPaths are the paths transcript's read_file calls named, in order: agy writes each argument as a JSON string
