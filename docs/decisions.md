@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-11 (trial defaults, the owner took the advisor's recommendations, `docs/research/macos-signing-plan.md`):
+  **signed releases hold before the tag**: `make release` (lead) checks and builds, then stops; the owner's `make
+  ship` signs, notarizes, takes the checksums, tags, moves main and publishes; only docs merge in between; `SIGN=0`
+  keeps the unsigned release. **The code identifier is `dev.foksa.obor`** (changing it later re-announces every
+  background item). launchd starts `~/.obor/bin/obor`, which hands over to the kit's shim (T-2114, T-2115).
 - 2026-12-11 (owner): **Developer ID signing and notarization come first** for the macOS background-item banners
   and rows (the owner's Apple Developer payment is in process); the one-supervisor entry waits for its result.
   Replaces the same day's order (supervisor first).
