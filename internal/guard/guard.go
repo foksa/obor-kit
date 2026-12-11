@@ -23,6 +23,9 @@
 // writes are the owner's (their shell, obor web). A call a kind's transport says obor
 // cannot guard (tool_name "unguarded": tool_input.tool its CLI's tool, tool_input.why the transport's reason) is denied
 // with that reason for every session but a role-less one in the main checkout (the owner's own), which has no opinion.
+// A call that starts a subagent whose sessions the transport binds to the agent's (tool_name "subagent", agy's
+// invoke_subagent with its root conversation) follows the session role's subagents switch (config.Subagents): no
+// opinion where it is on, else the unguarded rule.
 // A write naming no file and a Bash call with no command are denied for every session: a renamed CLI argument
 // arrives as an empty one, and a check of nothing would allow it.
 //
@@ -106,6 +109,8 @@ func Run(input []byte, env project.Env, errw io.Writer) (code int, reason string
 		g.mcp()
 	} else if g.tool == "unguarded" {
 		g.unguarded()
+	} else if g.tool == "subagent" {
+		g.subagent()
 	} else {
 		g.edit()
 	}
@@ -136,8 +141,8 @@ type event struct {
 		RunInBackground bool   `json:"run_in_background"`
 		Description     string `json:"description"`
 		MCPServer       string `json:"mcp_server"`
-		Tool            string `json:"tool"` // an unguarded call's: the CLI's tool
-		Why             string `json:"why"`  // an unguarded call's: why obor cannot guard it (the transport's words)
+		Tool            string `json:"tool"` // an unguarded or subagent call's: the CLI's tool
+		Why             string `json:"why"`  // an unguarded or subagent call's: the transport's reason for its deny
 	} `json:"tool_input"`
 }
 
@@ -145,7 +150,7 @@ type guard struct {
 	env                    project.Env
 	tool, cwd, cmd, target string
 	mcpServer              string // an mcp call's server name (tool_input.mcp_server)
-	cliTool, why           string // an unguarded call's CLI tool and the transport's reason (tool_input.tool, .why)
+	cliTool, why           string // an unguarded or subagent call's CLI tool and the transport's reason (tool_input.tool, .why)
 	background             bool   // a Bash call run in the background (run_in_background)
 	description, session   string // the Bash call's description, the hook's session id
 	repo                   *project.Repo
@@ -217,7 +222,7 @@ func load(input []byte, env project.Env) *guard {
 		return nil
 	}
 	switch ev.ToolName {
-	case "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp", "unguarded":
+	case "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp", "unguarded", "subagent":
 	default:
 		return nil
 	}
@@ -596,6 +601,18 @@ func (g *guard) unguarded() {
 		deny("tool " + g.cliTool + " is one obor cannot guard, and its transport gives no reason (tool_input.why is empty)")
 	}
 	deny(g.why)
+}
+
+// subagent decides a call that starts a subagent whose sessions the kind's transport binds to the agent's (tool_name
+// "subagent": its hooks never record the child, and they bring the child's tool calls to the guard as the agent's
+// own): the session role's subagents switch (config.Subagents) decides, no opinion where it is on; where it is off,
+// and for a role-less session, the unguarded rule (a deny with the transport's reason, the owner's own session in the
+// main checkout no opinion).
+func (g *guard) subagent() {
+	if g.role != "none" && g.cfg.Subagents(g.role) {
+		return
+	}
+	g.unguarded()
 }
 
 // edit guards Edit / Write / MultiEdit / NotebookEdit: a call naming no file is denied for every session.

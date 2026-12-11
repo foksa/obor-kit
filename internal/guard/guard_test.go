@@ -64,6 +64,12 @@ func unguardedToolCall(who, cwd, cli, why, want string) tc {
 	return tc{who, cwd, "unguarded", why, want, cli}
 }
 
+// subagentCall is agy's invoke_subagent sent as a subagent call (its event names its root conversation), why the
+// transport's reason for a deny.
+func subagentCall(who, cwd, why, want string) tc {
+	return tc{who, cwd, "subagent", why, want, "invoke_subagent"}
+}
+
 func (c tc) input(extra map[string]any) []byte {
 	in := map[string]any{"hook_event_name": "PreToolUse", "tool_name": c.tool, "cwd": c.cwd}
 	switch c.tool {
@@ -73,7 +79,7 @@ func (c tc) input(extra map[string]any) []byte {
 		in["tool_input"] = map[string]any{"notebook_path": c.arg}
 	case "mcp":
 		in["tool_input"] = map[string]any{"mcp_server": c.arg}
-	case "unguarded":
+	case "unguarded", "subagent":
 		tool := c.cli
 		if tool == "" {
 			tool = "run_workflow"

@@ -220,7 +220,7 @@ func TestPosterSendsWithAnAgyRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(map[string]string{"ANTIGRAVITY_LS_ADDRESS": "localhost:5011", "ANTIGRAVITY_CSRF_TOKEN": "tok-1",
-		"ANTIGRAVITY_AGENTAPI_EXE": other, "ANTIGRAVITY_CONVERSATION_ID": "conv-1"})
+		"ANTIGRAVITY_AGENTAPI_EXE": other, "ANTIGRAVITY_ROOT_CONVERSATION_ID": "conv-1"})
 	rec := string(b)
 	if err := project.WriteInbox(pj.Cfg(), "lead", project.Inbox{Sends: true, Record: rec}); err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestPosterReadsALaneRecord(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	b, _ := json.Marshal(map[string]string{"ANTIGRAVITY_LS_ADDRESS": "localhost:5011", "ANTIGRAVITY_CSRF_TOKEN": "tok-1",
-		"ANTIGRAVITY_CONVERSATION_ID": "conv-1"})
+		"ANTIGRAVITY_ROOT_CONVERSATION_ID": "conv-1"})
 	b, _ = json.Marshal(project.Inbox{Sends: true, Record: string(b)})
 	f := project.InboxFile(lane, "L-01")
 	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {

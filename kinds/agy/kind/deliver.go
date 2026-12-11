@@ -29,10 +29,15 @@ import (
 
 // The variables of InboxRecord, as agy sets them in a command's environment.
 const (
-	VarAddress      = "ANTIGRAVITY_LS_ADDRESS"      // the language server, localhost:<port>
-	VarToken        = "ANTIGRAVITY_CSRF_TOKEN"      // its CSRF token
-	VarConversation = "ANTIGRAVITY_CONVERSATION_ID" // the conversation the command runs in
+	VarAddress      = "ANTIGRAVITY_LS_ADDRESS"           // the language server, localhost:<port>
+	VarToken        = "ANTIGRAVITY_CSRF_TOKEN"           // its CSRF token
+	VarConversation = "ANTIGRAVITY_ROOT_CONVERSATION_ID" // the root of the conversation the command runs in
 )
+
+// VarConversation names the root conversation, never the command's own: in the agent's conversation the two are the
+// same, and a subagent's command (its conversation a child of the agent's, with the agent's address and token) records
+// the agent's conversation, so its obor command refreshes the agent's record and a line goes to the agent
+// (docs/research/agy-child-session-binding.md).
 
 // InboxRecord is the manifest's inbox_record: a session's record is these variables' values, all set.
 var InboxRecord = []string{VarAddress, VarToken, VarConversation}

@@ -32,6 +32,16 @@ import (
 //	Stop                               → stop (executionNum > 0 → stop_hook_active; fullyIdle false → a running
 //	                                     background task); a block → {"decision":"continue","reason":…}
 //	Stop, terminationReason ERROR      → stop-failure (error → error)
+//	PreToolUse invoke_subagent         → pre-tool-use, subagent (the tool's name → tool, subagentOff → why) when the
+//	                                     event names its root conversation; without it unguarded (subagentUnbound)
+//
+// A subagent's conversation (invoke_subagent's, a workflow's agent()) fires these hooks in the agent's agy process,
+// with the agent's workspace and environment; rootConversationId tells it apart: agy sets it to the conversation's own
+// id in the agent's conversation and to the root's id in every child, a child's child too
+// (docs/research/agy-child-session-binding.md). A child (rootConversationId set and not conversationId) never runs
+// session-start, user-prompt-submit, stop or stop-failure: its SessionStart, PreInvocation and Stop are no opinion,
+// obor not run (docs/agents/kind-protocol.md "Hook transport": a child is never recorded). Its PreToolUse goes by the
+// table below as the agent's own tool call, session_id the root's id.
 //
 // agy denies a tool call whose hook answers nothing, exits non-zero or takes its 30 s (docs/research/agy-probes.md
 // P3), so the transport always answers, exit 0: a run of obor hook pre-tool-use that fails (not found, a non-zero exit
@@ -73,39 +83,46 @@ func HooksEntry() map[string]any {
 type toolRule int
 
 const (
-	unknownTool toolRule = iota // no row: obor hook pre-tool-use decides it as unguarded, naming the tool
-	guardTool                   // obor hook pre-tool-use decides (toClaude maps it)
-	passTool                    // no opinion: agy's own check decides
-	denyTool                    // obor cannot guard what it runs: obor hook pre-tool-use decides it as unguarded
+	unknownTool  toolRule = iota // no row: obor hook pre-tool-use decides it as unguarded, naming the tool
+	guardTool                    // obor hook pre-tool-use decides (toClaude maps it)
+	passTool                     // no opinion: agy's own check decides
+	denyTool                     // obor cannot guard what it runs: obor hook pre-tool-use decides it as unguarded
+	subagentTool                 // starts a subagent: obor hook pre-tool-use decides it as a subagent call, or unguarded
 )
 
 // tools is the transport's table of agy's tools (19 rows: agy 1.5.17 offers the 17 of docs/research/agy-probes.md P13
 // and update_steps, its own step checklist, and a workflow agent adds finish): the ones obor's guard checks (a command,
 // a write, an MCP call) go to the guard; the ones that only read, talk, ask the user (ask_question: its dialog shows),
-// define or list subagents, record the agent's own plan, or set a timer's prompt are no opinion; a workflow script (run_workflow, swarm), whose Python runs with no hook
-// at all, and a subagent (invoke_subagent), whose conversation fires these hooks with the agent's workspace and
-// environment and nothing naming its parent (P13): obor cannot tell a subagent's session from the agent's, so a
-// subagent would take over the agent's session and inbox
-// (docs/agents/kind-protocol.md "Hook transport": a child is never recorded), and the role's subagents switch does
-// not apply on agy yet, go to the guard as unguarded with their reason. A tool not here goes as unguarded naming
-// it, so an agy update that adds one shows as a named deny for obor's agents, never a silent bypass.
+// define or list subagents, record the agent's own plan, or set a timer's prompt are no opinion; a workflow script
+// (run_workflow, swarm), whose Python runs with no hook at all, goes to the guard as unguarded with its reason. A
+// subagent (invoke_subagent) goes to the guard as a subagent call when its event names its root conversation: the
+// child's hooks carry the same root, so the transport keeps them off the agent's session and guards the child's tool
+// calls as the agent's, and the guard follows the role's subagents switch. An event without rootConversationId (an
+// agy that does not set it) cannot tell a child from the agent, so the call goes as unguarded and stays denied. A
+// tool not here goes as unguarded naming it, so an agy update that adds one shows as a named deny for obor's agents,
+// never a silent bypass.
 var tools = map[string]toolRule{
 	"run_command": guardTool, "write_file": guardTool, "edit_file": guardTool,
 	"call_mcp_tool": guardTool, "list_resources": guardTool, "read_resource": guardTool,
 	"read_file": passTool, "search_web": passTool,
 	"ask_question": passTool, "manage_task": passTool, "manage_subagents": passTool, "define_subagent": passTool,
 	"update_steps": passTool, "schedule": passTool, "send_message": passTool, "finish": passTool,
-	"run_workflow": denyTool, "swarm": denyTool, "invoke_subagent": denyTool,
+	"run_workflow": denyTool, "swarm": denyTool, "invoke_subagent": subagentTool,
 }
 
-// denied is the reason each denyTool row gives the guard (tool_input.why).
-var denied = map[string]string{"run_workflow": workflowDenied, "swarm": workflowDenied, "invoke_subagent": subagentDenied}
+// denied is the reason each tool the guard decides as unguarded gives it (tool_input.why): a denyTool row's, and a
+// subagentTool row's when its event names no root conversation.
+var denied = map[string]string{"run_workflow": workflowDenied, "swarm": workflowDenied, "invoke_subagent": subagentUnbound}
 
 // workflowDenied is the reason a workflow script's deny gives.
 const workflowDenied = "obor cannot guard a workflow script; run commands with run_command"
 
-// subagentDenied is the reason invoke_subagent's deny gives.
-const subagentDenied = "obor cannot tell an agy subagent's session from the agent's, so a subagent would take over the agent's session and inbox; the role's subagents switch does not apply on agy yet"
+// subagentOff is the reason invoke_subagent's deny gives where the role's subagents switch is off.
+const subagentOff = "the role's subagents switch is off (agents.roles.<role>.subagents): this agent starts no agy subagent"
+
+// subagentUnbound is the reason invoke_subagent's deny gives when its event names no root conversation, whatever the
+// role's subagents switch says.
+const subagentUnbound = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
 
 // HasRow reports whether the transport's table has a row for an agy tool named name: a tool with no row goes to the
 // guard as unguarded, so the live tier lists the ones a CLI update adds as WARNs (tests/conformance/live_agy.go).
@@ -134,6 +151,7 @@ type Runner func(name string, event []byte) (stdout, stderr []byte, code int, er
 type agyEvent struct {
 	Event          string `json:"hookEventName"`
 	ConversationID string `json:"conversationId"`
+	RootID         string `json:"rootConversationId"` // the root conversation's id: its own in the agent's, the root's in a child
 	TranscriptPath string `json:"transcriptPath"`
 	Cwd            string `json:"cwd"`
 	LastUserInput  string `json:"lastUserInput"`
@@ -181,6 +199,9 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 	if ev.Event == "PreToolUse" && tools[ev.ToolCall.Name] == passTool {
 		return answer(ask)
 	}
+	if ev.child() && ev.Event != "PreToolUse" { // a child's lifecycle is never the agent's session's
+		return answer(noOpinion)
+	}
 	name, claude := toClaude(ev)
 	if name == "" {
 		return answer(noOpinion)
@@ -200,10 +221,17 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 	return answer(fromClaude(name, out))
 }
 
+// child reports whether ev is a subagent's: it names a root conversation that is not its own.
+func (ev agyEvent) child() bool { return ev.RootID != "" && ev.RootID != ev.ConversationID }
+
 // toClaude is ev as the Claude Code event obor hook name reads, agent_kind naming this kind (session-start records the
-// session as agy's); name "" when obor has no hook for it.
+// session as agy's), a child's session_id its root's (the agent's session); name "" when obor has no hook for it.
 func toClaude(ev agyEvent) (name string, claude map[string]any) {
-	claude = map[string]any{"session_id": ev.ConversationID, "transcript_path": ev.TranscriptPath, "cwd": ev.Cwd,
+	session := ev.ConversationID
+	if ev.child() {
+		session = ev.RootID
+	}
+	claude = map[string]any{"session_id": session, "transcript_path": ev.TranscriptPath, "cwd": ev.Cwd,
 		"agent_kind": Name}
 	switch ev.Event {
 	case "SessionStart":
@@ -233,6 +261,14 @@ func toClaude(ev agyEvent) (name string, claude map[string]any) {
 		case "call_mcp_tool", "list_resources", "read_resource":
 			claude["tool_name"] = "mcp"
 			claude["tool_input"] = map[string]any{"mcp_server": args.ServerName}
+		case "invoke_subagent":
+			if ev.RootID == "" { // no binding: the agent's session and a child's look the same, so it stays unguarded
+				claude["tool_name"] = "unguarded"
+				claude["tool_input"] = map[string]any{"tool": tool, "why": unguardedWhy(tool)}
+				break
+			}
+			claude["tool_name"] = "subagent"
+			claude["tool_input"] = map[string]any{"tool": tool, "why": subagentOff}
 		default: // a tool obor cannot guard, or one with no row: the guard decides
 			claude["tool_name"] = "unguarded"
 			claude["tool_input"] = map[string]any{"tool": tool, "why": unguardedWhy(tool)}

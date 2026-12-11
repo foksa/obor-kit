@@ -151,6 +151,89 @@ func TestHookMapping(t *testing.T) {
 	}
 }
 
+// A subagent's events (rootConversationId set and not its conversationId) against its agent's (rootConversationId
+// its own id): the agent's lifecycle runs obor hook as before, a child's SessionStart, PreInvocation and Stop (an
+// error's too) are no opinion with obor not run, so a child never records a session, ends a turn or replaces the
+// agent's inbox; a child's PreToolUse goes to the guard as the agent's tool call, session_id the root's id; a
+// PostToolUse runs nothing for either.
+func TestHookChildEvents(t *testing.T) {
+	const root = `"conversationId": "c1", "rootConversationId": "c1", "transcriptPath": "/b/c1/t.jsonl", "cwd": "/p/wt/L-01"`
+	const child = `"conversationId": "k1", "rootConversationId": "c1", "transcriptPath": "/b/k1/t.jsonl", "cwd": "/p/wt/L-01"`
+	const tool = `, "toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}`
+	for _, c := range []struct {
+		name, in, hook, session string // hook "": obor not run, no opinion
+	}{
+		{"agent SessionStart", `{"hookEventName": "SessionStart", ` + root + `}`, "session-start", "c1"},
+		{"child SessionStart", `{"hookEventName": "SessionStart", ` + child + `}`, "", ""},
+		{"agent PreInvocation", `{"hookEventName": "PreInvocation", ` + root + `, "invocationNum": 0, "lastUserInput": "x"}`, "user-prompt-submit", "c1"},
+		{"child PreInvocation", `{"hookEventName": "PreInvocation", ` + child + `, "invocationNum": 0, "lastUserInput": "x"}`, "", ""},
+		{"agent Stop", `{"hookEventName": "Stop", ` + root + `, "terminationReason": "NO_TOOL_CALL"}`, "stop", "c1"},
+		{"child Stop", `{"hookEventName": "Stop", ` + child + `, "terminationReason": "NO_TOOL_CALL"}`, "", ""},
+		{"child Stop on an error", `{"hookEventName": "Stop", ` + child + `, "terminationReason": "ERROR", "error": "x"}`, "", ""},
+		{"agent PreToolUse", `{"hookEventName": "PreToolUse", ` + root + tool + `}`, "pre-tool-use", "c1"},
+		{"child PreToolUse", `{"hookEventName": "PreToolUse", ` + child + tool + `}`, "pre-tool-use", "c1"},
+		{"agent PostToolUse", `{"hookEventName": "PostToolUse", ` + root + tool + `}`, "", ""},
+		{"child PostToolUse", `{"hookEventName": "PostToolUse", ` + child + tool + `}`, "", ""},
+	} {
+		var runs []ran
+		got, _ := hook(t, c.in, fake(&runs, `{"decision":"block","reason":"r"}`, "obor: denied\n", 2, nil))
+		if c.hook == "" {
+			if len(runs) != 0 || !reflect.DeepEqual(got, map[string]any{}) {
+				t.Errorf("%s: ran %+v, answered %v; want no run and no opinion", c.name, runs, got)
+			}
+			continue
+		}
+		if len(runs) != 1 || runs[0].name != c.hook || runs[0].event["session_id"] != c.session {
+			t.Errorf("%s: ran %+v, want one run of %s with session_id %s", c.name, runs, c.hook, c.session)
+		}
+	}
+}
+
+// invoke_subagent whose event names its root conversation goes to the guard as a subagent call, the reason for a
+// deny where the role's subagents switch is off in tool_input.why: the guard's allow is ask, its deny comes back. A
+// child's own invoke_subagent (a grandchild) goes as the agent's, session_id the root's. Without rootConversationId
+// it goes as unguarded with the reason naming the missing field, whatever the guard would say of a subagent call.
+func TestHookInvokeSubagent(t *testing.T) {
+	const off = "the role's subagents switch is off (agents.roles.<role>.subagents): this agent starts no agy subagent"
+	const unbound = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
+	call := func(ids string) string {
+		return `{"hookEventName": "PreToolUse", ` + ids + `, "cwd": "/p/wt/L-01", "toolCall": {"name": "invoke_subagent", "args": {}}}`
+	}
+	for _, c := range []struct {
+		name, ids, tool, why, session string
+		code                          int
+		want                          map[string]any
+	}{
+		{"bound, switch on", `"conversationId": "c1", "rootConversationId": "c1"`, "subagent", off, "c1", 0,
+			map[string]any{"decision": "ask"}},
+		{"bound, switch off", `"conversationId": "c1", "rootConversationId": "c1"`, "subagent", off, "c1", 2,
+			map[string]any{"decision": "deny", "reason": "obor: " + off}},
+		{"a child's, switch on", `"conversationId": "k1", "rootConversationId": "c1"`, "subagent", off, "c1", 0,
+			map[string]any{"decision": "ask"}},
+		{"unbound", `"conversationId": "c1"`, "unguarded", unbound, "c1", 2,
+			map[string]any{"decision": "deny", "reason": "obor: " + unbound}},
+	} {
+		var runs []ran
+		errOut := ""
+		if c.code == 2 {
+			errOut = "obor: " + c.why + "\n"
+		}
+		got, _ := hook(t, call(c.ids), fake(&runs, "", errOut, c.code, nil))
+		if len(runs) != 1 || runs[0].name != "pre-tool-use" {
+			t.Fatalf("%s: ran %+v, want one run of pre-tool-use", c.name, runs)
+		}
+		ev := runs[0].event
+		if ev["tool_name"] != c.tool || ev["session_id"] != c.session ||
+			!reflect.DeepEqual(ev["tool_input"], map[string]any{"tool": "invoke_subagent", "why": c.why}) {
+			t.Errorf("%s: the guard got %v, want tool_name %s, session_id %s, tool invoke_subagent, why %q", c.name, ev,
+				c.tool, c.session, c.why)
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: the answer = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // Events obor has no hook for answer at once, obor not run: a later model call of a turn and agy's other events no
 // opinion, a tool the table passes ask.
 func TestHookNoRun(t *testing.T) {
@@ -279,12 +362,12 @@ func TestCommittedHooksFile(t *testing.T) {
 // Every PreToolUse in a project goes by the transport's table, with obor hook answering deny (exit 2) to whatever it
 // is asked: run_command, write_file, edit_file and the three MCP tools run it as the guard's tools (its deny comes
 // back); the tools that only read, talk, ask the user, define or list subagents, or record the agent's own plan, are no opinion
-// (ask), obor not run; run_workflow and swarm (a workflow script), invoke_subagent (a subagent: its session cannot be
-// told from the agent's) and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded,
+// (ask), obor not run; run_workflow and swarm (a workflow script), invoke_subagent whose event names no root
+// conversation (a subagent whose session cannot be told from the agent's) and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded,
 // the tool's name and the transport's reason in tool_input, and the guard's answer comes back.
 func TestHookToolTable(t *testing.T) {
 	const workflow = "obor cannot guard a workflow script; run commands with run_command"
-	const subagent = "obor cannot tell an agy subagent's session from the agent's, so a subagent would take over the agent's session and inbox; the role's subagents switch does not apply on agy yet"
+	const subagent = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
 	guarded := map[string]any{"decision": "deny", "reason": "obor: denied by the guard"}
 	ask := map[string]any{"decision": "ask"}
 	unknown := func(name string) string { return "obor has no rule for agy tool " + name + ": update obor" }

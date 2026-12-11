@@ -119,7 +119,7 @@ func TestWhoamiRecordsAnAgyLeadsInbox(t *testing.T) {
 		t.Fatalf("precondition: a lead's shell without the variables: %q, record %v; want hooks, none", text, p.Exists(inbox))
 	}
 	text, _ := whoamiIn(t, p.Root, "OBOR_ROLE=lead", "ANTIGRAVITY_LS_ADDRESS=localhost:5011", "ANTIGRAVITY_CSRF_TOKEN=tok-1",
-		"ANTIGRAVITY_AGENTAPI_EXE=/h/.gemini/antigravity-cli/bin/agentapi", "ANTIGRAVITY_CONVERSATION_ID=conv-1")
+		"ANTIGRAVITY_AGENTAPI_EXE=/h/.gemini/antigravity-cli/bin/agentapi", "ANTIGRAVITY_ROOT_CONVERSATION_ID=conv-1")
 	if !strings.HasSuffix(text, "lines: inbox\n") {
 		t.Errorf("an agy lead's whoami: %q; want its lines to its inbox", text)
 	}

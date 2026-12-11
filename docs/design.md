@@ -188,9 +188,9 @@ is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the u
 default a worker's, the drive agent's and the integrator's start runs no subagents while every other role's keeps
 them (`agents.Start.NoSubagents`: the kind's switch below removes their tools: Codex `agents.enabled=false`, Claude
 a deny of its subagent tools in the start's settings file, OpenCode a `subagent` permission deny in its generated
-config; pi has no built-in tool that starts a subagent, so the switch has nothing to remove there; on agy the
-switch has no effect: `invoke_subagent` stays denied until obor can bind a child session to its agent).
-`agents.roles.<role>.subagents` (true or false) overrides the default for its role, except on agy. A project's
+config; pi has no built-in tool that starts a subagent, so the switch has nothing to remove there; on agy the guard
+applies it to `invoke_subagent`, which runs only where agy's hook event names its root conversation, below).
+`agents.roles.<role>.subagents` (true or false) overrides the default for its role. A project's
 settings are its CLI's own committed project files — `.claude/settings.json`,
 `.codex/config.toml`, `opencode.json`, `.pi/settings.json` — which each kind's `agents.ProjectConfig` names and the kind
 reads itself from the start dir where its CLI does; agy keeps no project settings file, so a setting for its agents is in
@@ -1091,7 +1091,8 @@ wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h a
   address and token (`ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`) are only in the environment of the commands
   the agent runs, never its hooks', so **any `obor` command** (every one but `obor hook`, `obor kind` and `obor mcp`)
   run with a role and the kind's `inbox_record` variables in its env (the address, the token,
-  `ANTIGRAVITY_CONVERSATION_ID`; never agy's `ANTIGRAVITY_AGENTAPI_EXE`: the record is the agent's to write, so it
+  `ANTIGRAVITY_ROOT_CONVERSATION_ID`, the root of the conversation the command runs in, so a subagent's command
+  records its agent's conversation; never agy's `ANTIGRAVITY_AGENTAPI_EXE`: the record is the agent's to write, so it
   names no program) writes the session's inbox record from that env (`guard.CommandRecord`; the same file, 0600; the
   kind's own record kept whole, marked as one the kind sends with): a lead's start checks (`obor whoami`, `obor
   status`) create it in its first turn, with no instruction to the model, and every later command refreshes it (a new
@@ -1237,10 +1238,16 @@ nested in an obor project is its own. Its tool table maps `run_command`,
 `write_file`, `edit_file` to the guard's shell and write events and `call_mcp_tool`/`list_resources`/`read_resource` to
 `mcp`; the tools obor cannot guard (`run_workflow`: a script with no hook; `swarm`) and any tool it does not know go
 to the guard as `unguarded` with agy's reason, and the guard denies them for an agent with a role (a role-less session
-in the main checkout: no opinion). `invoke_subagent` goes to the guard as `unguarded` too, and the guard denies it
-for every agent with a role, whatever `agents.roles.<role>.subagents` says: obor cannot tell a subagent's session
-from the agent's, so a subagent would take over the agent's session and inbox, and `invoke_subagent` stays denied
-until obor can bind a child session to its agent; the rest only read or talk and get no opinion. A stopped project
+in the main checkout: no opinion). A subagent's conversation fires the same hooks in the agent's agy process; agy's
+`rootConversationId` in each event binds it: the agent's own id in the agent's conversation, the root's in a child
+(a child's child too). A child's SessionStart, PreInvocation and Stop run nothing (a child is never recorded, never
+ends a turn and never takes the agent's inbox), and its tool calls go to the guard as the agent's, under the root's
+session id. `invoke_subagent` whose event names its root conversation goes to the guard as a `subagent` call, which
+follows the agent role's subagents switch (`agents.roles.<role>.subagents`, else the default rule: off for a worker,
+the drive agent and the integrator, on for the rest): no opinion where it is on, agy's reason as a deny where it is
+off. Without the field (an agy that does not set it) a child cannot be told from the agent, so `invoke_subagent`
+goes as `unguarded` and is denied whatever the switch says (fail-closed: no minimum agy version is checked); the
+rest only read or talk and get no opinion. A stopped project
 runs none of it. `obor kind agy hook` runs the first obor that has `kind` (no kind binary beside it is needed) and
 never fetches; with none it answers by event: PreToolUse in a running
 project is the deny naming the repair, PreToolUse anywhere else `ask` (agy's own check decides), and SessionStart,
