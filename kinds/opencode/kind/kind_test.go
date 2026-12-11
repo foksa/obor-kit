@@ -619,6 +619,56 @@ func TestStartConfigIsOborsOwn(t *testing.T) {
 	}
 }
 
+// A start that runs no subagents (no_subagents: a worker, the owner's drive agent, the integrator) denies
+// OpenCode's subagent tool in its generated config (OPENCODE_CONFIG): one permissions entry, the subagent
+// action denied for every resource, beside obor's own entries. A start that runs them writes no permission
+// entry, so a project's or the user's own setting for the tool stands. A resumed start behaves the same.
+func TestStartNoSubagents(t *testing.T) {
+	k := opencode(t, t.TempDir())
+	start := func(in agents.Start) (string, map[string]any) {
+		t.Helper()
+		var name string
+		var b []byte
+		in.Kit = "/kit"
+		in.WriteState = func(n string, data []byte) (string, error) { name, b = n, data; return "/state/" + n, nil }
+		if _, err := agents.StartOf(k, in); err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(b, &doc); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+		return name, doc
+	}
+	deny := []any{map[string]any{"action": "subagent", "resource": "*", "effect": "deny"}}
+	// precondition: a start that runs subagents (a lead's, a role agent's, a resumed one) writes no entry.
+	for _, in := range []agents.Start{{}, {TrimUser: true}, {Resume: "ses_1"}} {
+		if name, doc := start(in); doc["permissions"] != nil || doc["permission"] != nil || doc["tools"] != nil {
+			t.Errorf("start %+v wrote %s with a permission entry (%v); want none", in, name, doc["permissions"])
+		}
+	}
+	for _, c := range []struct {
+		name string
+		in   agents.Start
+		file string
+	}{
+		{"an integrator's start denies the subagent tool", agents.Start{TrimUser: true, NoSubagents: true}, kind.NoSubagentsConfigFile},
+		{"a worker's (lane) start denies it", agents.Start{TrimUser: true, StrictMCP: true, NoSubagents: true, Dir: "/lane/L-01"}, kind.LaneConfigFile("/lane/L-01")},
+		{"a resumed start denies it the same", agents.Start{Resume: "ses_1", NoSubagents: true}, kind.NoSubagentsConfigFile},
+	} {
+		name, doc := start(c.in)
+		if !reflect.DeepEqual(doc["permissions"], deny) {
+			t.Errorf("%s: permissions = %v, want %v", c.name, doc["permissions"], deny)
+		}
+		if got := doc["plugins"]; !reflect.DeepEqual(got, []any{"file:///kit/opencode"}) {
+			t.Errorf("%s: plugins = %v, want obor's plugin beside the deny", c.name, got)
+		}
+		if name != c.file {
+			t.Errorf("%s: wrote %s, want %s", c.name, name, c.file)
+		}
+	}
+}
+
 // A lane's agent (a worker, the owner's drive agent) keeps the user's own MCP servers out of its context: the
 // generated config holds each server of the user's that the project's own opencode.json(c) in the start dir does not
 // define as the user's whole definition with disabled true (OpenCode ignores a bare one), obor's own server and plugin

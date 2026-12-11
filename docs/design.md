@@ -185,9 +185,10 @@ A kind's code holds its wiring, the parsing of what it reads and the role-class 
 is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the user's plugins and skills), and by
 default a worker's, the drive agent's and the integrator's start runs no subagents while every other role's keeps
 them (`agents.Start.NoSubagents`: the kind's switch below removes their tools: Codex `agents.enabled=false`, Claude
-a deny of its subagent tools in the start's settings file; pi has no built-in tool that starts a subagent, so the
-switch has nothing to remove there). `agents.roles.<role>.subagents` (true or false) overrides the default for its
-role. A project's settings are its CLI's own committed project files — `.claude/settings.json`,
+a deny of its subagent tools in the start's settings file, OpenCode a `subagent` permission deny in its generated
+config; pi has no built-in tool that starts a subagent, so the switch has nothing to remove there).
+`agents.roles.<role>.subagents` (true or false) overrides the default for its role. A project's settings are its
+CLI's own committed project files — `.claude/settings.json`,
 `.codex/config.toml`, `opencode.json`, `.pi/settings.json` — which each kind's `agents.ProjectConfig` names and the kind
 reads itself from the start dir where its CLI does; agy keeps no project settings file, so a setting for its agents is in
 the user's saved settings (`~/.gemini/antigravity-cli/settings.json`). `obor config validate` warns on a file left in
