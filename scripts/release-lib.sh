@@ -131,9 +131,16 @@ tag_extra() {
 # nothing): the first-parent commits that bring it, as task ids (Merge T-<n>: …) or short shas; a difference no such
 # commit explains is named by its paths.
 tag_predates() {
-  tip=${1:-HEAD}
   base=$(tag_source)
   [ -n "$base" ] || return 0
+  code_since "$base" "${1:-HEAD}"
+}
+
+# code_since <base> <tip>: what <tip> has past <base> beyond main_neutral paths (empty when nothing), named as
+# tag_predates names it: the first-parent commits that bring it, or the paths when no such commit explains it.
+code_since() {
+  base=$1
+  tip=$2
   stale=
   for f in $(git diff --name-only "$base" "$tip"); do
     main_neutral "$f" || stale="${stale:+$stale, }$f"

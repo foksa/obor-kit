@@ -63,8 +63,7 @@ of `main`, no separate worktree):
    builds it again. `make ship` signs the two darwin binaries in the scratch, notarizes them, then runs
    `scripts/release <x.y.z> --finish`: it refuses unless both darwin files verify as signed with the identifier
    `dev.foksa.obor` (`codesign --verify --strict`, `codesign -dv`), naming the file that fails, takes the catalog
-   again from the files as they now are, and goes on below (commit, tag, copy-back, main). Until `make ship` signs
-   (it does not yet), a held build cannot be shipped: release with `SIGN=0`.
+   again from the files as they now are, and goes on below (commit, tag, copy-back, main).
 
    **`SIGN=0`** (`make release V=x.y.z SIGN=0`) is the unsigned release: no hold, straight on in the same run.
 
@@ -85,9 +84,36 @@ of `main`, no separate worktree):
 
 The owner:
 
-3. `make ship`, in the same main checkout (no checkout of `main` is needed: release already moved `refs/heads/main`):
-   first the tag's own checks (`scripts/publish --check`) and the same stale-tag check as `make release`, against the
-   release's `checksums: v<x.y.z>` commit on main instead of HEAD; then
+3. `make ship`, in the same main checkout (no checkout of `main` is needed: release already moved `refs/heads/main`).
+
+   **A held build first** (a signed release: no tag `v<x.y.z>` yet, and the scratch holds `make release`'s build).
+   Before the first signed ship, `sh scripts/sign --check` proves the setup and signs nothing: exactly one codesigning
+   identity matches `OBOR_SIGN_IDENTITY` (default `Developer ID Application`, a part of the name, so no name or Team ID
+   is committed; with two matching identities set it to the full name) and the notary profile `obor-notary` answers
+   (`xcrun notarytool history`); it prints what it found or the one thing missing. Then ship, in signed mode, makes
+   the tag and moves main itself (two commits and the tag, the `--finish` of step 2), in these steps, each with its
+   done evidence:
+   - a merge since the build that changes anything but docs and `bin/checksums.txt` refuses before anything is
+     signed, naming the merges: `make release V=x.y.z` (the lead) builds it again.
+   - **sign** (`scripts/sign sign`): each darwin binary in the scratch's `dist/`, `codesign --force --sign
+     "$OBOR_SIGN_IDENTITY" --identifier dev.foksa.obor --options runtime --timestamp`, then `codesign --verify
+     --strict`. A file that already verifies with `dev.foksa.obor` is not signed again (that would change its bytes
+     after a submission).
+   - **notarize** (`scripts/sign notarize`): the two files zipped (`zip -j`) and submitted (`notarytool submit`, no
+     `--wait`); the submission id and the files' sums are kept in `notary-submission` beside them; then `notarytool
+     wait <id> --timeout 2h`, its status read from the JSON. `Accepted` goes on; `Invalid` or any other end state
+     stops before the tag and prints `xcrun notarytool log <id> --keychain-profile obor-notary`. The wait can be long
+     (a first submission was still `In Progress` after 25 minutes): at the timeout ship stops with `re-run make ship:
+     it waits on <id>`, and the re-run signs nothing again and waits on that id, never submitting twice; a kept id
+     whose files changed since is discarded and the files are submitted again. Whether `codesign --check-notarization
+     -R=notarized` passes for a bare Mach-O is printed as information, not checked (stapling does not apply: a bare
+     Mach-O cannot carry a ticket).
+   - **finish**: `scripts/release <x.y.z> --finish` (step 2: the catalog taken again from the signed files, commit,
+     tag, copy-back, main), then the steps below.
+
+   Then (straight away for a release already tagged, e.g. one made with `SIGN=0`) the tag's own checks
+   (`scripts/publish --check`) and the same stale-tag check as `make release`, against the release's
+   `checksums: v<x.y.z>` commit on main instead of HEAD; then
    pushes main up to that commit and the tag, runs `scripts/publish` (the GitHub release), then `install.sh` on this
    machine. Each step is skipped when it is already done and checked after it runs: origin has the tag (the same
    object) and a main containing that commit; the GitHub release is not a draft and has the four assets (a release

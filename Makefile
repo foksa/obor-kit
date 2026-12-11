@@ -11,9 +11,9 @@
 # `make vulncheck` → the nightly's pinned govulncheck (commands.check_milestone),
 # `make deadcode` → its dead-code check, `make deps` → a warm module cache for an offline machine, `make upgrade-check`
 # → the previous release upgraded to this build (tests/upgrade),
-# `make release V=x.y.z` → the whole release (scripts/release); `make ship` → the owner's push, publish and install
-# (scripts/ship); `make release` without V → only the local release files; `make publish` → the four of them to a
-# GitHub release (explicit, outward-facing).
+# `make release V=x.y.z` → the whole release (scripts/release); `make ship` → the owner's sign, notarize and tag of a held
+# release, then push, publish and install (scripts/ship, scripts/sign); `make release` without V → only the local
+# release files; `make publish` → the four of them to a GitHub release (explicit, outward-facing).
 GO ?= go
 # GOFLAGS carries -trimpath for every Go command of every target: without it Go puts the package's directory
 # into a compile's cache key, so each of the ~9 worktrees caches its own copy of every package at every commit. A
@@ -365,7 +365,8 @@ catalog:
 	mv dist/checksums.sorted.tmp bin/checksums.txt
 	rm -f dist/checksums.tmp dist/checksums.old.tmp
 
-# ship is the owner's one command after make release V=x.y.z (scripts/ship): push main up to the release (its
+# ship is the owner's one command after make release V=x.y.z (scripts/ship): a held (signed) release first signed,
+# notarized and tagged (scripts/sign, scripts/release --finish); then push main up to the release (its
 # `checksums: vx.y.z` commit, not main's tip) and the tag, publish the GitHub release, install the kit; each step is
 # skipped when it is already done. It runs in the main checkout on its own branch (no checkout of main).
 ship:

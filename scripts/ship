@@ -2,7 +2,21 @@
 # ship <x.y.z>: the owner's one command after `make release V=<x.y.z>` (RELEASING.md), in the main checkout. It runs on
 # whatever branch that checkout has (staging when the loop merges there): release already fast-forwarded
 # refs/heads/main to the release commit, so no checkout of main is needed and this script never switches or resets the
-# checkout's branch or working tree. Before anything leaves this machine the tag must be this release's (scripts/publish
+# checkout's branch or working tree. A signed release (make release's default) is held before the tag; ship's first
+# step makes that tag, so in signed mode ship makes two commits and the tag and moves main (scripts/release --finish):
+#   finish   taken only when there is no tag v<version> and the scratch worktree (<git common dir>/obor-release-<version>)
+#            holds make release's held build (its obor-built marker); a merge since the build that changes anything
+#            but docs and bin/checksums.txt refuses before signing (make release V=<version> builds it again)
+#            sign      scripts/sign sign: both darwin files signed with the identifier dev.foksa.obor
+#                      done: a file that already verifies with that identifier is not signed again
+#            notarize  scripts/sign notarize: the two files zipped and submitted, the id kept beside them
+#                      (notary-submission), then notarytool wait on it for up to 2 h; Accepted goes on, Invalid or any
+#                      other end state stops before the tag naming the notarytool log command, a timeout stops with
+#                      "re-run make ship: it waits on <id>"
+#                      done: a kept id whose files are unchanged is waited on, never submitted again
+#            tag       scripts/release <version> --finish: the catalog taken again from the signed files, commit, tag,
+#                      copy-back, main                            fail: stop (nothing tagged, the signed files kept)
+# Before anything leaves this machine the tag must be this release's (scripts/publish
 # --check: its contents and the four dist files' bytes) and not predate code in the release (scripts/release-lib.sh).
 # The release is the tag plus its `checksums: v<version>` commit on main (the newest with that subject on main's
 # first-parent line): ship pushes main up to that commit, never main's tip, so merges after `make release` wait
@@ -35,9 +49,42 @@ say() { echo "ship: $*"; }
 [ -f Makefile ] && [ -f VERSION ] && [ -f install.sh ] ||
   fail "not at a kit checkout's root: run make ship there"
 
-git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1 || fail "no tag $tag: run make release V=$v first"
 [ -z "$(git status --porcelain)" ] || fail "the working tree is dirty: commit first (make ship pushes, it does not commit)"
 [ "$(tr -d '[:space:]' < VERSION)" = "$v" ] || fail "VERSION is $(cat VERSION), not $v: make ship ships the released version"
+
+# --- finish: a held build signed, notarized and tagged.
+# held_build: the scratch worktree is this repo's and holds make release's done build (its marker in the worktree's own
+# admin dir, and the four files).
+held_build() {
+  [ -e "$scratch" ] || return 1
+  git worktree list --porcelain | awk -v p="$scratch" '/^worktree / { if (substr($0, 10) == p) found = 1 } END { exit !found }' ||
+    return 1
+  adm=$(git -C "$scratch" rev-parse --absolute-git-dir 2> /dev/null) || return 1
+  [ -f "$adm/obor-built" ] || return 1
+  for a in $(release_assets "$v"); do
+    [ -f "$scratch/dist/$a" ] || return 1
+  done
+}
+if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1; then
+  common=$(git rev-parse --git-common-dir)
+  common=$(cd "$common" && pwd -P)
+  scratch="$common/obor-release-$v"
+  held_build || fail "no tag $tag: run make release V=$v first"
+  built=$(git -C "$scratch" rev-parse HEAD)
+  stale=$(code_since "$built" HEAD)
+  [ -z "$stale" ] ||
+    fail "code merged since the held build of $v ($(git rev-parse --short "$built")): $stale; make release V=$v builds it again (nothing is signed)"
+  set --
+  for a in $(release_assets "$v"); do
+    case $a in *-darwin-*) set -- "$@" "$scratch/dist/$a" ;; esac
+  done
+  say "the held build of $v in $scratch: signing and notarizing its darwin files, then the tag"
+  sh "$(dirname "$0")/sign" sign "$@" || fail "signing failed (above): nothing is tagged; re-run make ship"
+  sh "$(dirname "$0")/sign" notarize "$@" || fail "notarization did not finish (above): nothing is tagged"
+  sh "$(dirname "$0")/release" "$v" --finish || fail "scripts/release $v --finish failed (above): nothing is pushed; re-run make ship"
+  say "finished $tag: signed, notarized, tagged; main moved to the release"
+fi
+git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1 || fail "no tag $tag: run make release V=$v first"
 
 # The release on main: the copy-back commit scripts/release makes ("checksums: v<version>"), the newest on main's
 # first-parent line, with the release's catalog. Main past it (later merges) is the next release's.
