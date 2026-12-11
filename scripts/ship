@@ -3,8 +3,12 @@
 # whatever branch that checkout has (staging when the loop merges there): release already fast-forwarded
 # refs/heads/main to the release commit, so no checkout of main is needed and this script never switches or resets the
 # checkout's branch or working tree. A signed release (make release's default) is held before the tag; ship's first
-# step makes that tag, so in signed mode ship makes two commits and the tag and moves main (scripts/release --finish):
-#   finish   taken only when there is no tag v<version> and the scratch worktree (<git common dir>/obor-release-<version>)
+# step makes that tag, so in signed mode ship makes two commits and the tag and moves main (scripts/release --finish).
+# The finish is done only when the tag and its `checksums: v<version>` commit on main both exist: a finish interrupted
+# after the tag (the copy-back or the main move failed) is resumed by that same --finish -- with an existing tag it
+# does the copy-back and the main move, its tag checks kept -- before the checks below, with no signing or submission
+# again:
+#   finish   taken when there is no tag v<version> and the scratch worktree (<git common dir>/obor-release-<version>)
 #            holds make release's held build (its obor-built marker); a stale build (release-lib.sh's build_done:
 #            a merge since it beyond docs other than this release's notes and guide, with no shipped instructions,
 #            apart from bin/checksums.txt) refuses before signing (make release V=<version> builds it again)
@@ -53,8 +57,16 @@ say() { echo "ship: $*"; }
 [ -z "$(git status --porcelain)" ] || fail "the working tree is dirty: commit first (make ship pushes, it does not commit)"
 [ "$(tr -d '[:space:]' < VERSION)" = "$v" ] || fail "VERSION is $(cat VERSION), not $v: make ship ships the released version"
 
+# checksums_on_main: the newest "checksums: v<version>" commit on main's first-parent line (empty when main has none).
+checksums_on_main() {
+  git log --first-parent --format='%H %s' refs/heads/main 2> /dev/null |
+    awk -v s="checksums: $tag" '{ h = $1; sub(/^[^ ]* /, "") } $0 == s { print h; exit }'
+}
+
 # --- finish: a held build signed, notarized and tagged. A fresh held build is release-lib.sh's build_done, the rule
 # scripts/release --finish applies: a build it would refuse is refused here, before anything is signed or submitted.
+# A tag without its checksums commit on main is a finish interrupted after the tag: resume it (the copy-back and the
+# main move) before the normal checks, signing and submitting nothing again.
 if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1; then
   scratch=$(scratch_path) || fail "cannot find this repo's git dir for the scratch worktree"
   held_build || fail "no tag $tag: run make release V=$v first"
@@ -69,13 +81,16 @@ if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1; then
   sh "$(dirname "$0")/sign" notarize "$@" || fail "notarization did not finish (above): nothing is tagged"
   sh "$(dirname "$0")/release" "$v" --finish || fail "scripts/release $v --finish failed (above): nothing is pushed; re-run make ship"
   say "finished $tag: signed, notarized, tagged; main moved to the release"
+elif [ -z "$(checksums_on_main)" ]; then
+  say "$tag exists but main has no 'checksums: $tag' commit: resuming the finish (the copy-back and the main move), without signing or submitting again"
+  sh "$(dirname "$0")/release" "$v" --finish || fail "scripts/release $v --finish failed (above): nothing is pushed; fix it and re-run make ship"
+  say "resumed the finish of $tag: its catalog committed, main moved to the release"
 fi
 git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1 || fail "no tag $tag: run make release V=$v first"
 
 # The release on main: the copy-back commit scripts/release makes ("checksums: v<version>"), the newest on main's
 # first-parent line, with the release's catalog. Main past it (later merges) is the next release's.
-rel=$(git log --first-parent --format='%H %s' refs/heads/main |
-  awk -v s="checksums: $tag" '{ h = $1; sub(/^[^ ]* /, "") } $0 == s { print h; exit }')
+rel=$(checksums_on_main)
 [ -n "$rel" ] ||
   fail "no 'checksums: $tag' commit on main's first-parent history: run make release V=$v (it commits the catalog on main)"
 relshort=$(git rev-parse --short "$rel")

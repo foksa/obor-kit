@@ -369,11 +369,14 @@ func TestReleaseStaleTag(t *testing.T) {
 		if out, failed := f.release(t, "V=1.2.4"); failed {
 			t.Fatalf("make release V=1.2.4 failed:\n%s", out)
 		}
-		// Main's line without the copy-back commit: a commit with the catalog under another subject.
+		// Main's line without the copy-back commit: a commit with the catalog under another subject. Ship resumes
+		// the finish, and --finish refuses: with the catalog already at HEAD it makes no checksums commit for the
+		// main move to.
 		f.Git(f.Root, "commit", "-q", "--amend", "-m", "catalog under another name")
 		out, failed := f.make(t, "ship")
-		if !failed || !strings.Contains(out, "no 'checksums: v1.2.4' commit on main's first-parent history: run make release V=1.2.4") {
-			t.Errorf("ship must refuse naming what to do (failed %v):\n%s", failed, out)
+		if !failed || !strings.Contains(out, "resuming the finish") ||
+			!strings.Contains(out, "FAIL no 'checksums: v1.2.4' commit on main's first-parent line: the copy-back step makes it") {
+			t.Errorf("ship must resume the finish and refuse naming what to do (failed %v):\n%s", failed, out)
 		}
 		if exec.Command("git", "-C", f.origin, "rev-parse", "-q", "--verify", "refs/tags/v1.2.4").Run() == nil {
 			t.Error("the tag was pushed without a checksums commit")

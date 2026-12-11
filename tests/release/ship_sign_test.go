@@ -18,8 +18,9 @@ import (
 // notary is the stubs' state dir and log, outside the repo so the release's clean-tree check still holds.
 type notary struct {
 	bin   string // the stubs: codesign, security, xcrun
-	state string // status (wait's answer, default Accepted), submits (a counter), zipped, identities, no-profile
-	log   string // one line per stub call
+	state string // status (wait's answer, default Accepted), submits (a counter), zipped, identities, no-profile,
+	// fail-copyback-add, fail-main-update (the git wrapper's injected finish failures)
+	log string // one line per stub call
 }
 
 const testIdentities = `  1) 1111111111111111111111111111111111111111 "Apple Development: Test Person (AAAAAAAAAA)"
@@ -30,6 +31,10 @@ const testIdentities = `  1) 1111111111111111111111111111111111111111 "Apple Dev
 func newNotary(t *testing.T, base string) *notary {
 	t.Helper()
 	n := &notary{bin: filepath.Join(base, "notarybin"), state: filepath.Join(base, "notary"), log: filepath.Join(base, "notary.log")}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("precondition: git on PATH for the wrapper stub: %v", err)
+	}
 	writeFile(t, filepath.Join(n.state, "identities"), testIdentities)
 	writeExec(t, filepath.Join(n.bin, "codesign"), `#!/bin/sh
 echo "codesign $*" >> "`+n.log+`"
@@ -70,6 +75,23 @@ case $2 in
   *) echo "xcrun stub: unexpected $*" >&2; exit 2 ;;
 esac
 `)
+	// git delegates to the real git, except a flagged `git add bin/checksums.txt` (the copy-back's own add: two
+	// arguments, not the scratch tag commit's) or a flagged update-ref of main, which fail: the injected
+	// interruptions of a finish after the tag (the resume tests below flag them, then clear them). It logs
+	// nothing: the log above counts the sign and notary calls.
+	writeExec(t, filepath.Join(n.bin, "git"), `#!/bin/sh
+st="`+n.state+`"
+if [ -f "$st/fail-copyback-add" ] && [ "$1" = add ] && [ "$2" = bin/checksums.txt ] && [ "$#" = 2 ]; then
+  echo "injected failure: git add bin/checksums.txt" >&2
+  exit 1
+fi
+if [ -f "$st/fail-main-update" ] && [ "$1" = update-ref ]; then
+  for a in "$@"; do
+    [ "$a" != refs/heads/main ] || { echo "injected failure: git update-ref refs/heads/main" >&2; exit 1; }
+  done
+fi
+exec "`+realGit+`" "$@"
+`)
 	return n
 }
 
@@ -95,6 +117,20 @@ func (n *notary) calls(t *testing.T, s string) []string {
 func (n *notary) setStatus(t *testing.T, s string) {
 	t.Helper()
 	writeFile(t, filepath.Join(n.state, "status"), s+"\n")
+}
+
+// failGit flags the git wrapper to fail the named step (fail-copyback-add, fail-main-update) until clearGitFailure.
+func (n *notary) failGit(t *testing.T, flag string) {
+	t.Helper()
+	writeFile(t, filepath.Join(n.state, flag), "")
+}
+
+// clearGitFailure removes a failGit flag: the step succeeds again (the transient failure is gone).
+func (n *notary) clearGitFailure(t *testing.T, flag string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(n.state, flag)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // env is base with the stubs first on PATH and no SIGN or OBOR_SIGN_IDENTITY (the defaults: a signed release, the
@@ -402,5 +438,133 @@ func TestSignCheck(t *testing.T) {
 				t.Errorf("--check ran codesign: %v", got)
 			}
 		})
+	}
+}
+
+// A finish interrupted at the copy-back (its git add fails after the tag): the re-run resumes the finish -- the
+// copy-back and the main move -- without signing or submitting again, then goes on to push, publish and install.
+func TestShipResumesFinishInterruptedAtCopyBack(t *testing.T) {
+	t.Parallel()
+	f, n, main := heldShip(t)
+	n.failGit(t, "fail-copyback-add")
+
+	out, failed := f.shipSigned(t, n)
+	if !failed {
+		t.Fatalf("a ship whose finish fails at the copy-back must fail:\n%s", out)
+	}
+	if !strings.Contains(out, "re-run make ship") {
+		t.Fatalf("the interrupted ship must tell the owner to re-run make ship:\n%s", out)
+	}
+	if !f.hasTag("v1.2.4") {
+		t.Fatalf("precondition: the interrupted finish made the tag:\n%s", out)
+	}
+	if got := f.Git(f.Root, "rev-parse", "refs/heads/main"); got != main {
+		t.Fatalf("precondition: the interrupted finish moved main from %s to %s", main, got)
+	}
+	if subjects := f.Git(f.Root, "log", "--first-parent", "--format=%s", "refs/heads/main"); strings.Contains(subjects, "checksums: v1.2.4") {
+		t.Fatalf("precondition: main already has the checksums commit:\n%s", subjects)
+	}
+	if !f.Exists(f.scratch("1.2.4")) {
+		t.Fatalf("precondition: the copy-back failure removed the scratch worktree")
+	}
+	if len(n.calls(t, "codesign --force --sign")) != 2 || len(n.calls(t, "notarytool submit")) != 1 {
+		t.Fatalf("precondition: the first ship signed twice and submitted once:\n%s", readFile(t, n.log))
+	}
+
+	n.clearGitFailure(t, "fail-copyback-add")
+	out, failed = f.shipSigned(t, n)
+	if failed {
+		t.Fatalf("the re-run must resume the finish and ship:\n%s", out)
+	}
+	if !strings.Contains(out, "resuming the finish") {
+		t.Errorf("the re-run does not say it resumed the finish:\n%s", out)
+	}
+	if got := n.calls(t, "codesign --force --sign"); len(got) != 2 {
+		t.Errorf("the re-run signed again (%d sign calls in all, want the first ship's 2)", len(got))
+	}
+	if got := n.calls(t, "notarytool submit"); len(got) != 1 {
+		t.Errorf("the re-run submitted again: %v", got)
+	}
+	if got := n.calls(t, "notarytool wait "); len(got) != 1 {
+		t.Errorf("the re-run waited on a submission again (%d waits in all, want the first ship's 1):\n%s", len(got), readFile(t, n.log))
+	}
+	if subjects := f.Git(f.Root, "log", "--first-parent", "--format=%s", "refs/heads/main"); !strings.Contains(subjects, "checksums: v1.2.4") {
+		t.Errorf("main has no 'checksums: v1.2.4' commit after the re-run:\n%s", subjects)
+	}
+	if f.Exists(f.scratch("1.2.4")) {
+		t.Errorf("the resumed finish left the scratch worktree")
+	}
+	if got, want := f.Git(f.origin, "rev-parse", "refs/heads/main"), f.Git(f.Root, "rev-parse", "refs/heads/main"); got != want {
+		t.Errorf("origin's main = %s, want the local %s: the re-run did not go on to push", got, want)
+	}
+	if got, want := f.Git(f.origin, "rev-parse", "refs/tags/v1.2.4"), f.Git(f.Root, "rev-parse", "refs/tags/v1.2.4"); got != want {
+		t.Errorf("origin's v1.2.4 = %s, want the local %s: the re-run did not go on to push", got, want)
+	}
+	if !f.Exists(f.instlog) {
+		t.Errorf("the re-run did not go on to install:\n%s", out)
+	}
+}
+
+// A finish interrupted at the main move (its update-ref of main fails after the copy-back, scratch already gone):
+// the re-run resumes the finish -- the main move -- without signing or submitting again, then ships as above.
+func TestShipResumesFinishInterruptedAtMainMove(t *testing.T) {
+	t.Parallel()
+	f, n, main := heldShip(t)
+	n.failGit(t, "fail-main-update")
+
+	out, failed := f.shipSigned(t, n)
+	if !failed {
+		t.Fatalf("a ship whose finish fails at the main move must fail:\n%s", out)
+	}
+	if !strings.Contains(out, "re-run make ship") {
+		t.Fatalf("the interrupted ship must tell the owner to re-run make ship:\n%s", out)
+	}
+	if !f.hasTag("v1.2.4") {
+		t.Fatalf("precondition: the interrupted finish made the tag:\n%s", out)
+	}
+	if got := f.Git(f.Root, "rev-parse", "refs/heads/main"); got != main {
+		t.Fatalf("precondition: the interrupted finish moved main from %s to %s", main, got)
+	}
+	if subjects := f.Git(f.Root, "log", "--first-parent", "--format=%s", "refs/heads/main"); strings.Contains(subjects, "checksums: v1.2.4") {
+		t.Fatalf("precondition: main already has the checksums commit:\n%s", subjects)
+	}
+	if got := f.Git(f.Root, "log", "-1", "--format=%s"); got != "checksums: v1.2.4" {
+		t.Fatalf("precondition: the copy-back commit is not HEAD (got %q)", got)
+	}
+	if f.Exists(f.scratch("1.2.4")) {
+		t.Fatalf("precondition: the scratch worktree is still there after the copy-back")
+	}
+	if len(n.calls(t, "codesign --force --sign")) != 2 || len(n.calls(t, "notarytool submit")) != 1 {
+		t.Fatalf("precondition: the first ship signed twice and submitted once:\n%s", readFile(t, n.log))
+	}
+
+	n.clearGitFailure(t, "fail-main-update")
+	out, failed = f.shipSigned(t, n)
+	if failed {
+		t.Fatalf("the re-run must resume the finish and ship:\n%s", out)
+	}
+	if !strings.Contains(out, "resuming the finish") {
+		t.Errorf("the re-run does not say it resumed the finish:\n%s", out)
+	}
+	if got := n.calls(t, "codesign --force --sign"); len(got) != 2 {
+		t.Errorf("the re-run signed again (%d sign calls in all, want the first ship's 2)", len(got))
+	}
+	if got := n.calls(t, "notarytool submit"); len(got) != 1 {
+		t.Errorf("the re-run submitted again: %v", got)
+	}
+	if got := n.calls(t, "notarytool wait "); len(got) != 1 {
+		t.Errorf("the re-run waited on a submission again (%d waits in all, want the first ship's 1):\n%s", len(got), readFile(t, n.log))
+	}
+	if got, want := f.Git(f.Root, "rev-parse", "refs/heads/main"), f.Git(f.Root, "rev-parse", "HEAD"); got != want {
+		t.Errorf("main = %s, want HEAD %s (the checksums commit): the re-run did not move main", got, want)
+	}
+	if got, want := f.Git(f.origin, "rev-parse", "refs/heads/main"), f.Git(f.Root, "rev-parse", "refs/heads/main"); got != want {
+		t.Errorf("origin's main = %s, want the local %s: the re-run did not go on to push", got, want)
+	}
+	if got, want := f.Git(f.origin, "rev-parse", "refs/tags/v1.2.4"), f.Git(f.Root, "rev-parse", "refs/tags/v1.2.4"); got != want {
+		t.Errorf("origin's v1.2.4 = %s, want the local %s: the re-run did not go on to push", got, want)
+	}
+	if !f.Exists(f.instlog) {
+		t.Errorf("the re-run did not go on to install:\n%s", out)
 	}
 }

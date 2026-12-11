@@ -73,9 +73,6 @@ case $sign in
   0 | 1) ;;
   *) echo "FAIL SIGN is '$sign': 1 (hold before the tag for make ship, the default) or 0 (unsigned, straight to the tag)" >&2; exit 2 ;;
 esac
-# The code identifier make ship signs the darwin binaries with (docs/decisions.md 12-11); --finish checks it.
-sign_id=dev.foksa.obor
-
 tag="v$v"
 vre=$(printf '%s' "$v" | sed 's/\./\\./g')
 guide="docs/UPGRADE-v${v%.*}.md"
@@ -315,8 +312,7 @@ hold() {
 }
 
 # require_signed: both darwin files of the release (dist_source: the scratch's copy while it is there) verify as signed
-# (codesign --verify --strict) with the identifier dev.foksa.obor (the Identifier= line codesign -dv prints), or
-# --finish refuses naming the file.
+# with the identifier $sign_id (release-lib.sh's signed_file), or --finish refuses naming the file.
 require_signed() {
   for a in $(release_assets "$v"); do
     case $a in
@@ -325,11 +321,8 @@ require_signed() {
     esac
     src=$(dist_source "dist/$a")
     [ -f "$src" ] || fail "$src is missing: --finish tags only a held build whose darwin files are signed; nothing is tagged"
-    codesign --verify --strict "$src" > /dev/null 2>&1 ||
-      fail "$src does not verify as signed (codesign --verify --strict): make ship signs it before --finish; nothing is tagged"
-    id=$(codesign -dv "$src" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)
-    [ "$id" = "$sign_id" ] ||
-      fail "$src is signed with the identifier '$id', not $sign_id: make ship signs it again with --identifier $sign_id; nothing is tagged"
+    signed_file "$src" ||
+      fail "$src does not verify as signed with the identifier $sign_id (codesign --verify --strict, codesign -dv): make ship signs it before --finish; nothing is tagged"
   done
 }
 
