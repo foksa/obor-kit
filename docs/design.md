@@ -1232,12 +1232,15 @@ process on the same obor (no second obor start) and rewrites the answer (`kinds/
 The transport asks `internal/project` whether the event is in a running project, the guard's rule, so a repository
 nested in an obor project is its own. Its tool table maps `run_command`,
 `write_file`, `edit_file` to the guard's shell and write events and `call_mcp_tool`/`list_resources`/`read_resource` to
-`mcp`; the tools obor cannot guard (`run_workflow`: a script with no hook; `swarm`; `invoke_subagent`: a child's session
-cannot be told from the agent's) and any tool it does not know go to the guard as `unguarded` with agy's reason, and the
-guard denies them for an agent with a role (a role-less session in the main checkout: no opinion); the rest only read or
-talk and get no opinion. A stopped project runs none of it. `obor kind agy hook` runs the first obor that has `kind`
-(no kind binary beside it is needed) and never fetches; with none it answers by event: PreToolUse in a running project
-is the deny naming the repair, PreToolUse anywhere else `ask` (agy's own check decides), and SessionStart,
+`mcp`; the tools obor cannot guard (`run_workflow`: a script with no hook; `swarm`) and any tool it does not know go
+to the guard as `unguarded` with agy's reason, and the guard denies them for an agent with a role (a role-less session
+in the main checkout: no opinion). `invoke_subagent` goes to the guard as `unguarded` too, and the guard follows the
+agent role's subagents switch (`agents.roles.<role>.subagents`, else the default rule: off for a worker, the drive
+agent and the integrator, on for the rest): no opinion where the switch is on, agy's reason as a deny where it is
+off — a child's session cannot be told from the agent's, so its tool calls are guarded as the agent's own; the rest
+only read or talk and get no opinion. A stopped project runs none of it. `obor kind agy hook` runs the first obor that
+has `kind` (no kind binary beside it is needed) and never fetches; with none it answers by event: PreToolUse in a running
+project is the deny naming the repair, PreToolUse anywhere else `ask` (agy's own check decides), and SessionStart,
 PreInvocation and Stop nothing (agy ignores their answers). A start refuses (a lead: warns) a workspace whose
 `.agents/hooks.json` obor entry is not this kit's, after launch has prepared that workspace. obor's
 allow is agy's `ask` (agy's own check decides: in auto mode, none), a deny is final; agy denies a tool call whose hook

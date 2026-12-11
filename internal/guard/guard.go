@@ -22,7 +22,9 @@
 // names one of obor web's write routes at its loopback address is denied for every role (the lead included): the page's
 // writes are the owner's (their shell, obor web). A call a kind's transport says obor
 // cannot guard (tool_name "unguarded": tool_input.tool its CLI's tool, tool_input.why the transport's reason) is denied
-// with that reason for every session but a role-less one in the main checkout (the owner's own), which has no opinion.
+// with that reason for every session but a role-less one in the main checkout (the owner's own), which has no opinion;
+// agy's invoke_subagent is the exception: no opinion where the session role's subagents switch is on
+// (config.Subagents), denied with the transport's reason where it is off.
 // A write naming no file and a Bash call with no command are denied for every session: a renamed CLI argument
 // arrives as an empty one, and a check of nothing would allow it.
 //
@@ -586,9 +588,15 @@ func (g *guard) projectServers() map[string]bool {
 
 // unguarded decides a call the kind's transport cannot hand the guard (tool_name "unguarded"): a deny with the
 // transport's reason for every session but a role-less one in the main checkout (the owner's own agent), which has no
-// opinion. A reason the transport left empty is denied naming the tool.
+// opinion. agy's invoke_subagent follows the session role's subagents switch (config.Subagents): no opinion where it
+// is on — its tool calls are guarded as the agent's own — a deny with the transport's reason where it is off; a
+// role-less session outside the main checkout keeps the deny. A reason the transport left empty is denied naming
+// the tool.
 func (g *guard) unguarded() {
 	if g.role == "none" && g.top == g.root {
+		return
+	}
+	if g.cliTool == "invoke_subagent" && g.role != "none" && g.cfg.Subagents(g.role) {
 		return
 	}
 	if strings.TrimSpace(g.why) == "" {
