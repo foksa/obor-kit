@@ -20,7 +20,8 @@
 // declare; obor's own is always allowed. An agent CLI run headless (codex exec,
 // claude -p, opencode run) is denied for every role: agents run in the terminal's panes. An agent's shell command that
 // names one of obor web's write routes at its loopback address is denied for every role (the lead included): the page's
-// writes are the owner's (their shell, obor web). A call a kind's transport says obor
+// writes are the owner's (their shell, obor web). A shell command running `agy agentapi new-conversation` is denied to
+// every agent with a role: its conversation's hooks never fire. A call a kind's transport says obor
 // cannot guard (tool_name "unguarded": tool_input.tool its CLI's tool, tool_input.why the transport's reason) is denied
 // with that reason for every session but a role-less one in the main checkout (the owner's own), which has no opinion.
 // A write naming no file and a Bash call with no command are denied for every session: a renamed CLI argument

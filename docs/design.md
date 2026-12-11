@@ -1237,7 +1237,10 @@ nested in an obor project is its own. Its tool table maps `run_command`,
 `write_file`, `edit_file` to the guard's shell and write events and `call_mcp_tool`/`list_resources`/`read_resource` to
 `mcp`; the tools obor cannot guard (`run_workflow`: a script with no hook; `swarm`) and any tool it does not know go
 to the guard as `unguarded` with agy's reason, and the guard denies them for an agent with a role (a role-less session
-in the main checkout: no opinion). `invoke_subagent` goes to the guard as `unguarded` too, and the guard denies it
+in the main checkout: no opinion). The guard's shell rule likewise denies a command running
+`agy agentapi new-conversation` (the agy binary or `$ANTIGRAVITY_AGENTAPI_EXE`, at any path, flags before it allowed)
+to every agent with a role, beside `run_workflow`: its conversation's hooks never fire; `agentapi send-message` passes.
+`invoke_subagent` goes to the guard as `unguarded` too, and the guard denies it
 for every agent with a role, whatever `agents.roles.<role>.subagents` says: obor cannot tell a subagent's session
 from the agent's, so a subagent would take over the agent's session and inbox, and `invoke_subagent` stays denied
 until obor can bind a child session to its agent; the rest only read or talk and get no opinion. A stopped project
