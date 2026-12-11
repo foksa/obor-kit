@@ -63,6 +63,7 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
+- (RV-393 accepted rest) `scripts/release-lib.sh`: move `build_done`'s notes/guide check into `main_neutral` (one place, version-derived paths; closes the interrupted-tag gap and deletes the duplicate). Take with the next change there.
 - **After v0.55, once the owner's Apple Developer account is active (owner 12-11):** Developer ID signing and
   notarization of the darwin binaries in `make release`/`make ship` (secrets stay the owner's), and each launchd plist
   starting the signed Go binary instead of the bash shim (a script carries no signature: Gemini's Phase 2A,
