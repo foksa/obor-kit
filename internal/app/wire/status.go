@@ -171,10 +171,11 @@ type BriefStatus struct {
 
 // An open brief's stages (BriefStatus.Stage).
 const (
-	BriefNotDelivered = "not delivered" // its line is still queued
-	BriefWorking      = "working"       // delivered, and not done: its pane works, is about to, or is not seen
-	BriefWaiting      = "waiting"       // its agent's pane is blocked at a prompt: the owner's input is what it waits on
-	BriefDone         = "done"          // worked, and its pane is ready or its agent gone: serve's "finished" closes it
+	BriefNotDelivered = "not delivered"   // its line is still queued
+	BriefWorking      = "working"         // delivered, and not done: its pane works, is about to, or is not seen
+	BriefWaiting      = "waiting"         // its agent's pane is blocked at a prompt: the owner's input is what it waits on
+	BriefHeld         = "background work" // its pane is ready, but its agent's last stop reported work still running
+	BriefDone         = "done"            // worked, and its pane is ready or its agent gone: serve's "finished" closes it
 )
 
 // BriefTextMax bounds BriefStatus.Text: enough for the web page's card, never the whole brief on every status answer.

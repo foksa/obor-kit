@@ -135,7 +135,8 @@ func (a *App) gone(p *proj, agent string, b *outbox.Brief, w Where, now time.Tim
 // briefDone: agent's brief b, its agent resolved now as w, is done (under mu): worked, no stop in force, and its pane
 // identified and ready with no interrupt in force (an interrupted turn's end is no finish: the brief's next turn ends
 // the interrupt, turnDecide) and no background work its last stop reported running (b.Running, turnCall's: a
-// subagent or background task still works behind the idle pane; its next turn or a stop with none ends it), or its
+// subagent or background task still works behind the idle pane; a stop with none, a new turn followed to its end, or
+// a start of the agent ends it), or its
 // agent gone while no restore is pending or running (a gone agent's pane may be one the restore restarts).
 // briefsDone records "<agent> finished" for it, which closes it; status shows it as wire.BriefDone.
 func (a *App) briefDone(p *proj, agent string, b *outbox.Brief, w Where, now time.Time) bool {
@@ -160,7 +161,8 @@ func (a *App) briefStatus(p *proj, now time.Time) []wire.BriefStatus {
 }
 
 // briefStage is where agent's open brief b is (under mu): its line still queued (not delivered), done by briefDone's
-// rule, its agent's pane blocked at a prompt (waiting), else working: a pane at work or about to start, and an agent
+// rule, its agent's pane blocked at a prompt (waiting), held (its pane identified and ready, its agent's last stop
+// reporting background work still running: b.Running), else working: a pane at work or about to start, and an agent
 // no pane identifies now, are never done before that rule says so.
 func (a *App) briefStage(p *proj, agent string, b *outbox.Brief, delivered bool, now time.Time) string {
 	w := a.whereIs(p, agent)
@@ -171,6 +173,8 @@ func (a *App) briefStage(p *proj, agent string, b *outbox.Brief, delivered bool,
 		return wire.BriefDone
 	case w.State == Identified && w.Pane.Status == "blocked":
 		return wire.BriefWaiting
+	case w.State == Identified && Ready(w.Pane.Status) && b.Running:
+		return wire.BriefHeld
 	}
 	return wire.BriefWorking
 }

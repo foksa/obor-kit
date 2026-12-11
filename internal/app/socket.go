@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"obor/internal/app/event"
+	"obor/internal/app/outbox"
 	"obor/internal/app/wire"
 	"obor/internal/terminal"
 	"obor/internal/version"
@@ -307,7 +309,10 @@ func (a *App) Started(root, agent string) error {
 	return err
 }
 
-// confirmStart is startedCall and Started: own is whether serve's own launcher reports the start.
+// confirmStart is startedCall and Started: own is whether serve's own launcher reports the start. The agent runs in a
+// new process now, fresh or resumed (a restore, obor restart, a fresh start): background work its last stop reported
+// running did not outlive the old one, so an open brief of it that is held gets a fact hold off (its idle pane may
+// finish the brief now: the loop is woken).
 func (a *App) confirmStart(c wire.StartedReq, own bool) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodStarted + ": the agent is required")
@@ -319,6 +324,15 @@ func (a *App) confirmStart(c wire.StartedReq, own bool) (string, error) {
 		return "", fmt.Errorf("%s: no served project at %s", wire.MethodStarted, c.Root)
 	}
 	a.started(p, c.Agent, own)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if b := p.out.Brief(c.Agent); b != nil && b.Running {
+		if !a.recordLocked(p, event.Record{Task: event.MsgTask, Step: event.StepHold, Kind: event.KindFact},
+			outbox.Hold{To: c.Agent, Brief: b.Seq()}) {
+			return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodStarted, p.name)
+		}
+		a.wake()
+	}
 	return "STARTED " + c.Agent, nil
 }
 

@@ -69,24 +69,32 @@ import (
 // The turn read just before the brief's line went out decides nothing (act none), whatever else is in force.
 //
 // A stop in force decides by its own rows below, an interrupt beside it or not: a stopped agent was idle, so the
-// evidence of a later turn is no interrupted turn's.
+// evidence of a later turn is no interrupted turn's. A held brief (outbox.Brief.Running: its agent's last stop
+// reported background work still running) takes a turn's start as a stop in force does: the brief follows that turn,
+// and only the turn's end (or its work seen and the pane idle again) finishes it; an end meets the hold unchanged
+// (the stop's own fact hold, turnCall's, decides first).
 //
-//	stop  followed  evidence     work seen  the brief's own      | act
-//	yes   -         start        -          -                    | resume: the stop ends, the brief stays open, its
-//	                                                             | finish not armed
-//	yes   -         end          -          -                    | finish: the stop ends, the turn's work is done (its
-//	                                                             | line when idle)
-//	yes   -         end, error   -          -                    | stop: a new stop (a usage limit: the brief stays open)
-//	no    yes       start        -          -                    | none: the turn followed still runs
-//	no    yes       end          -          -                    | finish
-//	no    yes       end, error   -          -                    | stop
-//	no    no        start, end   -          -                    | none: seen work arms the finish by itself (a turn
-//	                                                             | that ended unseen: the brief stays open)
-//	no    no        end, error   yes        -                    | stop
-//	no    no        end, error   no         yes                  | stop: a transcript's turn that failed between two
-//	                                                             | samples (Codex: its first turn on a usage limit)
-//	no    no        end, error   no         no                   | none: no turn of the brief (an earlier one, or
-//	                                                             | one no identity proves)
+//	stop  held  followed  evidence     work seen  the brief's own      | act
+//	yes   -     -         start        -          -                    | resume: the stop ends, the brief stays open,
+//	                                                                   | its finish not armed
+//	yes   -     -         end          -          -                    | finish: the stop ends, the turn's work is done
+//	                                                                   | (its line when idle)
+//	yes   -     -         end, error   -          -                    | stop: a new stop (a usage limit: the brief
+//	                                                                   | stays open)
+//	no    yes   -         start        -          -                    | resume: the hold ends, the brief follows the
+//	                                                                   | turn, its finish not armed
+//	no    no    yes       start        -          -                    | none: the turn followed still runs
+//	no    -     yes       end          -          -                    | finish
+//	no    -     yes       end, error   -          -                    | stop
+//	no    no    no        start        -          -                    | none: seen work arms the finish by itself
+//	no    -     no        end          -          -                    | none: likewise (a turn that ended unseen: the
+//	                                                                   | brief stays open)
+//	no    -     no        end, error   yes        -                    | stop
+//	no    -     no        end, error   no         yes                  | stop: a transcript's turn that failed between
+//	                                                                   | two samples (Codex: its first turn on a usage
+//	                                                                   | limit)
+//	no    -     no        end, error   no         no                   | none: no turn of the brief (an earlier one, or
+//	                                                                   | one no identity proves)
 //
 // "The brief's own" is a transcript's turn by its id (outbox.Brief.Owns): a brief's line records its agent's
 // transcript's last turn read just before the line goes out, when it has ended (its delivery intent's Turn; for a fresh
@@ -263,15 +271,16 @@ func hookTurn(ended bool) turnIs {
 }
 
 // turnCase is a turn's evidence and the state it meets (see above): an interrupt in force and the evidence's turn to
-// the interrupted one, a stop in force, a turn followed (a role agent's brief), the work seen (a worker: always); the
-// evidence the turn's end (false: its start), on an error.
+// the interrupted one, a stop in force, a held brief (its last stop reported running work), a turn followed (a role
+// agent's brief), the work seen (a worker: always); the evidence the turn's end (false: its start), on an error.
 type turnCase struct {
-	interrupted               bool
-	turn                      turnIs
-	stopped, followed, worked bool
-	own                       bool // a transcript's turn that is the brief's by its id (outbox.Brief.Owns)
-	prior                     bool // the transcript's turn read just before the brief's line went out (Brief.Prior)
-	ended, failed             bool
+	interrupted      bool
+	turn             turnIs
+	stopped, held    bool
+	followed, worked bool
+	own              bool // a transcript's turn that is the brief's by its id (outbox.Brief.Owns)
+	prior            bool // the transcript's turn read just before the brief's line went out (Brief.Prior)
+	ended, failed    bool
 }
 
 // turnDecide is the table above: what the evidence of c does.
@@ -291,7 +300,7 @@ func turnDecide(c turnCase) turnAct {
 		c.followed = true // a completed turn after the interrupt: the brief's turn, its start missed
 	}
 	switch {
-	case !c.ended && c.stopped:
+	case !c.ended && (c.stopped || c.held):
 		return turnResume
 	case !c.ended:
 		return turnNone
@@ -386,9 +395,10 @@ func (p *proj) foldStop(r event.Record, d outbox.Stopped) {
 // began or ended (c.Ended), decided by turnDecide: its task's stop, in force, ends: fact resumed (cause stopped); else
 // its interrupt wait, in force, ends at the turn's start: fact resumed (cause interrupted). Nothing in force (the usual
 // case), or no open task: nothing recorded. A repeat finds it ended: no call id needed. First, for any agent with an
-// open brief: a stop that reported running background work (c.Running) marks it (Brief.Running, briefDone), and any
-// other turn request clears that mark; each change of it is a fact hold (none for an unchanged value), so a restart
-// keeps it. A role agent's request goes on to roleTurn.
+// open brief, a stop (c.Ended) sets its running-work hold (Brief.Running, briefDone) when it reports background work
+// still running (c.Running) and clears it when it reports none; each change of it is a fact hold (none for an
+// unchanged value), so a restart keeps it. A turn's start writes no hold: it ends a hold by the brief following the
+// turn (roleTurn, turnDecide). A role agent's request goes on to roleTurn.
 func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodTurn + ": the agent is required")
@@ -399,9 +409,8 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("%s: no served project at %s", wire.MethodTurn, c.Root)
 	}
-	if b := p.out.Brief(c.Agent); b != nil {
-		// a turn's start, or a stop with none running, clears it (briefDone)
-		was, on := b.Running, c.Ended && c.Running
+	if b := p.out.Brief(c.Agent); b != nil && c.Ended {
+		was, on := b.Running, c.Running
 		if was != on {
 			if !a.recordLocked(p, event.Record{Task: event.MsgTask, Step: event.StepHold, Kind: event.KindFact},
 				outbox.Hold{To: c.Agent, Brief: b.Seq(), On: on}) {
@@ -438,10 +447,10 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 }
 
 // roleTurn is turnCall for role agent c.Agent (under mu, released while the fact is recorded), by turnDecide: its
-// brief's interrupt or stop in force ends at the turn's start (fact turned: the brief follows the turn, its finished
-// line waits for the turn's end or its work), the turn's end finishes a stop or a turn followed (fact turned, worked:
-// the finished line when idle), also when the start was missed; an end hook while interrupted (it carries no turn's
-// identity: the interrupted turn's own) does nothing. Neither: nothing.
+// brief's interrupt, stop or running-work hold in force ends at the turn's start (fact turned: the brief follows the
+// turn, its finished line waits for the turn's end or its work), the turn's end finishes a stop or a turn followed
+// (fact turned, worked: the finished line when idle), also when the start was missed; an end hook while interrupted
+// (it carries no turn's identity: the interrupted turn's own) does nothing. Neither: nothing.
 func (a *App) roleTurn(p *proj, c wire.TurnReq) (string, error) {
 	b := p.out.Brief(c.Agent)
 	if b == nil {
@@ -449,13 +458,17 @@ func (a *App) roleTurn(p *proj, c wire.TurnReq) (string, error) {
 	}
 	stopped := b.Stop() != nil
 	act := turnDecide(turnCase{interrupted: b.Interrupted(), turn: hookTurn(c.Ended), stopped: stopped,
-		followed: b.Followed(), worked: b.Worked(), ended: c.Ended})
+		held: b.Running, followed: b.Followed(), worked: b.Worked(), ended: c.Ended})
 	if act == turnNone {
 		return "TURN " + c.Agent + " (no stop)", nil
 	}
 	reply := "TURN " + c.Agent + " (the stop of its brief ended)"
-	if b.Interrupted() && !stopped {
+	switch {
+	case stopped:
+	case b.Interrupted():
 		reply = "TURN " + c.Agent + " (the interrupt of its brief ended)"
+	case b.Running && !c.Ended:
+		reply = "TURN " + c.Agent + " (the hold of its brief ended: the brief follows the turn)"
 	}
 	if act == turnFinish {
 		reply = "TURN " + c.Agent + " (its brief's turn ended)"
