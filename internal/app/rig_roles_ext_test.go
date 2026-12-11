@@ -239,18 +239,16 @@ func verbsRig(t *testing.T) *loopRig {
 // trackerRow is the fixture integration's role row: verbs and no model, the shape docs/agents/integrations.md shows.
 const trackerRow = `{"verbs": ["spec_set", "dispatch"]}`
 
-// The fixture's tracker row is one `obor config validate` accepts (given its doc): the flow runs on a role shape the
-// gate refuses would leave the flow green and the supported integration blocked (RV-388 #1).
-func TestVerbsRigTrackerRowValidates(t *testing.T) {
+// The fixture's tracker row is one `obor config validate` accepts (given its doc): a flow running on a role shape
+// the gate refuses would leave the flow green and the supported integration blocked.
+func TestTrackerRowValidates(t *testing.T) {
 	t.Parallel()
-	r := verbsRig(t)
-	r.p.Write("docs/agents/tracker.md", "# Role: tracker\n")
-	cfg, err := config.Load(r.p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := testkit.NewDir(t)
+	p.Config(testkit.Set("agents.roles.tracker", trackerRow))
+	p.Write("docs/agents/tracker.md", "# Role: tracker\n")
+	cfg := p.Cfg()
 	if tr, ok := cfg.Role("tracker"); !ok || tr.Type != "" || !tr.Role.HasVerb("spec_set") || !tr.Role.HasVerb("dispatch") {
-		t.Fatalf("precondition: the rig's tracker = %+v, %v; want verbs spec_set, dispatch and no model", tr, ok)
+		t.Fatalf("precondition: the project's tracker = %+v, %v; want verbs spec_set, dispatch and no model", tr, ok)
 	}
 	_, fails := cfg.Validate(config.ValidateOptions{})
 	for _, f := range fails {
