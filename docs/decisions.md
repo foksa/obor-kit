@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-11 (owner): **macOS background items: one supervisor entry is the direction, designed after v0.55**
+  (Gemini advisor's Phase 1; Fable checks it against the code, the plan comes back to the owner). A per-project
+  launcher copy was rejected as a workaround. Developer ID signing (Phase 2) waits for Phase 1's result.
 - 2026-12-11 (owner took the recommendation, trial default): **agy's own bookkeeping tools run without a prompt** on
   every agy start (`update_steps`, `manage_task` and the others a live probe confirms; not `ask_question`), as allow
   rules in the settings obor writes, like 12-08's probe dir. Cause: the deep dive asked the owner on each
