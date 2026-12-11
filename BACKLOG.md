@@ -21,9 +21,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **Open, owner:** Developer ID signing + notarization for the macOS banners/rows once the owner's Apple Developer
   payment clears (decisions 12-11; BACKLOG "After v0.55"): plan with the advisor, then tasks; the one-supervisor entry
   only if still needed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners). Cleanup list B.
-- **foksa.dev post (owner 12-11):** foksa-dev's lead got the request (writer role on agy, gemini-neon; the post
-  "obor 0.47 to 0.55", themed; brief `docs/marketing/obor-0-47-to-0-55-brief.md`). When it sends the draft's path,
-  check the obor facts against the release notes and send corrections back. Trial defaults: writer in foksa-dev, themed post.
+- **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
+  Its writer role (foks-writer, agy gemini-neon) and the themed post are trial defaults.
 - **Next (no owner needed):** nothing queued. M12 (T-2112: `internal/checks/treescan`, a Go change 38 s → 1.8 s in the
   lane) and the opus nits (T-2113) merged 12-11. Left in "Later candidates" wait on their trigger (`ResetIn`, feed store id).
 
