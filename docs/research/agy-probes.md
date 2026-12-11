@@ -1244,8 +1244,57 @@ and it carries the diff. `kinds/agy/kind` `Dialog` reads it as `agents.DialogPer
 here with `· f full diff`) and title, as it reads the other two (T-2036). Footprint: the lab removed its scratch dirs
 and throwaway session; the user's saved settings were not written.
 
+## P17: agy's bookkeeping tools in a role start (`update_steps` and the others)
+
+Question (owner 12-11): the deep dive on agy asked the owner three times in 4 minutes for `update_steps` (agy's own step
+checklist; the log's `Surfacing tool confirmation: "UpdateSteps"`). For each tool the transport answers no opinion
+(`passTool`: `update_steps`, `manage_task`, `schedule`, `send_message`, `finish`, `define_subagent`, `manage_subagents`,
+`read_file`, `search_web`), does agy ask in a role start, which `permissions.allow` spelling stops it, and what does?
+
+Ran (2026-12-11, agy 1.5.29, herdr 0.9.5, macOS, `gemini-4-neon-low`): a scratch row in the live tier's throwaway session
+(a reviewer's role start built by obor's launcher: no `toolPermission` of obor's, so agy's `request-review`; `agentMode`
+`""`; the kit's rules in the allow list). One start per case, one prompt asking for one call of the tool and a reply
+marker; a dialog was recorded and declined with Esc. The cases varied the allow list through the role's `--settings`
+(the `permissions` object of a role's args replaces the saved list; the kind adds its own rules) and the hook's answer.
+
+Saw:
+
+- With the transport's answer `{"decision":"ask"}` and no rule: `update_steps`, `manage_task`, `schedule`,
+  `send_message`, `define_subagent`, `manage_subagents` and `search_web` each raised the dialog (`Allow … permission for
+  'tool:<name>' in this conversation` / `No, and always deny permission for 'tool:<name>' (Persist to settings.json)`).
+  `read_file` of a file inside the workspace ran with no prompt. `finish` was not called: a plain agent has no such tool
+  (a workflow agent offers it), so it is untested.
+- The log line of an owner's "always allow" answer names the grant `custom(tool:update_steps)`
+  (`persistGrants=[custom(tool:update_steps)]`). As a `permissions.allow` rule, none of these stopped the dialog for
+  `update_steps` (the start's log showed each in `permissions=&{Allow:[…]}`): `custom(tool:update_steps)`,
+  `custom(tool:UpdateSteps)`, `custom(tool:*)`, `custom(*)`, `tool:update_steps`, `tool(update_steps)`, `update_steps`,
+  `update_steps(*)`, `update_steps(update_steps)`, `*`; all nine bookkeeping tools in the `custom(tool:<name>)` spelling
+  at once did not stop `update_steps` or `manage_task` either. agy's published rule grammar (`action(target)`:
+  `read_file`, `write_file`, `read_url`, `execute_url`, `command`, `unsandboxed`, `mcp`) names no tool rule.
+- A PreToolUse answer `{"decision":"ask","permissionOverrides":["custom(tool:update_steps)"]}` (hooks.md's temporary
+  grants) did not stop the dialog.
+- With the answer `{}` (no opinion) `update_steps`, `manage_task`, `schedule`, `send_message`, `define_subagent`,
+  `manage_subagents` and `search_web` each ran with no dialog and the turn replied.
+
+Why the dialog's "always" answer does not stick: an owner's run (2026-12-11, the log of a reviewer role start) answered
+`search_web`'s dialog with "always" seven times, each logging `persistGrants=[custom(tool:search_web)]`, and the next
+`search_web` asked again. The dialog is raised by the hook's `ask`, not by agy's own check: with the hook answering `{}`
+the same tools ran with no dialog and no rule at all, and with `ask` a `custom(tool:<name>)` rule in the start's allow
+list did not stop it either. A grant (the conversation's, or the project's: each start logs
+`ApplyProjectPermissionGrants: no grants for project "CLI Project", cleared project permissions`) is therefore not
+consulted for a tool whose hook answer is `ask`. Where agy writes a grant of the "Persist to settings.json" answer is
+unknown (that probe would write the user's saved settings and was not run).
+
+Decides: no `permissions.allow` rule covers these tools; the transport answers `{}` for the bookkeeping tools and the
+read-only web search (the `quietTool` rows of `kinds/agy/kind/hook.go`'s table: `update_steps`, `manage_task`,
+`schedule`, `send_message`, `finish`, `define_subagent`, `manage_subagents`, `search_web`) and keeps `ask` for
+`ask_question` (its dialog is the owner's) and `read_file` (agy asks only outside the workspace, where the kit's and the
+probe dir's rules answer). The live row AG-L20's probe-dir turn also calls `update_steps` and fails when agy asks.
+Footprint: the lab removed its dirs and throwaway session; the user's saved settings were not written.
+
 ## Not verified
 
+- `finish` (no plain agent offers it) and the file spelling of a persisted tool grant (P17).
 - P14: a SessionStart, PreInvocation or Stop hook that outlives its timeout, a plugin's or `~/.gemini/config/hooks.json`'s
   hook of these events (only the workspace hook was probed), `terminationBehavior` combined with a deny on PreInvocation,
   and whether a later agy version starts to honour `decision` on those events. `jq` missing on the machine that runs the

@@ -361,8 +361,9 @@ func TestCommittedHooksFile(t *testing.T) {
 
 // Every PreToolUse in a project goes by the transport's table, with obor hook answering deny (exit 2) to whatever it
 // is asked: run_command, write_file, edit_file and the three MCP tools run it as the guard's tools (its deny comes
-// back); the tools that only read, talk, ask the user, define or list subagents, or record the agent's own plan, are no opinion
-// (ask), obor not run; run_workflow and swarm (a workflow script), invoke_subagent whose event names no root
+// back); the tools that only read or ask the user are no opinion with the answer ask, and the
+// bookkeeping tools (the agent's plan, tasks, timers, messages to its subagents, the end of a workflow, the definition
+// and list of subagents, a web search) are no opinion with the answer {} (agy raises no prompt for it), obor not run; run_workflow and swarm (a workflow script), invoke_subagent whose event names no root
 // conversation (a subagent whose session cannot be told from the agent's) and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded,
 // the tool's name and the transport's reason in tool_input, and the guard's answer comes back.
 func TestHookToolTable(t *testing.T) {
@@ -370,6 +371,7 @@ func TestHookToolTable(t *testing.T) {
 	const subagent = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
 	guarded := map[string]any{"decision": "deny", "reason": "obor: denied by the guard"}
 	ask := map[string]any{"decision": "ask"}
+	quiet := map[string]any{}
 	unknown := func(name string) string { return "obor has no rule for agy tool " + name + ": update obor" }
 	for _, c := range []struct {
 		tool, why string // why: an unguarded tool's reason ("": a tool the guard checks or one that only reads)
@@ -378,10 +380,10 @@ func TestHookToolTable(t *testing.T) {
 	}{
 		{"run_command", "", 1, guarded}, {"write_file", "", 1, guarded}, {"edit_file", "", 1, guarded},
 		{"call_mcp_tool", "", 1, guarded}, {"list_resources", "", 1, guarded}, {"read_resource", "", 1, guarded},
-		{"read_file", "", 0, ask}, {"search_web", "", 0, ask},
-		{"ask_question", "", 0, ask}, {"manage_task", "", 0, ask}, {"manage_subagents", "", 0, ask},
-		{"define_subagent", "", 0, ask}, {"update_steps", "", 0, ask},
-		{"schedule", "", 0, ask}, {"send_message", "", 0, ask}, {"finish", "", 0, ask},
+		{"read_file", "", 0, ask}, {"search_web", "", 0, quiet},
+		{"ask_question", "", 0, ask}, {"manage_task", "", 0, quiet}, {"manage_subagents", "", 0, quiet},
+		{"define_subagent", "", 0, quiet}, {"update_steps", "", 0, quiet},
+		{"schedule", "", 0, quiet}, {"send_message", "", 0, quiet}, {"finish", "", 0, quiet},
 		{"invoke_subagent", subagent, 1, guarded},
 		{"run_workflow", workflow, 1, guarded},
 		{"swarm", workflow, 1, guarded},
