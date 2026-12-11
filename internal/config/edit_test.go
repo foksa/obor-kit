@@ -327,6 +327,121 @@ func localProject(t *testing.T, local string) (*Config, []byte) {
 	return cfg, doc
 }
 
+// SetRoleModel on an object row sets its model member and keeps the rest (subagents); on a string row and on
+// an absent row the row stays a string.
+func TestSetRoleModelKeepsObjectMembers(t *testing.T) {
+	for _, role := range []string{"lead", "integrator", "reviewer"} {
+		doc := []byte(`{"agents":{"roles":{` + Compact(role) + `:{"model":"opus:high","subagents":false}}}}`)
+		if raw, err := MemberAt(doc, p("agents", "roles", role)); err != nil || !strings.Contains(string(raw), `"opus:high"`) {
+			t.Fatalf("precondition (%s): row = %s, %v; want the object row with opus:high", role, raw, err)
+		}
+		w, err := SetRoleModel(doc, role, "sonnet")
+		if err != nil {
+			t.Errorf("%s: %v", role, err)
+			continue
+		}
+		if w.Key != "agents.roles."+role || w.Val != "sonnet" {
+			t.Errorf("%s: write = %q = %q, want agents.roles.%s = sonnet", role, w.Key, w.Val, role)
+		}
+		raw, err := MemberAt(w.Doc, p("agents", "roles", role))
+		var row struct {
+			Model     string `json:"model"`
+			Subagents *bool  `json:"subagents"`
+		}
+		if err != nil || json.Unmarshal(raw, &row) != nil || row.Model != "sonnet" || row.Subagents == nil || *row.Subagents {
+			t.Errorf("%s: row after = %s (%v), want model sonnet with subagents false kept", role, raw, err)
+		}
+	}
+	for _, tc := range []struct{ name, doc, role, keep string }{
+		{"a string row", `{"agents":{"roles":{"lead":"opus:high"}}}`, "lead", `"opus:high"`},
+		{"an absent row", `{"agents":{"roles":{"lead":"opus"}}}`, "reviewer", `"opus"`},
+		{"no agents at all", `{"version":2}`, "lead", ``},
+	} {
+		w, err := SetRoleModel([]byte(tc.doc), tc.role, "sonnet")
+		raw, merr := MemberAt(w.Doc, p("agents", "roles", tc.role))
+		if err != nil || merr != nil || string(raw) != `"sonnet"` {
+			t.Errorf("%s: row = %s, %v %v; want the string \"sonnet\"", tc.name, raw, err, merr)
+		}
+		if tc.keep != "" {
+			if other, err := MemberAt(w.Doc, p("agents", "roles", "lead")); tc.role != "lead" && (err != nil || string(other) != tc.keep) {
+				t.Errorf("%s: the lead's row = %s, %v; want %s kept", tc.name, other, err, tc.keep)
+			}
+		}
+	}
+}
+
+// The setup edit of a role's model goes through the same rule on the file it writes: an object row keeps its
+// members, a string row stays a string even when .obor/local.json adds an object member (no model) over it;
+// a local model (an object member, or a string over an object base) refuses the edit.
+func TestEditRoleKeepsObjectMembers(t *testing.T) {
+	const models = `"models":{"opus":{"kind":"claude","id":"opus"},"sonnet":{"kind":"claude","id":"sonnet"}}`
+	const rows = `"lead":{"model":"opus:high","subagents":false},"integrator":{"model":"opus","subagents":false},"reviewer":{"model":"opus","subagents":false}`
+	objectDoc := `{"version":2,"project":{"agent_prefix":"pj"},"agents":{"roles":{` + rows + `},` + models + `}}`
+	for _, role := range []string{"lead", "integrator", "reviewer"} {
+		cfg := load(t, objectDoc, "")
+		if rc, _ := cfg.Role(role); rc.Type == "" || cfg.Subagents(role) {
+			t.Fatalf("precondition (%s): %+v, subagents %v; want a model with subagents false", role, rc, cfg.Subagents(role))
+		}
+		ch, err := cfg.Edit([]byte(objectDoc), "agents.roles."+role, json.RawMessage(`"sonnet"`))
+		if err != nil {
+			t.Errorf("%s: %v", role, err)
+			continue
+		}
+		after, err := LoadWith(cfg.Root, ch.Doc)
+		rc, _ := after.Role(role)
+		if err != nil || rc.Type != "sonnet" || after.Subagents(role) {
+			t.Errorf("%s: after = %+v (subagents %v), %v; want model sonnet with subagents false kept:\n%s", role, rc, after.Subagents(role), err, ch.Doc)
+		}
+		if raw, _ := MemberAt(ch.Doc, p("agents", "roles", role)); !strings.Contains(string(raw), `"subagents":false`) {
+			t.Errorf("%s: row in the file = %s, want subagents kept", role, raw)
+		}
+	}
+
+	stringDoc := `{"version":2,"project":{"agent_prefix":"pj"},"agents":{"roles":{"lead":"opus:high"},` + models + `}}`
+	localObject := `{"agents":{"roles":{"lead":{"subagents":true}}}}`
+	cfg := load(t, stringDoc, localObject)
+	if rc, _ := cfg.Role("lead"); rc.Type != "opus" || rc.Effort != "high" || !cfg.Subagents("lead") {
+		t.Fatalf("precondition: lead = %+v, subagents %v; want opus:high with subagents true from local.json", rc, cfg.Subagents("lead"))
+	}
+	ch, err := cfg.Edit([]byte(stringDoc), "agents.roles.lead", json.RawMessage(`"sonnet"`))
+	if err != nil {
+		t.Fatalf("a string row under a local object without a model: %v", err)
+	}
+	if raw, _ := MemberAt(ch.Doc, p("agents", "roles", "lead")); string(raw) != `"sonnet"` {
+		t.Errorf("the row in the file = %s, want the string \"sonnet\"", raw)
+	}
+	if after, err := LoadWith(cfg.Root, ch.Doc); err != nil || func() string { rc, _ := after.Role("lead"); return rc.Type }() != "sonnet" || !after.Subagents("lead") {
+		t.Errorf("the edit does not count: %v\n%s", err, ch.Doc)
+	}
+
+	absentDoc := `{"version":2,"project":{"agent_prefix":"pj"},"agents":{` + models + `}}`
+	cfg = load(t, absentDoc, localObject)
+	if rc, _ := cfg.Role("lead"); rc.Type != "" || !cfg.Subagents("lead") {
+		t.Fatalf("precondition: lead = %+v, subagents %v; want no model, subagents true from local.json alone", rc, cfg.Subagents("lead"))
+	}
+	ch, err = cfg.Edit([]byte(absentDoc), "agents.roles.lead", json.RawMessage(`"sonnet"`))
+	if err != nil {
+		t.Fatalf("an absent row under a local object without a model: %v", err)
+	}
+	if raw, _ := MemberAt(ch.Doc, p("agents", "roles", "lead")); string(raw) != `"sonnet"` {
+		t.Errorf("the row in the file = %s, want the string \"sonnet\"", raw)
+	}
+	if after, err := LoadWith(cfg.Root, ch.Doc); err != nil || func() string { rc, _ := after.Role("lead"); return rc.Type }() != "sonnet" || !after.Subagents("lead") {
+		t.Errorf("the edit does not count: %v\n%s", err, ch.Doc)
+	}
+
+	for _, tc := range []struct{ name, doc, local string }{
+		{"a local model over a string row", stringDoc, `{"agents":{"roles":{"lead":{"model":"haiku"}}}}`},
+		{"a local string over an object row", objectDoc, `{"agents":{"roles":{"lead":"haiku"}}}`},
+	} {
+		cfg := load(t, tc.doc, tc.local)
+		if _, err := cfg.Edit([]byte(tc.doc), "agents.roles.lead", json.RawMessage(`"sonnet"`)); err == nil ||
+			!strings.Contains(err.Error(), "set in .obor/local.json at agents.roles.lead") {
+			t.Errorf("%s: %v; want the local.json refusal at agents.roles.lead", tc.name, err)
+		}
+	}
+}
+
 // Relayout keeps the file's layout: a one-line file stays one line, a tab-indented one tabs, no final newline
 // none.
 func TestRelayout(t *testing.T) {

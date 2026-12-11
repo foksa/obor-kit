@@ -497,7 +497,7 @@ type Config struct {
 }
 
 // Load builds the effective config of the project whose main checkout is root (absolute, physical): config.json and
-// local.json merged as JSON (merge), decoded once over the defaults, then the derived keys. A key this binary does not
+// local.json merged as JSON (mergeConfig), decoded once over the defaults, then the derived keys. A key this binary does not
 // know (the config is newer than the binary, or the key was retired) is ignored with one warning per key and process
 // on Warn, for every command, hook, reader and serve alike: only obor config validate
 // (LoadForValidate) refuses one.
@@ -639,7 +639,7 @@ func readWithLocal(root string, doc []byte, withLocal bool) (*Config, []string, 
 	}
 	merged := files[0]
 	if files[1] != nil {
-		merged = merge(files[0], files[1])
+		merged = mergeConfig(files[0], files[1])
 	}
 	c := &Config{Root: root, Data: Defaults(), local: files[1], kind: readKind(root)}
 	merged, unknown := dropUnknown(merged, reflect.TypeOf(c.Data), "")

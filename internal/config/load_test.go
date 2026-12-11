@@ -53,6 +53,58 @@ func TestOverlayMatchesJq(t *testing.T) {
 	}
 }
 
+// A role row's string form means {"model": "<string>"} in the overlay: a local object over a string base keeps
+// the model (the check obor setup role makes, Role.Type non-empty, finds it), a local object without a model
+// over an object base keeps its model, a local model wins, and a local string over an object base replaces
+// only the model.
+func TestOverlayRoleRowStringIsModel(t *testing.T) {
+	roles := []string{"integrator", "reviewer", "lead", "deep_dive", "buddy"}
+	row := func(role, base string) string {
+		return `{"version":2,"project":{"agent_prefix":"pj"},"agents":{"roles":{` + Compact(role) + `:` + base + `}}}`
+	}
+	local := func(role, v string) string {
+		return `{"agents":{"roles":{` + Compact(role) + `:` + v + `}}}`
+	}
+	object := func(role string) string {
+		if role == "buddy" {
+			return `{"model":"opus","subagents":false,"write":["docs/buddy/"]}`
+		}
+		return `{"model":"opus","subagents":false}`
+	}
+	for _, tc := range []struct {
+		name      string
+		base      func(string) string
+		local     string
+		model     string
+		subagents bool
+		write     bool // the base object's write list survives
+	}{
+		{"a local object over a string base keeps the model", func(r string) string { return `"opus"` },
+			`{"subagents":true}`, "opus", true, false},
+		{"an object base without a local model keeps its model", object, `{"subagents":true}`, "opus", true, true},
+		{"a local model over a string base wins", func(r string) string { return `"opus"` },
+			`{"model":"sonnet","subagents":true}`, "sonnet", true, false},
+		{"a local model over an object base wins", object, `{"model":"sonnet"}`, "sonnet", false, true},
+		{"a local string over an object base replaces only the model", object, `"sonnet"`, "sonnet", false, true},
+	} {
+		for _, role := range roles {
+			c := load(t, row(role, tc.base(role)), local(role, tc.local))
+			rc, ok := c.Role(role)
+			if !ok || rc.Type != tc.model {
+				t.Errorf("%s (%s): Role = %+v, %v; want model %q (obor setup role reads this)", tc.name, role, rc, ok, tc.model)
+			}
+			if got := c.Subagents(role); got != tc.subagents {
+				t.Errorf("%s (%s): Subagents = %v, want %v", tc.name, role, got, tc.subagents)
+			}
+			if tc.write && role == "buddy" {
+				if !reflect.DeepEqual(rc.Role.WritePaths, []string{"docs/buddy/"}) {
+					t.Errorf("%s (%s): writes = %q, want docs/buddy/ kept", tc.name, role, rc.Role.WritePaths)
+				}
+			}
+		}
+	}
+}
+
 func TestMerge(t *testing.T) {
 	for _, tc := range []struct{ a, b, want string }{
 		{`{"a":1,"b":{"c":1,"d":2}}`, `{"b":{"d":3,"e":4},"f":5}`, `{"a":1,"b":{"c":1,"d":3,"e":4},"f":5}`},
