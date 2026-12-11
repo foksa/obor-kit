@@ -15,7 +15,6 @@ import (
 	"obor/internal/roles"
 	"obor/internal/store"
 	"obor/internal/terminal"
-	agykind "obor/kinds/agy/kind"
 )
 
 // SessionStart is the SessionStart hook (its session's kind the event's agent_kind, a kind transport's own word, when
@@ -324,9 +323,6 @@ func CommandRecord(cwd string, env project.Env, stderr io.Writer) {
 	if !ok {
 		return
 	}
-	if k.Name() == agykind.Name {
-		agyRootWarn(cfg, agent, slot, env, stderr)
-	}
 	in, ok := inboxOf(k, k.InboxRecord(env.Get))
 	if !ok || in.Record == "" {
 		return
@@ -342,68 +338,6 @@ func CommandRecord(cwd string, env project.Env, stderr io.Writer) {
 	if err := project.WriteInbox(cfg, slot, in); err != nil {
 		fmt.Fprintf(stderr, "obor: inbox of %s not recorded (obor's lines to this session are typed until a command records it): %v\n", slot, err)
 	}
-}
-
-// agyRootWarn is CommandRecord's warning for an agy command environment without the root conversation variable
-// (agykind.MissingRootWarn): once per agent session, as one line appended to the project's serve.log (a short-lived
-// command process's append: serve's own lines keep their file), on stderr when that file takes no append (a
-// sandboxed session writes only its workspace). The session already warned of is the marker file's content beside
-// slot's inbox files (in the state root, whose unknown names the sweep leaves), so a later command of the same
-// session warns not again.
-func agyRootWarn(cfg *config.Config, agent, slot string, env project.Env, stderr io.Writer) {
-	markers := rootWarnFiles(cfg, slot)
-	seen := func(_, session string) bool {
-		for _, f := range markers {
-			if b, err := os.ReadFile(f); err == nil && strings.TrimSpace(string(b)) == session {
-				return true
-			}
-		}
-		return false
-	}
-	line := agykind.MissingRootWarn(env.Get, agent, seen)
-	if line == "" {
-		return
-	}
-	if err := appendServeLog(cfg, line); err != nil {
-		fmt.Fprintln(stderr, line)
-	}
-	for _, f := range markers {
-		if os.MkdirAll(filepath.Dir(f), 0o755) == nil &&
-			os.WriteFile(f, []byte(env.Get(agykind.VarOwnConversation)+"\n"), 0o600) == nil {
-			break
-		}
-	}
-}
-
-// rootWarnFiles are slot's agy-root-warn marker files: one in the state root beside each place its inbox record
-// may be (the main checkout's, then its session worktree's).
-func rootWarnFiles(cfg *config.Config, slot string) []string {
-	name := "agy-no-root-" + strings.ReplaceAll(slot, "/", ".")
-	seen := map[string]bool{}
-	var out []string
-	for _, inbox := range project.InboxFiles(cfg, slot) {
-		f := filepath.Join(filepath.Dir(inbox), "..", name)
-		if !seen[f] {
-			seen[f] = true
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-// appendServeLog appends line to the project's serve.log (logs/serve.log under its state dir).
-func appendServeLog(cfg *config.Config, line string) error {
-	dir := filepath.Join(project.StateDir(cfg.Root), "logs")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "serve.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_, err = fmt.Fprintln(f, line)
-	return err
 }
 
 // recordable: agent is a name records are kept under (not empty, no path).
