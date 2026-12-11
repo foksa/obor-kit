@@ -1,0 +1,134 @@
+#!/bin/sh
+# sign: the owner's signing of a held release's darwin binaries (RELEASING.md step 3), run by scripts/ship; POSIX sh.
+#   sign --check            exactly one codesigning identity matches OBOR_SIGN_IDENTITY (security find-identity -v -p
+#                           codesigning) and the notary profile obor-notary answers (xcrun notarytool history); prints
+#                           what it found or the one thing missing, signs nothing
+#   sign sign <file>…       each file signed with the identifier dev.foksa.obor, hardened runtime and a secure timestamp
+#                           done: the file verifies (codesign --verify --strict) with that identifier: not signed again
+#                           (that would change its bytes after a submission)               fail: stop
+#   sign notarize <file>…   the files zipped (zip -j) and submitted (notarytool submit, no --wait); the submission's id
+#                           and the files' sums kept in notary-submission beside them; then notarytool wait on that id
+#                           (--timeout 2h), its status read from the JSON, never the exit code
+#                           done: a kept id whose sums match the files is waited on, never submitted again (a kept id
+#                           whose files changed since is discarded and the files submitted again)
+#                           Accepted: exit 0; Invalid or any other end state: the notarytool log command, exit 1; still
+#                           In Progress at the timeout: "re-run make ship: it waits on <id>", exit 1
+# OBOR_SIGN_IDENTITY defaults to "Developer ID Application": codesign matches an identity by a part of its name, so no
+# name or Team ID is committed; with two matching identities set it to the full name.
+set -eu
+
+ident=${OBOR_SIGN_IDENTITY:-Developer ID Application}
+sign_id=dev.foksa.obor
+profile=obor-notary
+# A first notarization can stay In Progress for hours; one run waits this long, and a re-run waits on the same id.
+wait_bound=2h
+
+fail() { echo "FAIL $*" >&2; exit 1; }
+say() { echo "sign: $*"; }
+usage() { echo "usage: sign --check | sign <file>… | notarize <file>…" >&2; exit 2; }
+
+# signed <file>: the file verifies as signed (codesign --verify --strict) with the identifier dev.foksa.obor.
+signed() {
+  codesign --verify --strict "$1" > /dev/null 2>&1 || return 1
+  [ "$(codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)" = "$sign_id" ]
+}
+
+# sums <file>…: one "<sha256>  <basename>" line per file, in order.
+sums() {
+  for f in "$@"; do
+    printf '%s  %s\n' "$(shasum -a 256 "$f" | awk '{ print $1 }')" "$(basename "$f")"
+  done
+}
+
+check() {
+  ids=$(security find-identity -v -p codesigning 2> /dev/null) ||
+    fail "missing: security find-identity -v -p codesigning failed (no keychain to search)"
+  # A line per identity: '  1) <SHA-1> "<name>"'. codesign takes a part of the name or the hash.
+  matches=$(printf '%s\n' "$ids" | awk -v want="$ident" '
+    /^[[:space:]]*[0-9]+\)/ {
+      name = $0; sub(/^[^"]*"/, "", name); sub(/"[^"]*$/, "", name)
+      if (index(name, want) > 0 || $2 == want) print name
+    }')
+  n=$(printf '%s\n' "$matches" | grep -c . || true)
+  case $n in
+    0) fail "missing: no codesigning identity matches '$ident' (security find-identity -v -p codesigning): add a Developer ID Application certificate to the login keychain, or set OBOR_SIGN_IDENTITY" ;;
+    1) say "identity: $matches (OBOR_SIGN_IDENTITY '$ident')" ;;
+    *) fail "missing: one identity for '$ident', found $n ($(printf '%s\n' "$matches" | tr '\n' ';')): set OBOR_SIGN_IDENTITY to the full name" ;;
+  esac
+  xcrun notarytool history --keychain-profile "$profile" > /dev/null 2>&1 ||
+    fail "missing: the notary profile $profile does not answer (xcrun notarytool history --keychain-profile $profile): store it with xcrun notarytool store-credentials $profile"
+  say "notary profile: $profile answers"
+  say "ready to sign: nothing was signed"
+}
+
+sign_files() {
+  for f in "$@"; do
+    [ -f "$f" ] || fail "$f is missing: nothing to sign"
+    if signed "$f"; then
+      say "$f verifies with the identifier $sign_id: signing skipped"
+      continue
+    fi
+    codesign --force --sign "$ident" --identifier "$sign_id" --options runtime --timestamp "$f" ||
+      fail "codesign could not sign $f with '$ident' (sh scripts/sign --check shows the setup)"
+    signed "$f" || fail "$f does not verify as signed with the identifier $sign_id after codesign (codesign --verify --strict, codesign -dv)"
+    say "signed $f ($sign_id)"
+  done
+}
+
+notarize() {
+  for f in "$@"; do
+    [ -f "$f" ] || fail "$f is missing: nothing to notarize"
+  done
+  kept="$(dirname "$1")/notary-submission"
+  now=$(sums "$@")
+  id=
+  if [ -f "$kept" ]; then
+    kid=$(sed -n 's/^id //p' "$kept" | head -n 1)
+    if [ -n "$kid" ] && [ "$(grep -v '^id ' "$kept")" = "$now" ]; then
+      id=$kid
+      say "waiting on the kept submission $id ($kept): submit skipped"
+    else
+      say "the kept submission ${kid:-(no id)} is for other bytes: discarded, submitting again"
+      rm -f "$kept"
+    fi
+  fi
+  if [ -z "$id" ]; then
+    zdir=$(mktemp -d "${TMPDIR:-/tmp}/obor-notary.XXXXXX")
+    zip -q -j "$zdir/obor.zip" "$@" || { rm -rf "$zdir"; fail "zip -j of $* failed: nothing submitted"; }
+    out=$(xcrun notarytool submit "$zdir/obor.zip" --keychain-profile "$profile" --output-format json) || out=
+    rm -rf "$zdir"
+    id=$(printf '%s\n' "$out" | jq -r '.id // empty' 2> /dev/null) || id=
+    [ -n "$id" ] || fail "xcrun notarytool submit returned no id (output: ${out:-none}): re-run make ship"
+    { echo "id $id"; printf '%s\n' "$now"; } > "$kept.tmp" && mv "$kept.tmp" "$kept" ||
+      fail "cannot keep the submission id $id in $kept: re-run make ship submits again"
+    say "submitted $id (kept in $kept)"
+  fi
+  say "waiting on $id (notarytool wait --timeout $wait_bound; a re-run waits on the same id)"
+  out=$(xcrun notarytool wait "$id" --keychain-profile "$profile" --timeout "$wait_bound" --output-format json) || true
+  status=$(printf '%s\n' "$out" | jq -r '.status // empty' 2> /dev/null) || status=
+  case $status in
+    Accepted) say "notarization $id: Accepted" ;;
+    "" | "In Progress")
+      fail "notarization $id is ${status:-not answered} after $wait_bound (output: ${out:-none}): re-run make ship: it waits on $id; nothing is tagged" ;;
+    *)
+      fail "notarization $id is $status: see xcrun notarytool log $id --keychain-profile $profile; nothing is tagged" ;;
+  esac
+  # Whether a bare Mach-O passes the notarization requirement is not known: printed, not a gate.
+  for f in "$@"; do
+    if res=$(codesign --verify --strict --check-notarization -R=notarized "$f" 2>&1); then
+      say "information: codesign --check-notarization -R=notarized passes for $f"
+    else
+      say "information: codesign --check-notarization -R=notarized fails for $f: $(printf '%s\n' "$res" | head -n 1)"
+    fi
+  done
+}
+
+[ "$#" -ge 1 ] || usage
+cmd=$1
+shift
+case $cmd in
+  --check) [ "$#" = 0 ] || usage; check ;;
+  sign) [ "$#" -ge 1 ] || usage; sign_files "$@" ;;
+  notarize) [ "$#" -ge 1 ] || usage; notarize "$@" ;;
+  *) usage ;;
+esac

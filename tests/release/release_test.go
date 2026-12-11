@@ -82,6 +82,7 @@ func newReleaseFixture(t *testing.T) *releaseFixture {
 	writeFile(t, filepath.Join(dir, "Makefile"), string(treeFile(t, "Makefile")))
 	writeExec(t, filepath.Join(dir, "scripts", "release"), string(treeFile(t, "scripts/release")))
 	writeExec(t, filepath.Join(dir, "scripts", "ship"), string(treeFile(t, "scripts/ship")))
+	writeExec(t, filepath.Join(dir, "scripts", "sign"), string(treeFile(t, "scripts/sign")))
 	writeExec(t, filepath.Join(dir, "scripts", "publish"), string(treeFile(t, "scripts/publish")))
 	writeFile(t, filepath.Join(dir, "scripts", "release-lib.sh"), string(treeFile(t, "scripts/release-lib.sh")))
 	writeFile(t, filepath.Join(dir, "VERSION"), "1.2.3\n")
