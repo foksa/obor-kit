@@ -469,7 +469,7 @@ func (s *sleeper) awaitDeletes(ctx context.Context, stopped []string) {
 		last = left
 		switch {
 		case left == 0 && running == "" && handled == 0:
-			s.say("sessions: none to delete")
+			s.say("sessions: none left to delete")
 			return
 		case left == 0 && running == "":
 			s.say("sessions: %d handled (a failed delete is a line in serve's log)", handled)

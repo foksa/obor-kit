@@ -534,8 +534,8 @@ func TestStopForceKeepsTasksOpen(t *testing.T) {
 
 // obor stop waits, after the agents' stops and before serve's exit, while serve's status says its session.delete
 // rule still has sessions to delete or still shows a stopped pane running (it has not seen that stop): it says
-// what was handled, or past the bound (SessionsWait) what is left, and stops either way. With nothing to delete it
-// asks once and does not wait. The project's entry stays in the machine's list, with no projects line.
+// what was handled, or past the bound (SessionsWait) what is left, and stops either way. With nothing left at the
+// first answer it asks once and does not wait. The project's entry stays in the machine's list, with no projects line.
 func TestStopWaitsForSessionDeletes(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -549,7 +549,7 @@ func TestStopWaitsForSessionDeletes(t *testing.T) {
 			func(n int) bool { return n >= 2 }},
 		{"still 3 past the bound: 0 handled, 3 left", []deleteAnswer{{n: 3}}, 300 * time.Millisecond,
 			"sessions: 0 handled, 3 left: the next obor start deletes them", func(n int) bool { return n >= 2 }},
-		{"0: no wait", []deleteAnswer{{n: 0}}, 0, "sessions: none to delete", func(n int) bool { return n == 1 }},
+		{"0: no wait", []deleteAnswer{{n: 0}}, 0, "sessions: none left to delete", func(n int) bool { return n == 1 }},
 		{"serve still shows the stopped pane: waits until it sees the stop", []deleteAnswer{{n: 0, panes: []string{"w1:p1"}},
 			{n: 2}, {n: 0}}, 0, "sessions: 2 handled (a failed delete is a line in serve's log)",
 			func(n int) bool { return n >= 2 }},
