@@ -205,8 +205,8 @@ func (v *validator) lanes() {
 // models: every agents.models entry has a name a model ref can carry (modelName) and names a kind with a bridge
 // (Config.Kind), every agents.kinds key too; no kinds args carry a bare `--` (obor adds the first prompt after its
 // own options, so a `--` would turn --settings and --resume into positionals); each role names a known model with an
-// effort its kind takes, and an object row other than the worker's and the driver's names its model (modelRef
-// passes an empty ref, so the row is checked here, on the merged rows).
+// effort its kind takes, and an object row other than the worker's, the driver's and a custom role's with verbs (an
+// integration) names its model (modelRef passes an empty ref, so the row is checked here, on the merged rows).
 func (v *validator) models() {
 	bridged := func(path, kind string) {
 		if _, ok := v.c.Kind(kind); !ok {
@@ -245,11 +245,20 @@ func (v *validator) models() {
 		if e.Object {
 			path += ".model"
 		}
-		if e.Object && e.Model == "" && k != "worker" && k != roles.Driver {
-			v.fail(path, "required in an object row (only the worker's and the driver's row take none)")
+		if e.Object && e.Model == "" && k != "worker" && k != roles.Driver && !integration(k, e) {
+			v.fail(path, "required in an object row: name a model, or for a custom role an integration (a script or "+
+				"service, never started as an agent) list its verbs (only the worker's and the driver's row take neither)")
 		}
 		v.modelRef(path, e.Model, false)
 	}
+}
+
+// integration: the row is a custom role's with verbs: an out-of-process integration (docs/agents/integrations.md), run
+// by a script or a service and never started as an agent, so it names no model. A built-in role's verbs are refused
+// by customRoles and never make its row one.
+func integration(name string, e RoleEntry) bool {
+	_, table := roles.Lookup(name)
+	return !table && len(e.Verbs) > 0
 }
 
 // laneArgs: a model its kind refuses on a lane's start (Kinds.LaneRefusal: a Split kind's StartEnv with StrictMCP)

@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -263,7 +264,8 @@ func TestCustomRoleRefusals(t *testing.T) {
 		{"allow_push lists it", []edit{set("agents.roles.buddy", "sonnet"), set("rules.may_push", `["lead", "buddy"]`)}, `FAIL .rules.may_push: "buddy" is a custom role: it never pushes (remove it)`},
 		{"allow_push lists a default row", []edit{set("agents.roles.advisor", "opus"), set("rules.may_push", `["advisor"]`)}, `FAIL .rules.may_push: "advisor" is a custom role`},
 		{"bad model", []edit{set("agents.roles.buddy", `{"model": "nosuch"}`)}, `FAIL .agents.roles.buddy.model: "nosuch" is not a model`},
-		{"object with no model", []edit{set("agents.roles.buddy", `{"subagents": false}`)}, "FAIL .agents.roles.buddy.model: required in an object row (only the worker's and the driver's row take none)"},
+		{"object with no model", []edit{set("agents.roles.buddy", `{"subagents": false}`)}, "FAIL .agents.roles.buddy.model: required in an object row: name a model, or for a custom role an integration (a script or service, never started as an agent) list its verbs"},
+		{"object with a write list only", []edit{set("agents.roles.buddy", `{"write": ["x/"]}`)}, "FAIL .agents.roles.buddy.model: required in an object row: name a model, or for a custom role an integration"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := validate(t, p, c.edits...)
@@ -418,6 +420,47 @@ func TestCustomRoleVerbs(t *testing.T) {
 		got := validate(t, p, cc.edit)
 		if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, cc.want) }) {
 			t.Errorf("%s: validate = %q, want a line starting %q", cc.name, got, cc.want)
+		}
+	}
+}
+
+// A custom role's object row with verbs and no model is an integration (a script or a service, never started as an
+// agent): it validates in config.json and in local.json. A built-in model-bearing role's object with no model, with or
+// without verbs, and a custom object with neither a model nor verbs stay refused, naming both ways out.
+func TestIntegrationRoleHasNoModel(t *testing.T) {
+	const tracker = `{"verbs": ["spec_set", "dispatch"]}`
+	p := newProject(t)
+	p.Write("docs/agents/tracker.md", "# Role: tracker\n")
+	if got := validate(t, p, set("agents.roles.tracker", tracker)); len(got) != 0 {
+		t.Fatalf("committed row: validate = %q, want OK", got)
+	}
+	if r, ok := p.Cfg().Role("tracker"); !ok || r.Type != "" || !r.Role.HasVerb("dispatch") {
+		t.Fatalf("precondition: tracker = %+v, %v; want a role with verbs and no model", r, ok)
+	}
+
+	p = newProject(t)
+	p.Write("docs/agents/tracker.md", "# Role: tracker\n")
+	p.Write(".obor/local.json", `{"agents":{"roles":{"tracker":`+tracker+`}}}`)
+	if got := validate(t, p); len(got) != 0 {
+		t.Fatalf("local.json row: validate = %q, want OK", got)
+	}
+	if _, ok := p.Cfg().Role("tracker"); !ok {
+		t.Fatal("precondition: local.json's tracker row did not reach the config")
+	}
+
+	p = newProject(t)
+	p.Write("docs/agents/tracker.md", "# Role: tracker\n")
+	const model = "FAIL .agents.roles.%s.model: required in an object row: name a model, or for a custom role an integration"
+	for _, c := range []struct{ name, role, row, want string }{
+		{"built-in role", "reviewer", `{"subagents": false}`, model},
+		{"built-in role with verbs", "reviewer", `{"verbs": ["spec_set"]}`, model},
+		{"custom role with write only", "tracker", `{"write": ["x/"]}`, model},
+		{"custom role with empty verbs", "tracker", `{"verbs": []}`, model},
+	} {
+		got := validate(t, p, set("agents.roles."+c.role, c.row))
+		want := fmt.Sprintf(c.want, c.role)
+		if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, want) }) {
+			t.Errorf("%s: validate = %q, want a line starting %q", c.name, got, want)
 		}
 	}
 }

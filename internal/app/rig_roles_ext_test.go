@@ -6,6 +6,7 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/config"
 	"obor/internal/testkit"
 	"os"
 	"path/filepath"
@@ -232,7 +233,31 @@ func claudeRoleStop(t *testing.T, brief bool, errText string, details func(r *lo
 func verbsRig(t *testing.T) *loopRig {
 	t.Helper()
 	return newLoopRig(t, dispatching(), started(), withConfig(
-		testkit.Set("agents.roles.tracker", `{"verbs": ["spec_set", "dispatch"]}`), testkit.Set("agents.roles.scout", `{"model": ""}`)))
+		testkit.Set("agents.roles.tracker", trackerRow), testkit.Set("agents.roles.scout", `{"model": ""}`)))
+}
+
+// trackerRow is the fixture integration's role row: verbs and no model, the shape docs/agents/integrations.md shows.
+const trackerRow = `{"verbs": ["spec_set", "dispatch"]}`
+
+// The fixture's tracker row is one `obor config validate` accepts (given its doc): the flow runs on a role shape the
+// gate refuses would leave the flow green and the supported integration blocked (RV-388 #1).
+func TestVerbsRigTrackerRowValidates(t *testing.T) {
+	t.Parallel()
+	r := verbsRig(t)
+	r.p.Write("docs/agents/tracker.md", "# Role: tracker\n")
+	cfg, err := config.Load(r.p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr, ok := cfg.Role("tracker"); !ok || tr.Type != "" || !tr.Role.HasVerb("spec_set") || !tr.Role.HasVerb("dispatch") {
+		t.Fatalf("precondition: the rig's tracker = %+v, %v; want verbs spec_set, dispatch and no model", tr, ok)
+	}
+	_, fails := cfg.Validate(config.ValidateOptions{})
+	for _, f := range fails {
+		if strings.Contains(f, ".agents.roles.tracker") {
+			t.Errorf("validate fails the fixture's tracker row: %s", f)
+		}
+	}
 }
 
 // obor dispatch … --after waits for merges (docs/state-model.md row 2a, readiness rule 1). T-2 is the task T-1
