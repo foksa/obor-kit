@@ -615,6 +615,12 @@ Two LaunchAgents per user, both in `~/Library/LaunchAgents`, both `RunAtLoad` + 
 PATH and the terminal's own variables as the installing caller had them (`internal/service`): a per-shell fnm entry
 on that PATH (`fnm_multishells/<id>/bin`) is written as fnm's stable default alias when it exists and dropped
 otherwise, and a plist differing only in PATH is current, so a new shell's PATH alone reinstalls neither agent.
+- **The program** of both is `~/.obor/bin/obor from <kit> serve|web` when that file is executable: the release binary
+  the installer copies there (darwin), one file at a fixed path so a Developer ID signature names it
+  (`docs/research/macos-signing-plan.md`); `obor from` replaces itself with `<kit>/bin/obor` (the shim), which picks the
+  kit's binary as for any command, so serve's self-restart and binary following are unchanged. Without that file
+  (a checkout that never ran the installer) the program is `<kit>/bin/obor` directly. A plist in the other form is not
+  current, so the next `obor serve install`, `obor start` or `obor init` rewrites it.
 - **`obor.serve.<name>`**, one per project: `<kit>/bin/obor serve` in the project's main checkout, its output in
   `.obor/state/logs/serve.log`. `obor serve install` writes and bootstraps it (`obor init` runs that), `obor serve
   uninstall` boots it out and removes it, `obor serve restart` kickstarts it.
