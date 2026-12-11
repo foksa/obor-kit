@@ -201,10 +201,11 @@ role's start leaves it as the pane has it.
 the user's own MCP servers where its CLI has a way (Claude's `--strict-mcp-config`, OpenCode's generated config); a
 lead's start and a role agent's keep them.
 
-`no_subagents` (`agents.Start.NoSubagents`) is true for a worker, the owner's drive agent and the integrator: the kind
-switches off its CLI's subagent tools where it has them (Codex's `-c agents.enabled=false`; Claude's
+`no_subagents` (`agents.Start.NoSubagents`) is true when the role's subagents switch is off
+(`agents.roles.<role>.subagents`; unset: off for the worker, the drive agent and the integrator, on for the rest):
+the kind switches off its CLI's subagent tools where it has them (Codex's `-c agents.enabled=false`; Claude's
 `permissions.deny` of `Agent` and `Workflow` in its settings file; OpenCode's `permissions` deny of its `subagent`
-tool in its generated config); a lead's and a read-only role's start keep them.
+tool in its generated config); a start whose role's switch is on keeps them.
 
 `trim_user` (`agents.Start.TrimUser`) is true for every agent but a lead: the kind switches off its default part of
 the user's own settings (the user's plugins and skills, as far as its CLI has a switch); every other user setting
