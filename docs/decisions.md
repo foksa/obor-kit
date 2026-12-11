@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-11 (trial defaults, the owner took the advisor's recommendations, v0.56.0 plan M8): **agents are also denied
+  `make ship`, `scripts/ship` and `scripts/sign sign|notarize`** (`sh scripts/sign --check` stays open); the owner runs
+  `make ship` in his own terminal. **The Developer ID key asks at each signature** ("Allow", not "Always Allow"): the
+  keychain is the real boundary, since a deny rule cannot see a wrapped command (accepted, DD-v0.56.0 M8 rest).
 - 2026-12-11 (trial default, the owner took the recommendation): **agents may not sign or notarize** with the owner's
   keychain: `rules.deny_commands` denies `codesign --sign` (`-s`, combined short flags) and `notarytool submit` /
   `store-credentials` for every role, the lead included; verifying (`codesign --verify`, `-dv`, `notarytool info`)
