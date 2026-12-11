@@ -125,6 +125,41 @@ func TestSetupShowListsSubagents(t *testing.T) {
 	}
 }
 
+// the roles line names the worker's and the driver's subagents when the config sets the key, beside the name
+// with no model ("worker [subagents: on]"); unset, neither is mentioned.
+func TestSetupShowListsWorkerAndDriverSubagents(t *testing.T) {
+	t.Parallel()
+	x := newFx(t, testkit.Set("agents.roles", `{"lead": "opus", "reviewer": {"model": "opus", "subagents": true},
+		"worker": {"subagents": true}, "driver": {"subagents": true}}`))
+	out := x.ok(t, "show")
+	for _, want := range []string{
+		"reviewer opus (claude opus) [subagents: on]",
+		"worker [subagents: on]",
+		"driver [subagents: on]",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("obor setup show lacks %q:\n%s", want, out)
+		}
+	}
+
+	x = newFx(t, testkit.Set("agents.roles", `{"lead": "opus", "worker": {"subagents": false}}`))
+	out = x.ok(t, "show")
+	if !strings.Contains(out, "worker [subagents: off]") {
+		t.Errorf("obor setup show lacks %q:\n%s", "worker [subagents: off]", out)
+	}
+	if strings.Contains(out, "driver") {
+		t.Errorf("obor setup show mentions the driver with no subagents key:\n%s", out)
+	}
+
+	x = newFx(t, testkit.Set("agents.roles", `{"lead": "opus"}`))
+	out = x.ok(t, "show")
+	for _, name := range []string{"worker", "driver"} {
+		if strings.Contains(out, name) {
+			t.Errorf("obor setup show mentions %s with no subagents key:\n%s", name, out)
+		}
+	}
+}
+
 // obor setup show marks a paused model in each level's list with its end ("cleared" for none), and stops
 // marking it once serve records the clear.
 func TestSetupShowMarksPausedModels(t *testing.T) {

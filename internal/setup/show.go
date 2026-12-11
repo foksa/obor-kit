@@ -136,7 +136,8 @@ func (s *Setup) lanesLine() string {
 
 // rolesLine is the lead's, the integrator's and the reviewer's model refs, then every other configured role's (deep
 // dive, a custom role: config.RoleAgents): "lead opus:high (claude opus, effort high), integrator sonnet (claude
-// sonnet), …".
+// sonnet), …". A worker's or a driver's subagents, when the config sets the key, follows as its own entry with
+// no model ("worker [subagents: on]"); unset, neither is mentioned.
 func (s *Setup) rolesLine() string {
 	var parts []string
 	names := []string{"lead", "integrator", "reviewer"}
@@ -154,6 +155,11 @@ func (s *Setup) rolesLine() string {
 			part = role + " " + ref + s.cfg.ModelDetail(ref)
 		}
 		parts = append(parts, part+verbsDetail(rc.Role.Verbs)+subagentsDetail(s.cfg, role))
+	}
+	for _, role := range []string{"worker", "driver"} {
+		if detail := subagentsDetail(s.cfg, role); detail != "" {
+			parts = append(parts, role+detail)
+		}
 	}
 	return strings.Join(parts, ", ")
 }
