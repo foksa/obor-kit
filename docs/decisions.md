@@ -9,6 +9,12 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-11 (owner): **subagents are a per-role setting for every role**, `agents.roles.<role>.subagents: true|false`
+  (built-in roles, the worker and driver included, and custom ones); unset keeps the old default (off for worker,
+  driver, integrator; on for the rest). This replaces 12-03's "the role-class rule (no subagents) stays in code". The
+  switch applies on Claude, Codex, OpenCode (it had none) and pi; on agy, `invoke_subagent` is allowed where the
+  role's switch is on, accepting that a subagent's session cannot be told from the agent's (owner's pick). Lead's
+  reading (trial default): one value per role, not per kind; agy's `run_workflow`/`swarm` stay denied. T-2088..T-2090.
 - 2026-12-09 (trial default, the owner took the recommendation): **the phone-push mod ships inside the kit in
   v0.53.0 and moves to its own repo later**, once the feed's event names are a documented, versioned contract (after
   the machine-wide feed, `obor events --all`); until then `docs/agents/integrations.md` names it the reference mod.
