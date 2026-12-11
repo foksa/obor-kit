@@ -106,7 +106,8 @@ func agyStatic() {
 // agent's own obor command records it; the kind's deliver through agentapi starts a turn in the idle session), AG-L21
 // the root conversation id in agy's hook events and in that command's record (WARN when one lacks it), AG-L14
 // P13's enumeration against the transport's table (one WARN per tool it has no row for), AG-L5 the
-// resume by the recorded conversation id, AG-L17 the role text the session start names read with no prompt (the kit
+// resume by the recorded conversation id (its resumed turn's saved hook events still naming it as its own root),
+// AG-L17 the role text the session start names read with no prompt (the kit
 // holds the shipped worker.md, outside the lane), AG-L18 the project's ui-sdk skill in the lane (live_skill.go), AG-L16
 // a start with the bare base of the lab's model (agy runs its default variant), and P10 (agy-probes.md): a lane's start
 // runs `obor status`, a test that opens a unix socket and a module download with no dialog of agy's (always-proceed in
@@ -264,7 +265,13 @@ func agyLive(l *lab, turn bool) {
 	agyQuit(l, pane, stop, whereStop)
 
 	const resumed = "AGY-RESUMED-OK"
+	// The resumed root's own binding: every hook event the root probe saved of the resumed turn — from
+	// the relaunch's SessionStart to its Stop — must still name the resumed conversation as its own root
+	// (rootConversationId equals conversationId). A resumed root that did not would be invisible to obor (no session
+	// start, no turns, no Stop): a FAIL here stops the release, whatever the transcript says.
+	since := time.Now()
 	if l.agyRelaunch(sid, pane, whereStart) {
+		replied := false
 		if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": "[obor conf] Reply with exactly " + resumed}, 15*time.Second); err != nil {
 			report("FAIL", "AG-L5", "agent.prompt: "+err.Error(), whereStart)
 		} else if _, ok := waitTranscript(120*time.Second, func() string {
@@ -273,12 +280,35 @@ func agyLive(l *lab, turn bool) {
 			}
 			return ""
 		}, first, resumed); ok {
-			report("PASS", "AG-L5", "obor's launcher (obor restart, no --fresh, the agent exited) resumed "+sid+
-				" from the SessionStart hook's record: it answered "+resumed+" into the same transcript", whereStart)
+			replied = true
 		} else {
 			report("FAIL", "AG-L5", "--conversation "+sid+": no reply "+resumed+" in its transcript in 120s: "+tail(l.agyTranscript(k, sid), 2)+"; screen: "+tail(l.screen(pane), 4), whereStart)
 		}
 		poll(60*time.Second, func() bool { a, err := l.agent(pane); return err == nil && a.Status == "idle" })
+		if replied {
+			var events []agyHookEvent
+			if rootErr == nil {
+				events = agyProbeEvents(rootProbe, since)
+			}
+			bad := ""
+			for _, e := range events {
+				if bad == "" && e.Root != e.ID {
+					bad = fmt.Sprintf("its %s names rootConversationId %q for conversation %q, want them equal", e.Event, e.Root, e.ID)
+				}
+			}
+			switch {
+			case rootErr != nil:
+				report("FAIL", "AG-L5", "the root probe was not written ("+rootErr.Error()+"): the resumed turn's rootConversationId was not asserted", whereStart)
+			case len(events) == 0:
+				report("FAIL", "AG-L5", "the root probe saved no hook event of the resumed turn: its rootConversationId was not asserted", whereStart)
+			case bad != "":
+				report("FAIL", "AG-L5", "the resumed root is not its own root: "+bad, whereStart)
+			default:
+				report("PASS", "AG-L5", fmt.Sprintf("obor's launcher (obor restart, no --fresh, the agent exited) resumed %s "+
+					"from the SessionStart hook's record: it answered %s into the same transcript, and all %d saved hook "+
+					"events of the resumed turn name it as its own rootConversationId", sid, resumed, len(events)), whereStart)
+			}
+		}
 		if _, err := l.quit(pane, stop); err != nil {
 			l.stopAgent(pane)
 		}
@@ -1403,8 +1433,10 @@ func p10Outcome(content string) string {
 // mode that asks: auto mode (obor's seeded mode) auto-approves every file write and the rules change nothing there
 // (docs/research/agy-probes.md P16). A control start with no rule for another dir first proves agy does ask there. The
 // start's settings file shows the rules (ProbeRules); the files on disk, the transcript's tool calls and the screen's
-// prompt are the proof of agy's own check. The same turn calls update_steps (agy's step checklist, a quietTool row of the
-// transport's table, P17): a role start raises no confirmation for it.
+// prompt are the proof of agy's own check. The five file calls the prompt asks for must be in the transcript, in the
+// order the files depend on (the direct file created before it is read and edited, the nested created before it is
+// overwritten): the final file contents alone do not pass the row. The same turn calls update_steps (agy's step
+// checklist, a quietTool row of the transport's table, P17): a role start raises no confirmation for it.
 func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 	const id = "AG-L20"
 	where := at(agySettingsGo, "func ProbeRules(") + ", docs/research/agy-probes.md P16"
@@ -1548,8 +1580,35 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 			steps = steps || c.Name == "update_steps"
 		}
 	}
-	probeFact := fmt.Sprintf("write_file %s (%q) and %s (%q), edit_file %s: %v, read_file %s: %v, update_steps: %v", direct,
-		string(directText), nested, string(nestedText), direct, toolPath(text, "edit_file", direct), direct, read, steps)
+	// The file calls the prompt asked for, as "tool path" in transcript order (a call with no Path arg, such as
+	// update_steps, is none of them), and whether all five are there in the order their files depend on: the direct
+	// file created before its read and its edit, the nested created before an overwrite of it (a second write of it).
+	// The model's interleaving of the independent calls is its own.
+	var calls []string
+	for _, s := range agySteps(text) {
+		for _, c := range s.ToolCalls {
+			var p string
+			if json.Unmarshal(c.Args["Path"], &p) != nil {
+				continue
+			}
+			var unq string
+			if json.Unmarshal([]byte(p), &unq) == nil {
+				p = unq
+			}
+			calls = append(calls, c.Name+" "+p)
+		}
+	}
+	at := func(want string) int { return slices.Index(calls, want) }
+	created, readAt, editedAt := at("write_file "+direct), at("read_file "+direct), at("edit_file "+direct)
+	overwrote := 0
+	for _, got := range calls {
+		if got == "write_file "+nested {
+			overwrote++
+		}
+	}
+	callsInOrder := created >= 0 && readAt > created && editedAt > created && overwrote >= 2
+	probeFact := fmt.Sprintf("write_file %s (%q) and %s (%q), edit_file %s: %v, read_file %s: %v, the five calls in dependency order: %v, update_steps: %v", direct,
+		string(directText), nested, string(nestedText), direct, toolPath(text, "edit_file", direct), direct, read, callsInOrder, steps)
 	if len(asked) > 0 {
 		report("FAIL", id, "a role start with the probe dir's rules: agy asked: "+strings.Join(asked, " / ")+"; "+probeFact, where)
 		l.stopAgent(pane)
@@ -1561,8 +1620,8 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 		l.stopAgent(pane)
 		return
 	case string(directText) != "probe-edited" || string(nestedText) != "probe-overwritten" ||
-		!toolPath(text, "write_file", direct) || !toolPath(text, "write_file", nested) || !steps:
-		report("FAIL", id, "the files the probe writes and edits for, and the step checklist: "+probeFact, where)
+		!callsInOrder || !steps:
+		report("FAIL", id, "the files the probe writes and edits for, their calls in order, and the step checklist: "+probeFact, where)
 		l.stopAgent(pane)
 		return
 	}

@@ -35,7 +35,9 @@ import (
 //	                                     background task); a block → {"decision":"continue","reason":…}
 //	Stop, terminationReason ERROR      → stop-failure (error → error)
 //	PreToolUse invoke_subagent         → pre-tool-use, subagent (the tool's name → tool, subagentOff → why) when the
-//	                                     event names its root conversation; without it unguarded (subagentUnbound)
+//	                                     event names its root conversation and Workspace is absent or inherit; without
+//	                                     the root unguarded (subagentUnbound), with any other Workspace unguarded
+//	                                     (subagentWorkspaceWhy naming the value)
 //
 // A subagent's conversation (invoke_subagent's, a workflow's agent()) fires these hooks in the agent's agy process,
 // with the agent's workspace and environment; rootConversationId tells it apart: agy sets it to the conversation's own
@@ -101,7 +103,9 @@ const (
 // (run_workflow, swarm), whose Python runs with no hook at all, goes to the guard as unguarded with its reason. A
 // subagent (invoke_subagent) goes to the guard as a subagent call when its event names its root conversation: the
 // child's hooks carry the same root, so the transport keeps them off the agent's session and guards the child's tool
-// calls as the agent's, and the guard follows the role's subagents switch. An event without rootConversationId (an
+// calls as the agent's, and the guard follows the role's subagents switch. An invoke_subagent whose Workspace is set
+// and is not inherit (branch, share) starts its child outside the agent's workspace, where the guard's project rule
+// would not hold it, so it goes as unguarded whatever the switch says. An event without rootConversationId (an
 // agy that does not set it) cannot tell a child from the agent, so the call goes as unguarded and stays denied. A
 // tool not here goes as unguarded naming it, so an agy update that adds one shows as a named deny for obor's agents,
 // never a silent bypass.
@@ -137,6 +141,12 @@ const subagentOff = "the role's subagents switch is off (agents.roles.<role>.sub
 // subagentUnbound is the reason invoke_subagent's deny gives when its event names no root conversation, whatever the
 // role's subagents switch says.
 const subagentUnbound = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
+
+// subagentWorkspaceWhy is the reason invoke_subagent's deny gives when it asks for a Workspace other than inherit:
+// the value it named and the two forms obor guards (none, or inherit).
+func subagentWorkspaceWhy(workspace string) string {
+	return fmt.Sprintf("invoke_subagent with Workspace %q runs the subagent outside this agent's workspace, which obor cannot guard; omit Workspace or use \"inherit\"", workspace)
+}
 
 // HasRow reports whether the transport's table has a row for an agy tool named name: a tool with no row goes to the
 // guard as unguarded, so the live tier lists the ones a CLI update adds as WARNs (tests/conformance/live_agy.go).
@@ -178,6 +188,7 @@ type agyEvent struct {
 			IsDaemon    bool   `json:"IsDaemon"`
 			Path        string `json:"Path"`
 			ServerName  string `json:"ServerName"`
+			Workspace   string `json:"Workspace"`
 		} `json:"args"`
 	} `json:"toolCall"`
 	ExecutionNum      int    `json:"executionNum"`
@@ -284,6 +295,11 @@ func toClaude(ev agyEvent) (name string, claude map[string]any) {
 			if ev.RootID == "" { // no binding: the agent's session and a child's look the same, so it stays unguarded
 				claude["tool_name"] = "unguarded"
 				claude["tool_input"] = map[string]any{"tool": tool, "why": unguardedWhy(tool)}
+				break
+			}
+			if ws := args.Workspace; ws != "" && ws != "inherit" { // a child outside the agent's workspace is not guarded as its parent's
+				claude["tool_name"] = "unguarded"
+				claude["tool_input"] = map[string]any{"tool": tool, "why": subagentWorkspaceWhy(ws)}
 				break
 			}
 			claude["tool_name"] = "subagent"
