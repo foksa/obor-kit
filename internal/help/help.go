@@ -100,6 +100,8 @@ var Commands = []Command{
 		"run a kit kind's call in this obor (a kind's hooks run obor kind <kind> hook)", "internals"},
 	{"mcp", "obor mcp [--check]", "the agents' MCP server of job tools (--check: one line on whether it answers)", "internals"},
 	{"has", "obor has <subcommand> [<sub-subcommand>]", "exit 0 when this binary implements it (the shim asks)", "internals"},
+	{"from", "obor from <kit> <args…>",
+		"launchd's entry, not a command to type: replace this process with <kit>/bin/obor <args…> (the signed binary at ~/.obor/bin/obor hands over to the kit's shim this way)", "internals"},
 }
 
 // Steps are the usage lines of a command's own steps: a subcommand with arguments of its own but no row of its own in

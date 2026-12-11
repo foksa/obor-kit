@@ -6,7 +6,9 @@
 	<string>obor.web</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/kit/bin/obor</string>
+		<string>/Users/p&amp;j/.obor/bin/obor</string>
+		<string>from</string>
+		<string>/kit</string>
 		<string>web</string>
 	</array>
 	<key>WorkingDirectory</key>

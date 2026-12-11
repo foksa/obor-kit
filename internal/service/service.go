@@ -32,7 +32,7 @@ type EnvVar struct {
 type Service struct {
 	Name   string   // the project's config name: the label is obor.serve.<Name>
 	Root   string   // the project's main checkout: the agent's WorkingDirectory
-	Kit    string   // the obor kit: the agent runs <Kit>/bin/obor serve
+	Kit    string   // the obor kit: serve through ~/.obor/bin/obor when executable, else <Kit>/bin/obor (programArgs)
 	Home   string   // the user's home: the plist is in <Home>/Library/LaunchAgents
 	UID    int      // the gui/<uid> domain
 	GOOS   string   // runtime.GOOS: launchd only on darwin
@@ -42,9 +42,10 @@ type Service struct {
 }
 
 // Web is the machine's page agent: one LaunchAgent per machine (obor web's page covers every project), labelled
-// obor.web. It runs <Kit>/bin/obor web on its default listen and logs to ~/.obor/web.log, a machine path.
+// obor.web. It runs obor web (through ~/.obor/bin/obor when it is executable, else <Kit>/bin/obor) on its
+// default listen and logs to ~/.obor/web.log, a machine path.
 type Web struct {
-	Kit    string   // the obor kit: the agent runs <Kit>/bin/obor web
+	Kit    string   // the obor kit: web through ~/.obor/bin/obor when executable, else <Kit>/bin/obor (programArgs)
 	Home   string   // the user's home: the plist is in <Home>/Library/LaunchAgents, the log in <Home>/.obor
 	UID    int      // the gui/<uid> domain
 	GOOS   string   // runtime.GOOS: launchd only on darwin
@@ -240,10 +241,25 @@ func (a agent) plist() []byte {
 	return b.Bytes()
 }
 
-// agent is the plist's content: obor serve in the project, its output in LogPath, the caller's PATH and the
-// terminal's own variables (Env).
+// programArgs is an agent's ProgramArguments for verb (serve or web): [<home>/.obor/bin/obor, from, kit, verb]
+// when that file is executable — the signed binary at the fixed path hands the process to the kit's shim, which
+// picks the kit's binary — and [<kit>/bin/obor, verb], the shim itself, otherwise (a checkout that never ran the
+// installer has no such file). A plist written in the direct form differs from the relay form as from any other
+// change, so current() calls the old form stale once the file appears and the next install rewrites it.
+func programArgs(home, kit, verb string) []string {
+	if home != "" {
+		relay := filepath.Join(home, ".obor", "bin", "obor")
+		if fi, err := os.Stat(relay); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return []string{relay, "from", kit, verb}
+		}
+	}
+	return []string{filepath.Join(kit, "bin", "obor"), verb}
+}
+
+// agent is the plist's content: obor serve in the project (programArgs), its output in LogPath, the caller's PATH
+// and the terminal's own variables (Env).
 func (s Service) agent() agent {
-	return agent{label: s.Label(), args: []string{filepath.Join(s.Kit, "bin", "obor"), "serve"}, dir: s.Root,
+	return agent{label: s.Label(), args: programArgs(s.Home, s.Kit, "serve"), dir: s.Root,
 		log: s.LogPath(), path: pathForPlist(s.Path, s.FNMDir, s.Home), env: s.Env}
 }
 
@@ -383,10 +399,10 @@ func (w Web) PlistPath() string {
 // LogPath is where the agent's web writes (stdout and stderr): ~/.obor/web.log, a machine path, not a project's.
 func (w Web) LogPath() string { return filepath.Join(w.Home, ".obor", "web.log") }
 
-// agent is the plist's content: obor web from the kit in the user's home, its output in LogPath, the caller's PATH
-// and the terminal's own variables (Env).
+// agent is the plist's content: obor web from the kit in the user's home (programArgs), its output in LogPath,
+// the caller's PATH and the terminal's own variables (Env).
 func (w Web) agent() agent {
-	return agent{label: w.Label(), args: []string{filepath.Join(w.Kit, "bin", "obor"), "web"}, dir: w.Home,
+	return agent{label: w.Label(), args: programArgs(w.Home, w.Kit, "web"), dir: w.Home,
 		log: w.LogPath(), path: pathForPlist(w.Path, w.FNMDir, w.Home), env: w.Env}
 }
 

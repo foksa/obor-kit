@@ -18,15 +18,17 @@ import (
 )
 
 // serviceOf is the launchd agent of cfg's project: labelled by its config name (else its root's base, as
-// serve names it), running the kit's bin/obor with the caller's PATH and the terminal's variables.
+// serve names it), running the kit's serve through ~/.obor/bin/obor when it is executable (else the kit's
+// bin/obor directly), with the caller's PATH and the terminal's variables.
 func serviceOf(cfg *config.Config, env project.Env) service.Service {
 	name := cfg.ProjectName()
 	return service.Service{Name: name, Root: cfg.Root, Kit: project.KitRoot(env), Home: env.Get("HOME"),
 		UID: os.Getuid(), GOOS: runtime.GOOS, Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
 }
 
-// webOf is the machine's obor web launchd agent: one per user, labelled obor.web, running the kit's bin/obor web
-// from the user's home with the caller's PATH and the terminal's variables.
+// webOf is the machine's obor web launchd agent: one per user, labelled obor.web, running the kit's web through
+// ~/.obor/bin/obor when it is executable (else the kit's bin/obor directly) from the user's home with the
+// caller's PATH and the terminal's variables.
 func webOf(cfg *config.Config, env project.Env) service.Web {
 	return service.Web{Kit: project.KitRoot(env), Home: env.Get("HOME"), UID: os.Getuid(), GOOS: runtime.GOOS,
 		Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
@@ -214,11 +216,13 @@ func servePID(root string) int {
 
 // serveRestarter is serve's self-restart (app.Loop.Restart) on a new obor binary. It ends serve the way a
 // signal does — end.stop cancels the daemon's context, running gates end their process groups, serve returns — and
-// then: launchd's serve exits 0 and launchd's KeepAlive starts the shim, which runs the new build; any other serve
-// (in a pane, on Linux, launchd's agent not installed) execs the kit's shim itself, same pid, same pane (serve, after
-// its end). Not `launchctl kickstart -k` on itself: that signal is not known to be a TERM (a SIGKILL would orphan a
-// gate's process groups), while a graceful exit is the path launchd restarts anyway. A kit without its shim is an
-// error, nothing ended: restart it by hand then.
+// then: launchd's serve exits 0 and launchd's KeepAlive starts the plist's program — ~/.obor/bin/obor, which
+// execs the kit's shim (`obor from <kit> serve`), which runs the kit binary (a plist written before that file
+// existed starts the shim directly) — the pid survives these execs, so launched and this restarter still match
+// the agent; any other serve (in a pane, on Linux, launchd's agent not installed) execs the kit's shim itself,
+// same pid, same pane (serve, after its end). Not `launchctl kickstart -k` on itself: that signal is not known
+// to be a TERM (a SIGKILL would orphan a gate's process groups), while a graceful exit is the path launchd
+// restarts anyway. A kit without its shim is an error, nothing ended: restart it by hand then.
 func serveRestarter(cfg *config.Config, env project.Env, end *serveEnd) func(context.Context) error {
 	return func(ctx context.Context) error {
 		if s := serviceOf(cfg, env); s.Supported() {

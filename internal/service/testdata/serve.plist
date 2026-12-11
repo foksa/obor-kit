@@ -6,7 +6,9 @@
 	<string>obor.serve.pj</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/kit/bin/obor</string>
+		<string>/Users/p&amp;j/.obor/bin/obor</string>
+		<string>from</string>
+		<string>/kit</string>
 		<string>serve</string>
 	</array>
 	<key>WorkingDirectory</key>
