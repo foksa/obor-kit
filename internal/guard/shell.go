@@ -36,6 +36,8 @@ import (
 //     the main checkout; a reviewer's or deep dive's checkout of a commit in its own role worktree.
 //   - obor web's write routes (/api/v1/agent/, /api/v1/task/resume, /api/config, /api/pause, /api/v1/fits/release) at
 //     its loopback address (127.0.0.1, localhost or [::1], any port) in any command of an obor agent: denied, the writes are the owner's.
+//   - agy agentapi new-conversation (the agy binary or $ANTIGRAVITY_AGENTAPI_EXE, any path, flags before it allowed)
+//     in any command of an agent with a role: denied; its conversation's hooks never fire. send-message passes.
 //   - writers: > >> &> >| <> targets, tee, rm, mv and cp targets (incl. <dir>/<source basename>), sed -i, git
 //     checkout/restore paths (non-workers; workers can't run them at all): each goes through checkWrite, the same
 //     path policy as the editor tools (protected files, the role's write profile, a final symlink at its target).
@@ -646,6 +648,7 @@ loop:
 	s.resolved(W, k)
 	s.denyCommands(W, k)
 	s.g.webWrite(W[k:])
+	s.g.agentapiNewConversation(W[k:])
 	g := s.g
 	switch name := W[k][strings.LastIndexByte(W[k], '/')+1:]; name {
 	case "git":
@@ -811,6 +814,50 @@ func isHostChar(c byte) bool {
 // fragment. It keeps /api/config from matching a path such as /api/configuration.
 func routeEnd(rest string) bool {
 	return rest == "" || rest[0] == '/' || rest[0] == '?' || rest[0] == '#'
+}
+
+// agentapiNewConversation denies a command that runs `agentapi new-conversation` — the agy binary (`agy agentapi
+// new-conversation …`) or $ANTIGRAVITY_AGENTAPI_EXE (`$ANTIGRAVITY_AGENTAPI_EXE agentapi new-conversation …`, the
+// exe being agy's agentapi wrapper at any path) — to every agent with a role, any kind: the conversation it starts
+// runs with no obor hook. Flags before the pair (and between its words) do not hide it; `agentapi send-message`
+// passes. A role-less session in the main checkout (the owner's own) has no opinion, as for an unguarded call.
+func (g *guard) agentapiNewConversation(W []string) {
+	if len(W) == 0 {
+		return
+	}
+	if (g.role == "" || g.role == "none") && g.top == g.root {
+		return
+	}
+	var words []string // the non-flag words before `--`: flag values stay, so the pair is matched by adjacency
+	for _, w := range W[1:] {
+		if w == "--" {
+			break
+		}
+		if !strings.HasPrefix(w, "-") {
+			words = append(words, w)
+		}
+	}
+	pair := false
+	for i := 0; i+1 < len(words); i++ {
+		if words[i] == "agentapi" && words[i+1] == "new-conversation" {
+			pair = true
+			break
+		}
+	}
+	matched := false
+	switch base(W[0]) {
+	case "agy":
+		matched = pair
+	case "agentapi": // the exe itself, at any path: `agentapi new-conversation`, and `$EXE agentapi new-conversation` expanded
+		matched = pair || (len(words) > 0 && words[0] == "new-conversation")
+	default: // $ANTIGRAVITY_AGENTAPI_EXE unresolved (the guard's env need not carry it): its source text is the word
+		if W[0] == "$ANTIGRAVITY_AGENTAPI_EXE" || W[0] == "${ANTIGRAVITY_AGENTAPI_EXE}" {
+			matched = pair || (len(words) > 0 && words[0] == "new-conversation")
+		}
+	}
+	if matched {
+		deny("agy agentapi new-conversation starts a conversation obor's hooks never see; obor agents do not run it")
+	}
 }
 
 // oborCLI denies to an obor agent, the lead included, the obor commands that drive another agent's pane; the owner
