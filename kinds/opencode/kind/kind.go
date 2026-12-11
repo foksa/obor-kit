@@ -67,15 +67,19 @@ const SkillsVar = "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS"
 const ConfigFile = "opencode.json"
 
 // NoSubagentsConfigFile is the generated config's name for a start that is no lane's and runs no subagents (the
-// integrator's): its bytes carry the subagent deny (config.go's subagentDeny), so it names its own file and two
-// overlapping starts never write one path with different bytes, as LaneConfigFile's starts do not.
+// role's subagents switch off, `agents.roles.<role>.subagents`; unset, off for a worker, the drive agent and the
+// integrator, on for the rest): its bytes carry the subagent deny (config.go's subagentDeny), so it names its own
+// file and two overlapping starts never write one path with different bytes, as LaneConfigFile's starts do not.
 const NoSubagentsConfigFile = "opencode-nosubagents.json"
 
 // LaneConfigFile is the generated config's name in the project's state dir, for a lane's agent (a worker, the drive
 // agent) starting in dir: its config disables the user's own MCP servers and keeps the project's own, which are the
 // files of dir, so the name carries a hash of dir (agy names its settings file the same way) and two overlapping
-// starts in two lanes never write one path with different bytes. OpenCode reads the file at start and `opencode
-// reload` re-reads the config, so it must outlive the session: it stays in the state dir.
+// starts in two lanes never write one path with different bytes. Two starts in one dir — the lane's worker, and
+// its drive agent when it takes the lane — name this one file; serve starts one lane agent at a time in a lane (a
+// dispatch or a drive takes a free lane), so they never overlap here, and each start writes its file before its CLI
+// reads it, even where the two roles' subagents switches differ and the bytes do. OpenCode reads the file at start
+// and `opencode reload` re-reads the config, so it must outlive the session: it stays in the state dir.
 func LaneConfigFile(dir string) string {
 	sum := sha256.Sum256([]byte(dir))
 	return "opencode-lane-" + hex.EncodeToString(sum[:4]) + ".json"
@@ -98,8 +102,9 @@ type request struct {
 	// StrictMCP is a lane's agent (agents.Start.StrictMCP: a worker, the owner's drive agent): its generated config
 	// disables the user's own MCP servers.
 	StrictMCP bool `json:"strict_mcp"`
-	// NoSubagents is a start that runs no subagents (agents.Start.NoSubagents: a worker, the owner's drive
-	// agent, the integrator): its generated config denies OpenCode's subagent tool.
+	// NoSubagents is a start that runs no subagents (agents.Start.NoSubagents: the role's subagents switch off,
+	// `agents.roles.<role>.subagents`; unset, off for a worker, the drive agent and the integrator, on for the
+	// rest): its generated config denies OpenCode's subagent tool.
 	NoSubagents bool     `json:"no_subagents"`
 	Dir         string   `json:"dir"`
 	What        string   `json:"what"`
@@ -278,8 +283,8 @@ func start(in request) map[string]any {
 
 // startConfig is a start's generated config: its name in the state dir and its bytes. A lane's (StrictMCP: a worker,
 // the drive agent) disables the user's own MCP servers; every other start's is obor's own entries. A start that runs
-// no subagents (NoSubagents: a worker, the drive agent, the integrator) denies OpenCode's subagent tool in its
-// config.
+// no subagents (NoSubagents: the role's subagents switch off, `agents.roles.<role>.subagents`; unset, off for a
+// worker, the drive agent and the integrator, on for the rest) denies OpenCode's subagent tool in its config.
 func startConfig(in request) (name string, conf []byte) {
 	if in.StrictMCP {
 		c := config{kit: in.Kit, userDir: UserDir(in.Env), read: os.ReadFile, lane: true, dir: in.Dir,

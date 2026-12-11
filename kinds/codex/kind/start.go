@@ -37,7 +37,8 @@ var policyFlags = []struct {
 // start's effort the same way), then --add-dir per write dir, then on a start that trims the user's settings
 // (trim_user) the default's switches (trimKeys false: no plugins, no app connectors, no bundled skills; skills.config
 // with the user's skills off, skillsOff; the rest of the user's config applies), then on an agent that runs no
-// subagents (no_subagents: a worker, the owner's drive agent, the integrator) the switch that removes their tools
+// subagents (no_subagents: the role's subagents switch off, `agents.roles.<role>.subagents`; unset, off for a
+// worker, the drive agent and the integrator, on for the rest) the switch that removes their tools
 // (subagentKey false), then obor's server (with a kit), then the prompt (a resume carries
 // none). On a lane's start (strict_mcp: a worker, the owner's drive agent) the trim switches off the user's own MCP
 // servers the project does not declare first (serversOff). Codex takes no settings and no session name. Every key is
@@ -103,8 +104,9 @@ func start(in request) map[string]any {
 // connectors, the bundled system skills. The project's skills and obor's -c MCP server stay.
 var trimKeys = []toml.Key{{"features", "plugins"}, {"features", "apps"}, {"skills", "bundled", "enabled"}}
 
-// subagentKey is the switch of a start that runs no subagents (a worker, the owner's drive agent, the integrator), set
-// false: agents.enabled turns the multi-agent tools off (live on codex-cli 0.172.0: the collaboration namespace is
+// subagentKey is the switch of a start that runs no subagents (the role's subagents switch off,
+// `agents.roles.<role>.subagents`; unset, off for a worker, the drive agent and the integrator, on for the rest),
+// set false: agents.enabled turns the multi-agent tools off (live on codex-cli 0.172.0: the collaboration namespace is
 // gone; features.multi_agent false, deprecated, and features.multi_agent_v2 false each left it in place).
 var subagentKey = toml.Key{"agents", "enabled"}
 

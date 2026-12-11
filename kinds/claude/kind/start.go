@@ -59,7 +59,8 @@ func MCPConfig(kit string) string { return mcpConfig(kit, "") }
 // The project's committed .claude/settings.json in the start dir outranks obor's policy for its --settings keys: a key
 // the file sets is left out (no --settings when it sets all); a file that does not parse counts as absent (config
 // validate warns). The args' own settings rank above both (their keys win). A start that runs no subagents
-// (no_subagents: a worker, the owner's drive agent, the integrator) denies Claude's subagent tools after every merge,
+// (no_subagents: the role's subagents switch off, `agents.roles.<role>.subagents`; unset, off for a worker, the
+// drive agent and the integrator, on for the rest) denies Claude's subagent tools after every merge,
 // so neither the project nor the args can leave one on. A trimmed start names its agent (the file's name): one that
 // names none is refused. The args' merged settings that switch the hooks off (disableAllHooks true, a --settings file
 // included) refuse the start: obor's guard rides on them.

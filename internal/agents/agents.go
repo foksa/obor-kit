@@ -111,10 +111,11 @@ type Start struct {
 	// Check is a start built to check its wiring, not to launch: a check reads no CLI live data that runs project
 	// code, and the caller writes none of the files the start names (obor setup mcp --model builds one).
 	Check bool
-	// NoSubagents is an agent starting with its CLI's subagent tools off (a worker, the owner's drive agent, the
-	// integrator): a kind that has such tools sets the keys that remove them (codex: agents.enabled false), a key the
+	// NoSubagents is an agent starting with its CLI's subagent tools off (the role's subagents switch off,
+	// `agents.roles.<role>.subagents`; unset, off for a worker, the drive agent and the integrator, on for the
+	// rest): a kind that has such tools sets the keys that remove them (codex: agents.enabled false), a key the
 	// project's config or the type's args set aside; a kind with none ignores it.
-	// false: the CLI's own default (a lead's and a read-only role's subagents stay).
+	// false: the CLI's own default (a start whose role's switch is on keeps its subagents).
 	NoSubagents bool
 	// TrimUser is every agent but a lead starting: the kind switches off its default part of the user's own
 	// settings (claude: the user's plugins, in its merged settings file; codex: -c features.plugins,
