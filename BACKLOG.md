@@ -7,26 +7,22 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-09 evening (lead; previous Handoff: `git show 570a77832:BACKLOG.md`). **v0.53.0 shipped** (`make ship` done,
-  leads told by ship). Since v0.52.0: the first mod `mods/needs-you-telegram` (Bun, Telegram; pushes an
-  `agent.waiting` still open after `PUSH_AFTER_MIN`=5 min; reference mod in `docs/agents/integrations.md`); opencode
-  claim release + `--standalone` guard (12-09 incident: a plain `opencode models` started opencode's service, which
-  resumed dropped workers); disposable sessions (serve's `session.delete` rule; `obor sessions prune` for unrecorded
-  ones; obor-kit's backlog ~2.5k deleted 11:32, prune deleted 1,677 machine-wide); Codex `history.persistence=none`
-  seed; integrator worktree detached before each start (lit-site-manager's bug); herdr empty first tab closed; the
-  lead's owner-wait hidden while its pane works. RV-374..RV-377 closed; deep dives DD-v0.53.0-{agy,opus} + advisor plan
-  `docs/research/v0.53.0-release-plan.md`. Nothing in flight, no watches.
-- **Running outside obor:** the phone mod in the system tab's `needs-you-telegram` pane (w5:p2K): `bun run
-  mods/needs-you-telegram/main.ts`; restart it after a mod change. Settings `~/.config/obor-mods/telegram.env`. No
-  launchd job (a reboot stops it). Telegram Desktop open on the Mac silences the phone.
-- **This Mac (trial defaults 12-09):** opencode's service off (`~/.config/opencode/service.json` `disabled: true`);
-  ember (`opencode-go/muse-ember-1.1-free`) first for medium/simple until **12-15** (then deepseek first; owner decides
-  on paid ember). Ember record: ~20 tasks 12-09, nearly all first-try green; one nonsense dialog (T-2054, moved).
-- **Pending maintenance:** VACUUM `~/.local/share/opencode/opencode.db` (984 MB, mostly free pages) when no opencode
-  runs anywhere; Codex's thread history done (backup in the lead's scratchpad: delete after a Codex review runs fine).
-- **Open, owner:** list B/A4 (keep for now; B4 pi and B6 drive stay for good, 12-09). Next extension point from the
-  gap report (machine-wide feed first), then the mod moves to its own repo.
-- **Next (no owner needed):** nothing queued. Candidates in "Later candidates" (grep git log first).
+- 2026-12-11 midday (lead; previous Handoff: `git show 4b6b9312d:BACKLOG.md`). **v0.55.0 shipped** (`make ship` done,
+  leads told, their inboxes not live: queued). Since v0.54.0: subagents per role (`agents.roles.<role>.subagents`, every
+  role and kind; OpenCode now enforces it; agy via `rootConversationId`, workspace other than inherit denied,
+  `agentapi new-conversation` denied); a brief held while its agent's last stop reports running work (`background
+  work` in status; persisted; ends by a followed turn, a start, or a stop with none); agy bookkeeping tools answered
+  with empty stdout (P18: `{}` denies them); stopped projects' sessions deleted; Go 1.27.5. RV-381..RV-391 closed;
+  deep dives DD-v0.55.0-{agy,opus}, plan `docs/research/v0.55.0-release-plan.md`. Nothing in flight, no watches.
+- **Running outside obor:** the phone mod in the system tab's `needs-you-telegram` pane: restart it after a mod change.
+- **This Mac (trial defaults):** opencode's service off (`~/.config/opencode/service.json`); ember first for
+  medium/simple until **12-15** (then deepseek first; owner decides on paid ember). Codex 0.177.1 and agy 1.5.29
+  installed today; Codex quarantine cleared by the lead (allowed).
+- **Open, owner:** Developer ID signing + notarization for the macOS banners/rows once the owner's Apple Developer
+  payment clears (decisions 12-11; BACKLOG "After v0.55"): plan with the advisor, then tasks; the one-supervisor entry
+  only if still needed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners). Cleanup list B.
+- **Next (no owner needed):** nothing queued. Candidates in "Later candidates" (grep git log first): the v0.55 plan's
+  M12 (split internal/checks' whole-tree scans), opus nits, `ResetIn`, feed store id.
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")
