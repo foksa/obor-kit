@@ -153,6 +153,16 @@
         "match": "^(?:xcrun(?: --?[^ ]+)* )?notarytool (?:submit|store-credentials)(?: |$)",
         "alone": true,
         "message": "notarizing with the owner's key is the owner's (make ship); agents may only read (notarytool info, history, log)"
+      },
+      {
+        "match": "^make(?: [^ ]+)* ship(?: |$)",
+        "alone": true,
+        "message": "make ship signs, pushes and publishes a release: it is the owner's"
+      },
+      {
+        "match": "^(?:(?:sh|bash|zsh|dash)(?: -[^ ]+)* (?:[^ ]+/)?)?(?:ship|sign (?:sign|notarize))(?: |$)",
+        "alone": true,
+        "message": "scripts/ship and scripts/sign sign|notarize use the owner's Developer ID: they are the owner's (sh scripts/sign --check is open)"
       }
     ]
   },
