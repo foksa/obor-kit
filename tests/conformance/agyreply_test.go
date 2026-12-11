@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -48,5 +49,37 @@ not json
 {"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","args":{"Path":"/lane/README.md","StartLine":1}}]}`
 	if got, want := agyReadPaths(transcript), []string{"/kit/templates/agents/worker.md", "/lane/README.md"}; !slices.Equal(got, want) {
 		t.Errorf("agyReadPaths = %q, want %q", got, want)
+	}
+}
+
+// A call completed when its result (the step after its model step, at its place among the step's calls) is DONE with
+// no error: update_steps requested beside two tools that ran and denied by the hook (agy 1.5.29's transcript of a
+// denied call) is not done, nor is a request with no result or no request at all.
+func TestAgyToolDone(t *testing.T) {
+	call := `{"step_index":5,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"read_file","args":{}},{"name":"write_file","args":{}},{"name":"update_steps","args":{"steps":"[]"}}]}`
+	read := `{"step_index":6,"type":"GENERIC","status":"DONE","content":"Showing lines 1-1 of 1"}`
+	wrote := `{"step_index":7,"type":"GENERIC","status":"DONE","content":"Created file."}`
+	denied := `{"step_index":8,"type":"GENERIC","status":"ERROR","error":"tool call denied by pre-tool hook: ","content":"Encountered error in step execution: tool call denied by pre-tool hook: "}`
+	ran := `{"step_index":8,"type":"GENERIC","status":"DONE","content":"Updated steps."}`
+	reply := `{"step_index":9,"type":"PLANNER_RESPONSE","status":"DONE","content":"AGY-PROBE-DIR-OK"}`
+	cases := []struct {
+		name, transcript string
+		want             bool
+		why              string
+	}{
+		{"requested, denied by the hook, then the reply", strings.Join([]string{call, read, wrote, denied, reply}, "\n"),
+			false, "ERROR tool call denied by pre-tool hook:"},
+		{"requested and ran", strings.Join([]string{call, read, wrote, ran, reply}, "\n"), true, "DONE"},
+		{"requested, no result yet", strings.Join([]string{call, read, wrote}, "\n"), false, "no result"},
+		{"never requested", strings.Join([]string{read, reply}, "\n"), false, "no call of update_steps"},
+	}
+	for _, c := range cases {
+		if !strings.Contains(c.transcript, "update_steps") && c.name != "never requested" {
+			t.Fatalf("%s: precondition: the transcript requests no update_steps", c.name)
+		}
+		got, why := agyToolDone(c.transcript, "update_steps")
+		if got != c.want || why != c.why {
+			t.Errorf("%s: agyToolDone = %v, %q; want %v, %q", c.name, got, why, c.want, c.why)
+		}
 	}
 }

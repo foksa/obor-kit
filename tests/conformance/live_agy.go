@@ -563,8 +563,9 @@ const agyRootProbeKey = "conf-root"
 
 // agyRootProbe adds AG-L21's named hook to the hooks file at path: for SessionStart, PreInvocation, Stop and every
 // tool's PostToolUse a script that saves agy's event into the dir it returns and answers {}; for every tool's
-// PreToolUse the same script answering ask, as obor's own hook does for a call it allows (with {} there, agy ran none of
-// the tier's tool calls), so AG-L22 reads the saved PreToolUse events.
+// PreToolUse the same script printing nothing, which leaves the call to obor's hook (agy denies a call one hook answers
+// {}, and asks for one that one hook answers ask whatever the other answers: docs/research/agy-probes.md P18), so AG-L22
+// reads the saved PreToolUse events.
 func (l *lab) agyRootProbe(path string) (string, error) {
 	dir := filepath.Join(l.root, "agy-root")
 	script := filepath.Join(l.root, "agy-root.sh")
@@ -572,7 +573,7 @@ func (l *lab) agyRootProbe(path string) (string, error) {
 		return "", err
 	}
 	body := "#!/bin/sh\nf=$(mktemp " + shq(dir) + "/ev.XXXXXX) && cat > \"$f\"\necho '{}'\n"
-	pre := strings.Replace(body, "echo '{}'", `echo '{"decision": "ask"}'`, 1)
+	pre := strings.Replace(body, "echo '{}'\n", "", 1)
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		return "", err
 	}
@@ -898,7 +899,7 @@ func sumCounts(m map[string]int) int {
 // agyAskRE is a prompt of agy's on the screen: a permission request (a tool, a file outside the workspace, a new file,
 // an edit outside it), a trust dialog.
 var agyAskRE = regexp.MustCompile(`Allow calling this tool\?|Allow access to this file\?|Allow creation of this file\?|` +
-	`Accept this file edit\?|Requesting permission for[^\n]*|Do you trust the contents of this project\?`)
+	`Accept this file edit\?|Requesting permission for[^\n]*|permission for 'tool:[^']*'|Do you trust the contents of this project\?`)
 
 // writeEntry writes m.Entry at m.Key of m.Path, as obor setup agents does for a project (here the lane's copy, as a
 // commit would give it).
@@ -1436,7 +1437,8 @@ func p10Outcome(content string) string {
 // prompt are the proof of agy's own check. The five file calls the prompt asks for must be in the transcript, in the
 // order the files depend on (the direct file created before it is read and edited, the nested created before it is
 // overwritten): the final file contents alone do not pass the row. The same turn calls update_steps (agy's step
-// checklist, a quietTool row of the transport's table, P17): a role start raises no confirmation for it.
+// checklist, a quietTool row of the transport's table, P17, P18): a role start raises no confirmation for it and the call
+// completes, its result in the transcript DONE (agyToolDone); a call the hook denied has an ERROR result and fails the row.
 func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 	const id = "AG-L20"
 	where := at(agySettingsGo, "func ProbeRules(") + ", docs/research/agy-probes.md P16"
@@ -1574,12 +1576,7 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 		return false
 	}
 	read := slices.Contains(agyReadPaths(text), direct)
-	steps := false
-	for _, s := range agySteps(text) {
-		for _, c := range s.ToolCalls {
-			steps = steps || c.Name == "update_steps"
-		}
-	}
+	steps, stepsResult := agyToolDone(text, "update_steps")
 	// The file calls the prompt asked for, as "tool path" in transcript order (a call with no Path arg, such as
 	// update_steps, is none of them), and whether all five are there in the order their files depend on: the direct
 	// file created before its read and its edit, the nested created before an overwrite of it (a second write of it).
@@ -1607,8 +1604,8 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 		}
 	}
 	callsInOrder := created >= 0 && readAt > created && editedAt > created && overwrote >= 2
-	probeFact := fmt.Sprintf("write_file %s (%q) and %s (%q), edit_file %s: %v, read_file %s: %v, the five calls in dependency order: %v, update_steps: %v", direct,
-		string(directText), nested, string(nestedText), direct, toolPath(text, "edit_file", direct), direct, read, callsInOrder, steps)
+	probeFact := fmt.Sprintf("write_file %s (%q) and %s (%q), edit_file %s: %v, read_file %s: %v, the five calls in dependency order: %v, update_steps: %s", direct,
+		string(directText), nested, string(nestedText), direct, toolPath(text, "edit_file", direct), direct, read, callsInOrder, stepsResult)
 	if len(asked) > 0 {
 		report("FAIL", id, "a role start with the probe dir's rules: agy asked: "+strings.Join(asked, " / ")+"; "+probeFact, where)
 		l.stopAgent(pane)
