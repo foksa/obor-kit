@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-11 (owner took the recommendation, trial default): **agy's own bookkeeping tools run without a prompt** on
+  every agy start (`update_steps`, `manage_task` and the others a live probe confirms; not `ask_question`), as allow
+  rules in the settings obor writes, like 12-08's probe dir. Cause: the deep dive asked the owner on each
+  `update_steps`. T-2101.
 - 2026-12-11 (owner): **subagents are a per-role setting for every role**, `agents.roles.<role>.subagents: true|false`
   (built-in roles, the worker and driver included, and custom ones); unset keeps the old default (off for worker,
   driver, integrator; on for the rest). This replaces 12-03's "the role-class rule (no subagents) stays in code". The
