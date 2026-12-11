@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-11 (trial default, the owner took the recommendation): **agents may not sign or notarize** with the owner's
+  keychain: `rules.deny_commands` denies `codesign --sign` (`-s`, combined short flags) and `notarytool submit` /
+  `store-credentials` for every role, the lead included; verifying (`codesign --verify`, `-dv`, `notarytool info`)
+  stays open. Signing is the owner's `make ship`.
 - 2026-12-11 (trial defaults, the owner took the advisor's recommendations, `docs/research/macos-signing-plan.md`):
   **signed releases hold before the tag**: `make release` (lead) checks and builds, then stops; the owner's `make
   ship` signs, notarizes, takes the checksums, tags, moves main and publishes; only docs merge in between; `SIGN=0`
