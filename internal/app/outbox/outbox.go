@@ -242,8 +242,8 @@ func (o *Outbox) Move(q *Line, e Event) {
 // followed (its start seen, its end not yet: app's stopped.go turnDecide), and whether its agent's turn was
 // interrupted (fact interrupted; until its next turn, fact turned, its end-of-turn is no finish) with that turn's id
 // ("": its kind's evidence gives none) and the fact's time. Those are the fold's
-// (worked also SawWork's), and Running (fact hold). Logging (app's logWorked records its fact worked now: its claim, not
-// folded), where its agent was last seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
+// (worked also SawWork's), and Running (fact hold; a turn's start, fact turned, ends it). Logging (app's logWorked
+// records its fact worked now: its claim, not folded), where its agent was last seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
 type Brief struct {
 	seq         int64
 	at          time.Time
@@ -266,8 +266,9 @@ type Brief struct {
 	// transcript's turn read before that is the interrupted turn's
 	IdleSeen bool
 	// Running: its agent's last Stop hook reported background work still running (a running entry of its
-	// background_tasks: a Claude background task, agy's subagent or daemon), and no turn has begun since: its idle pane
-	// is no finish (fact hold, folded: app's turnCall records each change, briefDone reads it)
+	// background_tasks: a Claude background task, agy's subagent or daemon), and no turn has begun since nor has its
+	// agent started again: its idle pane is no finish (fact hold, folded: app's turnCall and confirmStart record each
+	// change; a turn's start, fact turned, clears it; briefDone reads it)
 	Running bool
 }
 
@@ -368,7 +369,7 @@ type Worked struct {
 }
 
 // Hold is fact hold's data: the briefed agent, the seq of its brief and whether its running-work hold is set (On: its
-// last stop reported background work running) or cleared (a later stop with none, or a turn's start).
+// last stop reported background work running) or cleared (a later stop with none, or a start of its agent).
 type Hold struct {
 	To    string `json:"to"`
 	Brief int64  `json:"brief"`
@@ -512,9 +513,13 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 		var d Turned
 		_ = json.Unmarshal(r.Data, &d)
 		if b := o.briefs[d.To]; b != nil && b.seq == d.Brief { // the turn's start: followed, its work not seen yet
-			// (a lingering status of the stopped or interrupted turn is not); its end: the work done
+			// (a lingering status of the stopped, interrupted or held turn is not), its running-work hold ended; its
+			// end: the work done, the hold as its stop's fact hold left it (recorded first)
 			b.stop, b.interrupted, b.interruptOf, b.interruptAt = nil, false, "", time.Time{}
 			b.worked, b.logged, b.followed = d.Worked, d.Worked, !d.Worked
+			if !d.Worked {
+				b.Running = false
+			}
 		}
 	case r.Kind == event.KindFact && r.Step == event.StepAnswered:
 		var m event.Message

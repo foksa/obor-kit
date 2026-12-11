@@ -143,6 +143,12 @@ func TestTurnDecide(t *testing.T) {
 		{"stop, start, work seen: still resume (a lingering status)", turnCase{stopped: true, worked: true}, turnResume},
 		{"stop, end: finish", turnCase{stopped: true, ended: true}, turnFinish},
 		{"stop, end on an error: stop", turnCase{stopped: true, ended: true, failed: true}, turnStop},
+		{"held, start: resume (the brief follows the turn)", turnCase{held: true, worked: true}, turnResume},
+		{"held, followed, start: resume", turnCase{held: true, followed: true}, turnResume},
+		{"held, end: none (the stop's hold fact decides)", turnCase{held: true, worked: true, ended: true}, turnNone},
+		{"held, followed, end: finish", turnCase{held: true, followed: true, ended: true}, turnFinish},
+		{"held, end on an error after work: stop", turnCase{held: true, worked: true, ended: true, failed: true},
+			turnStop},
 		{"followed, start: none", turnCase{followed: true}, turnNone},
 		{"followed, end: finish", turnCase{followed: true, ended: true}, turnFinish},
 		{"followed, end on an error: stop", turnCase{followed: true, ended: true, failed: true}, turnStop},
@@ -442,18 +448,21 @@ func workedRig(t *testing.T) *turnRig {
 	return r
 }
 
-// bgHook is pj-rev's turn request: a Stop hook's (ended) or a UserPromptSubmit's, running: its event reported
-// background work still running.
-func (r *turnRig) bgHook(ended, running bool) {
+// bgHook is pj-rev's turn request, its reply: a Stop hook's (ended) or a UserPromptSubmit's, running: its event
+// reported background work still running.
+func (r *turnRig) bgHook(ended, running bool) string {
 	r.t.Helper()
-	if _, err := r.a.turnCall(wire.TurnReq{Envelope: wire.Envelope{Root: r.p.root, Agent: "pj-rev", Role: "reviewer"},
-		Ended: ended, Running: running}); err != nil {
+	reply, err := r.a.turnCall(wire.TurnReq{Envelope: wire.Envelope{Root: r.p.root, Agent: "pj-rev", Role: "reviewer"},
+		Ended: ended, Running: running})
+	if err != nil {
 		r.t.Fatal(err)
 	}
+	return reply
 }
 
-// holds is the log's running-work hold facts of pj-rev's brief.
-func (r *turnRig) holds() int { return r.facts(event.StepHold, `"to":"pj-rev"`) }
+// holds is the log's running-work hold facts of pj-rev's brief; holdsOn the ones that set it.
+func (r *turnRig) holds() int   { return r.facts(event.StepHold, `"to":"pj-rev"`) }
+func (r *turnRig) holdsOn() int { return r.facts(event.StepHold, `"on":true`) }
 
 // restart is an orderly restart of serve (the log replayed, the pane seen anew, idle) and two delivery passes.
 func (r *turnRig) restart() {
@@ -465,9 +474,11 @@ func (r *turnRig) restart() {
 }
 
 // A role agent's Stop hook that reports running background work (a subagent, a background task) keeps its worked
-// brief open though its pane is idle, obor status showing it working; a later stop with none running, or its next
-// turn's start, ends that and the finished line follows, once. A gone agent ends the brief with the mark set; a stop
-// with nothing running finishes it as before.
+// brief open though its pane is idle, obor status showing it held (working while its pane works); a later stop with
+// none running ends that and the finished line follows, once. Its next turn's start (a subagent's report, a prompt)
+// ends the hold by following the turn: no finished line until that turn's stop, which holds it again if work still
+// runs. A confirmed start of the agent ends the hold. A gone agent ends the brief with the mark set; a stop with
+// nothing running finishes it as before.
 func TestBriefWaitsForRunningBackgroundWork(t *testing.T) {
 	t.Parallel()
 	worked := workedRig
@@ -479,7 +490,7 @@ func TestBriefWaitsForRunningBackgroundWork(t *testing.T) {
 		}
 		return bs[0].Stage
 	}
-	// held: the Stop hook reports running work, the pane goes idle, two passes: the brief stays open, working.
+	// held: the Stop hook reports running work, the pane goes idle, two passes: the brief stays open, held.
 	held := func(t *testing.T) *turnRig {
 		r := worked(t)
 		hook(r, true, true)
@@ -492,12 +503,20 @@ func TestBriefWaitsForRunningBackgroundWork(t *testing.T) {
 		if s := r.state(); s != "open worked" || r.finished() != 0 {
 			t.Fatalf("idle, the last stop's work running: %s, %d finished; want open worked, 0", s, r.finished())
 		}
-		if got := stage(r); got != wire.BriefWorking {
-			t.Fatalf("idle, the last stop's work running: stage %q, want %q", got, wire.BriefWorking)
+		if got := stage(r); got != wire.BriefHeld {
+			t.Fatalf("idle, the last stop's work running: stage %q, want %q", got, wire.BriefHeld)
 		}
 		return r
 	}
 
+	t.Run("held, its pane working: the stage is working", func(t *testing.T) {
+		t.Parallel()
+		r := held(t)
+		r.status("working")
+		if got := stage(r); got != wire.BriefWorking {
+			t.Errorf("held, its pane working: stage %q, want %q", got, wire.BriefWorking)
+		}
+	})
 	t.Run("a later stop with none running", func(t *testing.T) {
 		t.Parallel()
 		r := held(t)
@@ -511,13 +530,48 @@ func TestBriefWaitsForRunningBackgroundWork(t *testing.T) {
 	t.Run("the next turn's start", func(t *testing.T) {
 		t.Parallel()
 		r := held(t)
-		hook(r, false, false)
-		if b := r.p.out.Brief("pj-rev"); b == nil || b.Running {
-			t.Fatalf("the next prompt: %+v; want the brief open, unmarked", b)
+		if reply := r.bgHook(false, false); reply != "TURN pj-rev (the hold of its brief ended: the brief follows the turn)" {
+			t.Errorf("the next prompt's reply %q; want the hold ended", reply)
+		}
+		if b := r.p.out.Brief("pj-rev"); b == nil || b.Running || r.holds() != 1 {
+			t.Fatalf("the next prompt: %+v, %d hold facts; want the brief open, unmarked, no hold fact of its own", b,
+				r.holds())
+		}
+		r.deliver()
+		r.deliver()
+		if s := r.state(); s != "open followed" || r.finished() != 0 {
+			t.Fatalf("the next prompt, the pane idle: %s, %d finished; want open followed, 0", s, r.finished())
+		}
+		hook(r, true, true) // that turn's stop reports running work again: held again
+		r.deliver()
+		r.deliver()
+		if b := r.p.out.Brief("pj-rev"); b == nil || !b.Running || r.holdsOn() != 2 || r.finished() != 0 {
+			t.Fatalf("that turn's stop, work running: %+v, %d holds set, %d finished; want held again, 2, 0", b,
+				r.holdsOn(), r.finished())
+		}
+		hook(r, true, false)
+		r.deliver()
+		if s := r.state(); s != "closed" || r.finished() != 1 {
+			t.Errorf("a stop with none running after the followed turn: %s, %d finished; want closed, 1", s,
+				r.finished())
+		}
+	})
+	t.Run("a confirmed start of its agent", func(t *testing.T) {
+		t.Parallel()
+		r := held(t)
+		if reply, err := r.a.startedCall(*wire.StartedRequest(r.p.root, "pj-rev")); err != nil ||
+			reply != "STARTED pj-rev" {
+			t.Fatalf("the start: %q, %v", reply, err)
+		}
+		if b := r.p.out.Brief("pj-rev"); b == nil || b.Running || r.holds() != 2 || r.holdsOn() != 1 {
+			t.Fatalf("after the start: %+v, %d hold facts, %d set; want unmarked, 2, 1", b, r.holds(), r.holdsOn())
 		}
 		r.deliver()
 		if s := r.state(); s != "closed" || r.finished() != 1 {
-			t.Errorf("the next prompt, the pane idle: %s, %d finished; want closed, 1", s, r.finished())
+			t.Errorf("a started agent, its pane idle: %s, %d finished; want closed, 1", s, r.finished())
+		}
+		if _, err := r.a.startedCall(*wire.StartedRequest(r.p.root, "pj-rev")); err != nil || r.holds() != 2 {
+			t.Errorf("a start with no held brief: %v, %d hold facts; want none recorded, 2", err, r.holds())
 		}
 	})
 	t.Run("its agent gone", func(t *testing.T) {
@@ -544,9 +598,9 @@ func TestBriefWaitsForRunningBackgroundWork(t *testing.T) {
 }
 
 // The running-work hold is the outbox's own fact (hold), so an orderly restart keeps it: a stop that reported running
-// work, then a restart, and the idle pane still finishes no brief; a later stop with none running, or the next turn's
-// start, logged before the restart, leaves it cleared. A new brief starts without a hold, and an older brief's hold
-// does not mark it.
+// work, then a restart, and the idle pane still finishes no brief; a later stop with none running, logged before the
+// restart, leaves it cleared; the next turn's start, logged before the restart, leaves it cleared and the brief
+// following that turn, not done. A new brief starts without a hold, and an older brief's hold does not mark it.
 func TestRunningHoldSurvivesRestart(t *testing.T) {
 	t.Parallel()
 	// setHeld: the stop reports running work, the pane idle (two passes: open, working).
@@ -598,15 +652,21 @@ func TestRunningHoldSurvivesRestart(t *testing.T) {
 		r.restart()
 		done(t, r, 2)
 	})
-	t.Run("a running stop, a turn start, a restart: done", func(t *testing.T) {
+	t.Run("a running stop, a turn start, a restart: followed, not done", func(t *testing.T) {
 		t.Parallel()
 		r := setHeld(t)
 		r.bgHook(false, false)
-		if b := r.p.out.Brief("pj-rev"); b == nil || b.Running || r.holds() != 2 {
-			t.Fatalf("precondition: the turn's start: %+v, %d hold facts; want unmarked, 2", b, r.holds())
+		if b := r.p.out.Brief("pj-rev"); b == nil || b.Running || r.holds() != 1 {
+			t.Fatalf("precondition: the turn's start: %+v, %d hold facts; want unmarked, 1", b, r.holds())
 		}
 		r.restart()
-		done(t, r, 2)
+		if b := r.p.out.Brief("pj-rev"); b == nil || b.Running {
+			t.Errorf("after the restart the brief is held again: %+v", b)
+		}
+		if s := r.state(); s != "open followed" || r.finished() != 0 || r.holds() != 1 {
+			t.Errorf("after the restart: %s, %d finished, %d hold facts; want open followed, 0, 1", s, r.finished(),
+				r.holds())
+		}
 	})
 	t.Run("a new brief starts without the hold", func(t *testing.T) {
 		t.Parallel()

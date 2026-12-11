@@ -220,6 +220,29 @@ func TestFold(t *testing.T) {
 			},
 		},
 		{
+			name: "a running-work hold: a turn's end keeps it, a turn's start ends it",
+			recs: []event.Record{
+				fact(1, event.StepBriefed, event.Message{To: "pj-rev"}),
+				fact(2, event.StepHold, Hold{To: "pj-rev", Brief: 1, On: true}),
+			},
+			briefs: map[string]int64{"pj-rev": 1},
+			check: func(t *testing.T, o *Outbox) {
+				b := o.Brief("pj-rev")
+				if !b.Running {
+					t.Fatalf("precondition: the hold fact sets it: %+v", b)
+				}
+				o.Fold(fact(3, event.StepTurned, Turned{To: "pj-rev", Brief: 1, Worked: true}), noOld)
+				if !b.Running || !b.Worked() {
+					t.Errorf("after a turn's end: running %v, worked %v; want the hold kept, worked", b.Running, b.Worked())
+				}
+				o.Fold(fact(4, event.StepTurned, Turned{To: "pj-rev", Brief: 1}), noOld)
+				if b.Running || !b.Followed() {
+					t.Errorf("after a turn's start: running %v, followed %v; want the hold ended, followed", b.Running,
+						b.Followed())
+				}
+			},
+		},
+		{
 			name: "a stop that ends the brief: its lead line queued; the stop, its stored reply and the brief's end ended",
 			recs: []event.Record{
 				fact(1, event.StepBriefed, event.Message{To: "pj-rev"}),

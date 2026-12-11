@@ -220,7 +220,7 @@ func (a *App) roleTurns(ctx context.Context, p *proj) {
 			gated := b.Interrupted() && is == turnUnknown && !b.IdleSeen // no identity: the interrupted turn's, maybe
 			if s := b.Stop(); !gated && (s == nil || (s.Turn != "" && s.Turn != t.ID)) && counts(t, rd.pane.Status, done) {
 				act = turnDecide(turnCase{interrupted: b.Interrupted(), turn: is, stopped: s != nil,
-					followed: b.Followed(), worked: b.Worked(), own: b.Owns(t.ID), prior: b.Prior(t.ID),
+					held: b.Running, followed: b.Followed(), worked: b.Worked(), own: b.Owns(t.ID), prior: b.Prior(t.ID),
 					ended: t.Ended, failed: t.Error != ""})
 			}
 		}
