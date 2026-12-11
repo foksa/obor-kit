@@ -23,7 +23,8 @@ of `main`, no separate worktree):
    this release (a default dropped, a removed key's WARN ending, a schema change): keep or move each.
 2. `make release V=x.y.z` (`DRY=1` prints the steps and changes nothing). It refuses on a detached HEAD, on a dirty tree,
    when `V` is not above `VERSION`, when the guide has no `v<x.y.z>` heading, when `docs/releases/v<x.y.z>.md` is missing
-   or empty, or when a merge after the last `RV-<n> closed` commit changes anything but docs (`docs/` or a `.md` file):
+   or empty, or when a merge after the last `RV-<n> closed` commit changes anything but docs (`docs/` or a `.md`
+   file outside `skills/` and `templates/`):
    run `obor review start` and close it first. `UNREVIEWED="<why>"` overrides the last refusal (the owner's call only) and
    puts the reason in the tag message. Then it sets `VERSION` and
    the plugin `version`, runs the full `make check` (a failure commits nothing), and commits them on that branch. The
@@ -62,7 +63,8 @@ of `main`, no separate worktree):
    version is burnt). **The window:** only docs other than this release's notes and guide, and no shipped
    instructions, merge between `make release` and the owner's `make ship`; a code merge, a shipped-instruction
    change, or a change to those notes or guide in between makes the build stale and the next `make release V=x.y.z`
-   builds it again. `make ship` signs the two darwin binaries in the scratch, notarizes them, then runs
+   builds it again. A build made again after a code merge or a shipped-instruction change runs the full
+   `make check` first. `make ship` signs the two darwin binaries in the scratch, notarizes them, then runs
    `scripts/release <x.y.z> --finish`: it refuses unless both darwin files verify as signed with the identifier
    `dev.foksa.obor` (`codesign --verify --strict`, `codesign -dv`), naming the file that fails, takes the catalog
    again from the files as they now are, and goes on below (commit, tag, copy-back, main).

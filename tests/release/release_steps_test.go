@@ -62,6 +62,25 @@ func TestReleaseGuardIgnoresSideBranchClose(t *testing.T) {
 	f.untouched(t, "1.2.4", head)
 }
 
+// Review guard row: a merge after the last close that changes only shipped instructions
+// (`skills/<x>/SKILL.md`) counts as code, so the release refuses it as unreviewed.
+func TestReleaseGuardRefusesShippedInstructions(t *testing.T) {
+	t.Parallel()
+	f := newReleaseFixture(t)
+	f.closeReview(t, 1, f.headShort(t))
+	f.merge(t, "topic/skills", "Merge T-12: skills", map[string]string{"skills/example/SKILL.md": "# shipped instructions\n"})
+	// Precondition: the merge changes only that path (else the refusal below could come from other files).
+	if got := f.Git(f.Root, "diff", "--name-only", "HEAD^1", "HEAD"); got != "skills/example/SKILL.md" {
+		t.Fatalf("precondition: the merge changes %q, want only skills/example/SKILL.md", got)
+	}
+	head := f.Git(f.Root, "rev-parse", "HEAD")
+	out, failed := f.release(t, "V=1.2.4")
+	if !failed || !strings.Contains(out, "FAIL unreviewed since RV-1: T-12 (") {
+		t.Fatalf("a shipped-instructions merge after the close must refuse as unreviewed (failed %v):\n%s", failed, out)
+	}
+	f.untouched(t, "1.2.4", head)
+}
+
 // Bump row: the version commit rejected by a pre-commit hook puts both paths' index and tree back to HEAD
 // (git checkout -- restored from the index, which held the bump), so the re-run starts clean and finishes.
 func TestReleaseBumpRejectedCommitResumes(t *testing.T) {

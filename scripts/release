@@ -4,11 +4,15 @@
 # docs/UPGRADE-v<x.y>.md holding a v<version> heading and docs/releases/v<version>.md holding the release notes, it runs
 # eight steps. Each step first looks for its done evidence (present: the step is skipped, so a re-run resumes where the
 # last run stopped), and a step that fails runs its undo, so the next run starts from a clean tree:
-#   review guard  done: no code merged since the branch's first-parent "RV-<n> closed" commit, or UNREVIEWED="<why>" (the
+#   review guard  done: no merge since the branch's first-parent "RV-<n> closed" commit changes a path beyond
+#                 `main_neutral` (docs and bookkeeping, not shipped instructions), or UNREVIEWED="<why>" (the
 #                 owner's call; it goes into the tag message)         fail: refuse, nothing changed
 #   bump          done: VERSION and the plugin version = <version> at HEAD, set by an "obor v<version>: …" commit on
 #                 the branch's first-parent line                      fail: both paths' index and tree back to HEAD
-#   check         the full `make check`, run only when the bump is not committed   fail: undo the bump
+#   check         the full `make check`: when the bump is made, and again when the version commit exists, no tag
+#                 exists, the build is not fresh, and a path beyond `main_neutral` has come in past the version
+#                 commit (its done evidence)                         fail: undo the bump; on the again run, refuse
+#                 with the version commit staying and nothing built
 #   upgrade check `make upgrade-check`, run only while the tag is not made: the previous release (the shipped
 #                 catalog's newest below <version>) upgraded to this build; SKIP_UPGRADE_CHECK="<why>" skips it
 #                 (the owner's call, like UNREVIEWED; it goes into the tag message)
@@ -98,7 +102,9 @@ plain_make() {
 # run_check: the full `make check`. Its output goes to the terminal and to a scratch file this function reads; a
 # red check that is only go test packages is rerun once (one `go test -tags integration <pkgs>`, no -count; the tag runs
 # the integration tests again, as the check did): all pass → FLAKY lines and flake
-# records and the release goes on; else the release is refused. Anything outside go test refuses at once.
+# records and the release goes on; else the release is refused. Anything outside go test refuses at once. With
+# argument `recheck` (the version commit already exists), a refusal says the version commit stays and nothing is
+# built, and undoes nothing.
 run_check() {
   chk=$(mktemp "$tmpdir/obor-check.XXXXXX")
   chkst=$(mktemp "$tmpdir/obor-check-status.XXXXXX")
@@ -106,6 +112,9 @@ run_check() {
   crc=$(cat "$chkst"); rm -f "$chkst"
   if [ "$crc" = 0 ]; then rm -f "$chk"; return 0; fi
   undone="nothing is committed (VERSION and the plugin version are back as they were)"
+  case ${1:-} in
+    recheck) undone="the version commit stays and nothing is built" ;;
+  esac
   if grep -Eq '^FAIL (make build|gofmt|go vet|deadcode)' "$chk"; then
     step=$(grep -E '^FAIL (make build|gofmt|go vet|deadcode)' "$chk" | head -n 1)
     rm -f "$chk"
@@ -395,7 +404,7 @@ if [ "$finish" = 1 ] && [ "$built" = 0 ] && ! git rev-parse -q --verify "refs/ta
 fi
 
 # --- review guard. Code merged since the last review that no cycle covered: the first-parent merges on
-# the branch in the next review's scope, whose files are not all docs, as the task ids their subjects name. Only a
+# the branch in the next review's scope, whose files are not all `main_neutral`, as the task ids their subjects name. Only a
 # subject on the branch's own line counts: never a body line (a merge message carries a whole spec, which may quote a
 # close line), never a commit a side branch brought in. A close commit carries its cycle's Covered tasks and
 # the sha its review started at in the body: the range starts at that sha and the tasks it covered are left out, so a
@@ -423,10 +432,7 @@ fi
 for sha in $merges; do
   code=
   for f in $(git diff --name-only "$sha^1" "$sha"); do
-    case $f in
-      docs/* | *.md) ;;
-      *) code=1; break ;;
-    esac
+    main_neutral "$f" || { code=1; break; }
   done
   [ -n "$code" ] || continue
   id=$(git log -1 --format=%s "$sha" | sed -n 's/^Merge \(T-[0-9][0-9]*[a-z]*\):.*/\1/p')
@@ -449,6 +455,25 @@ fi
 # --- bump and check
 if bump_done; then
   say "VERSION and the plugin version at HEAD are $v: commit skipped"
+  # The version commit is the check step's done evidence only while nothing beyond `main_neutral` paths has come
+  # in past it: with no tag, a build that is not fresh, and such a change past it, the full check runs again at
+  # HEAD before the upgrade check (no second version commit). A failed re-check undoes nothing and builds
+  # nothing (`run_check recheck`).
+  if [ "$built" = 0 ] && ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1; then
+    vercommit=$(git log --first-parent --format='%H %s' HEAD | grep -E -m1 "^[0-9a-f]+ obor v$vre: " | cut -d' ' -f1)
+    codepast=
+    if [ -n "$vercommit" ]; then
+      codepast=$(changes_since main_neutral "$vercommit" HEAD)
+    fi
+    if [ -n "$codepast" ]; then
+      if [ "$dry" = 1 ]; then
+        say "would: make check (code merged since the version commit: $codepast)"
+      else
+        say "code merged since the version commit ($codepast): running make check"
+        run_check recheck
+      fi
+    fi
+  fi
 elif head_versions_are_v; then
   fail "VERSION and the plugin version at HEAD are already $v but no 'obor $tag: …' commit on $branch set them: put them back to the released version, commit, and re-run"
 elif [ "$finish" = 1 ]; then

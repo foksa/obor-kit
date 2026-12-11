@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,20 @@ import (
 // in a "signed:<identifier>" line (a signature changes the bytes).
 
 const holdLine = "; next (owner): make ship (signs, notarizes, tags, publishes)"
+
+// fullCheckTest is the full `make check`'s go test line in the fixture's go log (with CHECK_CPUS's -p when the
+// gate exports it).
+var fullCheckTest = regexp.MustCompile(`^test -count=1 -tags integration (-p [0-9]+ )?\./\.\.\.$`)
+
+// fullCheckRan reports whether calls (the fixture go log) has the full check's go test line.
+func fullCheckRan(calls string) bool {
+	for _, l := range strings.Split(calls, "\n") {
+		if fullCheckTest.MatchString(l) {
+			return true
+		}
+	}
+	return false
+}
 
 // holdEnv is the fixture's environment in signed mode: no SIGN at all (the Makefile's default) and a codesign stub
 // first on PATH, outside the repo so the release's clean-tree check still holds.
@@ -171,7 +186,8 @@ func TestMakeReleaseHoldRerunBuildsNothing(t *testing.T) {
 	}
 }
 
-// A stale build (code came in since) is removed and built again at HEAD, and the release holds again.
+// A stale build (code came in since) is removed and built again at HEAD after the full `make check` runs again at
+// HEAD, and the release holds again.
 func TestMakeReleaseHoldRebuildsAStaleBuild(t *testing.T) {
 	t.Parallel()
 	f := newReleaseFixture(t)
@@ -192,8 +208,15 @@ func TestMakeReleaseHoldRebuildsAStaleBuild(t *testing.T) {
 	if got := f.Git(f.scratch("1.2.4"), "rev-parse", "HEAD"); got == old || got != head {
 		t.Errorf("the scratch worktree is at %s, want the new HEAD %s (was %s)", got, head, old)
 	}
-	if calls := readFile(t, f.log); !strings.Contains(calls, "-o dist/obor-1.2.4-linux-amd64") {
+	calls := readFile(t, f.log)
+	if !strings.Contains(calls, "-o dist/obor-1.2.4-linux-amd64") {
 		t.Errorf("the stale build was not built again:\n%s", calls)
+	}
+	if !fullCheckRan(calls) {
+		t.Errorf("the rebuild after a code merge did not run the full make check:\n%s", calls)
+	}
+	if want := "code merged since the version commit (" + f.Git(f.Root, "rev-parse", "--short", head) + "): running make check"; !strings.Contains(out, want) {
+		t.Errorf("the rebuild does not say %q:\n%s", want, out)
 	}
 	if !strings.Contains(out, "built v1.2.4 in ") || !strings.Contains(out, holdLine) {
 		t.Errorf("the rebuild does not hold:\n%s", out)
@@ -205,23 +228,26 @@ func TestMakeReleaseHoldRebuildsAStaleBuild(t *testing.T) {
 
 // A shipped-instruction change, or a change to this release's notes or guide, while the release waits for the
 // owner makes the held build stale: --finish refuses it naming what HEAD may have past the build, and a re-run
-// builds it again at HEAD and holds again. (A change to another doc keeps the build fresh:
+// builds it again at HEAD and holds again. Shipped instructions are code to the version commit's done evidence, so
+// that rebuild runs the full `make check` first; a change to only the notes or guide is `main_neutral`, so that
+// rebuild runs no full check. (A change to another doc keeps the build fresh:
 // TestMakeReleaseHoldRerunBuildsNothing.)
 func TestMakeReleaseHoldStaleOnShippedInstructionsAndReleaseFiles(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		path    string
-		prepare func(t *testing.T, f *releaseFixture)
+		name      string
+		path      string
+		fullCheck bool
+		prepare   func(t *testing.T, f *releaseFixture)
 	}{
-		{"a skills change", "skills/example/SKILL.md", func(t *testing.T, f *releaseFixture) {
+		{"a skills change", "skills/example/SKILL.md", true, func(t *testing.T, f *releaseFixture) {
 			writeFile(t, filepath.Join(f.Root, "skills", "example", "SKILL.md"), "# shipped instructions\n")
 		}},
-		{"a release notes change", notesPath("1.2.4"), func(t *testing.T, f *releaseFixture) {
+		{"a release notes change", notesPath("1.2.4"), false, func(t *testing.T, f *releaseFixture) {
 			p := filepath.Join(f.Root, notesPath("1.2.4"))
 			writeFile(t, p, readFile(t, p)+"A correction while the release waits.\n")
 		}},
-		{"a release guide change", "docs/UPGRADE-v1.2.md", func(t *testing.T, f *releaseFixture) {
+		{"a release guide change", "docs/UPGRADE-v1.2.md", false, func(t *testing.T, f *releaseFixture) {
 			p := filepath.Join(f.Root, "docs", "UPGRADE-v1.2.md")
 			writeFile(t, p, readFile(t, p)+"A correction while the release waits.\n")
 		}},
@@ -262,8 +288,19 @@ func TestMakeReleaseHoldStaleOnShippedInstructionsAndReleaseFiles(t *testing.T) 
 			if got := f.Git(f.scratch("1.2.4"), "rev-parse", "HEAD"); got != head {
 				t.Errorf("the scratch worktree is at %s, want HEAD %s (the build was not redone)", got, head)
 			}
-			if calls := readFile(t, f.log); !strings.Contains(calls, "-o dist/obor-1.2.4-linux-amd64") {
+			calls := readFile(t, f.log)
+			if !strings.Contains(calls, "-o dist/obor-1.2.4-linux-amd64") {
 				t.Errorf("the stale build was not built again:\n%s", calls)
+			}
+			if tc.fullCheck {
+				if !fullCheckRan(calls) {
+					t.Errorf("the rebuild after a shipped-instructions change did not run the full make check:\n%s", calls)
+				}
+				if want := "code merged since the version commit (" + f.Git(f.Root, "rev-parse", "--short", head) + "): running make check"; !strings.Contains(out, want) {
+					t.Errorf("the rebuild does not say %q:\n%s", want, out)
+				}
+			} else if fullCheckRan(calls) || strings.Contains(out, "code merged since the version commit") {
+				t.Errorf("the rebuild after a change to only this release's notes or guide ran the full make check:\n%s\n%s", calls, out)
 			}
 			if !strings.Contains(out, "built v1.2.4 in ") || !strings.Contains(out, holdLine) {
 				t.Errorf("the rebuild does not hold:\n%s", out)
