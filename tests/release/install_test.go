@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -526,4 +527,69 @@ func TestInstallDirectoryAtLink(t *testing.T) {
 			}
 		})
 	}
+}
+
+// assertFixedBinary checks ~/.obor/bin/obor for version v: the checked release itself (byte-equal to the
+// fetched binary, executable, no link) on darwin, absent elsewhere. This harness has no platform override
+// (no uname fake beside these tests), so the branch is the test binary's own platform: a darwin run asserts
+// present, a non-darwin run asserts absent.
+func assertFixedBinary(t *testing.T, f *installFixture, v string) {
+	t.Helper()
+	fixed := filepath.Join(f.home, ".obor", "bin", "obor")
+	if runtime.GOOS != "darwin" {
+		if f.Exists(fixed) {
+			t.Errorf("%s exists off darwin; the fixed path is darwin only", fixed)
+		}
+		return
+	}
+	src := filepath.Join(f.home, ".obor", "bin", shimAsset(v))
+	if !f.Exists(src) {
+		t.Fatalf("precondition: the fetched v%s release %s is missing", v, src)
+	}
+	fi, err := os.Lstat(fixed)
+	if err != nil {
+		t.Fatalf("%s: %v; want the checked v%s release binary there", fixed, err, v)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		t.Errorf("%s is a symlink; want the checked release binary itself", fixed)
+	}
+	if fi.Mode().Perm()&0o111 == 0 {
+		t.Errorf("%s is not executable (mode %v)", fixed, fi.Mode().Perm())
+	}
+	if got, want := readFile(t, fixed), readFile(t, src); got != want {
+		t.Errorf("%s is not byte-equal to the fetched %s", fixed, src)
+	}
+}
+
+// Darwin: a fresh install puts the checked release binary at ~/.obor/bin/obor, executable and byte-equal to
+// the fetched release; off darwin the file stays absent.
+func TestInstallPutsTheCheckedBinaryAtTheFixedPathOnDarwin(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixture(t)
+	fixed := filepath.Join(f.home, ".obor", "bin", "obor")
+	if f.Exists(fixed) {
+		t.Fatal("precondition: no fixed binary yet")
+	}
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc != 0 {
+		t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	assertFixedBinary(t, f, "0.2.0")
+}
+
+// Darwin: an upgrade replaces ~/.obor/bin/obor with the new checked release; off darwin it stays absent.
+func TestInstallUpgradeReplacesTheFixedBinaryOnDarwin(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixture(t)
+	if rc, _, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("first install: exit %d\n%s", rc, stderr)
+	}
+	assertFixedBinary(t, f, "0.2.0") // precondition: the old version is in place (absent off darwin)
+	f.commitVersion(t, "0.3.0")
+	f.Git(f.src, "push", "-q", f.bare, "v0.3.0")
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc != 0 {
+		t.Fatalf("second install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	assertFixedBinary(t, f, "0.3.0")
 }
