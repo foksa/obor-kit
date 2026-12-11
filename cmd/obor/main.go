@@ -69,6 +69,7 @@ func main() {
 	if recordsInbox(sub) {
 		cwd, _ := os.Getwd()
 		guard.CommandRecord(cwd, project.OSEnv, os.Stderr)
+		agyRootWarn(cwd, project.OSEnv, os.Stderr)
 	}
 	switch sub {
 	case "help", "-h", "--help":

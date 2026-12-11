@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -41,6 +42,34 @@ const (
 
 // InboxRecord is the manifest's inbox_record: a session's record is these variables' values, all set.
 var InboxRecord = []string{VarAddress, VarToken, VarConversation}
+
+// The other variables of a command's environment the warning below reads.
+const (
+	varVersion         = "ANTIGRAVITY_LS_VERSION"      // agy's version of the command's language server (cli-<version>)
+	VarOwnConversation = "ANTIGRAVITY_CONVERSATION_ID" // the command's own conversation (its session, for a child its child's)
+)
+
+// MissingRootWarn is the WARN line for env, the environment of a command agent runs, when it carries the language
+// server's address and token but no VarConversation: an agy older than the first that sets it gives obor's commands
+// no root conversation, so no command writes an inbox record and lines to agent are typed or wait for its hooks.
+// seen reports whether (agent, session) was already warned of (session: env's own conversation; the caller owns
+// that store across processes). "": env carries VarConversation, or is no agy command environment at all (the
+// address or token absent: a hook's environment, the owner's shell). The version named is env's language server
+// version without its cli- prefix, or "unknown" when env names none.
+func MissingRootWarn(env func(string) string, agent string, seen func(agent, session string) bool) string {
+	if env(VarAddress) == "" || env(VarToken) == "" || env(VarConversation) != "" {
+		return ""
+	}
+	if seen != nil && seen(agent, env(VarOwnConversation)) {
+		return ""
+	}
+	version := strings.TrimPrefix(env(varVersion), "cli-")
+	if version == "" {
+		version = "unknown"
+	}
+	return fmt.Sprintf("WARN agy %s gives obor's commands no %s: lines to %s are typed, not posted to its inbox; "+
+		"agy 1.5.29 or newer posts them", version, VarConversation, agent)
+}
 
 // SendLimit bounds one agentapi send-message, under deliver's own 3 s: a send with no answer by then is refused (sent
 // again), not a deliver call with no reply.

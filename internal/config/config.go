@@ -698,14 +698,20 @@ func (d *Data) derive(base string) {
 }
 
 // Get is the JSON value at path in the effective config: "." is all of it, ".a.b" a key, ".a.0" or ".a[0]" a list
-// item, `.a["k"]` a key with any characters but dots. ok false when there is no such key.
+// item, `.a["k"]` a key with any characters but dots. Below a role row both row shapes walk as one object
+// (roleWalkObject). ok false when there is no such key.
 func (c *Config) Get(path string) (json.RawMessage, bool) {
 	cur := json.RawMessage(c.json)
 	path = strings.NewReplacer(`["`, ".", `"]`, "", "[", ".", "]", "").Replace(path)
+	var at []string
 	for _, k := range strings.Split(path, ".") {
 		if k == "" {
 			continue
 		}
+		if roleRowPath(at) {
+			cur = roleWalkObject(cur)
+		}
+		at = append(at, k)
 		var obj map[string]json.RawMessage
 		var list []json.RawMessage
 		i, numErr := strconv.Atoi(k)

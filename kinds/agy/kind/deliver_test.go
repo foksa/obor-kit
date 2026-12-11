@@ -160,3 +160,38 @@ func TestDeliverOnlyToALocalAddress(t *testing.T) {
 		t.Errorf("agy ran with %q, %v; want the local address", b, err)
 	}
 }
+
+// An agy command environment with the language server's address and token but no root conversation variable (an
+// agy older than the first that sets it) warns once per agent session, naming its version (env's language server
+// version without cli-, else unknown); with the variable it warns never. The seen store the caller owns is the
+// test's map here.
+func TestMissingRootWarn(t *testing.T) {
+	old := agyEnv()
+	old[kind.VarConversation] = ""
+	old["ANTIGRAVITY_LS_VERSION"] = "cli-1.5.20"
+	old["ANTIGRAVITY_CONVERSATION_ID"] = "conv-old"
+	seen := map[string]bool{}
+	seenFn := func(agent, session string) bool { return seen[agent+"\x00"+session] }
+	envOf := func(m map[string]string) func(string) string { return func(v string) string { return m[v] } }
+	want := "WARN agy 1.5.20 gives obor's commands no ANTIGRAVITY_ROOT_CONVERSATION_ID: lines to pj-l-01 are typed, " +
+		"not posted to its inbox; agy 1.5.29 or newer posts them"
+	if got := kind.MissingRootWarn(envOf(old), "pj-l-01", seenFn); got != want {
+		t.Errorf("a command without the variable: MissingRootWarn = %q; want %q", got, want)
+	}
+	seen["pj-l-01\x00conv-old"] = true
+	if got := kind.MissingRootWarn(envOf(old), "pj-l-01", seenFn); got != "" {
+		t.Errorf("a second call of the same agent: MissingRootWarn = %q; want none", got)
+	}
+	if got := kind.MissingRootWarn(envOf(agyEnv()), "pj-l-01", seenFn); got != "" {
+		t.Errorf("a command with the variable: MissingRootWarn = %q; want none", got)
+	}
+	noVersion := agyEnv()
+	noVersion[kind.VarConversation] = ""
+	delete(noVersion, "ANTIGRAVITY_LS_VERSION")
+	if got := kind.MissingRootWarn(envOf(noVersion), "pj-lead", seenFn); !strings.HasPrefix(got, "WARN agy unknown gives") {
+		t.Errorf("no version in env: MissingRootWarn = %q; want it to name agy unknown", got)
+	}
+	if got := kind.MissingRootWarn(envOf(map[string]string{}), "pj-l-01", seenFn); got != "" {
+		t.Errorf("no agy command environment: MissingRootWarn = %q; want none", got)
+	}
+}
