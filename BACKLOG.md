@@ -62,11 +62,11 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
-- **After v0.55 ships (owner 12-11):** one launchd supervisor entry for all projects (macOS banners after each install,
-  8 identical 'obor' Login Items rows). Brief the advisor (Fable) to check `docs/research/macos-background-banners-gemini.md`
-  (Phase 1) against the code (lifecycle, restarts, selfexec follow, nightly, status, kind switch, rename) and plan it;
-  the plan goes to the owner before any task. Desk research `docs/research/macos-background-banners.md` agrees on the
-  cause. Rejected (owner): a per-project launcher copy (workaround). Phase 2 (Developer ID) waits for Phase 1's result.
+- **After v0.55, once the owner's Apple Developer account is active (owner 12-11):** Developer ID signing and
+  notarization of the darwin binaries in `make release`/`make ship` (secrets stay the owner's), and each launchd plist
+  starting the signed Go binary instead of the bash shim (a script carries no signature: Gemini's Phase 2A,
+  `docs/research/macos-background-banners-gemini.md`). Plan with the advisor first. Then judge the banners and rows; the
+  one-supervisor entry (Phase 1) only if still needed. Rejected (owner): a per-project launcher copy.
 - (DD-v0.55.0 M12) a Go change runs all of `internal/checks` in the lane (~38 s, ~2190 git processes) for three
   whole-tree scans (T-2097's `-reads '**/*.go=internal/checks'`): move those scans into their own package.
 - (DD-v0.55.0 opus nits) `obor config get agents.roles.lead.subagents` on a string row prints nothing, exit 0;

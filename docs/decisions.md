@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-11 (owner): **Developer ID signing and notarization come first** for the macOS background-item banners
+  and rows (the owner's Apple Developer payment is in process); the one-supervisor entry waits for its result.
+  Replaces the same day's order (supervisor first).
 - 2026-12-11 (owner): **macOS background items: one supervisor entry is the direction, designed after v0.55**
   (Gemini advisor's Phase 1; Fable checks it against the code, the plan comes back to the owner). A per-project
   launcher copy was rejected as a workaround. Developer ID signing (Phase 2) waits for Phase 1's result.
