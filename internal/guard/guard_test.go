@@ -47,14 +47,22 @@ func (f *fx) spec(lines ...string) {
 // or file path), want = "" to allow, else a substring of the deny reason.
 type tc struct {
 	who, cwd, tool, arg, want string
+	cli                       string // an unguarded call's tool_input.tool (unguardedCall's is run_workflow)
 }
 
-func bash(who, cwd, cmd, want string) tc     { return tc{who, cwd, "Bash", cmd, want} }
-func edit(who, cwd, tool, p, want string) tc { return tc{who, cwd, tool, p, want} }
-func mcp(who, cwd, server, want string) tc   { return tc{who, cwd, "mcp", server, want} }
+func bash(who, cwd, cmd, want string) tc     { return tc{who, cwd, "Bash", cmd, want, ""} }
+func edit(who, cwd, tool, p, want string) tc { return tc{who, cwd, tool, p, want, ""} }
+func mcp(who, cwd, server, want string) tc   { return tc{who, cwd, "mcp", server, want, ""} }
 
 // unguardedCall is a call of agy's run_workflow its transport cannot hand the guard, why the transport's reason.
-func unguardedCall(who, cwd, why, want string) tc { return tc{who, cwd, "unguarded", why, want} }
+func unguardedCall(who, cwd, why, want string) tc {
+	return tc{who, cwd, "unguarded", why, want, "run_workflow"}
+}
+
+// unguardedToolCall is an unguarded call of the CLI tool cli, why the transport's reason.
+func unguardedToolCall(who, cwd, cli, why, want string) tc {
+	return tc{who, cwd, "unguarded", why, want, cli}
+}
 
 func (c tc) input(extra map[string]any) []byte {
 	in := map[string]any{"hook_event_name": "PreToolUse", "tool_name": c.tool, "cwd": c.cwd}
@@ -66,7 +74,11 @@ func (c tc) input(extra map[string]any) []byte {
 	case "mcp":
 		in["tool_input"] = map[string]any{"mcp_server": c.arg}
 	case "unguarded":
-		in["tool_input"] = map[string]any{"tool": "run_workflow", "why": c.arg}
+		tool := c.cli
+		if tool == "" {
+			tool = "run_workflow"
+		}
+		in["tool_input"] = map[string]any{"tool": tool, "why": c.arg}
 	default:
 		in["tool_input"] = map[string]any{"file_path": c.arg}
 	}

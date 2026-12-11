@@ -21,7 +21,7 @@ func TestHooksStandDownInAStoppedProject(t *testing.T) {
 	f.Dispatched("L-01")
 	f.State("L-01", `{"lane":"L-01","task":"T-05","branch":"task/T-05","base":"main","agent":"pj-l1"}`)
 
-	commit := tc{"worker pj-l1", o1, "Bash", "git commit -m x", ""}.input(nil)
+	commit := tc{"worker pj-l1", o1, "Bash", "git commit -m x", "", ""}.input(nil)
 	turn, _ := json.Marshal(map[string]any{"cwd": o1})
 	failure, _ := json.Marshal(map[string]any{"cwd": o1, "error": "rate_limit"})
 	acts := func() (deny bool, stop, prompt, session string, turned, failed bool) {
