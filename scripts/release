@@ -17,8 +17,9 @@
 #                 scripts/ and install.sh against fixture repos), not part of `make check` (behind //go:build release)
 #                 fail: refuse, nothing tagged (the bump stays committed)
 #   build         done: a scratch worktree (this repo's, under its git dir) detached at a commit that differs from HEAD in
-#                 docs and bin/checksums.txt only, holding the four files and the built marker (obor-built, in the
-#                 worktree's own admin dir: it goes with the worktree; it holds the tag message)
+#                 bin/checksums.txt and only docs other than this release's notes and guide, and no shipped instructions,
+#                 holding the four files and the built marker (obor-built, in the worktree's own admin dir: it goes with
+#                 the worktree; it holds the tag message)
 #                 make: a stale scratch worktree removed, a new one detached at HEAD, marketplace name obor-kit, `make
 #                 release` (the four binaries: obor per platform; and bin/checksums.txt, the shipped catalog's lines plus
 #                 theirs)                                             fail: remove the scratch worktree
@@ -304,8 +305,9 @@ scratch_admin() {
 }
 
 # build_done: the scratch worktree holds a finished build of HEAD: it is this repo's worktree, its marker is there
-# (written once `make release` in it succeeded), so are the four files, and its commit differs from HEAD in docs and
-# bin/checksums.txt only (release-lib.sh's main_neutral: what may merge while a signed release waits for the owner).
+# (written once `make release` in it succeeded), so are the four files, and its commit differs from HEAD in
+# only docs other than this release's notes and guide, and no shipped instructions, apart from bin/checksums.txt
+# (release-lib.sh's main_neutral, plus the notes and guide check below: what may merge while a signed release waits).
 # The files' bytes are not compared: make ship's signature changes the darwin ones, and --finish takes their sums again.
 build_done() {
   [ -e "$scratch" ] && scratch_listed || return 1
@@ -316,6 +318,7 @@ build_done() {
   done
   bsrc=$(git -C "$scratch" rev-parse -q --verify HEAD 2> /dev/null) || return 1
   for f in $(git diff --name-only "$bsrc" HEAD); do
+    if [ "$f" = "$notes" ] || [ "$f" = "$guide" ]; then return 1; fi
     main_neutral "$f" || return 1
   done
 }
@@ -428,10 +431,10 @@ built=0
 if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1 && { [ "$sign" = 1 ] || [ "$finish" = 1 ]; } &&
   build_done; then
   built=1
-  say "the build of $v in $scratch is done and HEAD has only docs past it: review guard, checks and build skipped"
+  say "the build of $v in $scratch is done and HEAD has only docs other than this release's notes and guide, and no shipped instructions, past it: review guard, checks and build skipped"
 fi
 if [ "$finish" = 1 ] && [ "$built" = 0 ] && ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1; then
-  fail "no done build of $v in $scratch that HEAD has only docs past (none, unfinished, or code merged since): make release V=$v (the lead) builds it again; nothing is tagged"
+  fail "no done build of $v in $scratch that HEAD has only docs other than this release's notes and guide, and no shipped instructions, past (none, unfinished, or more than that merged since): make release V=$v (the lead) builds it again; nothing is tagged"
 fi
 
 # --- review guard. Code merged since the last review that no cycle covered: the first-parent merges on

@@ -56,10 +56,12 @@ of `main`, no separate worktree):
    **The hold** (signed release, the default): here it stops, exit 0, with `built v<x.y.z> in <scratch>; next
    (owner): make ship (signs, notarizes, tags, publishes)`. A signature changes a binary's bytes and the tag's
    `bin/checksums.txt` is what every verifier compares, so the tag comes after signing, which only the owner can do.
-   A re-run while the build is fresh (the scratch's commit differs from HEAD in docs and `bin/checksums.txt` only)
-   skips the review guard, the checks and the build and prints the same line; a stale build is removed and built
-   again (nothing is tagged, so no version is burnt). **The window:** nothing but docs merges between `make release`
-   and the owner's `make ship`; a code merge in between makes the build stale and the next `make release V=x.y.z`
+   A re-run while the build is fresh (the scratch's commit differs from HEAD in only docs other than this release's
+   notes and guide, and no shipped instructions, apart from `bin/checksums.txt`) skips the review guard, the checks
+   and the build and prints the same line; a stale build is removed and built again (nothing is tagged, so no
+   version is burnt). **The window:** only docs other than this release's notes and guide, and no shipped
+   instructions, merge between `make release` and the owner's `make ship`; a code merge, a shipped-instruction
+   change, or a change to those notes or guide in between makes the build stale and the next `make release V=x.y.z`
    builds it again. `make ship` signs the two darwin binaries in the scratch, notarizes them, then runs
    `scripts/release <x.y.z> --finish`: it refuses unless both darwin files verify as signed with the identifier
    `dev.foksa.obor` (`codesign --verify --strict`, `codesign -dv`), naming the file that fails, takes the catalog

@@ -395,6 +395,33 @@ func TestReleaseStaleTag(t *testing.T) {
 			t.Errorf("ship must accept a docs-only merge after the tag (failed %v):\n%s", failed, out)
 		}
 	})
+	t.Run("templates change after the tag", func(t *testing.T) {
+		t.Parallel()
+		f := newShipFixture(t)
+		if out, failed := f.release(t, "V=1.2.4"); failed {
+			t.Fatalf("make release V=1.2.4 failed:\n%s", out)
+		}
+		tagBefore := f.Git(f.Root, "rev-parse", "v1.2.4")
+		// A shipped-instruction template (a .md file under templates/) merged after the tag.
+		f.merge(t, "topic/tpl", "Merge T-11: templates", map[string]string{"templates/example.md": "shipped template\n"})
+		f.closeReview(t, 1, f.headShort(t)) // reviewed: the review guard passes, only the tag is stale
+		// Precondition: the tag really lacks the change HEAD has past it (else this is vacuous).
+		if exec.Command("git", "-C", f.Root, "cat-file", "-e", "v1.2.4:templates/example.md").Run() == nil {
+			t.Fatal("precondition: the tag has the templates change")
+		}
+		head := f.Git(f.Root, "rev-parse", "HEAD")
+
+		out, failed := f.release(t, "V=1.2.4")
+		if !failed || !strings.Contains(out, "FAIL v1.2.4 predates T-11: release a new patch version") {
+			t.Errorf("release must refuse the stale tag (failed %v):\n%s", failed, out)
+		}
+		if got := f.Git(f.Root, "rev-parse", "HEAD"); got != head {
+			t.Errorf("release committed: HEAD %s", got)
+		}
+		if got := f.Git(f.Root, "rev-parse", "v1.2.4"); got != tagBefore {
+			t.Errorf("the tag moved from %s to %s", tagBefore, got)
+		}
+	})
 }
 
 // Ship push row: done is origin having the tag (same object) and a main that contains the local one. An origin main
