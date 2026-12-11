@@ -48,10 +48,12 @@ tag_notes_problem() {
     echo "no docs/releases/v${tag#v}.md at $tag: write the release notes (a summary line, then - **Name:** bullets) and commit them on main before the tag"
 }
 
-# main_neutral <path>: a path main may change after a tag without making it stale: docs (docs/, any *.md) and the
-# release's own bookkeeping on main (bin/checksums.txt, the copy-back commit).
+# main_neutral <path>: a path main may change after a tag without making it stale: docs (docs/, any *.md outside
+# the shipped instructions) and the release's own bookkeeping on main (bin/checksums.txt, the copy-back commit).
+# Shipped instructions (skills/, templates/) are never neutral, whatever their extension: the tag ships them.
 main_neutral() {
   case $1 in
+    skills/* | templates/*) return 1 ;;
     docs/* | *.md | bin/checksums.txt) return 0 ;;
   esac
   return 1
