@@ -22,7 +22,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   release holds, ship signs + notarizes, freshness). Throwaway notarization Accepted (~1-1.5 h for the first
   submission); `codesign --check-notarization -R=notarized` passes on a bare Mach-O; `spctl --assess --type execute`
   rejects it ("not an app": expected for a CLI tool, not a gate). `scripts/sign --check` OK. RV-394 reviews T-2118.
-  Next: after RV-394 closes, the lead runs `make release V=0.56.0` (holds), the owner `make ship`; then the plan's
+  RV-392..394 closed. Now: pre-release deep dives (agy briefed 12-11 ~23:00, then opus on the same brief, then
+  the advisor plans fixes; brief text in `.obor/drafts/DD-v0.56.0-brief.txt`), release notes + UPGRADE-v0.56.md
+  (block: `obor serve install` per project). Then the lead runs `make release V=0.56.0` (holds), the owner `make ship`; then the plan's
   "After the first signed ship" checks with the owner (codesign -dv, `obor serve install` per project, Login Items rows,
   banners; at the second signed ship: banners at install).
 - **Open, owner:** Developer ID signing + notarization for the macOS banners/rows once the owner's Apple Developer
