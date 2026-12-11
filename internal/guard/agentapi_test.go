@@ -24,6 +24,9 @@ func TestAgentapiNewConversationDenied(t *testing.T) {
 		bash("lead", P, "echo x | agy agentapi new-conversation", agentapiWhy),
 		bash("lead", P, "./agentapi new-conversation x", agentapiWhy),
 		bash("worker", L, "timeout 60 agy agentapi new-conversation x", agentapiWhy),
+		bash("lead", P, "env agentapi new-conversation x", agentapiWhy), // the pair denies whatever the program: no program name is matched
+		bash("worker", L, "./my-agy-wrapper agentapi new-conversation x", agentapiWhy),
+		bash("lead", P, "agentapi send-message conv-1 hi", ""),
 		bash("lead", P, "agy agentapi send-message conv-1 hi", ""),
 		bash("worker", L, "agy agentapi send-message conv-1 hi", ""),
 		bash("lead", P, "agy agentapi get-conversation-metadata conv-1", ""),

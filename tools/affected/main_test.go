@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -125,6 +126,65 @@ func TestGoReads(t *testing.T) {
 	// An entry no changed file matches is not asked: its missing dir is no error.
 	if _, err := Go(root, []string{"docs/a.md"}, nil, []Read{{Glob: "skills/**", Dirs: []string{"nopkg"}}}); err != nil {
 		t.Errorf("an unmatched -reads entry names a missing dir: %v (want none: it is not asked)", err)
+	}
+}
+
+// The Makefile's own AFFECTED_READS and -full globs, parsed as the tool parses them: a change to any Go file, a Go file
+// outside internal/checks' imports included, selects internal/checks (its whole-tree scans read every .go file without
+// importing the package, so no import would select it), beside the file's own package and its importers.
+func TestMakefileReadsSelectChecks(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reads readFlag
+	for _, m := range regexp.MustCompile(`-reads '([^']+)'`).FindAllStringSubmatch(string(b), -1) {
+		if err := reads.Set(m[1]); err != nil {
+			t.Fatalf("Makefile -reads %q: %v", m[1], err)
+		}
+	}
+	var full globs
+	for _, m := range regexp.MustCompile(`-full '?([^' ]+)'?`).FindAllStringSubmatch(string(b), -1) {
+		full = append(full, m[1])
+	}
+	if len(reads) < 2 || len(full) == 0 {
+		t.Fatalf("precondition: the Makefile's -reads and -full flags parsed as %v and %v", reads, full)
+	}
+	root := fixture(t)
+	for name, text := range map[string]string{
+		"internal/checks/checks.go": "package checks\n",
+		"internal/guard/shell.go":   "package guard\n\nimport \"fx/leaf\"\n\nvar _ = leaf.F\n",
+	} {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ files, want string }{
+		{"internal/guard/shell.go", "fx/internal/checks fx/internal/guard"}, // nothing imports guard, checks does not import it: still selected
+		{"cmd/app/app.go", "fx/cmd/app fx/internal/checks"},                 // any Go file, any package
+		{"top/top.go", "fx/internal/checks fx/top"},
+		{"internal/guard/shell_test.go", "fx/internal/checks fx/internal/guard"}, // a test file too
+		{"internal/checks/checks.go", "fx/internal/checks"},                      // checks' own change: once
+		{"docs/a.md", ""}, // a non-Go file the map does not name selects nothing
+	} {
+		if strings.HasSuffix(c.files, "_test.go") {
+			p := filepath.Join(root, c.files)
+			if err := os.WriteFile(p, []byte("package guard\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res, err := Go(root, strings.Fields(c.files), full, reads)
+		if err != nil {
+			t.Fatalf("%s: %v", c.files, err)
+		}
+		if got := strings.Join(res.Pkgs, " "); got != c.want || res.Full != "" {
+			t.Errorf("%s: pkgs %q full %q, want %q (the Makefile's reads)", c.files, got, res.Full, c.want)
+		}
 	}
 }
 
