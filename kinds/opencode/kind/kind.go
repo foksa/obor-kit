@@ -66,6 +66,11 @@ const SkillsVar = "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS"
 // role's).
 const ConfigFile = "opencode.json"
 
+// NoSubagentsConfigFile is the generated config's name for a start that is no lane's and runs no subagents (the
+// integrator's): its bytes carry the subagent deny (config.go's subagentDeny), so it names its own file and two
+// overlapping starts never write one path with different bytes, as LaneConfigFile's starts do not.
+const NoSubagentsConfigFile = "opencode-nosubagents.json"
+
 // LaneConfigFile is the generated config's name in the project's state dir, for a lane's agent (a worker, the drive
 // agent) starting in dir: its config disables the user's own MCP servers and keeps the project's own, which are the
 // files of dir, so the name carries a hash of dir (agy names its settings file the same way) and two overlapping
@@ -92,20 +97,23 @@ type request struct {
 	TrimUser bool              `json:"trim_user"`
 	// StrictMCP is a lane's agent (agents.Start.StrictMCP: a worker, the owner's drive agent): its generated config
 	// disables the user's own MCP servers.
-	StrictMCP bool     `json:"strict_mcp"`
-	Dir       string   `json:"dir"`
-	What      string   `json:"what"`
-	Tail      string   `json:"tail"`
-	Error     string   `json:"error"`
-	Details   string   `json:"details"`
-	At        string   `json:"at"`
-	Text      string   `json:"text"`
-	Record    string   `json:"record"`
-	Rows      []string `json:"rows"`
-	IDs       []string `json:"ids"`
-	Recorded  []string `json:"recorded"`
-	Keep      []string `json:"keep"`
-	ID        string   `json:"id"`
+	StrictMCP bool `json:"strict_mcp"`
+	// NoSubagents is a start that runs no subagents (agents.Start.NoSubagents: a worker, the owner's drive
+	// agent, the integrator): its generated config denies OpenCode's subagent tool.
+	NoSubagents bool     `json:"no_subagents"`
+	Dir         string   `json:"dir"`
+	What        string   `json:"what"`
+	Tail        string   `json:"tail"`
+	Error       string   `json:"error"`
+	Details     string   `json:"details"`
+	At          string   `json:"at"`
+	Text        string   `json:"text"`
+	Record      string   `json:"record"`
+	Rows        []string `json:"rows"`
+	IDs         []string `json:"ids"`
+	Recorded    []string `json:"recorded"`
+	Keep        []string `json:"keep"`
+	ID          string   `json:"id"`
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -269,11 +277,17 @@ func start(in request) map[string]any {
 }
 
 // startConfig is a start's generated config: its name in the state dir and its bytes. A lane's (StrictMCP: a worker,
-// the drive agent) disables the user's own MCP servers; every other start's is obor's own entries.
+// the drive agent) disables the user's own MCP servers; every other start's is obor's own entries. A start that runs
+// no subagents (NoSubagents: a worker, the drive agent, the integrator) denies OpenCode's subagent tool in its
+// config.
 func startConfig(in request) (name string, conf []byte) {
 	if in.StrictMCP {
-		c := config{kit: in.Kit, userDir: UserDir(in.Env), read: os.ReadFile, lane: true, dir: in.Dir}
+		c := config{kit: in.Kit, userDir: UserDir(in.Env), read: os.ReadFile, lane: true, dir: in.Dir,
+			noSubagents: in.NoSubagents}
 		return LaneConfigFile(in.Dir), c.bytes()
+	}
+	if in.NoSubagents {
+		return NoSubagentsConfigFile, config{kit: in.Kit, noSubagents: true}.bytes()
 	}
 	return ConfigFile, Config(in.Kit)
 }

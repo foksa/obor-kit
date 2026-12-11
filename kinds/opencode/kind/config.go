@@ -25,25 +25,38 @@ func UserDir(env map[string]string) string {
 
 // config is one start's generated config as the inputs it reads: the kit, the user's config dir (userDir), the start
 // dir (dir: the project's own opencode.json(c) live there), lane (a worker's or the drive agent's start: the user's
-// own MCP servers stay out) and read (the kind's I/O: the user's and the project's files).
+// own MCP servers stay out), noSubagents (a start that runs no subagents: its config denies OpenCode's subagent
+// tool) and read (the kind's I/O: the user's and the project's files).
 type config struct {
-	kit     string
-	userDir string
-	dir     string
-	lane    bool
-	read    agents.ReadFile
+	kit         string
+	userDir     string
+	dir         string
+	lane        bool
+	noSubagents bool
+	read        agents.ReadFile
 }
 
-// Config is the generated config of a start from kit: mcp.servers.obor runs the kit's `bin/obor mcp`, pinned to the
-// kit (agents.Pin), and plugins names the kit's plugin package dir (<kit>/opencode: opencode loads a package dir from an
-// env config, not a plain .js file).
+// Config is the generated config of a start from kit, subagents on: mcp.servers.obor runs the kit's `bin/obor mcp`,
+// pinned to the kit (agents.Pin), and plugins names the kit's plugin package dir (<kit>/opencode: opencode loads a
+// package dir from an env config, not a plain .js file).
 func Config(kit string) []byte { return config{kit: kit}.bytes() }
+
+// subagentDeny is the permissions entry a start that runs no subagents writes: OpenCode's subagent tool denied for
+// every resource. The tool is named `subagent` and its permission action is `subagent` (OpenCode 2.2.0,
+// docs/research/opencode-tool-names.md:19): installed 2.2.0's `opencode debug config --standalone` resolves the
+// permission spelling to this entry and `opencode debug agents --standalone` resolves it onto every agent, the
+// build agent included, so the tool is gone before obor's plugin sees a call. MCP and other tools are untouched.
+func subagentDeny() []any {
+	return []any{map[string]any{"action": "subagent", "resource": "*", "effect": "deny"}}
+}
 
 // bytes is the generated config: mcp.servers.obor is obor's own and plugins is obor's plugin. A lane's start also reads
 // the user's opencode.json then opencode.jsonc (userDir; one that is absent or does not parse: nothing) and writes each
 // server the project's own config (dir) does not define as the user's whole definition with "disabled": true, so a
 // lane's agent reaches obor's server and the project's own, not the user's. OpenCode loads the user's own config below
-// the file (opencode 2.2.0: the OPENCODE_CONFIG file ranks above it, a project's config above the file).
+// the file (opencode 2.2.0: the OPENCODE_CONFIG file ranks above it, a project's config above the file). A start that
+// runs no subagents (noSubagents) also writes subagentDeny: a project's own or the inline config's entry for the
+// subagent tool ranks above this file, so theirs stands; a start that runs subagents writes no entry at all.
 func (c config) bytes() []byte {
 	list := map[string]any{}
 	if c.lane {
@@ -56,6 +69,9 @@ func (c config) bytes() []byte {
 	doc := map[string]any{
 		"mcp":     map[string]any{"servers": list},
 		"plugins": []any{pluginEntry(c.kit)},
+	}
+	if c.noSubagents {
+		doc["permissions"] = subagentDeny()
 	}
 	b, _ := json.MarshalIndent(doc, "", "  ")
 	return append(b, '\n')
