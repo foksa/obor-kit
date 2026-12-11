@@ -20,6 +20,8 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   tools; no agy allow rule overrides it. obor's hook now answers no opinion for the 8 bookkeeping tools (update_steps,
   manage_task, schedule, send_message, finish, define_subagent, manage_subagents, search_web); `ask_question` and
   `read_file` still ask. No settings rules.
+  Correction (RV-390, same day): agy 1.5.29 reads that `{}` answer as a deny, so the tools were refused, not run;
+  T-2111 finds the answer that runs them, proved by the tool's result.
 - 2026-12-11 (owner): **subagents are a per-role setting for every role**, `agents.roles.<role>.subagents: true|false`
   (built-in roles, the worker and driver included, and custom ones); unset keeps the old default (off for worker,
   driver, integrator; on for the rest). This replaces 12-03's "the role-class rule (no subagents) stays in code". The
