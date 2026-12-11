@@ -188,9 +188,10 @@ is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the u
 default a worker's, the drive agent's and the integrator's start runs no subagents while every other role's keeps
 them (`agents.Start.NoSubagents`: the kind's switch below removes their tools: Codex `agents.enabled=false`, Claude
 a deny of its subagent tools in the start's settings file, OpenCode a `subagent` permission deny in its generated
-config; pi has no built-in tool that starts a subagent, so the switch has nothing to remove there).
-`agents.roles.<role>.subagents` (true or false) overrides the default for its role. A project's settings are its
-CLI's own committed project files — `.claude/settings.json`,
+config; pi has no built-in tool that starts a subagent, so the switch has nothing to remove there; on agy the
+switch has no effect: `invoke_subagent` stays denied until obor can bind a child session to its agent).
+`agents.roles.<role>.subagents` (true or false) overrides the default for its role, except on agy. A project's
+settings are its CLI's own committed project files — `.claude/settings.json`,
 `.codex/config.toml`, `opencode.json`, `.pi/settings.json` — which each kind's `agents.ProjectConfig` names and the kind
 reads itself from the start dir where its CLI does; agy keeps no project settings file, so a setting for its agents is in
 the user's saved settings (`~/.gemini/antigravity-cli/settings.json`). `obor config validate` warns on a file left in
@@ -1236,12 +1237,12 @@ nested in an obor project is its own. Its tool table maps `run_command`,
 `write_file`, `edit_file` to the guard's shell and write events and `call_mcp_tool`/`list_resources`/`read_resource` to
 `mcp`; the tools obor cannot guard (`run_workflow`: a script with no hook; `swarm`) and any tool it does not know go
 to the guard as `unguarded` with agy's reason, and the guard denies them for an agent with a role (a role-less session
-in the main checkout: no opinion). `invoke_subagent` goes to the guard as `unguarded` too, and the guard follows the
-agent role's subagents switch (`agents.roles.<role>.subagents`, else the default rule: off for a worker, the drive
-agent and the integrator, on for the rest): no opinion where the switch is on, agy's reason as a deny where it is
-off — a child's session cannot be told from the agent's, so its tool calls are guarded as the agent's own; the rest
-only read or talk and get no opinion. A stopped project runs none of it. `obor kind agy hook` runs the first obor that
-has `kind` (no kind binary beside it is needed) and never fetches; with none it answers by event: PreToolUse in a running
+in the main checkout: no opinion). `invoke_subagent` goes to the guard as `unguarded` too, and the guard denies it
+for every agent with a role, whatever `agents.roles.<role>.subagents` says: obor cannot tell a subagent's session
+from the agent's, so a subagent would take over the agent's session and inbox, and `invoke_subagent` stays denied
+until obor can bind a child session to its agent; the rest only read or talk and get no opinion. A stopped project
+runs none of it. `obor kind agy hook` runs the first obor that has `kind` (no kind binary beside it is needed) and
+never fetches; with none it answers by event: PreToolUse in a running
 project is the deny naming the repair, PreToolUse anywhere else `ask` (agy's own check decides), and SessionStart,
 PreInvocation and Stop nothing (agy ignores their answers). A start refuses (a lead: warns) a workspace whose
 `.agents/hooks.json` obor entry is not this kit's, after launch has prepared that workspace. obor's
