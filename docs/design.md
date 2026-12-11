@@ -147,7 +147,9 @@ The file is **shape 2**: ten top-level keys — nine groups by what they are abo
 }
 ```
 `.obor/local.json` (per machine, never committed): any key of the config, `lanes.dir` included (an object merges key
-by key; a list or scalar replaces). A tab holds four panes: a constant, not a key.
+by key; a list or scalar replaces). A role row's string form means `{"model": "<string>"}`, so a local object over a
+string base keeps the model and a local string over an object base replaces only its model. A tab holds four panes: a
+constant, not a key.
 
 **The seven fixed commands** keep the names typed at a prompt and written in logs, steps and role texts
 (`obor run check`, `lane_setup`, `after_merge`, `check_milestone`, `<task>-check.log`); each lives in the group that

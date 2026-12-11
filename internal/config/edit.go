@@ -161,8 +161,9 @@ func (c *Config) editKindArgs(doc []byte, kind string, val json.RawMessage) (Cha
 	return c.change("agents.kinds."+kind+".args", doc, []string{"agents", "kinds", kind, "args"}, v, old, newLine)
 }
 
-// editRole sets a configured role's model ref; a role always names its model, so "" and null are refused. A
-// custom role's object row keeps its write list: its model is agents.roles.<role>.model.
+// editRole sets a configured role's model ref; a role always names its model, so "" and null are refused. An
+// object row in doc keeps its other members (its model is agents.roles.<role>.model); a string or absent row
+// stays a string.
 func (c *Config) editRole(doc []byte, role string, val json.RawMessage) (Change, error) {
 	rc, ok := c.Role(role)
 	if !ok || role == "worker" || rc.Role.Optional && !rc.Configured {
@@ -181,7 +182,7 @@ func (c *Config) editRole(doc []byte, role string, val json.RawMessage) (Change,
 		return Change{}, fmt.Errorf("agents.roles.%s: %v", role, err)
 	}
 	key, at := "agents.roles."+role, []string{"agents", "roles", role}
-	if c.Data.Agents.Roles.M[role].Object {
+	if roleRowIsObject(doc, role) {
 		key, at = key+".model", append(at, "model")
 	}
 	return c.change(key, doc, at, ref, unsetOr(ModelRef(rc.Type, rc.Effort)), Compact(ref))
@@ -238,19 +239,38 @@ func (c *Config) localShadow(path []string) string {
 			return ""
 		}
 	}
+	// A role row's model edit counts under a local object that sets no model (the overlay keeps the committed
+	// model beside it); a local object with a model, or any other local row, shadows it.
+	if roleRowPath(path) {
+		if ms, ok := object(cur); ok {
+			hasModel := false
+			for _, m := range ms {
+				if m.Key == "model" {
+					hasModel = true
+				}
+			}
+			if !hasModel {
+				return ""
+			}
+		}
+	}
 	return strings.Join(path, ".")
 }
 
 // applied reports whether the merged config, doc with c's .obor/local.json, has v at path: what a write to doc would
-// leave running. v nil is the key gone (or null).
+// leave running. v nil is the key gone (or null). At a role row, v is a model ref and the merged row is read as
+// a role row (a string row is its model; an object row's model member is it).
 func (c *Config) applied(doc []byte, path []string, v any) bool {
 	merged := doc
 	if len(c.local) > 0 {
-		merged = merge(merged, c.local)
+		merged = mergeConfig(merged, c.local)
 	}
 	got, err := MemberAt(merged, path)
 	if err != nil {
 		return false
+	}
+	if roleRowPath(path) {
+		got = roleModelRaw(got)
 	}
 	want := "null"
 	if v != nil {
@@ -387,9 +407,14 @@ func SetCommand(doc []byte, name, cmd string) (Write, error) {
 	return write(strings.Join(at, "."), doc, at, cmd)
 }
 
-// SetRoleModel returns doc with agents.roles.<role> = ref.
+// SetRoleModel returns doc with agents.roles.<role>'s model set to ref: an object row keeps its other members
+// (its model member is set); a string or absent row stays a string.
 func SetRoleModel(doc []byte, role, ref string) (Write, error) {
-	return write("agents.roles."+role, doc, p("agents", "roles", role), ref)
+	at := p("agents", "roles", role)
+	if roleRowIsObject(doc, role) {
+		at = append(at, "model")
+	}
+	return write("agents.roles."+role, doc, at, ref)
 }
 
 // AddModels returns doc with each of models added to agents.models (a name it has already is set to the entry), in

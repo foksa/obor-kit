@@ -118,6 +118,97 @@ func object(b []byte) ([]member, bool) {
 	return out, true
 }
 
+// A role row (agents.roles.<role>) is a string or an object, and its string form means {"model": "<string>"}:
+// every writer of the row and the local.json overlay go through the helpers here, so a member a row carries
+// beside its model (subagents, a custom role's write list, …) is never lost by working on the raw JSON shape.
+
+// roleRowPath reports whether path is agents.roles.<role>.
+func roleRowPath(path []string) bool {
+	return len(path) == 3 && path[0] == "agents" && path[1] == "roles"
+}
+
+// roleRowIsObject reports whether doc's agents.roles.<role> is an object row (a string, absent or null row is
+// not: setting only its model keeps it a string).
+func roleRowIsObject(doc []byte, role string) bool {
+	raw, err := MemberAt(doc, p("agents", "roles", role))
+	if err != nil || raw == nil {
+		return false
+	}
+	_, ok := object(raw)
+	return ok
+}
+
+// stringRow reports whether raw is a JSON string.
+func stringRow(raw json.RawMessage) bool {
+	t := bytes.TrimSpace(raw)
+	return len(t) > 0 && t[0] == '"'
+}
+
+// roleModelObject is raw (a JSON string) as the object {"model": raw}.
+func roleModelObject(raw json.RawMessage) json.RawMessage {
+	return joinMembers([]member{{"model", json.RawMessage(bytes.TrimSpace(raw))}})
+}
+
+// roleModelRaw is the model member of a role row: the row itself for a string row, its model member for an
+// object row, nil for any other shape (absent, null, an object without a model).
+func roleModelRaw(row json.RawMessage) json.RawMessage {
+	if stringRow(row) {
+		return json.RawMessage(bytes.TrimSpace(row))
+	}
+	if ms, ok := object(row); ok {
+		for _, m := range ms {
+			if m.Key == "model" {
+				return m.Val
+			}
+		}
+	}
+	return nil
+}
+
+// mergeRoleRow is the overlay of local over base at a role row: a local object over a string base merges over
+// {"model": base} (the base model survives); a local string over an object base replaces only its model; any
+// other pair merges as jq does.
+func mergeRoleRow(base, local json.RawMessage) json.RawMessage {
+	if stringRow(local) {
+		if _, ok := object(base); ok {
+			return merge(base, roleModelObject(local))
+		}
+		return local
+	}
+	if _, ok := object(local); ok && stringRow(base) {
+		return merge(roleModelObject(base), local)
+	}
+	return merge(base, local)
+}
+
+// mergeConfig is the .obor/local.json overlay of b over a (config.Load's merge): jq's a * b, with a role row
+// merged as mergeRoleRow says.
+func mergeConfig(a, b json.RawMessage) json.RawMessage { return mergeAt(a, b, nil) }
+
+func mergeAt(a, b json.RawMessage, path []string) json.RawMessage {
+	if roleRowPath(path) {
+		return mergeRoleRow(a, b)
+	}
+	ao, aok := object(a)
+	bo, bok := object(b)
+	if !aok || !bok {
+		return b
+	}
+	for _, m := range bo {
+		i := 0
+		for i < len(ao) && ao[i].Key != m.Key {
+			i++
+		}
+		next := append(append([]string{}, path...), m.Key)
+		if i == len(ao) {
+			ao = append(ao, member{m.Key, mergeAt(nil, m.Val, next)})
+		} else {
+			ao[i].Val = mergeAt(ao[i].Val, m.Val, next)
+		}
+	}
+	return joinMembers(ao)
+}
+
 // merge is jq's a * b: two objects merge key by key (recursively, a's keys first, then b's new ones); anything else in
 // b (null, a scalar, a list) replaces a.
 func merge(a, b json.RawMessage) json.RawMessage {
