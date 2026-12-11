@@ -18,6 +18,8 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   Amended same day (owner, on RV-383 #1): an agy child also takes over the agent's session and inbox in obor, so
   agy's `invoke_subagent` is denied again for every role (T-2094) until a live probe finds a child-session binding
   (`docs/research/agy-child-session-binding.md`); then a task turns the switch back on for agy.
+  Done same day: T-2095 binds a child to its root by `rootConversationId` (agy 1.5.29), so the switch works on agy
+  again (fail-closed: no field → deny); T-2096 denies `agy agentapi new-conversation` (lead, trial default).
 - 2026-12-09 (trial default, the owner took the recommendation): **the phone-push mod ships inside the kit in
   v0.53.0 and moves to its own repo later**, once the feed's event names are a documented, versioned contract (after
   the machine-wide feed, `obor events --all`); until then `docs/agents/integrations.md` names it the reference mod.
