@@ -46,11 +46,8 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Concerns (12-09)
-- **opencode's background service resumes dead obor workers** (incident 12-09): a plain `opencode models` (the lead's)
-  started `opencode serve --service`, which resumed T-1754/T-1755 (dropped 12-04) into L-02/L-03; owner killed it,
-  lanes reset, diffs in `.obor/drafts/L-0{2,3}-opencode-resume-12-09.patch`. 989 obor sessions stay resumable in
-  opencode's db. Researcher on the mechanism (`docs/research/opencode-service-resume.md`), then an obor fix for every
-  project. Until then: run no opencode command without `--standalone` on this Mac (owner's own TUI included).
+- (12-09, fixed in v0.53.0: T-2050 claim release, T-2055/T-2065 claim sweep, guard requires `--standalone`) opencode's
+  background service resumed dropped workers; service.json `disabled: true` stays on this Mac (trial default).
 
 - **Next release notes must say:** the first serve on it deletes each project's backlog of finished obor sessions
   (T-2051's rule works from state; obor-kit's ran 12-09 11:32: 896+ in minutes, lead's kept). One codex delete of an
