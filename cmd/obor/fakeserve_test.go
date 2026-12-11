@@ -42,6 +42,7 @@ type sentCall struct {
 	Error   string              `json:"error"`
 	Details string              `json:"details"`
 	Ended   bool                `json:"ended"`
+	Running bool                `json:"running"`
 	Session *store.Session      `json:"session_fact"`
 	Seq     int64               `json:"seq"`
 	Owner   bool                `json:"owner"`
