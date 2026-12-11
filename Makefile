@@ -153,9 +153,10 @@ check:
 #                    (scratch_integration_test.go: the kit's chain hooks in a scratch repo)
 #   opencode/**      cmd/obor (plugin_test.go: the plugin's package dir and its package.json)
 #   pi/**            cmd/obor (plugin_test.go: the extension's file)
-#   **/*.go          internal/checks (boundary_test.go: TestNoKindLiterals, TestImportBoundaries and the other whole-tree
-#                    scans read every .go file without importing its package, so no Go import selects them: a change
-#                    to any Go file runs them in the lane)
+#   **/*.go          internal/checks/treescan (boundary_test.go: TestNoKindLiterals, TestImportBoundaries and the other
+#                    whole-tree scans; pkgstate_test.go, modulemap_test.go, foldwrite_test.go and readers_test.go in the
+#                    same package: they read every .go file, or a package's .go files, without importing its package, so
+#                    no Go import selects them: a change to any Go file runs them in the lane)
 # tests/conformance reads hooks/hooks.json too, but that suite is `make conformance`, nightly. docs/** is merge.by_path.no_check
 # (guard only): docs/agents/*.md, read by cmd/obor (skills_test.go) and internal/app (worktext_test.go), run no test.
 # In .obor/config.json the web class must stay before go (internal/web/dist/** lies under internal/**) and the release
@@ -171,9 +172,9 @@ AFFECTED_READS := \
 	-reads 'githooks/**=cmd/obor,internal/checks,internal/setup' \
 	-reads 'opencode/**=cmd/obor' \
 	-reads 'pi/**=cmd/obor' \
-	-reads '**/*.go=internal/checks'
+	-reads '**/*.go=internal/checks/treescan'
 
-# check-affected always runs TestImportBoundaries over ./internal/checks when its list lacks it (an empty list and the full suite included): an import break must fail the task that made it.
+# check-affected always runs TestImportBoundaries over ./internal/checks/treescan when its list lacks it (an empty list and the full suite included): an import break must fail the task that made it.
 check-affected:
 	@$(GO_CACHE); \
 	GO="$(GO)" $(GO) run ./tests/budget -missing || exit 1; \
@@ -185,9 +186,9 @@ check-affected:
 	    *) pkgs=$$(printf '%s' "$$a" | tr '\n' ' '); echo "affected: $$(printf '%s\n' "$$a" | grep -c .) package(s): $$pkgs" ;; \
 	  esac; \
 	else echo "affected: full suite (tools/affected failed)"; fi; \
-	case " $$pkgs " in *'/internal/checks '*) ;; \
-	  *) echo "boundary: TestImportBoundaries (./internal/checks)"; \
-	     $(GO) test -count=1 -tags integration $${CHECK_CPUS:+-p $$CHECK_CPUS} -run '^TestImportBoundaries$$' ./internal/checks || exit 1 ;; \
+	case " $$pkgs " in *'/internal/checks/treescan '*) ;; \
+	  *) echo "boundary: TestImportBoundaries (./internal/checks/treescan)"; \
+	     $(GO) test -count=1 -tags integration $${CHECK_CPUS:+-p $$CHECK_CPUS} -run '^TestImportBoundaries$$' ./internal/checks/treescan || exit 1 ;; \
 	esac; \
 	if [ -z "$$pkgs" ]; then echo "go test: 0 pass, 0 fail (no affected Go packages, go test skipped)"; else \
 	  rc=0; out=$$($(GO) test -count=1 -tags integration $${CHECK_CPUS:+-p $$CHECK_CPUS} $$pkgs 2>&1) || rc=$$?; printf '%s\n' "$$out" >&2; \

@@ -1,4 +1,4 @@
-package checks
+package treescan
 
 import (
 	"go/ast"
@@ -33,7 +33,7 @@ var syncWrites = []string{"Store", "LoadOrStore", "LoadAndDelete", "Delete", "Sw
 // changes what another caller of the package sees. mutableAllowed lists the deliberate exceptions. Test files and the
 // test helper packages are not scanned (a test may point config.Warn at a buffer, testkit links a test kind).
 func TestBaseStateWrittenOnlyInInit(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := filepath.Join("..", "..", "..")
 	type pkgVar struct {
 		names map[string]bool // the package-level vars
 		sync  map[string]bool // those of a sync or sync/atomic type

@@ -13,7 +13,7 @@ The layers are base, bridge, core, adapter, view, entry, test helpers, tools (pr
 programs under `tools/`: `affected`, the Go packages a change can break, run by the Makefile's `check-affected`)
 and the kit's kinds (`kinds/<name>`: each kind's packages, which implement the kind protocol; they import the
 bridge and their own tree only). The enforced table
-(which package is in which layer, and who may import whom) is `layerOf` in `internal/checks/boundary_test.go`; the merge
+(which package is in which layer, and who may import whom) is `layerOf` in `internal/checks/treescan/boundary_test.go`; the merge
 gate runs it. Adapters never import each other: one that needs another goes through an interface the core defines
 (e.g. `launch` gets panes via `app.PaneControl`, not `herdr`). A package with no layer fails the test: add it to
 `layerOf`.

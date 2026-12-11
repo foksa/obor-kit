@@ -1,4 +1,4 @@
-package checks
+package treescan
 
 import (
 	"context"
@@ -50,7 +50,8 @@ var layerOf = map[string]string{
 	"internal/app": core,
 
 	"internal/herdr": adapter, "internal/hc": adapter, "internal/rex": adapter, "internal/herdrapp": adapter, "internal/checks": adapter,
-	"internal/launch": adapter, "internal/mcp": adapter, "internal/guard": adapter, "internal/setup": adapter,
+	"internal/checks/treescan": adapter,
+	"internal/launch":          adapter, "internal/mcp": adapter, "internal/guard": adapter, "internal/setup": adapter,
 	"internal/service": adapter, "internal/activity": adapter,
 
 	"internal/view": view,
@@ -248,7 +249,7 @@ func layerName(pkg string) string {
 // internal/hc or internal/rex; the conformance suite and each adapter itself (with its fake) may import it too. Every other
 // package reaches the terminal through port.Terminal.
 func TestOneTerminalBuilder(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := filepath.Join("..", "..", "..")
 	scanned := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -295,7 +296,7 @@ func TestOneTerminalBuilder(t *testing.T) {
 // boundary files prove a real adapter itself. Any other external test file, the rig's own among them, that imports a
 // terminal adapter or its fake fails (an in-package test is the core's own, over fakePanes and the unit tables).
 func TestAppTestsNameTheRig(t *testing.T) {
-	dir := filepath.Join("..", "app")
+	dir := filepath.Join("..", "..", "app")
 	allowed := map[string]bool{
 		"restore_integration_test.go": true, // herdr: serve's restore on the real adapter
 		"restorehc_ext_test.go":       true, // hc's
@@ -352,7 +353,7 @@ func listPackages(t *testing.T) map[string][]string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, goBin, "list", "-buildvcs=false", "-deps", "-json", "./...") // no VCS stamp: no git
-	cmd.Dir = filepath.Join("..", "..")
+	cmd.Dir = filepath.Join("..", "..", "..")
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError
@@ -399,7 +400,7 @@ var kindLiteralFree = []string{"internal/agents/", "kinds/", "internal/herdr/her
 // (config.Config.Kind) instead. The kinds are testkit.Kinds' (a new kind is checked with no edit here: the compiled
 // ones and the kit's plugin kinds). Comments and longer strings ("codex exec") do not count.
 func TestNoKindLiterals(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := filepath.Join("..", "..", "..")
 	kinds := map[string]bool{}
 	for _, n := range testkit.Kinds().Names() {
 		kinds[n] = true

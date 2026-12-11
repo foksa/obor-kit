@@ -1,4 +1,4 @@
-package checks
+package treescan
 
 import (
 	"bytes"
@@ -477,7 +477,7 @@ func appSource(t *testing.T) (*token.FileSet, []*ast.File, types.Importer) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, goBin, "list", "-buildvcs=false", "-export", "-deps", "-json", "./internal/app")
-	cmd.Dir = filepath.Join("..", "..")
+	cmd.Dir = filepath.Join("..", "..", "..")
 	out, err := cmd.Output()
 	if err != nil {
 		var ee *exec.ExitError

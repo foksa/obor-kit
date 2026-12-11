@@ -3,7 +3,7 @@
 // a root. Every reader of project state goes through this package: `obor status` prints the Project as JSON or renders it
 // as text, and the web UI serves it. The drill-down pages read narrow: LoadTask, LoadAgent and LoadSetup build
 // only what their page needs — no git and no ps for a task or an agent page. app never imports view; only entry packages
-// do (internal/checks/boundary_test.go).
+// do (internal/checks/treescan/boundary_test.go).
 package view
 
 import (

@@ -1,4 +1,4 @@
-package checks
+package treescan
 
 import (
 	"os"
@@ -36,7 +36,7 @@ func mapFileProblems(doc string, dir []string) []string {
 }
 
 func TestModuleMapAppFiles(t *testing.T) {
-	root := filepath.Join("..", "..")
+	root := filepath.Join("..", "..", "..")
 	doc, err := os.ReadFile(filepath.Join(root, "docs", "module-map.md"))
 	if err != nil {
 		t.Fatal(err)
