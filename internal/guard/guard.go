@@ -26,7 +26,8 @@
 // with that reason for every session but a role-less one in the main checkout (the owner's own), which has no opinion.
 // A call that starts a subagent whose sessions the transport binds to the agent's (tool_name "subagent", agy's
 // invoke_subagent with its root conversation) follows the session role's subagents switch (config.Subagents): no
-// opinion where it is on, else the unguarded rule.
+// opinion where it is on for a role the config knows, else the unguarded rule; a role the config does not know
+// fail-closes to the unguarded rule whatever the switch's default says.
 // A write naming no file and a Bash call with no command are denied for every session: a renamed CLI argument
 // arrives as an empty one, and a check of nothing would allow it.
 //
@@ -607,10 +608,12 @@ func (g *guard) unguarded() {
 // subagent decides a call that starts a subagent whose sessions the kind's transport binds to the agent's (tool_name
 // "subagent": its hooks never record the child, and they bring the child's tool calls to the guard as the agent's
 // own): the session role's subagents switch (config.Subagents) decides, no opinion where it is on; where it is off,
-// and for a role-less session, the unguarded rule (a deny with the transport's reason, the owner's own session in the
-// main checkout no opinion).
+// and for a role-less session, and for a role the config does not know (config.Role finds none: no table role, no
+// kit default row, no agents.roles.<role> row), the unguarded rule (a deny with the transport's reason, the owner's
+// own session in the main checkout no opinion). The unknown-role case is its own check: Subagents alone answers the
+// default rule for any name, unknown ones included.
 func (g *guard) subagent() {
-	if g.role != "none" && g.cfg.Subagents(g.role) {
+	if _, known := g.cfg.Role(g.role); g.role != "none" && known && g.cfg.Subagents(g.role) {
 		return
 	}
 	g.unguarded()
