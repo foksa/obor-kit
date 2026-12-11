@@ -21,8 +21,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **Open, owner:** Developer ID signing + notarization for the macOS banners/rows once the owner's Apple Developer
   payment clears (decisions 12-11; BACKLOG "After v0.55"): plan with the advisor, then tasks; the one-supervisor entry
   only if still needed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners). Cleanup list B.
-- **Next (no owner needed):** nothing queued. Candidates in "Later candidates" (grep git log first): the v0.55 plan's
-  M12 (split internal/checks' whole-tree scans), opus nits, `ResetIn`, feed store id.
+- **Next (no owner needed):** nothing queued. M12 (T-2112: `internal/checks/treescan`, a Go change 38 s → 1.8 s in the
+  lane) and the opus nits (T-2113) merged 12-11. Left in "Later candidates" wait on their trigger (`ResetIn`, feed store id).
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")
@@ -58,11 +58,6 @@ with the owner; nothing is removed until he says so.
   starting the signed Go binary instead of the bash shim (a script carries no signature: Gemini's Phase 2A,
   `docs/research/macos-background-banners-gemini.md`). Plan with the advisor first. Then judge the banners and rows; the
   one-supervisor entry (Phase 1) only if still needed. Rejected (owner): a per-project launcher copy.
-- (DD-v0.55.0 M12) a Go change runs all of `internal/checks` in the lane (~38 s, ~2190 git processes) for three
-  whole-tree scans (T-2097's `-reads '**/*.go=internal/checks'`): move those scans into their own package.
-- (DD-v0.55.0 opus nits) `obor config get agents.roles.lead.subagents` on a string row prints nothing, exit 0;
-  `obor send <stopped project>` says `no obor project named X`. A WARN at an agy start whose commands lack
-  `ANTIGRAVITY_ROOT_CONVERSATION_ID` (M6).
 - (RV-382 verify design note) `internal/config/json.go`: the generic recursive `merge` now duplicates `mergeAt`'s object
   merge (role rows go through the string-is-model rule at the row boundary); fold the common loop when either is next touched.
 - (DD-v0.54.0 agy F5, plan M10) `agents.ResetIn`'s dated form reads no time zone, takes any word's first three letters
