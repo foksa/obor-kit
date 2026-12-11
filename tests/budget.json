@@ -61,8 +61,12 @@
       "git_procs": 0
     },
     "obor/internal/checks": {
-      "full_s": 38.3,
+      "full_s": 38.8,
       "git_procs": 2190
+    },
+    "obor/internal/checks/treescan": {
+      "full_s": 1.8,
+      "git_procs": 0
     },
     "obor/internal/config": {
       "full_s": 3.9,
