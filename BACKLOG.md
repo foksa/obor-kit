@@ -18,12 +18,14 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **This Mac (trial defaults):** opencode's service off (`~/.config/opencode/service.json`); ember first for
   medium/simple until **12-15** (then deepseek first; owner decides on paid ember). Codex 0.177.1 and agy 1.5.29
   installed today; Codex quarantine cleared by the lead (allowed).
-- **Signing in flight (12-11):** plan `docs/research/macos-signing-plan.md`; T-2114 (plists → `~/.obor/bin/obor`),
-  T-2115 (installer), T-2116 (release holds before the tag). Next: the `make ship` task (scripts/sign, scripts/ship;
-  plan's T-d) after T-2116 AND the owner's throwaway sign+notarize run (plan "Owner, once" step 3: keychain dialog,
-  delay, JSON/exit code, `-R=notarized`); add the plan's two `rules.deny_commands` lines for agents' `codesign --sign`
-  / `notarytool` (ask the owner). Owner is getting the Developer ID cert via developer.apple.com (Xcode refused).
-  No release until all four are in (or `SIGN=0`).
+- **Signing in flight (12-11):** plan `docs/research/macos-signing-plan.md`. Merged: T-2114 (plists → `~/.obor/bin/obor
+  from <kit>`), T-2115 + T-2117 (installer, only a release that knows `from`), T-2116 (release holds before the tag).
+  Running: T-2118 (`make ship` signs, notarizes, finishes). Deny rules for agents' signing are in config. Owner's setup
+  done (Developer ID cert, team F73XHMVQ7V, notary profile `obor-notary` = API key). Throwaway notarization
+  `e18903ce-fb87-4e07-bfae-585e764a5999` (scratchpad `signtry/obor-try`) was In Progress at 22:20: check
+  `xcrun notarytool info <id> --keychain-profile obor-notary`, then `codesign --verify --check-notarization
+  -R=notarized` and `spctl --assess --type execute -vv` on it; feed the result to T-2118 (--note) if it changes the
+  spec. The next release is the first signed one: then the plan's "After the first signed ship" checks with the owner.
 - **Open, owner:** Developer ID signing + notarization for the macOS banners/rows once the owner's Apple Developer
   payment clears (decisions 12-11; BACKLOG "After v0.55"): plan with the advisor, then tasks; the one-supervisor entry
   only if still needed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners). Cleanup list B.
