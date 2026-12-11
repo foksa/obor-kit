@@ -15,6 +15,9 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   switch applies on Claude, Codex, OpenCode (it had none) and pi; on agy, `invoke_subagent` is allowed where the
   role's switch is on, accepting that a subagent's session cannot be told from the agent's (owner's pick). Lead's
   reading (trial default): one value per role, not per kind; agy's `run_workflow`/`swarm` stay denied. T-2088..T-2090.
+  Amended same day (owner, on RV-383 #1): an agy child also takes over the agent's session and inbox in obor, so
+  agy's `invoke_subagent` is denied again for every role (T-2094) until a live probe finds a child-session binding
+  (`docs/research/agy-child-session-binding.md`); then a task turns the switch back on for agy.
 - 2026-12-09 (trial default, the owner took the recommendation): **the phone-push mod ships inside the kit in
   v0.53.0 and moves to its own repo later**, once the feed's event names are a documented, versioned contract (after
   the machine-wide feed, `obor events --all`); until then `docs/agents/integrations.md` names it the reference mod.
