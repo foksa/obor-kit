@@ -134,6 +134,25 @@ else
   rm -f "$swap"
 fi
 
+# On darwin launchd starts the signed binary at a fixed path, ~/.obor/bin/obor: the checked release is put
+# there by rename (a temp name in the same directory, then mv -f over it), never a write in place under a
+# running signed file, and executable.
+case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
+  darwin)
+    binarch=$(uname -m)
+    case "$binarch" in
+      x86_64|amd64) binarch=amd64 ;;
+      arm64|aarch64) binarch=arm64 ;;
+    esac
+    srcbin="$home/.obor/bin/obor-${tag#v}-darwin-$binarch"
+    tmpbin="$home/.obor/bin/.obor.$$"
+    rm -f "$tmpbin"
+    cp "$srcbin" "$tmpbin" || fail "cannot copy $srcbin to $tmpbin"
+    chmod 755 "$tmpbin" || fail "cannot make $tmpbin executable"
+    mv -f "$tmpbin" "$home/.obor/bin/obor" || fail "cannot move $tmpbin to $home/.obor/bin/obor"
+    ;;
+esac
+
 # The link is in place: the migration is done, and a directory moved aside (a duplicate of a tree already beside the
 # new one) can go. The gap with no ~/.obor/kit was the rename plus the link (microseconds, once per installation); the
 # EXIT trap closes it when this shell stops, and only a SIGKILL or a power loss in between leaves it missing until a
