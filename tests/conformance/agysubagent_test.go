@@ -2,15 +2,23 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 	"time"
+
+	"obor/kinds/agy/kind"
 )
 
 const (
 	subParent = "dc257883-ecd5-44a2-8511-4daf34c29cf6"
 	subChild  = "6cf89d52-2aba-47ff-89db-f46459d271ae"
 )
+
+// subTransport is the agy kind's hook transport, as the live tier hands it to the check.
+func subTransport(raw []byte, run func(name string, event []byte) ([]byte, []byte, int, error)) {
+	kind.Hook(raw, "", run, func(string) bool { return true }, io.Discard)
+}
 
 // subEvent is agy's hook event as the probe saves it: id's, naming root, with a tool and the extra keys.
 func subEvent(t *testing.T, at time.Time, event, id, root, tool string, extra map[string]any) agyHookEvent {
@@ -81,7 +89,7 @@ func TestAgySubagentCheckPassesTheRecordedRun(t *testing.T) {
 	if len(events) != 10 || len(agyChildren(events, subParent)) != 1 { // the precondition: a run with a child
 		t.Fatalf("the fixture is %d events with children %v", len(events), agyChildren(events, subParent))
 	}
-	v := agySubagentCheck(events, subParent)
+	v := agySubagentCheck(events, subParent, subTransport)
 	if len(v.Fails) != 0 || len(v.Missing) != 0 {
 		t.Fatalf("fails %q, missing %q; want none", v.Fails, v.Missing)
 	}
@@ -108,7 +116,7 @@ func TestAgySubagentCheckFailsWhenAnEventNamesNoRootOrAnotherOne(t *testing.T) {
 					p["rootConversationId"] = c.root
 				}
 			})
-			v := agySubagentCheck(events, subParent)
+			v := agySubagentCheck(events, subParent, subTransport)
 			if !strings.Contains(joined(v.Fails), c.want) {
 				t.Fatalf("fails %q; want one containing %s", v.Fails, c.want)
 			}
@@ -124,7 +132,7 @@ func TestAgySubagentCheckFailsWhenAChildsLifecycleReachesObor(t *testing.T) {
 			p["rootConversationId"] = subChild
 		}
 	})
-	v := agySubagentCheck(events, subParent)
+	v := agySubagentCheck(events, subParent, subTransport)
 	for _, want := range []string{"ran obor hook session-start for the child's SessionStart",
 		"ran obor hook user-prompt-submit for the child's PreInvocation", "ran obor hook stop for the child's Stop",
 		"session " + short(subChild) + ", want the root's"} {
@@ -140,7 +148,7 @@ func TestAgySubagentCheckFailsOnAnUnboundInvokeSubagent(t *testing.T) {
 			p["rootConversationId"] = ""
 		}
 	})
-	v := agySubagentCheck(events, subParent)
+	v := agySubagentCheck(events, subParent, subTransport)
 	if !strings.Contains(joined(v.Fails), `invoke_subagent PreToolUse reached the guard as tool "unguarded", want subagent`) {
 		t.Fatalf("fails %q; want the unbound invoke_subagent named", v.Fails)
 	}
@@ -152,7 +160,7 @@ func TestAgySubagentCheckFailsOnAFailedChildCommand(t *testing.T) {
 			p["error"] = "tool call denied by pre-tool hook: obor: no"
 		}
 	})
-	if v := agySubagentCheck(events, subParent); !strings.Contains(joined(v.Fails), "the child's run_command failed: tool call denied") {
+	if v := agySubagentCheck(events, subParent, subTransport); !strings.Contains(joined(v.Fails), "the child's run_command failed: tool call denied") {
 		t.Fatalf("fails %q", v.Fails)
 	}
 }
@@ -168,10 +176,10 @@ func TestAgySubagentCheckMissingWhatTheRunDidNotShow(t *testing.T) {
 			noStop = append(noStop, e)
 		}
 	}
-	if v := agySubagentCheck(parentOnly, subParent); len(v.Missing) != 1 || !strings.Contains(v.Missing[0], "started no subagent") || len(v.Fails) != 0 {
+	if v := agySubagentCheck(parentOnly, subParent, subTransport); len(v.Missing) != 1 || !strings.Contains(v.Missing[0], "started no subagent") || len(v.Fails) != 0 {
 		t.Errorf("a run with no child: missing %q, fails %q", v.Missing, v.Fails)
 	}
-	if v := agySubagentCheck(noStop, subParent); len(v.Missing) != 1 || !strings.Contains(v.Missing[0], "no Stop of the child") {
+	if v := agySubagentCheck(noStop, subParent, subTransport); len(v.Missing) != 1 || !strings.Contains(v.Missing[0], "no Stop of the child") {
 		t.Errorf("a child with no Stop: missing %q", v.Missing)
 	}
 }
@@ -205,7 +213,7 @@ func TestParseAgyEventReadsTheErrorInEitherForm(t *testing.T) {
 func TestAgyStatusInCountsOnlyTheSamplesBetween(t *testing.T) {
 	t0 := time.Unix(2000, 0)
 	at := func(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
-	samples := []agyStatusSample{{at(0), "idle"}, {at(1), "working"}, {at(2), "idle"}, {at(3), "done"}, {at(4), "working"}, {at(5), "idle"}}
+	samples := []agyStatusSample{{at(0), "idle", true}, {at(1), "working", false}, {at(2), "idle", true}, {at(3), "done", true}, {at(4), "working", false}, {at(5), "idle", true}}
 	counts, ready := agyStatusIn(samples, at(0), at(5)) // the ends are not inside
 	if ready != 2 || counts["idle"] != 1 || counts["done"] != 1 || counts["working"] != 2 {
 		t.Fatalf("counts %v, ready %d; want idle 1, done 1, working 2, ready 2", counts, ready)

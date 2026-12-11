@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/herdr"
@@ -745,7 +746,7 @@ func agySubagent(l *lab, k agents.Kind, pane string, st agents.Stop, dir string,
 	var settled time.Time
 	for deadline := time.Now().Add(240 * time.Second); time.Now().Before(deadline); time.Sleep(700 * time.Millisecond) {
 		if a, err := l.agent(s.name); err == nil {
-			samples = append(samples, agyStatusSample{time.Now(), a.Status})
+			samples = append(samples, agyStatusSample{time.Now(), a.Status, port.Pane{Status: a.Status}.Ready()})
 		}
 		events = agyProbeEvents(dir, began)
 		if m := agyAskRE.FindString(l.visible(pane)); m != "" && asked == "" {
@@ -764,7 +765,7 @@ func agySubagent(l *lab, k agents.Kind, pane string, st agents.Stop, dir string,
 		report("FAIL", id, "agy asked: "+asked+" (a worker's start allows its tools)", where)
 		return
 	}
-	v := agySubagentCheck(events, sid)
+	v := agySubagentCheck(events, sid, agyTransportOf)
 	var window []agyHookEvent // the second prompt's events: the parent's SessionStart was the first's
 	for _, e := range events {
 		if !e.At.Before(sent) {
@@ -807,6 +808,11 @@ func agySubagent(l *lab, k agents.Kind, pane string, st agents.Stop, dir string,
 	default:
 		report("PASS", id, v.Facts+"; "+status, where)
 	}
+}
+
+// agyTransportOf runs the agy kind's hook transport on one event, as `obor kind agy hook` does in a project.
+func agyTransportOf(raw []byte, run func(name string, event []byte) ([]byte, []byte, int, error)) {
+	kind.Hook(raw, "", run, func(string) bool { return true }, io.Discard)
 }
 
 // agyStatusFact is the pane status samples around the subagent as a fact: the parent's Stops with their fullyIdle, the

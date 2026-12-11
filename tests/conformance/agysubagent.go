@@ -6,14 +6,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strings"
 	"time"
-
-	"obor/internal/app/port"
-	"obor/kinds/agy/kind"
 )
 
 // agyHookEvent is one hook event of agy's the root probe saved: its name, conversation, root conversation and (for a
@@ -80,7 +76,11 @@ func agyChildren(events []agyHookEvent, parent string) []string {
 	return ids
 }
 
-// agyReplayed is what the hook transport (kind.Hook, the code `obor kind agy hook` runs) does with an event: the obor
+// agyHookRunner is the hook transport (the agy kind's Hook, the code `obor kind agy hook` runs) on one event: it calls run
+// for the obor hook the event maps to, if any (the live tier passes the kind's, a test too: this file imports no kind).
+type agyHookRunner func(raw []byte, run func(name string, event []byte) (stdout, stderr []byte, code int, err error))
+
+// agyReplayed is what the hook transport does with an event: the obor
 // hook it ran ("" none: it answered itself), the session id and tool name it handed that hook.
 type agyReplayed struct {
 	Hook, Session, ToolName string
@@ -88,7 +88,7 @@ type agyReplayed struct {
 
 // agyReplay runs agy's event raw through the transport in a project, with a stand-in for obor hook that records what
 // it was handed and answers with nothing to say.
-func agyReplay(raw []byte) agyReplayed {
+func agyReplay(transport agyHookRunner, raw []byte) agyReplayed {
 	var r agyReplayed
 	run := func(name string, event []byte) ([]byte, []byte, int, error) {
 		var e struct {
@@ -99,7 +99,7 @@ func agyReplay(raw []byte) agyReplayed {
 		r = agyReplayed{Hook: name, Session: e.Session, ToolName: e.Tool}
 		return nil, nil, 0, nil
 	}
-	kind.Hook(raw, "", run, func(string) bool { return true }, io.Discard)
+	transport(raw, run)
 	return r
 }
 
@@ -116,7 +116,7 @@ type agySubagentVerdict struct {
 // PostToolUse with no error); the transport, given each saved payload, ends the child's lifecycle events itself (no
 // obor hook runs), hands obor's guard the child's PreToolUse with the root's session id, and recognises the parent's
 // invoke_subagent as a subagent call (the role's switch decides) rather than an unbound one.
-func agySubagentCheck(events []agyHookEvent, parent string) agySubagentVerdict {
+func agySubagentCheck(events []agyHookEvent, parent string, transport agyHookRunner) agySubagentVerdict {
 	var v agySubagentVerdict
 	for _, e := range events {
 		if e.Root != parent {
@@ -137,7 +137,7 @@ func agySubagentCheck(events []agyHookEvent, parent string) agySubagentVerdict {
 			}
 			for _, e := range evs {
 				lifecycle++
-				if r := agyReplay(e.Raw); r.Hook != "" {
+				if r := agyReplay(transport, e.Raw); r.Hook != "" {
 					v.Fails = append(v.Fails, fmt.Sprintf("the transport ran obor hook %s for the child's %s", r.Hook, name))
 				}
 			}
@@ -149,7 +149,7 @@ func agySubagentCheck(events []agyHookEvent, parent string) agySubagentVerdict {
 			}
 			ran = true
 			tools++
-			switch r := agyReplay(e.Raw); {
+			switch r := agyReplay(transport, e.Raw); {
 			case r.Hook != "pre-tool-use" || r.ToolName != "Bash":
 				v.Fails = append(v.Fails, fmt.Sprintf("the child's run_command PreToolUse reached obor hook %q as tool %q, want pre-tool-use as Bash", r.Hook, r.ToolName))
 			case r.Session != parent:
@@ -178,7 +178,7 @@ func agySubagentCheck(events []agyHookEvent, parent string) agySubagentVerdict {
 			continue
 		}
 		invoked = true
-		if r := agyReplay(e.Raw); r.ToolName != "subagent" {
+		if r := agyReplay(transport, e.Raw); r.ToolName != "subagent" {
 			v.Fails = append(v.Fails, fmt.Sprintf("the parent's invoke_subagent PreToolUse reached the guard as tool %q, want subagent", r.ToolName))
 		}
 	}
@@ -216,10 +216,12 @@ func short(id string) string {
 	return id
 }
 
-// agyStatusSample is the pane status herdr gave at a moment.
+// agyStatusSample is the pane status herdr gave at a moment, and whether it is ready (idle or done: the pane takes a
+// prompt, which obor's brief completion reads as the agent finished; the caller applies port.Pane.Ready).
 type agyStatusSample struct {
 	At     time.Time
 	Status string
+	Ready  bool
 }
 
 // agyStatusIn counts the statuses of the samples strictly between from and to, and how many of them are ready (idle
@@ -229,7 +231,7 @@ func agyStatusIn(samples []agyStatusSample, from, to time.Time) (counts map[stri
 	for _, s := range samples {
 		if s.At.After(from) && s.At.Before(to) {
 			counts[s.Status]++
-			if (port.Pane{Status: s.Status}).Ready() {
+			if s.Ready {
 				ready++
 			}
 		}
