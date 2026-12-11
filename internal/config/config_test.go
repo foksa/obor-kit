@@ -344,6 +344,42 @@ func TestLookupCollectionDefaults(t *testing.T) {
 	}
 }
 
+// A string role row answers a get below it as an object row with only its model does: .model is the ref, .effort
+// the ref's effort, another field (subagents, unset on both) the same Lookup and Raw result.
+func TestRoleRowStringAndObjectGetTheSame(t *testing.T) {
+	t.Parallel()
+	stringRow := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{"roles":{"lead":"opus:high"}}}`, "")
+	objectRow := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{"roles":{"lead":{"model":"opus:high"}}}}`, "")
+	for _, tc := range []struct {
+		field      string
+		wantGet    string
+		wantLookup string
+		wantRaw    string
+		getOK      bool
+	}{
+		{".model", `"opus:high"`, `"opus:high"`, "opus:high", true},
+		{".effort", `"high"`, `"high"`, "high", true},
+		{".subagents", "", "null", "", false},
+	} {
+		path := "agents.roles.lead" + tc.field
+		for name, c := range map[string]*Config{"a string row": stringRow, "an object row": objectRow} {
+			got, getOK := c.Get(path)
+			if getOK != tc.getOK || (getOK && string(got) != tc.wantGet) {
+				t.Errorf("%s: Get(%s) = %s, %v; want %s, %v", name, path, got, getOK, tc.wantGet, tc.getOK)
+			}
+			lv, lok := c.Lookup(path)
+			if !lok || string(lv) != tc.wantLookup {
+				t.Errorf("%s: Lookup(%s) = %s, %v; want %s, true", name, path, lv, lok, tc.wantLookup)
+			}
+			rv, rok := c.Raw(path)
+			wantRawOK := tc.wantRaw != ""
+			if rv != tc.wantRaw || rok != wantRawOK {
+				t.Errorf("%s: Raw(%s) = %q, %v; want %q, %v", name, path, rv, rok, tc.wantRaw, wantRawOK)
+			}
+		}
+	}
+}
+
 // TaskIDOK and TaskFromBranch (from package lanes) follow project.task_id_pattern and lanes.task_branch; TaskBranch is
 // TaskFromBranch's inverse.
 func TestTaskFromBranch(t *testing.T) {

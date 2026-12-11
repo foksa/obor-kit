@@ -165,6 +165,28 @@ func roleModelRaw(row json.RawMessage) json.RawMessage {
 	return nil
 }
 
+// roleWalkObject is a role row as the object a deeper get walks: a string row as {"model": row}, an object row as
+// itself, either with its model ref's effort as an "effort" member when the ref carries one (derived by
+// ParseModelRef, never stored: agents.roles.<role>.effort reads it). One shape for both row forms, so a get below
+// the row answers the same for a string row and an object row with its model.
+func roleWalkObject(row json.RawMessage) json.RawMessage {
+	ms, ok := object(row)
+	if !ok {
+		if !stringRow(row) {
+			return row
+		}
+		ms, _ = object(roleModelObject(row))
+	}
+	var ref string
+	if raw := roleModelRaw(row); raw != nil {
+		_ = json.Unmarshal(raw, &ref)
+	}
+	if _, effort := ParseModelRef(ref); effort != "" {
+		ms = append(ms, member{"effort", json.RawMessage(Compact(effort))})
+	}
+	return joinMembers(ms)
+}
+
 // mergeRoleRow is the overlay of local over base at a role row: a local object over a string base merges over
 // {"model": base} (the base model survives); a local string over an object base replaces only its model; any
 // other pair merges as jq does.
