@@ -10,9 +10,9 @@ import (
 
 // A call a kind's transport cannot hand the guard (tool_name "unguarded", here agy's run_workflow) is denied with
 // the transport's reason for every session but a role-less one in the main checkout (the owner's own agent), which
-// has no opinion; a reason the transport left empty is denied naming the tool. agy's invoke_subagent gets the same
-// deny for every agent with a role (TestInvokeSubagentDeniedWhateverTheRolesSubagentsSwitch). In a stopped project
-// the guard never loads: no opinion for anyone.
+// has no opinion; a reason the transport left empty is denied naming the tool. A subagent call follows the role's
+// subagents switch instead (TestSubagentCallFollowsTheRolesSubagentsSwitch). In a stopped project the guard never
+// loads: no opinion for anyone.
 func TestUnguardedDeniedButTheOwners(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -37,46 +37,43 @@ func TestUnguardedDeniedButTheOwners(t *testing.T) {
 	check(t, f.Project, []tc{unguardedCall("worker", L, why, ""), unguardedCall("lead", P, why, "")})
 }
 
-// agy's invoke_subagent goes to the guard as unguarded like run_workflow and swarm, and the guard denies it for
-// every agent with a role, whatever the session role's subagents switch says (unset, true or false): obor cannot
-// tell a subagent's session from the agent's, so a subagent would take over the agent's session and inbox. A
-// role-less session in the main checkout keeps its no opinion.
-func TestInvokeSubagentDeniedWhateverTheRolesSubagentsSwitch(t *testing.T) {
+// A call that starts a subagent whose sessions the transport binds to the agent's (tool_name "subagent", agy's
+// invoke_subagent with its root conversation) follows the session role's subagents switch (config.Subagents:
+// agents.roles.<role>.subagents, else the default rule): no opinion where it is on, a deny with exactly the
+// transport's reason where it is off; a role-less session in the main checkout has no opinion. The same tool sent as
+// unguarded (agy's invoke_subagent whose event names no root conversation) stays denied where the switch is on.
+func TestSubagentCallFollowsTheRolesSubagentsSwitch(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
 	P, L := f.P, f.L
-	const subWhy = "obor cannot tell an agy subagent's session from the agent's, so a subagent would take over the agent's session and inbox; the role's subagents switch does not apply on agy yet"
-	cases := func() []tc {
-		return []tc{
-			unguardedToolCall("worker", L, "invoke_subagent", subWhy, subWhy),
-			unguardedToolCall("reviewer", P, "invoke_subagent", subWhy, subWhy),
-			unguardedToolCall("deep_dive", P, "invoke_subagent", subWhy, subWhy),
-			unguardedToolCall("-", P, "invoke_subagent", subWhy, ""), // role-less in main: no opinion
-		}
+	const offWhy = "the role's subagents switch is off (agents.roles.<role>.subagents): this agent starts no agy subagent"
+	const unboundWhy = "agy's hook event names no root conversation (rootConversationId)"
+	if cfg := f.Cfg(); cfg.Subagents("worker") || !cfg.Subagents("reviewer") {
+		t.Fatalf("precondition: default Subagents(worker)=%v reviewer=%v, want false/true",
+			cfg.Subagents("worker"), cfg.Subagents("reviewer"))
 	}
-	if cfg := f.Cfg(); cfg.Subagents("worker") || !cfg.Subagents("reviewer") || !cfg.Subagents("deep_dive") {
-		t.Fatalf("precondition: unset Subagents(worker)=%v reviewer=%v deep_dive=%v, want false/true/true",
-			cfg.Subagents("worker"), cfg.Subagents("reviewer"), cfg.Subagents("deep_dive"))
+	check(t, f.Project, []tc{
+		subagentCall("worker", L, offWhy, offWhy),                                   // default off: denied
+		subagentCall("reviewer", P, offWhy, ""),                                     // default on: no opinion
+		subagentCall("-", P, offWhy, ""),                                            // role-less in main: no opinion
+		unguardedToolCall("reviewer", P, "invoke_subagent", unboundWhy, unboundWhy), // unbound: denied, switch on
+	})
+	if code, reason := runAs(f.Project, "worker", subagentCall("worker", L, offWhy, "").input(nil)); code != 2 || reason != offWhy {
+		t.Errorf("a worker's subagent call, switch off: %d %q, want a deny with exactly the transport's reason", code, reason)
 	}
-	check(t, f.Project, cases())
 	f.Config(testkit.Set("rules.protected_files", `["src/core/types.ts"]`),
 		testkit.Set("agents.roles.worker", `{"subagents":true}`),
-		testkit.Set("agents.roles.reviewer", `{"subagents":true}`),
-		testkit.Set("agents.roles.deep_dive", `{"subagents":true}`))
-	if cfg := f.Cfg(); !cfg.Subagents("worker") || !cfg.Subagents("reviewer") || !cfg.Subagents("deep_dive") {
-		t.Fatalf("precondition: configured Subagents(worker)=%v reviewer=%v deep_dive=%v, want true/true/true",
-			cfg.Subagents("worker"), cfg.Subagents("reviewer"), cfg.Subagents("deep_dive"))
+		testkit.Set("agents.roles.reviewer", `{"subagents":false}`))
+	if cfg := f.Cfg(); !cfg.Subagents("worker") || cfg.Subagents("reviewer") {
+		t.Fatalf("precondition: configured Subagents(worker)=%v reviewer=%v, want true/false",
+			cfg.Subagents("worker"), cfg.Subagents("reviewer"))
 	}
-	check(t, f.Project, cases())
-	f.Config(testkit.Set("rules.protected_files", `["src/core/types.ts"]`),
-		testkit.Set("agents.roles.worker", `{"subagents":false}`),
-		testkit.Set("agents.roles.reviewer", `{"subagents":false}`),
-		testkit.Set("agents.roles.deep_dive", `{"subagents":false}`))
-	if cfg := f.Cfg(); cfg.Subagents("worker") || cfg.Subagents("reviewer") || cfg.Subagents("deep_dive") {
-		t.Fatalf("precondition: configured Subagents(worker)=%v reviewer=%v deep_dive=%v, want false/false/false",
-			cfg.Subagents("worker"), cfg.Subagents("reviewer"), cfg.Subagents("deep_dive"))
-	}
-	check(t, f.Project, cases())
+	check(t, f.Project, []tc{
+		subagentCall("worker", L, offWhy, ""),                                                // configured on: no opinion
+		subagentCall("reviewer", P, offWhy, offWhy),                                          // configured off: denied
+		unguardedToolCall("worker", L, "invoke_subagent", unboundWhy, unboundWhy),            // unbound: denied, switch on
+		unguardedCall("worker", L, "obor cannot guard a workflow script", "workflow script"), // switch on: still denied
+	})
 }
 
 // A write naming no file and a Bash call with no command are denied for every session, the owner's own too, naming

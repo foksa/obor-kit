@@ -33,18 +33,20 @@ func stubSend(t *testing.T, code int, out string) (ran string) {
 // agyRefusal is agy's answer to a command line it takes for a prompt (agy send-message …).
 const agyRefusal = "Prompts are read only from -p/--print, -i/--prompt-interactive, or stdin"
 
-// agyEnv is a command's environment in an agy session (the variables of P7), agy's own ANTIGRAVITY_AGENTAPI_EXE among
-// them.
+// agyEnv is a command's environment in a subagent's conversation child-1 under the root conv-1 (the variables of P7
+// and docs/research/agy-child-session-binding.md), agy's own ANTIGRAVITY_AGENTAPI_EXE among them.
 func agyEnv() map[string]string {
 	return map[string]string{kind.VarAddress: "localhost:5011", kind.VarToken: "tok-1",
-		"ANTIGRAVITY_AGENTAPI_EXE": "/h/.gemini/antigravity-cli/bin/agentapi", kind.VarConversation: "conv-1", "HOME": "/h"}
+		"ANTIGRAVITY_AGENTAPI_EXE": "/h/.gemini/antigravity-cli/bin/agentapi", "ANTIGRAVITY_CONVERSATION_ID": "child-1",
+		"ANTIGRAVITY_ROOT_CONVERSATION_ID": "conv-1", "HOME": "/h"}
 }
 
-// A session's record is its command environment's inbox variables, all three (one missing: none), and never agy's
-// ANTIGRAVITY_AGENTAPI_EXE. deliver with it runs `agy agentapi send-message <conversation> <text>`, agy from the kind's
-// PATH, with the record's address and token, the text as one argument (several lines kept): sent. The empty text
-// checks the record and runs nothing. A refused send (agentapi's non-zero exit) is not sent: the delivery's Refused
-// names the exit and agentapi's last line. No record: no inbox, nothing run.
+// A session's record is its command environment's inbox variables, all three (one missing: none, the root
+// conversation's too), the root conversation's id and never the command's own conversation or agy's
+// ANTIGRAVITY_AGENTAPI_EXE. deliver with it runs `agy agentapi send-message <root conversation> <text>`, agy from the
+// kind's PATH, with the record's address and token, the text as one argument (several lines kept): sent. The empty
+// text checks the record and runs nothing. A refused send (agentapi's non-zero exit) is not sent: the delivery's
+// Refused names the exit and agentapi's last line. No record: no inbox, nothing run.
 func TestDeliver(t *testing.T) {
 	k := agy(t, t.TempDir())
 	ran := stubSend(t, 0, `{"response": {"sendMessage": {}}}`)
@@ -56,10 +58,15 @@ func TestDeliver(t *testing.T) {
 	if strings.Contains(string(rec), "AGENTAPI") || strings.Contains(string(rec), "/h/.gemini") {
 		t.Errorf("the record names agy's executable: %s", rec)
 	}
-	missing := agyEnv()
-	delete(missing, kind.VarToken)
-	if got := k.InboxRecord(func(v string) string { return missing[v] }); got != nil {
-		t.Errorf("a record without the token: %s, want none", got)
+	if !strings.Contains(string(rec), `"ANTIGRAVITY_ROOT_CONVERSATION_ID":"conv-1"`) || strings.Contains(string(rec), "child-1") {
+		t.Errorf("the record %s: want the root conversation conv-1, never the command's own child-1", rec)
+	}
+	for _, v := range []string{kind.VarToken, "ANTIGRAVITY_ROOT_CONVERSATION_ID"} {
+		missing := agyEnv()
+		missing[v] = ""
+		if got := k.InboxRecord(func(v string) string { return missing[v] }); got != nil {
+			t.Errorf("a record with %s empty: %s, want none", v, got)
+		}
 	}
 
 	if d, ok := k.Deliver("", rec); !ok || !d.Sent || d.Typed || d.Socket != "" {

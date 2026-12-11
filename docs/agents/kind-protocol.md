@@ -334,12 +334,13 @@ answers one by the rule above.
   whose inbox lives in its own process runs it at a resumed session's start too (OpenCode's plugin, which reads the
   session id from `OBOR_OPENCODE_RESUME`, the variable the kind's start sets on a resume): the session's inbox
   exists from that start, not from its first turn. It runs it only for the agent's own session: a transport that can
-  see child sessions (a subagent's) asks its CLI for the session's parent first, and a child never runs `session-start`, is never recorded and never
+  see child sessions (a subagent's) asks its CLI for the session's parent first (agy's: the event's
+  `rootConversationId`), and a child never runs `session-start`, is never recorded and never
   gets an inbox. Its events name the kind in `agent_kind`.
 
 | `obor hook` | The event fields it reads | The answer |
 |---|---|---|
-| `pre-tool-use` | `tool_name` (`Bash`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `mcp`, `unguarded`; any other allows), `cwd`, `session_id`, `tool_input.command`, `tool_input.file_path` (or `notebook_path`), `tool_input.run_in_background`, `tool_input.description`, `tool_input.mcp_server`, `tool_input.tool`, `tool_input.why` | exit 0: allow, no output (one line on stderr after a recovered panic, which also allows), an allowed background Bash call recorded for the `stop` hook; exit 2: deny, one line `obor: <reason>` on stderr |
+| `pre-tool-use` | `tool_name` (`Bash`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `mcp`, `unguarded`, `subagent`; any other allows), `cwd`, `session_id`, `tool_input.command`, `tool_input.file_path` (or `notebook_path`), `tool_input.run_in_background`, `tool_input.description`, `tool_input.mcp_server`, `tool_input.tool`, `tool_input.why` | exit 0: allow, no output (one line on stderr after a recovered panic, which also allows), an allowed background Bash call recorded for the `stop` hook; exit 2: deny, one line `obor: <reason>` on stderr |
 | `session-start` | `cwd`, `session_id`, `transcript_path`, `agent_kind` (a kind's transport names its kind: the session's kind when the config knows it, else the kind the agent runs as) | obor's context lines on stdout (role, lane, task, the spec's protected files, the hooks line, the role text; a `WARN` line for unknown config keys, or the one line of a config that does not load), nothing else; with a session id, the session is recorded and reported to serve with its transcript, its inbox record written and a plugin kind's marker |
 | `user-prompt-submit` | `cwd`, `session_id`, `transcript_path`, `prompt`, the origin fields `origin` (a string or `{"kind": …}`), `turn_origin`/`turnOrigin`, `prompt_source`/`promptSource`, `source` (`user` or absent: not a turn of its own; anything else: not a person's), `agent_id` (present: a prompt in a subagent's context, not a person's) | one UserPromptSubmit context object on stdout, `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":…}}`: the lead's queued lines when no live inbox takes them and `hook_answers` (asked from serve, which records them as delivered), the line that says the prompt ended the lead's owner-wait, and its handoff reminder, or a worker's wrong-tab guard; nothing when neither applies; a worker's or role agent's turn is reported to serve as begun, and with `typed_prompts` the lead's prompt a person typed (`owner_typed`, an owner-wait's end) |
 | `stop` | `cwd`, `session_id`, `transcript_path`, `stop_hook_active` (only `true` counts), `background_tasks`, each with its `status` (`running` counts) | `{"decision":"block","reason":…}` on stdout (a background run this session started still running, a worker before its `task_done`, or the lead's queued lines when no live inbox takes them and `hook_answers`, not within an active stop loop: asked from serve, which records them as delivered), or nothing; a worker's or role agent's turn is reported to serve as ended |
@@ -356,7 +357,7 @@ only `obor`. A lead's and a role agent's call: no opinion.
 A CLI's tool call that obor cannot guard is `tool_name` `unguarded`, with the CLI's tool in `tool_input.tool` and why
 obor cannot guard it in `tool_input.why`: a transport sends it for a tool whose effects no hook sees (agy's
 `run_workflow` and `swarm`, a Python script run with no hook) or whose session cannot be told from the agent's (agy's
-`invoke_subagent`), and for a tool it has no row for ("obor has no rule for agy tool <X>: update obor"). OpenCode's
+`invoke_subagent` when its event names no root conversation), and for a tool it has no row for ("obor has no rule for agy tool <X>: update obor"). OpenCode's
 plugin sends it for a name it knows nothing about ("obor has no rule for OpenCode tool <X>: update obor"), and allows
 `execute` (Code Mode, the carrier of every MCP tool), whose inner calls reach the hook as `<namespace>_<tool>` ids: one
 passes only when `ctx.tool.list()` gives it the namespace of an MCP server the runtime reports connected
@@ -368,10 +369,12 @@ it), its session rename and read tools pass, and any other is unguarded until ob
 re-probed on an OpenCode upgrade). Which tools those are and why are the CLI's facts, so they stay in the
 transport; the decision is the guard's: a deny with
 `tool_input.why` for every session but a role-less one in the main checkout (the owner's own agent), which has no
-opinion: agy's `invoke_subagent` gets the same deny for every agent with a role, whatever the session role's
-subagents switch (`agents.roles.<role>.subagents`) says — obor cannot tell a subagent's session from the agent's,
-so a subagent would take over the agent's session and inbox, and it stays denied until obor can bind a child
-session to its agent. In a stopped
+opinion. A CLI's tool call that starts a subagent whose sessions the transport binds to the agent's (the child's
+lifecycle events run no hook, its tool calls reach `pre-tool-use` as the agent's, `session_id` the agent's) is
+`tool_name` `subagent`, the CLI's tool in `tool_input.tool` and the reason for a deny in `tool_input.why`: agy's
+`invoke_subagent` when its event names its root conversation (`rootConversationId`). The guard follows the session
+role's subagents switch (`agents.roles.<role>.subagents`, else the default rule): no opinion where it is on, else
+the `unguarded` rule. In a stopped
 project (`obor stop`) no hook loads: a transport runs none (agy's reads `.obor/state/stopped`).
 
 A write naming no file (an empty `tool_input.file_path`, or `notebook_path` for `NotebookEdit`) and a `Bash` call with

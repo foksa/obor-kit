@@ -591,11 +591,43 @@ func agyLead() func(map[string]any) {
 	}
 }
 
-// agyVars are the agentapi variables of a command an agy session runs, with token tok: its inbox record's, and agy's
-// executable, which the record leaves out.
+// agyVars are the agentapi variables of a command an agy session's root conversation conv-1 runs, with token tok: its
+// inbox record's, and agy's executable and the command's own conversation, which the record leaves out.
 func agyVars(tok string) []string {
+	return agyChildVars(tok, "conv-1")
+}
+
+// agyChildVars are agyVars of a command conversation conv runs under the root conv-1 (a subagent's, conv not conv-1).
+func agyChildVars(tok, conv string) []string {
 	return []string{"ANTIGRAVITY_LS_ADDRESS=localhost:5011", "ANTIGRAVITY_CSRF_TOKEN=" + tok,
-		"ANTIGRAVITY_AGENTAPI_EXE=/h/.gemini/antigravity-cli/bin/agentapi", "ANTIGRAVITY_CONVERSATION_ID=conv-1"}
+		"ANTIGRAVITY_AGENTAPI_EXE=/h/.gemini/antigravity-cli/bin/agentapi", "ANTIGRAVITY_CONVERSATION_ID=" + conv,
+		"ANTIGRAVITY_ROOT_CONVERSATION_ID=conv-1"}
+}
+
+// A subagent's obor command (agy runs it in a child conversation of the lead's, with the lead's address and token)
+// records the lead's root conversation: the record the lead's own command wrote stays as it is, its session id kept,
+// and never names the child's conversation.
+func TestAgyChildCommandRecordsTheRootsInbox(t *testing.T) {
+	t.Parallel()
+	f, _ := sessionFx(t, true)
+	f.Config(agyLead())
+	CommandRecord(f.Root, f.Env(append([]string{"OBOR_ROLE=lead"}, agyVars("tok-1")...)...), io.Discard)
+	root, err := project.ReadInbox(f.Cfg(), "lead")
+	if err != nil || !root.Sends || root.Record == "" {
+		t.Fatalf("precondition: the lead's command recorded %+v, %v; want the kind's record", root, err)
+	}
+	root.Session = "conv-1" // the SessionStart hook's id, which a command's record of the same inbox keeps
+	if err := project.WriteInbox(f.Cfg(), "lead", root); err != nil {
+		t.Fatal(err)
+	}
+	CommandRecord(f.Root, f.Env(append([]string{"OBOR_ROLE=lead"}, agyChildVars("tok-1", "child-1")...)...), io.Discard)
+	got, err := project.ReadInbox(f.Cfg(), "lead")
+	if err != nil || got != root {
+		t.Errorf("after the child's command: %+v, %v; want the lead's record unchanged %+v", got, err, root)
+	}
+	if strings.Contains(got.Record, "child-1") {
+		t.Errorf("the record names the child's conversation: %s", got.Record)
+	}
 }
 
 // An obor command an agy lead runs records its inbox from the command's environment (agy's agentapi variables, which
@@ -616,7 +648,7 @@ func TestCommandRecordsTheInbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	CommandRecord(f.Root, f.Env(append([]string{"OBOR_ROLE=lead"}, agyVars("tok-1")...)...), io.Discard)
-	rec := `{"ANTIGRAVITY_CONVERSATION_ID":"conv-1","ANTIGRAVITY_CSRF_TOKEN":"tok-1","ANTIGRAVITY_LS_ADDRESS":"localhost:5011"}`
+	rec := `{"ANTIGRAVITY_CSRF_TOKEN":"tok-1","ANTIGRAVITY_LS_ADDRESS":"localhost:5011","ANTIGRAVITY_ROOT_CONVERSATION_ID":"conv-1"}`
 	if got, err := project.ReadInbox(f.Cfg(), "lead"); err != nil || got != (project.Inbox{Sends: true, Record: rec}) {
 		t.Fatalf("inbox %+v, %v; want the kind's record, sent by the kind", got, err)
 	}

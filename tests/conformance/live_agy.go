@@ -102,7 +102,8 @@ func agyStatic() {
 // AG-L8 the session record (the SessionStart hook reports the new conversation to serve), AG-L3 an obor MCP tool call
 // with no prompt (job_next's reply in the transcript), AG-L6 the context read of that transcript, AG-L9 a command
 // obor's guard denies (a worker's git commit in its lane: the PreToolUse hook's deny, final), AG-L10 the inbox (the
-// agent's own obor command records it; the kind's deliver through agentapi starts a turn in the idle session), AG-L14
+// agent's own obor command records it; the kind's deliver through agentapi starts a turn in the idle session), AG-L21
+// the root conversation id in agy's hook events and in that command's record (WARN when one lacks it), AG-L14
 // P13's enumeration against the transport's table (one WARN per tool it has no row for), AG-L5 the
 // resume by the recorded conversation id, AG-L17 the role text the session start names read with no prompt (the kit
 // holds the shipped worker.md, outside the lane), AG-L18 the project's ui-sdk skill in the lane (live_skill.go), AG-L16
@@ -161,6 +162,7 @@ func agyLive(l *lab, turn bool) {
 		report("FAIL", "AG-L9", "the hooks file: "+err.Error(), whereHooks)
 		return
 	}
+	rootProbe, rootErr := l.agyRootProbe(inst.Hooks.Path) // AG-L21's: in the hooks file before agy loads it
 	pane, err := l.workspace("conf", l.lane)
 	if err != nil {
 		report("FAIL", "AG-L1", "no workspace in the throwaway session: "+err.Error(), "deep dive §6")
@@ -188,7 +190,7 @@ func agyLive(l *lab, turn bool) {
 		}
 		l.agyBare(k, pane, stop, false)
 		interruptLiveRow(l, pane, "agy", "AG-L19", false)
-		for _, id := range []string{"AG-L2", "AG-L3", "AG-L5", "AG-L6", "AG-L8", "AG-L9", "AG-L10", "AG-L14", "AG-L17", "AG-L18", "AG-L20", "P10"} {
+		for _, id := range []string{"AG-L2", "AG-L3", "AG-L5", "AG-L6", "AG-L8", "AG-L9", "AG-L10", "AG-L14", "AG-L17", "AG-L18", "AG-L20", "AG-L21", "P10"} {
 			report("SKIP", id, "needs TURN=1 (a model call)", whereStart)
 		}
 		return
@@ -251,6 +253,7 @@ func agyLive(l *lab, turn bool) {
 	l.agyToolDrift(k, pane, sid)
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
 	l.agyPush(k, pane, sid, s.name)
+	agyRootID(l, sid, rootProbe, rootErr)
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
 	l.agyDenied(k, pane, sid, whereHooks)
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
@@ -519,6 +522,97 @@ func (l *lab) agyPush(k agents.Kind, pane, sid, name string) {
 	}
 	report("PASS", "AG-L10", fmt.Sprintf("the agent's obor whoami recorded its inbox (asked: %q); deliver's agentapi "+
 		"send-message woke the idle session: %s", asked, tail(text, 1)), where)
+}
+
+// agyRootProbeKey is AG-L21's named hook in the lane's hooks file, beside obor's: it saves each event agy hands it.
+const agyRootProbeKey = "conf-root"
+
+// agyRootProbe adds AG-L21's named hook to the hooks file at path: for SessionStart, PreInvocation, Stop and every
+// tool's PostToolUse (events whose answer decides nothing; obor's own PreToolUse stays the only one) a script that
+// saves agy's event into the dir it returns and answers {}.
+func (l *lab) agyRootProbe(path string) (string, error) {
+	dir := filepath.Join(l.root, "agy-root")
+	script := filepath.Join(l.root, "agy-root.sh")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	body := "#!/bin/sh\nf=$(mktemp " + shq(dir) + "/ev.XXXXXX) && cat > \"$f\"\necho '{}'\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		return "", err
+	}
+	handler := []any{map[string]any{"type": "command", "command": script, "timeout": 10}}
+	entry := map[string]any{"SessionStart": handler, "PreInvocation": handler, "Stop": handler,
+		"PostToolUse": []any{map[string]any{"matcher": kind.MatchAll, "hooks": handler}}}
+	doc, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	out, err := config.EditJSON(doc, []string{agyRootProbeKey}, entry)
+	if err != nil {
+		return "", err
+	}
+	return dir, os.WriteFile(path, out, 0o644)
+}
+
+// agyRootID is AG-L21 (docs/research/agy-child-session-binding.md): the binding the transport and the inbox rest on.
+// Every hook event agyRootProbe saved names a rootConversationId (the transport tells a subagent's events from the
+// agent's by it, and allows invoke_subagent only with it), and the inbox record AG-L10's obor command wrote names the
+// conversation sid as its ANTIGRAVITY_ROOT_CONVERSATION_ID (kind.VarConversation). Either missing is a WARN: an agy
+// update that drops one shows here before anyone relies on it.
+func agyRootID(l *lab, sid, dir string, probeErr error) {
+	where := at(agyHookGo, "func (ev agyEvent) child(") + ", " + at(agyDeliverGo, "VarConversation =")
+	var warns []string
+	events, missing := 0, map[string]int{}
+	if probeErr != nil {
+		warns = append(warns, "the probe hook was not written: "+probeErr.Error())
+	} else {
+		files, _ := filepath.Glob(filepath.Join(dir, "ev.*"))
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			var ev struct {
+				Event string `json:"hookEventName"`
+				Root  string `json:"rootConversationId"`
+			}
+			if err != nil || json.Unmarshal(b, &ev) != nil {
+				continue
+			}
+			events++
+			if ev.Root == "" {
+				missing[ev.Event]++
+			}
+		}
+		switch {
+		case events == 0:
+			warns = append(warns, "the probe hook saved no event (agy ran no second named hook?): no payload checked")
+		case len(missing) > 0:
+			warns = append(warns, fmt.Sprintf("%d of %d hook events name no rootConversationId (%v): a subagent's events "+
+				"would pass for the agent's and invoke_subagent stays denied", sumCounts(missing), events, missing))
+		}
+	}
+	rec := map[string]string{}
+	in, err := project.ReadInbox(l.config(), "L-01")
+	switch {
+	case err != nil || in.Record == "":
+		warns = append(warns, "no inbox record from the agent's obor command: its environment may lack "+kind.VarConversation)
+	case json.Unmarshal([]byte(in.Record), &rec) != nil || rec[kind.VarConversation] != sid:
+		warns = append(warns, fmt.Sprintf("the inbox record's %s is %q, want the conversation %s", kind.VarConversation,
+			rec[kind.VarConversation], sid))
+	}
+	if len(warns) > 0 {
+		report("WARN", "AG-L21", strings.Join(warns, "; "), where)
+		return
+	}
+	report("PASS", "AG-L21", fmt.Sprintf("all %d hook events the probe saved name a rootConversationId; the obor "+
+		"command's inbox record names %s as its %s", events, sid, kind.VarConversation), where)
+}
+
+// sumCounts is the sum of m's counts.
+func sumCounts(m map[string]int) int {
+	n := 0
+	for _, c := range m {
+		n += c
+	}
+	return n
 }
 
 // agyAskRE is a prompt of agy's on the screen: a permission request (a tool, a file outside the workspace, a new file,
