@@ -49,11 +49,6 @@ with the owner; nothing is removed until he says so.
 - (12-09, fixed in v0.53.0: T-2050 claim release, T-2055/T-2065 claim sweep, guard requires `--standalone`) opencode's
   background service resumed dropped workers; service.json `disabled: true` stays on this Mac (trial default).
 
-- **Next release notes must say:** the first serve on it deletes each project's backlog of finished obor sessions
-  (T-2051's rule works from state; obor-kit's ran 12-09 11:32: 896+ in minutes, lead's kept). One codex delete of an
-  old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
-- **v0.55 upgrade guide must say** (T-2085, RV-381 #1 accepted by spec): a project stopped before v0.55 is still off
-  the project list; `obor start` then `obor stop` in it lists it again and deletes its sessions.
 - (12-09 late) **The prune covers only registered projects:** `projects.json` lists 6 projects. Ten other obor projects
   (tunnel-game, foksa-dev, codex-image-tool, …; the projects.json registry never listed them) kept 127 Codex
   reviewer threads. The lead deleted them by hand with `codex delete` (owner OK), plus all 279 of Codex's own
@@ -72,14 +67,6 @@ with the owner; nothing is removed until he says so.
 - (DD-v0.55.0 opus nits) `obor config get agents.roles.lead.subagents` on a string row prints nothing, exit 0;
   `obor send <stopped project>` says `no obor project named X`. A WARN at an agy start whose commands lack
   `ANTIGRAVITY_ROOT_CONVERSATION_ID` (M6).
-- **v0.55 upgrade guide must say** (plan M5, M6): an agy agent running across the upgrade gets its lines only after its
-  next prompt or obor command (its v0.54 inbox record is refused); agy >= 1.5.29 (the root conversation variable).
-- **v0.55 release notes** (12-11): subagents per role, `agents.roles.<role>.subagents: true|false` for every role
-  (worker/driver included; unset = old default) (T-2088, T-2091..T-2093); OpenCode agents now really start without
-  subagents where off (T-2089: before, ember/deepseek workers could spawn them); agy subagents follow the switch via
-  `rootConversationId` (agy >= the version that sends it; without it denied) (T-2095, live row T-2098); `agy agentapi
-  new-conversation` denied for role agents (T-2096); a brief is not done while the agent's last stop reported running
-  background work, kept across serve restarts (T-2099, T-2100); check-affected runs internal/checks on any Go change (T-2097).
 - (RV-382 verify design note) `internal/config/json.go`: the generic recursive `merge` now duplicates `mergeAt`'s object
   merge (role rows go through the string-is-model rule at the row boundary); fold the common loop when either is next touched.
 - (DD-v0.54.0 agy F5, plan M10) `agents.ResetIn`'s dated form reads no time zone, takes any word's first three letters
@@ -90,8 +77,6 @@ with the owner; nothing is removed until he says so.
 - Move `mods/needs-you-telegram/` to its own repo (owner 12-09, trial default) once the feed contract is documented and
   versioned: the machine-wide feed is in (T-2071, T-2074, T-2076: `--all`, `--after end|<name>=<seq>`, lines
   `joined`/`caught_up`/`left`; RV-378); left: release it, then version the contract.
-- Next release notes: `obor events --all` (machine-wide feed, membership lines); a Codex role brief whose first turn
-  fails at once is a stop with a wake (T-2073/T-2077/T-2078; the dated "try again at Dec 10th, 2026 9:00 AM" reset).
 - (RV-377 design concern) `agent.waiting`/`agent.waiting.ended` add two `msg` facts per wait, kept forever like every
   `msg` fact (`docs/research/event-log-pruning.md:115-116`). Remeasure log growth after a few weeks of real waits; if
   material, a paired-wait prune that keeps open waits and the feed cursor safe.
