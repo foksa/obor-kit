@@ -46,8 +46,12 @@ GOARCH_LIST := arm64 amd64
 # The release's binaries: obor, one per platform (GOOS_LIST × GOARCH_LIST); the kit's agent kinds are linked into it
 # (plugin.Local), not shipped as their own binaries.
 RELEASE_BINARIES := obor
+# SIGN is make release V=x.y.z's mode: 1 (the default) builds the release in its scratch worktree and holds there,
+# before the tag, for the owner's make ship (signs the darwin binaries, notarizes, tags: scripts/release <v> --finish);
+# SIGN=0 is the unsigned release, straight through to the tag.
+SIGN ?= 1
 
-.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget vulncheck deadcode deps upgrade-check release ship publish clean web web-dev web-deps web-test web-e2e web-skill
+.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget vulncheck deadcode deps upgrade-check release catalog ship publish clean web web-dev web-deps web-test web-e2e web-skill
 
 # build writes OUT (obor; the kit's kinds are linked into it).
 build:
@@ -316,10 +320,11 @@ deps:
 	$(GO) mod download
 
 # release: with V=x.y.z the lead's one command (scripts/release: the version commit and full check on the loop's branch,
-# the scratch worktree with marketplace obor-kit and the four binaries (obor, per platform), the tag, the catalog committed
-# on the branch and main fast-forwarded to it); without V it writes only the local release files: the build and
-# bin/checksums.txt, the shipped catalog's lines (origin/main's; HEAD's when there is no origin/main) plus this
-# version's. DRY=1 (with V) prints the steps and changes nothing. The owner's next command: ship.
+# the scratch worktree with marketplace obor-kit and the four binaries (obor, per platform); with SIGN=1, the default,
+# it holds there for the owner's make ship, which signs them and finishes (scripts/release <v> --finish: the catalog
+# taken again, the tag, the catalog committed on the branch and main fast-forwarded to it); SIGN=0 goes straight on to
+# the tag); without V it writes only the local release files: the build, then the catalog (below). DRY=1 (with V)
+# prints the steps and changes nothing. The owner's next command: ship.
 release:
 ifeq ($(strip $(V)),)
 	@plugin=$$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .claude-plugin/plugin.json | head -n 1); \
@@ -327,13 +332,30 @@ ifeq ($(strip $(V)),)
 	  echo "FAIL .claude-plugin/plugin.json version $$plugin != VERSION $(VERSION): make them match (the plugin version keys Claude's cache dir, so a mismatch serves the old copy)" >&2; \
 	  exit 1; }
 	mkdir -p dist bin
-	: > dist/checksums.tmp
 	for bin in $(RELEASE_BINARIES); do \
 	  for goos in $(GOOS_LIST); do \
 	    for goarch in $(GOARCH_LIST); do \
 	      name="$$bin-$(VERSION)-$$goos-$$goarch"; \
 	      CGO_ENABLED=0 GOOS=$$goos GOARCH=$$goarch $(GO) build -trimpath -ldflags "-s -w -X obor/internal/version.Version=v$(VERSION)" -o "dist/$$name" ./cmd/obor || exit $$?; \
-	      shasum -a 256 "dist/$$name" >> dist/checksums.tmp || exit $$?; \
+	    done; \
+	  done; \
+	done
+	@$(MAKE) --no-print-directory catalog
+else
+	@SIGN="$(SIGN)" sh scripts/release "$(V)" $(if $(DRY),--dry-run)
+endif
+
+# catalog writes bin/checksums.txt from the release files as they are now: the shipped catalog's lines (origin/main's;
+# HEAD's when there is no origin/main) but this version's, plus the sums of dist/<binary>-$(VERSION)-<os>-<arch>.
+# make release (no V) runs it after the build; scripts/release <v> --finish runs it again in the scratch worktree
+# once make ship has signed the darwin binaries (a signature changes their bytes).
+catalog:
+	mkdir -p dist bin
+	: > dist/checksums.tmp
+	for bin in $(RELEASE_BINARIES); do \
+	  for goos in $(GOOS_LIST); do \
+	    for goarch in $(GOARCH_LIST); do \
+	      shasum -a 256 "dist/$$bin-$(VERSION)-$$goos-$$goarch" >> dist/checksums.tmp || exit $$?; \
 	    done; \
 	  done; \
 	done
@@ -342,9 +364,6 @@ ifeq ($(strip $(V)),)
 	cat dist/checksums.old.tmp dist/checksums.tmp | LC_ALL=C sort -k2,2 > dist/checksums.sorted.tmp
 	mv dist/checksums.sorted.tmp bin/checksums.txt
 	rm -f dist/checksums.tmp dist/checksums.old.tmp
-else
-	@sh scripts/release "$(V)" $(if $(DRY),--dry-run)
-endif
 
 # ship is the owner's one command after make release V=x.y.z (scripts/ship): push main up to the release (its
 # `checksums: vx.y.z` commit, not main's tip) and the tag, publish the GitHub release, install the kit; each step is

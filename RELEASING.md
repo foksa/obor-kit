@@ -51,12 +51,30 @@ of `main`, no separate worktree):
    the re-run starts here. In a scratch
    worktree at that commit (under this repo's git dir) it sets the marketplace `name` to `obor-kit`, builds the four
    binaries (`obor-<v>-<os>-<arch>`; the kit's agent kinds are linked into obor) and `bin/checksums.txt` (the shipped
-   catalog's lines plus these four),
-   commits and tags `v<x.y.z>`. It copies the four files into this checkout's `dist/`
+   catalog's lines plus these four, `make catalog`).
+
+   **The hold** (signed release, the default): here it stops, exit 0, with `built v<x.y.z> in <scratch>; next
+   (owner): make ship (signs, notarizes, tags, publishes)`. A signature changes a binary's bytes and the tag's
+   `bin/checksums.txt` is what every verifier compares, so the tag comes after signing, which only the owner can do.
+   A re-run while the build is fresh (the scratch's commit differs from HEAD in docs and `bin/checksums.txt` only)
+   skips the review guard, the checks and the build and prints the same line; a stale build is removed and built
+   again (nothing is tagged, so no version is burnt). **The window:** nothing but docs merges between `make release`
+   and the owner's `make ship`; a code merge in between makes the build stale and the next `make release V=x.y.z`
+   builds it again. `make ship` signs the two darwin binaries in the scratch, notarizes them, then runs
+   `scripts/release <x.y.z> --finish`: it refuses unless both darwin files verify as signed with the identifier
+   `dev.foksa.obor` (`codesign --verify --strict`, `codesign -dv`), naming the file that fails, takes the catalog
+   again from the files as they now are, and goes on below (commit, tag, copy-back, main). Until `make ship` signs
+   (it does not yet), a held build cannot be shipped: release with `SIGN=0`.
+
+   **`SIGN=0`** (`make release V=x.y.z SIGN=0`) is the unsigned release: no hold, straight on in the same run.
+
+   Then (`SIGN=0`, or `--finish` for a signed build) it commits and tags `v<x.y.z>` in the scratch. It copies the four
+   files into this checkout's `dist/`
    (where `make ship` reads them), commits the catalog on the branch, fast-forwards `refs/heads/main` to that commit by
    `git update-ref` (the checkout keeps its branch and working tree, so `main` is never
    checked out), and removes the worktree. Each step has its done evidence and its undo (`scripts/release`'s header
-   lists them): a re-run skips a step whose evidence holds (the `obor v<x.y.z>: …` version commit, the tag, the branch's
+   lists them): a re-run skips a step whose evidence holds (the `obor v<x.y.z>: …` version commit, the fresh build
+   with its marker in the scratch, the tag, the branch's
    catalog with the four files
    matching it, `main` at the release commit or past it)
    and a failed step is undone (the bump's or the catalog's index and tree back to `HEAD`, the scratch worktree removed),
