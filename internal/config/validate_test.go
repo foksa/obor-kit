@@ -189,7 +189,7 @@ func TestValidate(t *testing.T) {
 		{name: "roles.integrator configured", edits: []edit{set("agents.roles.integrator", "sonnet:high")}},
 		{name: "roles.integrator with no model", edits: []edit{set("agents.roles.integrator", "")}},
 		{name: "a role object row with no model", edits: []edit{set("agents.roles.reviewer", `{"subagents": false}`)},
-			want: []string{`FAIL .agents.roles.reviewer.model: required in an object row (only the worker's and the driver's row take none)`}},
+			want: []string{`FAIL .agents.roles.reviewer.model: required in an object row: name a model, or for a custom role an integration (a script or service, never started as an agent) list its verbs (only the worker's and the driver's row take neither)`}},
 		{name: "a local object row over a string row keeps its model", edits: []edit{set("agents.roles.reviewer", "opus")},
 			local: `{"agents":{"roles":{"reviewer":{"subagents":false}}}}`},
 		{name: "version 3", edits: []edit{set("version", 3)}, want: []string{"FAIL .version: must be 2, got 3"}},
