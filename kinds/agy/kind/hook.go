@@ -84,10 +84,11 @@ const (
 // a write, an MCP call) go to the guard; the ones that only read, talk, ask the user (ask_question: its dialog shows),
 // define or list subagents, record the agent's own plan, or set a timer's prompt are no opinion; a workflow script (run_workflow, swarm), whose Python runs with no hook
 // at all, and a subagent (invoke_subagent), whose conversation fires these hooks with the agent's workspace and
-// environment and nothing naming its parent (P13), so obor would record it as the agent's session
-// (docs/agents/kind-protocol.md "Hook transport": a child is never recorded), go to the guard as unguarded with their
-// reason. A tool not here goes as unguarded naming it, so an agy update that adds one shows as a named deny for obor's
-// agents, never a silent bypass.
+// environment and nothing naming its parent (P13): obor cannot tell a subagent's session from the agent's, so a
+// subagent would take over the agent's session and inbox
+// (docs/agents/kind-protocol.md "Hook transport": a child is never recorded), and the role's subagents switch does
+// not apply on agy yet, go to the guard as unguarded with their reason. A tool not here goes as unguarded naming
+// it, so an agy update that adds one shows as a named deny for obor's agents, never a silent bypass.
 var tools = map[string]toolRule{
 	"run_command": guardTool, "write_file": guardTool, "edit_file": guardTool,
 	"call_mcp_tool": guardTool, "list_resources": guardTool, "read_resource": guardTool,
@@ -104,7 +105,7 @@ var denied = map[string]string{"run_workflow": workflowDenied, "swarm": workflow
 const workflowDenied = "obor cannot guard a workflow script; run commands with run_command"
 
 // subagentDenied is the reason invoke_subagent's deny gives.
-const subagentDenied = "obor agents run no agy subagents: their sessions cannot be told from the agent's"
+const subagentDenied = "obor cannot tell an agy subagent's session from the agent's, so a subagent would take over the agent's session and inbox; the role's subagents switch does not apply on agy yet"
 
 // HasRow reports whether the transport's table has a row for an agy tool named name: a tool with no row goes to the
 // guard as unguarded, so the live tier lists the ones a CLI update adds as WARNs (tests/conformance/live_agy.go).

@@ -284,7 +284,7 @@ func TestCommittedHooksFile(t *testing.T) {
 // the tool's name and the transport's reason in tool_input, and the guard's answer comes back.
 func TestHookToolTable(t *testing.T) {
 	const workflow = "obor cannot guard a workflow script; run commands with run_command"
-	const subagent = "obor agents run no agy subagents: their sessions cannot be told from the agent's"
+	const subagent = "obor cannot tell an agy subagent's session from the agent's, so a subagent would take over the agent's session and inbox; the role's subagents switch does not apply on agy yet"
 	guarded := map[string]any{"decision": "deny", "reason": "obor: denied by the guard"}
 	ask := map[string]any{"decision": "ask"}
 	unknown := func(name string) string { return "obor has no rule for agy tool " + name + ": update obor" }

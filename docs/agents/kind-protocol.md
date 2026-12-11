@@ -368,8 +368,10 @@ it), its session rename and read tools pass, and any other is unguarded until ob
 re-probed on an OpenCode upgrade). Which tools those are and why are the CLI's facts, so they stay in the
 transport; the decision is the guard's: a deny with
 `tool_input.why` for every session but a role-less one in the main checkout (the owner's own agent), which has no
-opinion. agy's `invoke_subagent` is the exception: no opinion where the session role's subagents switch is on
-(`agents.roles.<role>.subagents`, else the default rule), a deny with its reason where it is off. In a stopped
+opinion: agy's `invoke_subagent` gets the same deny for every agent with a role, whatever the session role's
+subagents switch (`agents.roles.<role>.subagents`) says — obor cannot tell a subagent's session from the agent's,
+so a subagent would take over the agent's session and inbox, and it stays denied until obor can bind a child
+session to its agent. In a stopped
 project (`obor stop`) no hook loads: a transport runs none (agy's reads `.obor/state/stopped`).
 
 A write naming no file (an empty `tool_input.file_path`, or `notebook_path` for `NotebookEdit`) and a `Bash` call with
