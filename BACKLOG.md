@@ -65,6 +65,12 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
+- **v0.55 release notes** (12-11): subagents per role, `agents.roles.<role>.subagents: true|false` for every role
+  (worker/driver included; unset = old default) (T-2088, T-2091..T-2093); OpenCode agents now really start without
+  subagents where off (T-2089: before, ember/deepseek workers could spawn them); agy subagents follow the switch via
+  `rootConversationId` (agy >= the version that sends it; without it denied) (T-2095, live row T-2098); `agy agentapi
+  new-conversation` denied for role agents (T-2096); a brief is not done while the agent's last stop reported running
+  background work, kept across serve restarts (T-2099, T-2100); check-affected runs internal/checks on any Go change (T-2097).
 - (RV-382 verify design note) `internal/config/json.go`: the generic recursive `merge` now duplicates `mergeAt`'s object
   merge (role rows go through the string-is-model rule at the row boundary); fold the common loop when either is next touched.
 - (DD-v0.54.0 agy F5, plan M10) `agents.ResetIn`'s dated form reads no time zone, takes any word's first three letters
