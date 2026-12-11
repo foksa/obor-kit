@@ -32,29 +32,26 @@ func (a *App) sawWork(p *proj, pane port.Pane) {
 	p.out.SawWork(agent)
 }
 
-// logWorked records fact worked for each open brief of p whose work was seen and is not in the log yet (not under mu).
-// Each brief is claimed under mu (logging) while its fact is recorded: two passes at once (the merge loop's and the
-// watchdog's) never both record it; a refused record leaves it for the next pass (logged is the fact's fold's).
+// logWorked records fact worked for each open brief of p whose work was seen and is not in the log yet (not under mu:
+// it takes it). It decides and appends in one mu section (recordLocked), against each brief's state at that moment, in
+// agent order: a turn's start or a stop folded before it reset the work, so it records nothing for it, and none can
+// fold between its decision and its append; a second pass at once (the merge loop's and the watchdog's) finds the
+// first's fact folded (logged). A refused record leaves the brief for the next pass (logged is the fact's fold's).
 func (a *App) logWorked(p *proj) {
-	type claim struct {
-		w outbox.Worked
-		b *outbox.Brief
-	}
 	a.mu.Lock()
-	var worked []claim
+	defer a.mu.Unlock()
+	var agents []string
 	for agent, b := range p.out.Briefs() {
-		if b.Worked() && !b.Logged() && !b.Logging {
-			b.Logging = true
-			worked = append(worked, claim{outbox.Worked{To: agent, Brief: b.Seq()}, b})
+		if b.Worked() && !b.Logged() {
+			agents = append(agents, agent)
 		}
 	}
-	a.mu.Unlock()
-	sort.Slice(worked, func(i, j int) bool { return worked[i].w.To < worked[j].w.To })
-	for _, c := range worked {
-		a.record(p, event.Record{Task: event.MsgTask, Step: event.StepWorked, Kind: event.KindFact}, c.w)
-		a.mu.Lock()
-		c.b.Logging = false
-		a.mu.Unlock()
+	sort.Strings(agents)
+	for _, agent := range agents { // each brief read again at its append: its state then decides, not the scan's
+		if b := p.out.Brief(agent); b != nil && b.Worked() && !b.Logged() {
+			a.recordLocked(p, event.Record{Task: event.MsgTask, Step: event.StepWorked, Kind: event.KindFact},
+				outbox.Worked{To: agent, Brief: b.Seq()})
+		}
 	}
 }
 

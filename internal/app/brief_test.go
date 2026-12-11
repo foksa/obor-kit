@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -1135,8 +1136,9 @@ func TestBriefStage(t *testing.T) {
 // an error after a byte, its question settled, its task dropped, replay), one subtest per row, run through the log's
 // records on T-1's answer to pj-l-01 (busyAnswered). Sent and retired lines leave the outbox: next names which.
 
-// Two passes logging a brief's seen work at once (the merge loop's and the watchdog's) record its fact worked once:
-// the brief is claimed under mu while its fact is recorded, so one pass records it and the other finds the claim.
+// Two passes logging a brief's seen work at once (the merge loop's and the watchdog's) record its fact worked once,
+// and a third pass right after records none: each decides and appends in one mu section, so the later finds the
+// earlier's fact folded (logged).
 func TestLogWorkedTwoPassesAtOnceRecordOneFact(t *testing.T) {
 	t.Parallel()
 	root := logRoot(t)
@@ -1168,9 +1170,10 @@ func TestLogWorkedTwoPassesAtOnceRecordOneFact(t *testing.T) {
 			go func() { defer wg.Done(); a.logWorked(p) }()
 		}
 		wg.Wait()
-		if !b.Logged() || b.Logging {
-			t.Fatalf("round %d: brief logged %v, logging %v; want its fact folded and no claim left", i, b.Logged(), b.Logging)
+		if !b.Logged() {
+			t.Fatalf("round %d: brief not logged; want its fact folded", i)
 		}
+		a.logWorked(p) // a pass right after: its fact is folded, nothing to record
 	}
 	db.Close()
 
@@ -1198,6 +1201,174 @@ func TestLogWorkedTwoPassesAtOnceRecordOneFact(t *testing.T) {
 		if n != 1 {
 			t.Errorf("brief %d: %d worked facts, want 1", seq, n)
 		}
+	}
+}
+
+// seenRig is the line core with pj-rev (Claude) briefed by a fresh start and its work seen but not in the log yet:
+// the state an event's sawWork leaves before its logWorked (the interrupt's launcher wired).
+func seenRig(t *testing.T) *turnRig {
+	t.Helper()
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	r := &turnRig{t: t, now: &now, kind: "claude", out: &FakeAgents{}}
+	r.a, r.p = lineApp(t, lineRoot(t), r.now)
+	r.setKind()
+	r.a.opt.Loop = func(root string) (*Loop, error) { return withCfg(root, &Loop{Agents: &FakeAgents{}}), nil }
+	if _, err := r.a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: r.p.root, CallID: "b1", Role: "lead"},
+		To: "pj-rev"}); err != nil {
+		t.Fatal(err)
+	}
+	r.saw("pj-rev")
+	return r
+}
+
+// saw notes agent's open brief's work seen (SawWork under mu, as sawWork does), failing r's test unless the brief is
+// open, worked and not logged then.
+func (r *turnRig) saw(agent string) {
+	r.t.Helper()
+	r.a.mu.Lock()
+	r.p.out.SawWork(agent)
+	b := r.p.out.Brief(agent)
+	ok := b != nil && b.Worked() && !b.Logged()
+	r.a.mu.Unlock()
+	if !ok || r.workedFacts(agent) != 0 {
+		r.t.Fatalf("precondition: %s's open brief worked, not logged, no worked fact: %+v, %d facts", agent, b,
+			r.workedFacts(agent))
+	}
+}
+
+// workedFacts is the log's worked facts of agent's briefs.
+func (r *turnRig) workedFacts(agent string) int { return r.facts(event.StepWorked, `"to":"`+agent+`"`) }
+
+// The reviewer's interleaving (RV-389 #1), deterministic: pj-rev's work seen, not logged; a pass scans it, and before
+// pj-rev's append its running stop and its next turn's start fold (the test holds the pass at its first append,
+// pj-ana's worked fact, under mu: hookAppended). The pass records no worked fact for pj-rev: the brief follows the new
+// turn, not worked, and its idle pane finishes nothing. In the other order (the pass first) the fact is recorded and
+// the turn's start resets it: no finish either.
+func TestLogWorkedAfterAStopAndTheNextTurnRecordsNothing(t *testing.T) {
+	t.Parallel()
+	transitions := func(r *turnRig) { // pj-rev's running stop (hold on), then its next turn's start (turned), under mu
+		seq := r.p.out.Brief("pj-rev").Seq()
+		if !r.a.recordLocked(r.p, event.Record{Task: event.MsgTask, Step: event.StepHold, Kind: event.KindFact},
+			outbox.Hold{To: "pj-rev", Brief: seq, On: true}) ||
+			!r.a.recordLocked(r.p, event.Record{Task: event.MsgTask, Step: event.StepTurned, Kind: event.KindFact},
+				outbox.Turned{To: "pj-rev", Brief: seq}) {
+			r.t.Fatal("the stop's and the turn's facts not recorded")
+		}
+	}
+	idleNoFinish := func(r *turnRig, wantFacts int) {
+		r.t.Helper()
+		r.status("idle")
+		r.deliver()
+		r.deliver()
+		if n := r.workedFacts("pj-rev"); n != wantFacts {
+			r.t.Errorf("pj-rev's worked facts %d, want %d", n, wantFacts)
+		}
+		if s := r.state(); s != "open followed" || r.finished() != 0 {
+			r.t.Errorf("the new turn, its pane idle: %s, %d finished; want open followed, 0", s, r.finished())
+		}
+	}
+
+	t.Run("the stop and the turn fold inside the pass, before pj-rev's append", func(t *testing.T) {
+		t.Parallel()
+		r := seenRig(t)
+		if !r.a.record(r.p, event.Record{Task: event.MsgTask, Step: event.StepBriefed, Kind: event.KindFact},
+			event.Message{To: "pj-ana"}) { // a brief sorted before pj-rev's: the pass's first append is its fact
+			t.Fatal("pj-ana's brief not recorded")
+		}
+		r.saw("pj-ana")
+		var fired atomic.Bool
+		hook := func(point string) {
+			if point == hookAppended && fired.CompareAndSwap(false, true) {
+				transitions(r) // mu is held: the pass's section, between its scan and pj-rev's append
+			}
+		}
+		r.a.hooked.Store(&hook)
+		r.a.logWorked(r.p)
+		r.a.hooked.Store(nil)
+		if !fired.Load() || r.workedFacts("pj-ana") != 1 {
+			t.Fatalf("precondition: the pass appended pj-ana's fact and the transitions folded at it: fired %v, %d facts",
+				fired.Load(), r.workedFacts("pj-ana"))
+		}
+		if b := r.p.out.Brief("pj-rev"); b == nil || b.Worked() || b.Logged() || !b.Followed() || b.Running {
+			t.Fatalf("after the pass: %+v; want pj-rev's brief following the new turn, not worked, its hold ended", b)
+		}
+		idleNoFinish(r, 0)
+	})
+	t.Run("the pass first, then the stop and the turn", func(t *testing.T) {
+		t.Parallel()
+		r := seenRig(t)
+		r.a.logWorked(r.p)
+		if n := r.workedFacts("pj-rev"); n != 1 {
+			t.Fatalf("precondition: the pass recorded pj-rev's fact: %d facts, want 1", n)
+		}
+		r.a.mu.Lock()
+		transitions(r)
+		r.a.mu.Unlock()
+		idleNoFinish(r, 1)
+	})
+}
+
+// An interrupt before the pass: the interrupt keeps the brief's seen work (its fold resets none, unlike a stop or a
+// turn's start), so the pass records the fact of that work, the brief's state then; the interrupted brief's idle pane
+// finishes nothing. Its next turn's start resets the work: the next pass records no stale fact for it, and the idle
+// pane still finishes nothing.
+func TestLogWorkedAfterAnInterruptRecordsNoStaleFact(t *testing.T) {
+	t.Parallel()
+	r := seenRig(t)
+	if _, err := interruptRev(r); err != nil {
+		t.Fatal(err)
+	}
+	if b := r.p.out.Brief("pj-rev"); b == nil || !b.Interrupted() || !b.Worked() || b.Logged() {
+		t.Fatalf("precondition: the brief interrupted, its work seen, not logged: %+v", b)
+	}
+	r.status("idle") // an event's pass (logWorked), then the merge loop's
+	r.deliver()
+	if n := r.workedFacts("pj-rev"); n != 1 {
+		t.Errorf("interrupted, its work seen: %d worked facts, want 1 (the brief's state at the pass)", n)
+	}
+	if !r.interrupted() || r.finished() != 0 {
+		t.Errorf("interrupted, its pane idle: interrupted %v, %d finished; want true, 0", r.interrupted(), r.finished())
+	}
+	if reply := r.bgHook(false, false); !strings.HasPrefix(reply, "TURN pj-rev") {
+		t.Fatalf("the next turn's start: %q", reply)
+	}
+	if b := r.p.out.Brief("pj-rev"); b == nil || b.Worked() || b.Interrupted() || !b.Followed() {
+		t.Fatalf("precondition: the next turn's start reset the work and ended the interrupt: %+v", b)
+	}
+	r.deliver()
+	r.deliver()
+	if n := r.workedFacts("pj-rev"); n != 1 {
+		t.Errorf("after the next turn's start: %d worked facts, want still 1 (none stale)", n)
+	}
+	if s := r.state(); s != "open followed" || r.finished() != 0 {
+		t.Errorf("the next turn, its pane idle: %s, %d finished; want open followed, 0", s, r.finished())
+	}
+}
+
+// A refused append leaves the brief worked, not logged, for the next pass, which records its fact: one in the end,
+// and a pass after that records none.
+func TestLogWorkedRetriesARefusedAppend(t *testing.T) {
+	t.Parallel()
+	r := seenRig(t)
+	db := r.p.log.DB()
+	if _, err := db.Exec(`CREATE TRIGGER full BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	r.a.logWorked(r.p)
+	if b := r.p.out.Brief("pj-rev"); b == nil || !b.Worked() || b.Logged() || r.workedFacts("pj-rev") != 0 {
+		t.Fatalf("a refused append: %+v, %d facts; want the brief worked, not logged, no fact", b,
+			r.workedFacts("pj-rev"))
+	}
+	if _, err := db.Exec("DROP TRIGGER full"); err != nil {
+		t.Fatal(err)
+	}
+	r.a.logWorked(r.p)
+	if b := r.p.out.Brief("pj-rev"); b == nil || !b.Logged() || r.workedFacts("pj-rev") != 1 {
+		t.Fatalf("the next pass: %+v, %d facts; want the brief logged, one fact", b, r.workedFacts("pj-rev"))
+	}
+	r.a.logWorked(r.p)
+	if n := r.workedFacts("pj-rev"); n != 1 {
+		t.Errorf("a pass after: %d facts, want 1", n)
 	}
 }
 
