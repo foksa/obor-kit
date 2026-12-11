@@ -75,10 +75,29 @@ func (f *installFixture) commitVersion(t *testing.T, v string) {
 // another release's file under this tag's name.
 func (f *installFixture) commitVersionReporting(t *testing.T, v, reported string) {
 	t.Helper()
+	f.commitVersionFake(t, v, reported, true)
+}
+
+// commitVersionWithoutFrom is commitVersion for a release binary with no `from`: it answers `obor from` as a
+// release that does not know the subcommand does (`unknown subcommand: from`, exit 2).
+func (f *installFixture) commitVersionWithoutFrom(t *testing.T, v string) {
+	t.Helper()
+	f.commitVersionFake(t, v, v, false)
+}
+
+// commitVersionFake writes the fake release for v: `version` reports reported, and `from` answers with its usage
+// line (exit 2, as a release that knows it does with no args) when knowsFrom, else as an unknown subcommand.
+func (f *installFixture) commitVersionFake(t *testing.T, v, reported string, knowsFrom bool) {
+	t.Helper()
 	asset := shimAsset(v)
 	bin := filepath.Join(f.download, asset)
+	fromLine := "from) echo \"obor: unknown subcommand: from\" >&2; exit 2 ;;\n"
+	if knowsFrom {
+		fromLine = "from) echo \"usage: obor from <kit> <args...>\" >&2; exit 2 ;;\n"
+	}
 	writeExec(t, bin, "#!/bin/bash\ncase \"$1\" in\n"+
 		"version) echo \"obor v"+reported+" (/releases/"+asset+")\" ;;\n"+
+		fromLine+
 		"*) echo \"release binary $*\" ;;\nesac\n")
 	sum := sha256.Sum256([]byte(readFile(t, bin)))
 	writeExec(t, filepath.Join(f.src, "bin", "obor"), string(treeFile(t, "bin/obor")))
@@ -592,4 +611,61 @@ func TestInstallUpgradeReplacesTheFixedBinaryOnDarwin(t *testing.T) {
 		t.Fatalf("second install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
 	}
 	assertFixedBinary(t, f, "0.3.0")
+}
+
+// Darwin: a release without `from` is not put at ~/.obor/bin/obor; the install goes on and says launchd keeps
+// the shim form. Off darwin the fixed path is never written, so only the install's success is asserted there.
+func TestInstallReleaseWithoutFromLeavesNoFixedBinary(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t)
+	f.commitVersionWithoutFrom(t, "0.1.0")
+	f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+	fixed := filepath.Join(f.home, ".obor", "bin", "obor")
+	if f.Exists(fixed) {
+		t.Fatal("precondition: no fixed binary yet")
+	}
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc != 0 {
+		t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if tag := f.Git(f.kitDir(), "describe", "--tags", "--exact-match"); tag != "v0.1.0" {
+		t.Errorf("kit checkout at %q, want the no-from release v0.1.0", tag)
+	}
+	if f.Exists(fixed) {
+		t.Errorf("%s exists after installing a release without `from`", fixed)
+	}
+	if runtime.GOOS == "darwin" && !strings.Contains(stdout, "launchd keeps the shim form") {
+		t.Errorf("install of a release without `from` printed no shim-form line:\n%s", stdout)
+	}
+}
+
+// Darwin: installing a release without `from` over one with it removes the fixed binary a newer install left
+// there, so a plist never starts `~/.obor/bin/obor from <kit>` on a release that exits on `from`; off darwin
+// the fixed path stays absent throughout.
+func TestInstallReleaseWithoutFromRemovesAnExistingFixedBinary(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixture(t)
+	if rc, _, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("first install: exit %d\n%s", rc, stderr)
+	}
+	assertFixedBinary(t, f, "0.2.0") // precondition: the fixed binary is in place (absent off darwin)
+	fixed := filepath.Join(f.home, ".obor", "bin", "obor")
+	if runtime.GOOS == "darwin" && !f.Exists(fixed) {
+		t.Fatal("precondition: the fixed binary from the first install is missing")
+	}
+	f.commitVersionWithoutFrom(t, "0.3.0")
+	f.Git(f.src, "push", "-q", f.bare, "v0.3.0")
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc != 0 {
+		t.Fatalf("second install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if tag := f.Git(f.kitDir(), "describe", "--tags", "--exact-match"); tag != "v0.3.0" {
+		t.Errorf("kit checkout at %q, want the no-from release v0.3.0", tag)
+	}
+	if f.Exists(fixed) {
+		t.Errorf("%s still exists after installing a release without `from` over one with it", fixed)
+	}
+	if runtime.GOOS == "darwin" && !strings.Contains(stdout, "launchd keeps the shim form") {
+		t.Errorf("install of a release without `from` printed no shim-form line:\n%s", stdout)
+	}
 }

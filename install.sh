@@ -136,7 +136,9 @@ fi
 
 # On darwin launchd starts the signed binary at a fixed path, ~/.obor/bin/obor: the checked release is put
 # there by rename (a temp name in the same directory, then mv -f over it), never a write in place under a
-# running signed file, and executable.
+# running signed file, and executable. A release without `from` is kept off that path (a fixed file from a
+# newer install is removed): a plist starting `~/.obor/bin/obor from <kit>` exits at once on such a release,
+# and with no file there launchd keeps the shim form.
 case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
   darwin)
     binarch=$(uname -m)
@@ -146,10 +148,22 @@ case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
     esac
     srcbin="$home/.obor/bin/obor-${tag#v}-darwin-$binarch"
     tmpbin="$home/.obor/bin/.obor.$$"
-    rm -f "$tmpbin"
-    cp "$srcbin" "$tmpbin" || fail "cannot copy $srcbin to $tmpbin"
-    chmod 755 "$tmpbin" || fail "cannot make $tmpbin executable"
-    mv -f "$tmpbin" "$home/.obor/bin/obor" || fail "cannot move $tmpbin to $home/.obor/bin/obor"
+    [ -x "$srcbin" ] || fail "cannot copy $srcbin to $tmpbin"
+    # `obor from` with no args prints its usage line and exits where `from` is known, and
+    # `unknown subcommand: from` where it is not: a cheap call that starts nothing and reads no stdin.
+    from_out=$("$srcbin" from </dev/null 2>&1 || true)
+    case "$from_out" in
+      *"usage: obor from"*)
+        rm -f "$tmpbin"
+        cp "$srcbin" "$tmpbin" || fail "cannot copy $srcbin to $tmpbin"
+        chmod 755 "$tmpbin" || fail "cannot make $tmpbin executable"
+        mv -f "$tmpbin" "$home/.obor/bin/obor" || fail "cannot move $tmpbin to $home/.obor/bin/obor"
+        ;;
+      *)
+        rm -f "$home/.obor/bin/obor" || fail "cannot remove $home/.obor/bin/obor"
+        echo "obor $tag has no 'from': launchd keeps the shim form"
+        ;;
+    esac
     ;;
 esac
 
