@@ -347,14 +347,18 @@ func (i agentInstall) install(ctx context.Context, loaded bool) (string, error) 
 		}
 	}
 	pid, loaded := runPID(ctx, true, i.target())
+	retry := "obor serve install"
+	if i.a.label == (Web{}).Label() {
+		retry = "obor web open"
+	}
 	switch {
 	case err != nil && loaded:
-		return "", fmt.Errorf("%v: %s is loaded (pid %d), maybe from the plist before this one: obor serve install again", err, i.a.label, pid)
+		return "", fmt.Errorf("%v: %s is loaded (pid %d), maybe from the plist before this one: %s again", err, i.a.label, pid, retry)
 	case err != nil:
-		return "", fmt.Errorf("%v: %s is not loaded in launchd: obor serve install again (launchctl print %s shows launchd's view)", err, i.a.label, i.target())
+		return "", fmt.Errorf("%v: %s is not loaded in launchd: %s again (launchctl print %s shows launchd's view)", err, i.a.label, retry, i.target())
 	case !loaded:
-		return "", fmt.Errorf("launchctl bootstrap %s %s returned, but %s is not loaded in launchd: obor serve install again (log %s)",
-			domain, i.path, i.a.label, i.a.log)
+		return "", fmt.Errorf("launchctl bootstrap %s %s returned, but %s is not loaded in launchd: %s again (log %s)",
+			domain, i.path, i.a.label, retry, i.a.log)
 	}
 	return fmt.Sprintf("INSTALLED %s (%s; log %s)", i.a.label, i.path, i.a.log), nil
 }

@@ -312,12 +312,13 @@ func webAgent(t *testing.T) Web {
 // the number of bootstraps that fail with launchd's "5: Input/output error"; noload, a bootstrap that returns 0 loading
 // nothing; and kick, what kickstart -k does to a loaded label.
 type fakeLaunchd struct {
-	calls  []string
-	loaded bool
-	pid    int // print's pid while loaded (0: loaded, no serve)
-	eio    int
-	noload bool
-	kick   kick
+	calls       []string
+	loaded      bool
+	pid         int // print's pid while loaded (0: loaded, no serve)
+	eio         int
+	loadOnError bool
+	noload      bool
+	kick        kick
 }
 
 // kick is kickstart -k's work: the new serve's pid (nil: the pid stays), whether it unloads the label, how long it
@@ -351,6 +352,9 @@ func (f *fakeLaunchd) run(ctx context.Context, args ...string) ([]byte, error) {
 	case "bootstrap":
 		if f.eio > 0 {
 			f.eio--
+			if f.loadOnError {
+				f.loaded = true
+			}
 			return []byte("Bootstrap failed: 5: Input/output error\n"), errors.New("exit status 5")
 		}
 		if !f.noload {
@@ -1141,9 +1145,8 @@ func TestInstallBootstrapEIORetried(t *testing.T) {
 	}
 }
 
-// a bootstrap that fails twice (before and after the bootout) is a FAIL naming both errors and the label's
-// state (not loaded) with the next step; a bootstrap that returns without loading the label is a FAIL too.
-func TestInstallEndsNotLoaded(t *testing.T) {
+// A failed bootstrap or a successful one that loads nothing reports the label's state and the agent's retry command.
+func TestInstallFailure(t *testing.T) {
 	t.Run("bootstrap fails twice", func(t *testing.T) {
 		f := fakeLaunchctl(t)
 		s := darwin(t)
@@ -1174,6 +1177,30 @@ func TestInstallEndsNotLoaded(t *testing.T) {
 			t.Errorf("install that loaded nothing: %q, %v", line, err)
 		}
 	})
+	for _, tc := range []struct {
+		name   string
+		eio    int
+		loaded bool
+		want   string
+	}{
+		{"web bootstrap fails twice", 2, false, "obor.web is not loaded in launchd: obor web open again (launchctl print gui/501/obor.web"},
+		{"web bootstrap loads nothing", 0, false, "returned, but obor.web is not loaded in launchd: obor web open again"},
+		{"web bootstrap fails with label loaded", 2, true, "obor.web is loaded (pid 4242), maybe from the plist before this one: obor web open again"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := fakeLaunchctl(t)
+			f.eio = tc.eio
+			f.loadOnError = tc.loaded
+			f.noload = tc.eio == 0
+			line, err := webAgent(t).Install(context.Background())
+			if f.loaded != tc.loaded || f.eio != 0 {
+				t.Fatalf("unexpected bootstrap state: %+v", f)
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("install: %q, %v\nwant %q", line, err, tc.want)
+			}
+		})
+	}
 }
 
 // The exec boundary, the package's one test that starts a process: launchctl's arguments reach the binary, its output
