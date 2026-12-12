@@ -27,8 +27,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **In flight (owner 12-12: yes to both):** T-2137, a click on the app opens obor web (then the owner runs `sh
   scripts/sign app --force` and the lead commits `macos/obor.app` **before the next release**: its guard does not see
   that the signed app is older than `macos/main.c`); T-2138, obor web carries the app's icon. One review over both.
-- **Start page (owner 12-12: a tutorial visible when the app starts):** the app opens `#/start` (T-2137, the project
-  list until the page exists). ob-designer writes `docs/ui/start-page.md`; then the owner approves the direction, the
+- **Start page (owner 12-12: a tutorial when the app starts; with at least one project it opens as it is now):** only a
+  machine with no project sees it. The app opens `#/start` (T-2137, the project list until the page exists). ob-designer writes `docs/ui/start-page.md`; then the owner approves the direction, the
   advisor checks it covers the whole flow, then tasks. No release of a half page.
 - **Open, owner:** cleanup list B.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
