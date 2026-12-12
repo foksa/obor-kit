@@ -27,6 +27,7 @@ import (
 type installFixture struct {
 	*testkit.Project
 	src, bare, download, home, script string
+	lsregister, lslog                 string
 }
 
 func newInstallFixture(t *testing.T) *installFixture {
@@ -46,6 +47,12 @@ func newInstallFixtureVersions(t *testing.T, versions ...string) *installFixture
 	f.src = f.Root
 	f.bare = filepath.Join(filepath.Dir(f.download), "kit.git")
 	f.script = treePath(t, "install.sh")
+	// The lsregister stub every install runs with (OBOR_LSREGISTER): a test never registers an app on the Mac it
+	// runs on, and the stub's log is what the app tests assert registration by.
+	stubdir := testkit.Dir(t)
+	f.lsregister = filepath.Join(stubdir, "lsregister")
+	f.lslog = filepath.Join(stubdir, "lsregister.log")
+	writeExec(t, f.lsregister, "#!/bin/sh\necho \"$@\" >> \""+f.lslog+"\"\n")
 	for _, v := range versions {
 		f.commitVersion(t, v)
 	}
@@ -85,9 +92,35 @@ func (f *installFixture) commitVersionWithoutFrom(t *testing.T, v string) {
 	f.commitVersionFake(t, v, v, false)
 }
 
+// commitVersionWithApp is commitVersion for a tree holding the thin app (macos/obor.app) with marker as its
+// distinguishing content, sealed (its _CodeSignature/CodeResources present) when sealed.
+func (f *installFixture) commitVersionWithApp(t *testing.T, v, marker string, sealed bool) {
+	t.Helper()
+	f.commitVersionApp(t, v, v, true, true, sealed, marker)
+}
+
+// commitVersionWithoutFromWithApp is commitVersionWithoutFrom for a tree holding a sealed thin app with marker.
+func (f *installFixture) commitVersionWithoutFromWithApp(t *testing.T, v, marker string) {
+	t.Helper()
+	f.commitVersionApp(t, v, v, false, true, true, marker)
+}
+
+// appInfoPlist is a thin app's Info.plist carrying the bundle identifier id.
+func appInfoPlist(id string) string {
+	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n" +
+		"\t<key>CFBundleIdentifier</key>\n\t<string>" + id + "</string>\n</dict>\n</plist>\n"
+}
+
 // commitVersionFake writes the fake release for v: `version` reports reported, and `from` answers with its usage
 // line (exit 2, as a release that knows it does with no args) when knowsFrom, else as an unknown subcommand.
 func (f *installFixture) commitVersionFake(t *testing.T, v, reported string, knowsFrom bool) {
+	t.Helper()
+	f.commitVersionApp(t, v, reported, knowsFrom, false, false, "")
+}
+
+// commitVersionApp is commitVersionFake with, when withApp, the thin app in the tree: its Info.plist (obor's
+// identifier), its stub executable and a marker file holding marker, and its sealed mark when sealed.
+func (f *installFixture) commitVersionApp(t *testing.T, v, reported string, knowsFrom, withApp, sealed bool, marker string) {
 	t.Helper()
 	asset := shimAsset(v)
 	bin := filepath.Join(f.download, asset)
@@ -110,6 +143,15 @@ func (f *installFixture) commitVersionFake(t *testing.T, v, reported string, kno
 	}
 	writeFile(t, filepath.Join(f.src, "bin", "checksums.txt"),
 		catalog+fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), asset))
+	if withApp {
+		app := filepath.Join(f.src, "macos", "obor.app")
+		writeFile(t, filepath.Join(app, "Contents", "Info.plist"), appInfoPlist("dev.foksa.obor.app"))
+		writeFile(t, filepath.Join(app, "Contents", "Resources", "marker"), marker+"\n")
+		writeExec(t, filepath.Join(app, "Contents", "MacOS", "obor-app"), "#!/bin/sh\nexit 0\n")
+		if sealed {
+			writeFile(t, filepath.Join(app, "Contents", "_CodeSignature", "CodeResources"), "sealed "+marker+"\n")
+		}
+	}
 	f.Git(f.src, "add", "-A")
 	f.Git(f.src, "commit", "-q", "-m", "release v"+v)
 	f.Git(f.src, "tag", "v"+v)
@@ -123,12 +165,34 @@ func (f *installFixture) installCommand(t *testing.T, path string, stdout, stder
 	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Dir(f.bare), stdout, stderr
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if k != "HOME" && k != "OBOR_KIT_REPO" && k != "PATH" {
+		if k != "HOME" && k != "OBOR_KIT_REPO" && k != "OBOR_LSREGISTER" && k != "PATH" {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(cmd.Env, "HOME="+f.home, "OBOR_KIT_REPO="+f.bare, "PATH="+path)
+	cmd.Env = append(cmd.Env, "HOME="+f.home, "OBOR_KIT_REPO="+f.bare, "OBOR_LSREGISTER="+f.lsregister, "PATH="+path)
 	return cmd
+}
+
+// appDest is ~/Applications/obor.app in the fixture's temp HOME.
+func (f *installFixture) appDest() string { return filepath.Join(f.home, "Applications", "obor.app") }
+
+// lsregisterCalls is the lsregister stub's log lines: each registration's arguments.
+func (f *installFixture) lsregisterCalls(t *testing.T) []string {
+	t.Helper()
+	b, err := os.ReadFile(f.lslog)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			calls = append(calls, line)
+		}
+	}
+	return calls
 }
 
 // install runs the tree's install.sh and returns the child's exit code, stdout and stderr.
@@ -714,5 +778,207 @@ func TestInstallReleaseWithoutFromRemovesAnExistingFixedBinary(t *testing.T) {
 	}
 	if runtime.GOOS == "darwin" && !strings.Contains(stdout, "launchd keeps the shim form") {
 		t.Errorf("install of a release without `from` printed no shim-form line:\n%s", stdout)
+	}
+}
+
+// Darwin: a fresh install of a release that knows `from` whose tree holds a sealed app copies the app to
+// ~/Applications/obor.app and registers it (lsregister -f, through the stub); off darwin no app is installed
+// and the stub is never called.
+func TestInstallCopiesTheSealedAppOnDarwin(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t)
+	f.commitVersionWithApp(t, "0.1.0", "one", true)
+	f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+	dest := f.appDest()
+	if f.Exists(dest) {
+		t.Fatal("precondition: no app installed yet")
+	}
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc != 0 {
+		t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if runtime.GOOS != "darwin" {
+		if f.Exists(dest) {
+			t.Errorf("%s exists off darwin; the app step is darwin only", dest)
+		}
+		if calls := f.lsregisterCalls(t); len(calls) != 0 {
+			t.Errorf("lsregister called off darwin: %q", calls)
+		}
+		return
+	}
+	if got := readFile(t, filepath.Join(dest, "Contents", "Resources", "marker")); got != "one\n" {
+		t.Errorf("the installed app's marker = %q, want the tree's %q", got, "one\n")
+	}
+	if !strings.Contains(readFile(t, filepath.Join(dest, "Contents", "Info.plist")), "dev.foksa.obor.app") {
+		t.Errorf("the installed app's Info.plist does not carry obor's bundle identifier")
+	}
+	if !f.Exists(filepath.Join(dest, "Contents", "_CodeSignature", "CodeResources")) {
+		t.Errorf("the installed app is not sealed")
+	}
+	if calls := f.lsregisterCalls(t); len(calls) != 1 || calls[0] != "-f "+dest {
+		t.Errorf("lsregister calls = %q, want one registration of %s", calls, dest)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".obor.app.*")); len(left) != 0 {
+		t.Errorf("the install left app temp copies behind: %q", left)
+	}
+}
+
+// Darwin: re-running the install with the same app already in ~/Applications leaves it untouched: same mtime
+// and no further registration. Off darwin no app is ever installed.
+func TestInstallLeavesTheSameAppUntouchedOnDarwin(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t)
+	f.commitVersionWithApp(t, "0.1.0", "one", true)
+	f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+	dest := f.appDest()
+	if rc, stdout, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("first install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if runtime.GOOS != "darwin" {
+		if f.Exists(dest) {
+			t.Errorf("%s exists off darwin; the app step is darwin only", dest)
+		}
+		return
+	}
+	marker := filepath.Join(dest, "Contents", "Resources", "marker")
+	fi, err := os.Stat(marker)
+	if err != nil {
+		t.Fatalf("precondition: the installed app's marker (%v)", err)
+	}
+	if calls := f.lsregisterCalls(t); len(calls) != 1 {
+		t.Fatalf("precondition: %d registrations, want the first install's one", len(calls))
+	}
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc != 0 {
+		t.Fatalf("second install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	after, err := os.Stat(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(fi.ModTime()) {
+		t.Errorf("the same app was touched: its marker's mtime %v, want %v", after.ModTime(), fi.ModTime())
+	}
+	if calls := f.lsregisterCalls(t); len(calls) != 1 {
+		t.Errorf("lsregister calls = %q after re-running with the same app, want still one", calls)
+	}
+}
+
+// Darwin: an upgrade whose tree's sealed app differs from ~/Applications/obor.app replaces the installed app
+// with the tree's and registers it again. Off darwin no app is ever installed.
+func TestInstallReplacesADifferentAppOnDarwin(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t)
+	f.commitVersionWithApp(t, "0.1.0", "one", true)
+	f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+	dest := f.appDest()
+	if rc, stdout, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("first install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if runtime.GOOS != "darwin" {
+		if f.Exists(dest) {
+			t.Errorf("%s exists off darwin; the app step is darwin only", dest)
+		}
+		return
+	}
+	marker := filepath.Join(dest, "Contents", "Resources", "marker")
+	if got := readFile(t, marker); got != "one\n" {
+		t.Fatalf("precondition: the installed app's marker = %q, want %q", got, "one\n")
+	}
+	f.commitVersionWithApp(t, "0.2.0", "two", true)
+	f.Git(f.src, "push", "-q", f.bare, "v0.2.0")
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc != 0 {
+		t.Fatalf("second install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if got := readFile(t, marker); got != "two\n" {
+		t.Errorf("the installed app's marker = %q after the upgrade, want the new tree's %q", got, "two\n")
+	}
+	if calls := f.lsregisterCalls(t); len(calls) != 2 || calls[1] != "-f "+dest {
+		t.Errorf("lsregister calls = %q, want the replacement registered too", calls)
+	}
+}
+
+// Darwin: the app step's gate: an unsealed tree, and a sealed tree whose release does not know `from`, install
+// no app and never register one (the install itself goes on).
+func TestInstallAppGateNeedsFromAndASealedAppOnDarwin(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		commit func(t *testing.T, f *installFixture)
+	}{
+		{"unsealed tree", func(t *testing.T, f *installFixture) { f.commitVersionWithApp(t, "0.1.0", "one", false) }},
+		{"no from", func(t *testing.T, f *installFixture) { f.commitVersionWithoutFromWithApp(t, "0.1.0", "one") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newInstallFixtureVersions(t)
+			c.commit(t, f)
+			f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+			dest := f.appDest()
+			if f.Exists(dest) {
+				t.Fatal("precondition: no app installed yet")
+			}
+			rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+			if rc != 0 {
+				t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+			}
+			if f.Exists(dest) {
+				t.Errorf("%s exists; the app step needs `from` and a sealed app", dest)
+			}
+			if calls := f.lsregisterCalls(t); len(calls) != 0 {
+				t.Errorf("lsregister calls = %q, want none", calls)
+			}
+		})
+	}
+}
+
+// Darwin: another vendor's ~/Applications/obor.app (no obor bundle identifier in its Info.plist) stops the
+// install before the kit link moves: exit 1, a FAIL naming it, the link unchanged and the foreign app as it
+// was. Off darwin the app step never runs: the install goes on and the foreign app is untouched.
+func TestInstallRefusesAForeignAppOnDarwin(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t)
+	f.commitVersionWithApp(t, "0.1.0", "one", true)
+	f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+	dest := f.appDest()
+	writeFile(t, filepath.Join(dest, "Contents", "Info.plist"), appInfoPlist("com.example.other"))
+	writeFile(t, filepath.Join(dest, "Contents", "Resources", "marker"), "foreign\n")
+	writeExec(t, filepath.Join(dest, "Contents", "MacOS", "obor-app"), "#!/bin/sh\nexit 0\n")
+	if !f.Exists(dest) || f.Exists(f.kitDir()) {
+		t.Fatal("precondition: a foreign app is installed and no kit link yet")
+	}
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if runtime.GOOS != "darwin" {
+		if rc != 0 {
+			t.Fatalf("install off darwin: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+		}
+		if got := readFile(t, filepath.Join(dest, "Contents", "Resources", "marker")); got != "foreign\n" {
+			t.Errorf("the foreign app's marker = %q off darwin, want it untouched", got)
+		}
+		if calls := f.lsregisterCalls(t); len(calls) != 0 {
+			t.Errorf("lsregister calls = %q off darwin, want none", calls)
+		}
+		return
+	}
+	if rc != 1 {
+		t.Fatalf("install with a foreign app: exit %d, want 1\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	for _, want := range []string{dest, "is not obor's: move it away, then re-run"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("exit %d, stderr %q; want %q", rc, stderr, want)
+		}
+	}
+	if f.Exists(f.kitDir()) {
+		t.Errorf("the kit link moved to %s despite the foreign app", f.kitDir())
+	}
+	if got := readFile(t, filepath.Join(dest, "Contents", "Resources", "marker")); got != "foreign\n" {
+		t.Errorf("the foreign app's marker = %q, want it untouched", got)
+	}
+	if calls := f.lsregisterCalls(t); len(calls) != 0 {
+		t.Errorf("lsregister calls = %q, want none", calls)
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".obor.app.*")); len(left) != 0 {
+		t.Errorf("the refused install left app temp copies behind: %q", left)
 	}
 }

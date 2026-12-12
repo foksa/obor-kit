@@ -10,11 +10,13 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/foksa/obor-kit/main/install.sh | sh
 #
-# POSIX sh, also bash 3.2 on macOS: no bash-4 features. OBOR_KIT_REPO overrides the repository (tests, forks); paths come
-# from HOME (the shim installs its binary under $HOME/.obor/bin).
+# POSIX sh, also bash 3.2 on macOS: no bash-4 features. OBOR_KIT_REPO overrides the repository (tests, forks),
+# OBOR_LSREGISTER overrides the lsregister tool's path (tests); paths come from HOME (the shim installs its binary
+# under $HOME/.obor/bin).
 set -eu
 
 repo=${OBOR_KIT_REPO:-https://github.com/foksa/obor-kit.git}
+lsregister=${OBOR_LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}
 home=${HOME:-}
 if [ -z "$home" ]; then
   echo "FAIL HOME is not set" >&2
@@ -28,6 +30,7 @@ stage=
 moved= # the legacy directory's path while ~/.obor/kit has no link (the EXIT trap puts it back)
 drop=  # moved is a duplicate of a tree already beside the new one: removed once the link is in place
 tmpbin=     # the fixed binary's temp name on darwin (the EXIT trap removes it when it is left behind)
+tmpapp=     # the app bundle's temp name in ~/Applications on darwin (the EXIT trap removes it when it is left behind)
 knowsfrom=  # darwin only: 1 when the checked release knows `from`
 cleanup() {
   # Only while the link is not there: after it, $kit is the new tree's link and moving the old directory onto it
@@ -37,6 +40,7 @@ cleanup() {
   fi
   [ -z "$stage" ] || rm -rf "$stage"
   [ -z "$tmpbin" ] || rm -f "$tmpbin"
+  [ -z "$tmpapp" ] || rm -rf "$tmpapp"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -120,6 +124,40 @@ case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
         mv -f "$tmpbin" "$home/.obor/bin/obor" || fail "cannot move $tmpbin to $home/.obor/bin/obor"
         ;;
     esac
+    # The sealed thin app the tree holds (macos/obor.app) goes to ~/Applications, beside the fixed binary, for the
+    # same release gate: only a release that knows `from` and a tree whose app is sealed. An app already there with
+    # this bundle identifier and no difference is left untouched and unregistered; another vendor's obor.app stops
+    # the install here, before the kit link moves; a missing or different one is copied to a temp name in
+    # ~/Applications, the old one removed, the temp moved into place, then registered best effort (one line when
+    # lsregister is missing). The EXIT trap removes a leftover temp.
+    if [ -n "$knowsfrom" ] && [ -f "$new/macos/obor.app/Contents/_CodeSignature/CodeResources" ]; then
+      appsdir="$home/Applications"
+      srcapp="$new/macos/obor.app"
+      destapp="$appsdir/obor.app"
+      sameapp=
+      if [ -e "$destapp" ] || [ -L "$destapp" ]; then
+        if ! grep -qF 'dev.foksa.obor.app' "$destapp/Contents/Info.plist" 2> /dev/null; then
+          fail "$destapp is not obor's: move it away, then re-run"
+        fi
+        if diff -rq "$srcapp" "$destapp" > /dev/null 2>&1; then
+          sameapp=1
+        fi
+      fi
+      if [ -z "$sameapp" ]; then
+        mkdir -p "$appsdir" || fail "cannot create $appsdir"
+        tmpapp="$appsdir/.obor.app.$$"
+        rm -rf "$tmpapp"
+        cp -R "$srcapp" "$tmpapp" || fail "cannot copy $srcapp to $tmpapp"
+        rm -rf "$destapp" || fail "cannot remove $destapp"
+        mv "$tmpapp" "$destapp" || fail "cannot move $tmpapp to $destapp"
+        tmpapp=
+        if [ -x "$lsregister" ]; then
+          "$lsregister" -f "$destapp" > /dev/null 2>&1 || true
+        else
+          echo "obor: lsregister not found at $lsregister: $destapp is not registered"
+        fi
+      fi
+    fi
     ;;
 esac
 
