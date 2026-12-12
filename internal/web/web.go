@@ -62,7 +62,7 @@ import (
 )
 
 // DefaultListen is the address obor web listens on without --listen: localhost, a fixed port (said at start).
-const DefaultListen = "127.0.0.1:8787"
+const DefaultListen = "127.0.0.1:6267"
 
 // The server's bounds: one status request's wait.
 const (
@@ -134,7 +134,7 @@ type Server struct {
 
 // Tailscale is this Mac's own Tailscale DNS name (lower case, no trailing dot), read at start by cmd/obor from
 // `tailscale status --json` and retried until Tailscale answers: obor web answers https://<name>/ behind `tailscale
-// serve --bg 8787`, whose proxy keeps the page's Host. "" when there is no name (no CLI, no answer). A name read
+// serve --bg 6267`, whose proxy keeps the page's Host. "" when there is no name (no CLI, no answer). A name read
 // successfully is never re-read (a rename needs a restart).
 func (s *Server) Tailscale() string {
 	if name := s.tailscale.Load(); name != nil {
@@ -325,7 +325,7 @@ func (s *Server) sameOrigin(r *http.Request) string {
 	return ""
 }
 
-// hostName is a Host header's name without its port, lower case ("[::1]:8787" is "::1").
+// hostName is a Host header's name without its port, lower case ("[::1]:6267" is "::1").
 func hostName(host string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -1043,7 +1043,7 @@ func Tailnet(host string) bool {
 
 // ListenAddr is a --listen value as an address to serve on: "" is DefaultListen; a loopback host, or an IP in
 // Tailscale's ranges (Tailnet: the phone over the tailnet, no SSH tunnel; no login); any other host — a LAN address,
-// and no host at all (":8787", every interface) — is refused.
+// and no host at all (":6267", every interface) — is refused.
 func ListenAddr(listen string) (string, error) {
 	if listen == "" {
 		listen = DefaultListen

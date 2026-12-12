@@ -69,7 +69,7 @@ This installs the newest release as a tree under `~/.obor/kits/` and links `~/.o
 checks its checksum. To upgrade, run the same line again.
 
 On macOS it also puts a small app, `obor`, in `~/Applications`. Opening it opens obor web
-(`http://127.0.0.1:8787/`) in the default browser: macOS shows its name for obor's background processes in
+(`http://127.0.0.1:6267/`) in the default browser: macOS shows its name for obor's background processes in
 System Settings > Login Items.
 
 To remove obor from the machine, run `obor uninstall` in each project, then delete `~/.obor`, `~/.local/bin/obor` and
@@ -209,19 +209,19 @@ the Terminal), and start a stopped lead or role agent
 (Start and a worker's Resume show under the terminal). The **Lead** link in the sidebar and on the project page opens
 the lead's page. The controls are the project's `web.control` switch (Setup → Web → Control), off by default.
 
-**On a phone: an SSH tunnel, or the tailnet.** obor web listens on loopback (`127.0.0.1:8787`) and trusts every
+**On a phone: an SSH tunnel, or the tailnet.** obor web listens on loopback (`127.0.0.1:6267`) and trusts every
 process of your OS user (`docs/decisions.md`). From the phone, open a tunnel to the Mac and browse through it:
 
 ```
-ssh -L 8787:127.0.0.1:8787 <mac>
+ssh -L 6267:127.0.0.1:6267 <mac>
 ```
 
-then open `http://127.0.0.1:8787` in the phone's browser. Or start it by hand on the Mac's Tailscale address
+then open `http://127.0.0.1:6267` in the phone's browser. Or start it by hand on the Mac's Tailscale address
 (`obor web --listen <tailscale-ip>:<port>`; the launchd agent stays on loopback, and a LAN address is refused): there
 is no login, and every device of the tailnet has the owner's full control of every registered project, Setup's
 `web.control` switch included.
 
-**HTTPS over the tailnet: `tailscale serve`.** `tailscale serve --bg 8787` puts Tailscale's HTTPS proxy in front of
+**HTTPS over the tailnet: `tailscale serve`.** `tailscale serve --bg 6267` puts Tailscale's HTTPS proxy in front of
 obor web's loopback listen, at `https://<machine>.<tailnet>.ts.net`, with a certificate Tailscale issues; obor web
 answers under this Mac's Tailscale DNS name beside loopback, and takes the page's writes and the terminal's socket from
 it. Enable HTTPS certificates for the tailnet once in the Tailscale admin console's DNS page: the certificate's name

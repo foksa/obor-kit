@@ -360,8 +360,8 @@ func TestStatusWebLine(t *testing.T) {
 		web  *view.Web
 		want string // "" : no web line
 	}{
-		{"launchd", &view.Web{Launchd: "running", PID: 4242, URL: "http://127.0.0.1:8787"},
-			"web: launchd pid 4242 · http://127.0.0.1:8787"},
+		{"launchd", &view.Web{Launchd: "running", PID: 4242, URL: "http://127.0.0.1:6267"},
+			"web: launchd pid 4242 · http://127.0.0.1:6267"},
 		{"not running", &view.Web{Launchd: "none"}, "web: not running (obor serve install)"},
 		{"no launchd", nil, ""},
 	} {
@@ -412,8 +412,8 @@ func TestWebStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := webStatus(ctx, env); got == nil || got.Launchd != "running" || got.PID != 4242 ||
-		got.URL != "http://127.0.0.1:8787" {
-		t.Errorf("loaded: %+v, want running, pid 4242, http://127.0.0.1:8787", got)
+		got.URL != "http://127.0.0.1:6267" {
+		t.Errorf("loaded: %+v, want running, pid 4242, http://127.0.0.1:6267", got)
 	}
 }
 

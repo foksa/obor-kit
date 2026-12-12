@@ -4,7 +4,7 @@ package main
 // one writer, and a handler there would share its restarts). It listens on localhost, or on the Mac's Tailscale address
 // (owner 12-07, to test: the phone over the tailnet, no SSH tunnel; no login, so every tailnet device has full
 // control; a LAN address stays refused), answers under this Mac's Tailscale DNS name (read at start and retried until
-// Tailscale answers, so `tailscale serve --bg 8787` can put Tailscale's HTTPS in front), serves the read model's JSON
+// Tailscale answers, so `tailscale serve --bg 6267` can put Tailscale's HTTPS in front), serves the read model's JSON
 // (view.Build as obor status --json builds it) and one embedded HTML page. No auth; its two verbs, the Setup page's
 // edits, are requests to the project's serve, taken only from the page's own origin.
 

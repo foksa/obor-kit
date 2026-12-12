@@ -55,7 +55,7 @@ replace the two default paths.
 ```
 TELEGRAM_BOT_TOKEN=123456:ABC-your-token
 TELEGRAM_CHAT_ID=123456789
-OBOR_WEB_URL=http://my-mac.tailnet.ts.net:8787
+OBOR_WEB_URL=http://my-mac.tailnet.ts.net:6267
 PUSH_AFTER_MIN=5
 ```
 

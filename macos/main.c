@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 /* obor web's default listen: web.DefaultListen in internal/web/web.go, the launchd obor.web agent's address. */
-#define OBOR_WEB_URL "http://127.0.0.1:8787/"
+#define OBOR_WEB_URL "http://127.0.0.1:6267/"
 
 int main(void) {
     execl("/usr/bin/open", "open", OBOR_WEB_URL, (char *)NULL);
