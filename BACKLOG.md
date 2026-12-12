@@ -69,6 +69,8 @@ with the owner; nothing is removed until he says so.
   link last on darwin; 4: the agy WARN reads the environment first, `obor from` records nothing (NOT dropping `has`:
   pi/OpenCode need it); 5: the guard reads `obor from <kit> <verb>` as `<verb>`. After the ship: delete RV-392's line
   from `docs/accepted.md`.
+- (nightly 12-12, check_budget non-gating) T-2123 is specced (rev 1): internal/app's tests start one git process,
+  budget 0. Dispatch it with the plan tasks after `obor pause --clear`.
 - (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,
   a new signature and notarization. Cheap: the hold line prints the window; real: serve holds non-docs merges while
   `<git dir>/obor-release-*/obor-built` exists. Weigh after two signed releases.
