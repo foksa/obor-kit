@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-12 (owner): **a click on the obor app opens obor web**, and **one address, `/`: obor web decides what it
+  shows**. With at least one project it opens as it is today; with none, a start page teaches the first steps. Trial
+  defaults with it (`docs/ui/start-page.md`): the design as drawn; `install.sh` starts obor web before any project
+  exists; the page stays on the steps until its reader leaves it; the steps are a section of README.
 - 2026-12-12 (owner): macOS's background items must not show **the owner's personal name**; and **the app gets an icon
   before it is signed** (chosen against the default). Trial defaults with it (`docs/research/macos-app-name-plan.md`):
   the name `obor`, the identifier `dev.foksa.obor.app`, a visible empty app in `~/Applications`.

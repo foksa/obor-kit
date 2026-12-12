@@ -29,8 +29,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   guard does not see that the signed app is older than `macos/main.c`). T-2139: the Home Screen icon; its review goes
   with the start page's.
 - **Start page (owner 12-12: a tutorial when the app starts; with at least one project it opens as it is now):** only a
-  machine with no project sees it. One route, `/`: obor web decides what it shows (owner 12-12); the app opens `/`. ob-designer writes `docs/ui/start-page.md`; then the owner approves the direction, the
-  advisor checks it covers the whole flow, then tasks. No release of a half page.
+  machine with no project sees it. One route, `/`: obor web decides what it shows (owner 12-12); the app opens `/`. Design `docs/ui/start-page.md`,
+  approved 12-12. The advisor checks it and writes `docs/research/start-page-plan.md`; then its tasks, all in one release.
 - **Open, owner:** cleanup list B.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
   `.obor/state/logs/web-tailnet.log`; a reboot ends it.
