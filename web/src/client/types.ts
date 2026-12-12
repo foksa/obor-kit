@@ -366,6 +366,13 @@ export interface ProjectsEntry {
   error?: string;
 }
 
+// Machine is /api/machine: how many of the machine's projects run, and the names of its stopped ones (/api/projects
+// leaves those out).
+export interface Machine {
+  running: number;
+  stopped: string[];
+}
+
 export interface TaskRecord {
   seq: number;
   ts: string;

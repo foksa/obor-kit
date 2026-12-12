@@ -175,7 +175,7 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-3)
 .prose h1, .prose h2, .prose h3, .prose h4 { color: var(--fg); font-size: 15px; margin: 18px 0 6px; }
 .prose h1:first-child, .prose h2:first-child, .prose h3:first-child { margin-top: 0; }
 .prose p { margin: 0 0 10px; max-width: 80ch; }
-.prose ul { margin: 0 0 10px; padding-left: 20px; max-width: 80ch; }
+.prose :is(ul, ol) { margin: 0 0 10px; padding-left: 20px; max-width: 80ch; }
 .prose li { margin: 3px 0; }
 .prose pre { background: var(--sunk); border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px 12px; overflow: auto; }
 .prose pre code { background: none; padding: 0; }

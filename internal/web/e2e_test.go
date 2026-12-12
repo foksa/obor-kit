@@ -122,8 +122,9 @@ func TestE2EBackend(t *testing.T) {
 		t.Fatal("the config names no lead")
 	}
 	b := &e2eBackend{base: t.TempDir(), cfg: cfg, cfgFile: filepath.Join(p.Root, ".obor", "config.json"), agent: lead}
+	// Kit is this checkout: /api/help reads its README, the text the page shows
 	s := &Server{Projects: b.list, Build: b.build, Rows: b.rows, Agent: b.detail, Task: b.detail, Call: b.call,
-		Term: b.term, StreamPoll: 250 * time.Millisecond}
+		Kit: filepath.Join("..", ".."), Term: b.term, StreamPoll: 250 * time.Millisecond}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/e2e/new", b.newAPI)
 	mux.HandleFunc("/e2e/writes", b.writesAPI)

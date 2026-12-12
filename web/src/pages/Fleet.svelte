@@ -3,8 +3,12 @@
   // work — the lead and the role agents —, the steps running), the counts across them, a card per project (its open
   // review and the role agents at work on a brief, the agents waiting for the owner's input, each chip labelled Answer
   // and opening its console), and their events
-  // together.
+  // together. With no project on the machine it is the start page, or the names of the stopped ones (lib/start's
+  // fleetMode, whose /api/machine is read only while there is no project to list).
   import { onDestroy } from "svelte";
+  import { api } from "../lib/client";
+  import { Live } from "../lib/live.svelte";
+  import { fleetMode } from "../lib/start";
   import { projects, holdProjects } from "../lib/projects.svelte";
   import Stale from "../ui/Stale.svelte";
   import { href } from "../lib/route";
@@ -15,7 +19,7 @@
   import { stageOf } from "../lib/stages";
   import { reviewBadge, reviewTone } from "../lib/review";
   import { briefBadge, briefBusy, briefCards, briefStage, briefTone } from "../lib/brief";
-  import type { LaneDot, ProjectsEntry } from "../client/types";
+  import type { LaneDot, Machine, ProjectsEntry } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Note from "../ui/Note.svelte";
   import Stat from "../ui/Stat.svelte";
@@ -26,11 +30,30 @@
   import Stepper from "../ui/Stepper.svelte";
   import TaskLink from "../ui/TaskLink.svelte";
   import AgentLink from "../ui/AgentLink.svelte";
+  import Start from "./Start.svelte";
 
   const live = projects; // the shell's read, shared
   onDestroy(holdProjects());
 
   const ps = $derived(live.data || []);
+  const none = $derived(live.data?.length === 0);
+  let machine = $state.raw<Live<Machine> | null>(null);
+  $effect(() => {
+    if (!none) return;
+    const read = new Live<Machine>((s) => api.machine(s)); // a new one each time: an old answer never decides
+    machine = read;
+    read.start();
+    return () => {
+      read.stop();
+      machine = null;
+    };
+  });
+  let started = $state(false); // the start page is shown: it stays until the page is left
+  const mode = $derived(fleetMode(live.data, machine?.data ?? null, started));
+  $effect(() => {
+    if (mode === "start") started = true;
+  });
+  const failed = $derived((live.data ? "" : live.error) || (machine?.data ? "" : machine?.error) || "");
   const sum = (f: (p: ProjectsEntry) => number) => ps.reduce((n, p) => n + f(p), 0);
   const lanes = $derived(sum((p) => p.busy + p.free));
   const busy = $derived(sum((p) => p.busy));
@@ -48,12 +71,15 @@
   const laneStage = (l: LaneDot) => stageOf(l); // the dot carries its task's step
 </script>
 
+{#if mode === "start"}
+<Start />
+{:else}
 <div class="page">
   <div class="page-head"><h1>Fleet</h1><span class="muted small">every obor project on this machine</span><Stale error={live.data ? live.error : ""} /></div>
-  {#if !live.data}
-    <p class={live.error ? "failed" : "loading"}>{live.error || "loading…"}</p>
-  {:else if !ps.length}
-    <p class="muted">No obor project known on this machine yet: <code>obor init</code> or <code>obor serve</code> registers one.</p>
+  {#if mode === "loading"}
+    <p class={failed ? "failed" : "loading"}>{failed || "loading…"}</p>
+  {:else if mode === "stopped"}
+    <p class="muted">Every obor project on this machine is stopped: {machine?.data?.stopped.join(", ")}. <code>obor start</code> in its directory wakes it.</p>
   {:else}
     <div class="stats">
       <Stat label="Running now">
@@ -189,6 +215,7 @@
     </Section>
   {/if}
 </div>
+{/if}
 
 <style>
   .hint { font-size: 13px; font-weight: 500; }

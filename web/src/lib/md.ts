@@ -1,6 +1,6 @@
-// md is a spec's, report's or doc's markdown as HTML: headings (each with an id), lists, tables, rules, code blocks,
-// inline code, bold and links, task ids linked. Everything is escaped first; the only tags are the ones built here, and
-// a link's href is either one the caller's Links gave or an http(s) URL.
+// md is a spec's, report's or doc's markdown as HTML: headings (each with an id), lists (a numbered one keeps its
+// numbers), tables, rules, code blocks, inline code, bold and links, task ids linked. Everything is escaped first; the
+// only tags are the ones built here, and a link's href is either one the caller's Links gave or an http(s) URL.
 
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -138,11 +138,16 @@ export function md(text: string, links: ((id: string) => string) | Links): strin
       : "";
   const out: string[] = [];
   let para: string[] = [];
-  let list: string[] | null = null;
+  let list: { start: string; items: string[] } | null = null; // start: a numbered list's first number ("": bullets)
   let code: string[] | null = null;
   const flush = () => {
     if (para.length) { out.push("<p>" + para.map((p) => inline(p, L)).join(" ") + "</p>"); para = []; }
-    if (list) { out.push("<ul>" + list.map((i) => "<li>" + inline(i, L) + "</li>").join("") + "</ul>"); list = null; }
+    if (list) {
+      const items = list.items.map((i) => "<li>" + inline(i, L) + "</li>").join("");
+      const from = list.start === "1" ? "" : ` start="${list.start}"`;
+      out.push(list.start ? `<ol${from}>${items}</ol>` : `<ul>${items}</ul>`);
+      list = null;
+    }
   };
   const lines = String(text || "").split("\n");
   for (let i = 0; i < lines.length; i++) {
@@ -172,14 +177,14 @@ export function md(text: string, links: ((id: string) => string) | Links): strin
       continue;
     }
     if (RULE.test(raw) && !list) { flush(); out.push("<hr>"); continue; }
-    const li = raw.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
+    const li = raw.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)$/);
     if (li) {
-      if (para.length) { const l: string[] | null = list; list = null; flush(); list = l; }
-      (list = list || []).push(li[1]);
+      if (para.length || (list && !list.start !== !li[1])) flush();
+      (list = list || { start: li[1] || "", items: [] }).items.push(li[2]);
       continue;
     }
     if (!raw.trim()) { flush(); continue; }
-    if (list && /^\s+\S/.test(raw)) { list[list.length - 1] += " " + raw.trim(); continue; }
+    if (list && /^\s+\S/.test(raw)) { list.items[list.items.length - 1] += " " + raw.trim(); continue; }
     if (list || SECTION.test(raw)) flush(); // a report section starts a paragraph
     para.push(raw.trim());
   }
