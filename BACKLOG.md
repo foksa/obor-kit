@@ -101,7 +101,11 @@ with the owner; nothing is removed until he says so.
   medium and simple): put deepseek back first in `agents.difficulty`; the owner decides then whether paid ember stays (cheaper than deepseek per
   token, but deepseek's quota in the OpenCode Go plan is generous). Record 12-09..12-12 (event log,
   medium+simple): ember 68 tasks, 61 with no red check and no sendback (90%), median first submit 5 min medium / 2 min
-  simple; deepseek since 12-05: 104 tasks, 76 clean (73%), 13 / 5 min. Different tasks and days, not a controlled test.
+  simple; deepseek since 12-05: 104 tasks, 76 clean (73%), 13 / 5 min. Different tasks and days, not a controlled test. Cost per job, estimated
+  from obor's context logs (calls x context; list prices per 1M in/out/cache: ember 1.1 $0.07/0.35/0.002, deepseek off-peak
+  $0.15/0.60/0.003): ember medium ~3.4c, simple ~1.6c; deepseek ~9.8c, ~3.4c (116 calls a medium job against ember's 60).
+  About $37 of ember does the work of $100 of deepseek. 12-12: OpenCode Go lists no paid ember; Go's paid models share one
+  allowance, so ember use would lower what is left for deepseek.
 - (owner 12-08) **The Docs page stays** (an easy way to read AGENTS.md and the like) but is "a mess of files": the owner
   wants it to become a structured source of knowledge, or part of the workflow, rather than a set of pages. The owner works out
   the shape while using obor in other projects; nothing to build until the owner brings it.
