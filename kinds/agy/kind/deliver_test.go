@@ -194,4 +194,17 @@ func TestMissingRootWarn(t *testing.T) {
 	if got := kind.MissingRootWarn(envOf(map[string]string{}), "pj-l-01", seenFn); got != "" {
 		t.Errorf("no agy command environment: MissingRootWarn = %q; want none", got)
 	}
+	if !kind.WithoutRootConversation(envOf(old)) {
+		t.Error("an agy command environment without the variable: WithoutRootConversation = false; want true")
+	}
+	for name, m := range map[string]map[string]string{
+		"with the variable": agyEnv(),
+		"the address only":  {kind.VarAddress: "localhost:5011"},
+		"the token only":    {kind.VarToken: "tok-1"},
+		"none":              {},
+	} {
+		if kind.WithoutRootConversation(envOf(m)) {
+			t.Errorf("%s: WithoutRootConversation = true; want false", name)
+		}
+	}
 }

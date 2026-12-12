@@ -297,10 +297,10 @@ func inboxOf(k agents.Kind, b []byte) (project.Inbox, bool) {
 	return in, false
 }
 
-// CommandRecord records the inbox of the session an obor command runs in (cmd/obor: every command but hook, kind and
-// mcp), from the command's environment: a session whose inbox exists only there (agy's agentapi address and token are
-// in the environment of the commands the agent runs, never its hooks') gets its record from its first obor command (a
-// lead's start checks, obor whoami and obor status) and every later one refreshes it (a new token after a restart; a
+// CommandRecord records the inbox of the session an obor command runs in (cmd/obor: every command but hook, kind,
+// mcp and from), from the command's environment: a session whose inbox exists only there (agy's agentapi address and
+// token are in the environment of the commands the agent runs, never its hooks') gets its record from its first obor
+// command (a lead's start checks, obor whoami and obor status) and every later one refreshes it (a new token after a restart; a
 // refused send's mark cleared). Under the slot of the role the command runs as (project.DetectRole: none, nothing),
 // as the kind that agent runs as (sessionKind) builds it from env (Kind.InboxRecord): a plugin kind's record (its
 // manifest's inbox_record variables) only; a record that names its socket itself (Claude's) is its SessionStart
