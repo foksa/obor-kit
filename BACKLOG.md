@@ -25,11 +25,14 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   Radakovic". Grouping works, so the one-supervisor entry is not needed for the rows. Left: a stop/start, and
   banners at the second signed ship's install. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts,
   banners). Cleanup list B.
-- **The background-item name (owner 12-12: not his personal name; "obor" is a trial default).** The certificate's name
-  shows because obor has no app. Trial 12-12 worked: a signed empty app plus `AssociatedBundleIdentifiers` in the
-  plist, program `~/.obor/bin/obor`, shows the app's name ("obor test") in Login Items; not notarized, a new label.
-  Not known: whether the existing agents' entry changes its name. Trial kit `.obor/drafts/nametest/` (the owner runs
-  `try.sh down`). The advisor plans it: `docs/research/macos-app-name-plan.md`.
+- **The background-item name (owner 12-12: not his personal name; the name "obor", the identifier
+  `dev.foksa.obor.app` and a visible empty app in `~/Applications` are trial defaults).** The first trial worked: an
+  app plus `AssociatedBundleIdentifiers` shows the app's name for a new item. Plan:
+  `docs/research/macos-app-name-plan.md`. Tasks: T-2128 (app source, `scripts/sign app`), then T-2129 (plists),
+  T-2130 (installer), T-2131 (release guard); one review. Owner: the second trial
+  (`.obor/drafts/nametest/late.sh step1..step4, down`), which decides the upgrade guide's steps; after T-2128 and
+  his word on name and icon, `sh scripts/sign app` once, then the lead commits `macos/obor.app`. Lead's texts: the
+  plan's "lead" row (design.md, module-map, AGENTS.md layout, README removal, upgrade guide, notes).
 - **Wave after the tag (12-12):** T-2123..T-2127 merged, RV-396 approved and closed. Nothing in flight. Unreleased
   on staging; the 12-13 nightly's `check_budget` should be OK again (T-2123).
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
