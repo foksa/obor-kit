@@ -546,6 +546,7 @@ export interface Help {
   groups: string[];
   commands: HelpCommand[];
   sections: HelpSection[];
+  intro: string;
 }
 
 // TaskFixes is a fix task's Fixes: line (view.TaskFixes): the review it fixes, the line's rest, the tasks that review

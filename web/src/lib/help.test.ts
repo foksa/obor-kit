@@ -16,6 +16,7 @@ const help: Help = {
     { title: "Install", body: "```sh\ncurl -fsSL https://x/install.sh | sh\n```\n\nThis clones the kit." },
     { title: "Set up a project", body: "Run `obor init` once." },
   ],
+  intro: "Opening paragraph.",
 };
 
 // groupsOf is the rendered page's groups (data-group), in order.

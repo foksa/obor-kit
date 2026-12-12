@@ -54,8 +54,7 @@ you ─── lead (Claude Code) ── writes a spec ── obor spec set T-12 
 ## Requirements
 
 - [herdr](https://github.com/herdrdev/herdr) (0.9.5 or later), the terminal workspace the agents run in
-- [Claude Code](https://claude.com/claude-code) for the lead and the integrator; optionally Codex and OpenCode for workers
-  and the reviewer (pi too, experimental, also as the lead or any role agent: `make conformance TIER=live KIND=pi` is its live check)
+- [Claude Code](https://claude.com/claude-code) for the lead and the integrator; optionally Codex and OpenCode for workers and the reviewer
 - git, jq, curl; macOS `/bin/bash` 3.2 is enough (no Go needed: the binary is downloaded)
 
 ## Install
@@ -75,6 +74,63 @@ System Settings > Login Items.
 To remove obor from the machine, run `obor uninstall` in each project, then delete `~/.obor`, `~/.local/bin/obor` and
 `~/Applications/obor.app`.
 
+## First steps
+
+### Install what obor needs
+
+The list in [Requirements](#requirements). Run `claude` once and log in: a first-time `claude` that is not logged in
+shows its own login in the lead's pane.
+
+### Open your project in herdr
+
+Start herdr and open a shell in a new workspace. Go to your project's directory there; an empty directory works too.
+
+```sh
+herdr
+```
+
+### Set up the project
+
+In that shell:
+
+```sh
+obor init
+```
+
+It writes `.obor/config.json`, makes git worktrees for the workers beside your project, installs the git hooks and the
+Claude Code plugin, starts `obor serve` and ends by starting the lead. If it stops with a line that starts with `FAIL`,
+that line says what to fix: fix it and run the same command again. If the shell answers `obor: command not found`, the
+installer printed a `PATH` line: add that line to `~/.zshrc` and open a new shell. `obor uninstall` undoes the setup.
+
+### Answer the lead's first questions
+
+The lead is a Claude Code session in the same pane, or in a tab named lead. In its first session it asks up to two
+things: whether to commit the files git lists as uncommitted (workers see only committed files), and whether to keep
+the models and the number of lanes (worktrees for workers) that obor init chose. The answers it recommends are fine
+to start with.
+
+No lead running? Start it from the project's directory:
+
+```sh
+obor lead
+```
+
+### Ask for a first change
+
+Tell the lead what you want, in your own words, and keep the first one small. If nothing comes to mind, paste this:
+
+```text
+Look through this project and suggest three small tasks to start with. I will pick one.
+```
+
+**What you will see then**
+
+1. The lead writes a spec, the text that says what to do, and dispatches it as a task.
+2. A worker starts on it in its own worktree, in a herdr pane you can watch.
+3. When the worker is done, the checks run, the integrator reviews the work, and obor merges it into your target branch
+   (`main` unless you set another).
+4. If something needs you on the way, the lead gets a line and asks you.
+
 ## Set up a project
 
 In the project's directory (an empty one works: init runs `git init` and makes the first commit), inside herdr,
@@ -87,7 +143,8 @@ obor init       # the plugin, the git hooks, .obor/config.json, lane worktrees, 
 `obor init` detects the check commands and the agent CLIs on your machine, writes the lane count, the models of each
 CLI it found (`agents.models`: name → kind and model id; add an entry for a new model or version, no obor release
 needed) and the models of each difficulty level, installs the plugin and the git hooks and its `obor serve` and `obor web` launchd agents,
-then prints each step and the file to change (`.obor/config.json`). Run it once on a machine with `claude` on PATH.
+then prints each step and the file to change (`.obor/config.json`). It ends by starting the lead. Run it once on a
+machine with `claude` on PATH.
 With no pane of the project open yet, init creates a herdr workspace for it. The lead's first session shows the lane
 count and the models and asks you to confirm them (`agents.confirmed`).
 
@@ -99,11 +156,9 @@ plugin go, and `.obor/config.json`, the committed files and `.obor/state` stay (
 obor commits with `--no-verify`, so your own pre-commit and commit-msg hooks never run on its lane and merge commits:
 put formatting and secret scans in `merge.check` (the merge check) instead.
 
-After that:
-
-```sh
-obor lead       # (runs obor init first in a project never set up) starts the lead in its own tab; it inspects the project and presents the options
-```
+To bring the lead back when none is running, run `obor lead` in the project's directory: it starts the lead in its own
+pane, else in this one when it is alone in its tab, else in a new `lead` tab; a project never set up runs `obor init`
+first, which starts it.
 
 ## Customizing agents
 

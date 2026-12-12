@@ -1,6 +1,7 @@
 // Package help is obor's one list of commands: each subcommand cmd/obor dispatches, its usage line, one line on
 // what it does and its group. `obor help` prints it and obor web's Help page shows it (GET /api/help), with README's
-// "Install" and "Set up a project" sections read from the kit's README at request time (Sections).
+// "First steps", "Requirements", "Install" and "Set up a project" sections read from the kit's README at request
+// time (Sections).
 package help
 
 import (
@@ -140,7 +141,7 @@ func Write(w io.Writer) {
 }
 
 // SectionNames is README's sections the Help page shows, in order.
-var SectionNames = []string{"Install", "Set up a project"}
+var SectionNames = []string{"First steps", "Requirements", "Install", "Set up a project"}
 
 // Section is one README section: its heading and its markdown body (without the heading line).
 type Section struct {
@@ -182,4 +183,32 @@ func Sections(readme string) ([]Section, error) {
 		return nil, errors.New("README has no section " + strings.Join(missing, ", "))
 	}
 	return out, nil
+}
+
+// Intro is the first paragraph under readme's title (its first "# " line): "" when there is no title, or a heading
+// follows the title.
+func Intro(readme string) string {
+	lines := strings.Split(readme, "\n")
+	title := -1
+	for i, l := range lines {
+		if strings.HasPrefix(strings.TrimRight(l, " \r"), "# ") {
+			title = i
+			break
+		}
+	}
+	if title < 0 {
+		return ""
+	}
+	i := title + 1
+	for i < len(lines) && strings.TrimSpace(lines[i]) == "" {
+		i++
+	}
+	if i >= len(lines) || strings.HasPrefix(lines[i], "#") {
+		return ""
+	}
+	start := i
+	for i < len(lines) && strings.TrimSpace(lines[i]) != "" && !strings.HasPrefix(lines[i], "#") {
+		i++
+	}
+	return strings.TrimSpace(strings.Join(lines[start:i], "\n"))
 }
