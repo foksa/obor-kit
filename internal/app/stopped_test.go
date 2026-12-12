@@ -775,7 +775,89 @@ func TestRunningHoldFactOnlyOnAChange(t *testing.T) {
 	}
 }
 
-// An aborted turn after the stop, its work seen → finished; a turn that ends on a new error at once → a new stop.
+// A held brief whose pane sits identified and ready for 5 minutes with no new turn lines the lead once, keyed by
+// its hold fact (a second pass and a restart line none), the brief staying open; a new turn before the 5 minutes
+// lines none. The finished line still comes when the hold ends.
+func TestBriefHeldIdleLine(t *testing.T) {
+	t.Parallel()
+	held := func(t *testing.T) *turnRig {
+		r := workedRig(t)
+		r.bgHook(true, true)
+		if b := r.p.out.Brief("pj-rev"); b == nil || !b.Running {
+			t.Fatalf("precondition: the stop's running work marks the brief: %+v", b)
+		}
+		r.status("idle")
+		r.deliver()
+		r.deliver()
+		if n := r.facts(event.StepMessage, "is idle, its brief still open"); n != 0 || r.finished() != 0 {
+			t.Fatalf("precondition: held and idle just now: %d held lines, %d finished; want 0, 0", n, r.finished())
+		}
+		return r
+	}
+	heldLines := func(r *turnRig) int {
+		return r.facts(event.StepMessage, "is idle, its brief still open")
+	}
+
+	t.Run("held and idle 5 minutes: one line, none repeated, finished when the hold ends", func(t *testing.T) {
+		t.Parallel()
+		r := held(t)
+		*r.now = (*r.now).Add(briefHeldAfter)
+		r.deliver()
+		if n := heldLines(r); n != 1 {
+			t.Fatalf("held and idle 5 minutes: %d held lines; want 1", n)
+		}
+		recs, err := event.ReadLog(r.p.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := ""
+		for _, rec := range recs {
+			if rec.Kind == event.KindFact && rec.Step == event.StepMessage {
+				var m event.Message
+				if json.Unmarshal(rec.Data, &m) == nil && strings.Contains(m.Line, "is idle") {
+					line = m.Line
+				}
+			}
+		}
+		if want := "[obor] pj-rev is idle, its brief still open: it reported background work running (obor read pj-rev)"; line != want {
+			t.Fatalf("the held line %q; want %q", line, want)
+		}
+		if s := r.state(); s != "open worked" || r.finished() != 0 {
+			t.Fatalf("after the held line: %s, %d finished; want the brief open, 0", s, r.finished())
+		}
+		r.deliver()
+		r.restart()
+		if n := heldLines(r); n != 1 {
+			t.Fatalf("a second pass and a restart: %d held lines; want 1", n)
+		}
+		r.bgHook(true, false) // the hold ends: the finished line as before
+		r.deliver()
+		if s := r.state(); s != "closed" || r.finished() != 1 || heldLines(r) != 1 {
+			t.Errorf("the hold ended after the line: %s, %d finished, %d held lines; want closed, 1, 1", s,
+				r.finished(), heldLines(r))
+		}
+	})
+	t.Run("a new turn before 5 minutes: no line", func(t *testing.T) {
+		t.Parallel()
+		r := held(t)
+		*r.now = (*r.now).Add(4 * time.Minute)
+		if reply := r.bgHook(false, false); reply != "TURN pj-rev (the hold of its brief ended: the brief follows the turn)" {
+			t.Fatalf("the new turn's reply %q; want the hold ended", reply)
+		}
+		r.deliver()
+		*r.now = (*r.now).Add(10 * time.Minute)
+		r.deliver()
+		r.deliver()
+		if n := heldLines(r); n != 0 || r.finished() != 0 {
+			t.Fatalf("a new turn first: %d held lines, %d finished; want 0, 0", n, r.finished())
+		}
+		if s := r.state(); s != "open followed" {
+			t.Errorf("a new turn first: %s; want open followed", s)
+		}
+	})
+}
+
+// An aborted turn after the stop, its work seen → finished; a turn that ends on an error at once → a new stop.
 func TestTurnCodexAbortedAndNewError(t *testing.T) {
 	t.Parallel()
 	t.Run("aborted after work", func(t *testing.T) {

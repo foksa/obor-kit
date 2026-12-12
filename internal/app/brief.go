@@ -55,17 +55,31 @@ func (a *App) logWorked(p *proj) {
 	}
 }
 
+// briefHeldAfter is how long a held brief's pane may sit identified and ready, with no new turn, before the lead
+// hears of it (briefHeldLine).
+const briefHeldAfter = 5 * time.Minute
+
+// briefHeldKind is the held line's did key kind; its Seq is the hold fact's seq, so the line goes once per hold,
+// also after a restart (the line's Of folds into folded.did).
+const briefHeldKind = "brief.held"
+
 // briefsDone is the finished briefs' pass over p (a step of advance's list): where each open brief's agent is seen
-// noted (noteSeen, on every pass), and each finished brief's line to the lead recorded, in agent order (idle, or its
-// agent gone, not while a restore is pending or running; none while a stop is in force; briefDone). A finished
+// noted (noteSeen, on every pass), each held brief's ready time noted (noteHeld), and each finished brief's line to
+// the lead recorded, in agent order (idle, or its agent gone, not while a restore is pending or running; none while
+// a stop is in force; briefDone), and each held brief idle briefHeldAfter (briefHeldLine) its one line. A finished
 // reviewer's line names its review file (finishedReview), read outside mu.
 func (a *App) briefsDone(p *proj, fx *Loop, now time.Time) {
 	a.mu.Lock()
 	var done []event.Message
+	var held []event.Message
 	var reviewed map[string]string // the finished agents' review files (finishedReview): by agent, the review id + "[-verify]"
 	for agent, b := range p.out.Briefs() {
 		w := a.whereIs(p, agent)
 		noteSeen(b, w, now) // noted on every pass: where its agent was last seen
+		noteHeld(b, w, now, p.out.Line(b.Seq()) == nil)
+		if m, ok := a.briefHeldLine(p, agent, b, now); ok {
+			held = append(held, m)
+		}
 		if a.briefDone(p, agent, b, w, now) {
 			done = append(done, event.Message{To: p.out.Lead(), From: "obor", Ends: agent,
 				Line: fmt.Sprintf("[obor] %s finished (briefed %s ago)", agent, describe.Age(now.Sub(b.At())))})
@@ -91,6 +105,45 @@ func (a *App) briefsDone(p *proj, fx *Loop, now time.Time) {
 	for _, m := range done {
 		a.record(p, event.Record{Task: event.MsgTask, Step: event.StepMessage, Kind: event.KindFact}, m)
 	}
+	sort.Slice(held, func(i, j int) bool { return held[i].Line < held[j].Line })
+	for _, m := range held {
+		a.record(p, event.Record{Task: event.MsgTask, Step: event.StepMessage, Kind: event.KindFact}, m)
+	}
+}
+
+// noteHeld notes in brief b since when it has been held and ready (b.HeldSince), on every pass: its pane identified
+// and ready, its line delivered, the hold in force and no new turn followed. Any pass where that does not hold
+// restarts the count (a new turn's evidence ends the hold itself, fact turned, and this reads the state it leaves;
+// a restart starts the count afresh, live like Lost).
+func noteHeld(b *outbox.Brief, w Where, now time.Time, delivered bool) {
+	switch {
+	case delivered && b.Running && !b.Followed() && w.State == Identified && Ready(w.Pane.Status):
+		if b.HeldSince.IsZero() {
+			b.HeldSince = now
+		}
+	default:
+		b.HeldSince = time.Time{}
+	}
+}
+
+// briefHeldLine is agent's held line at now (under mu): its brief held and ready for briefHeldAfter (noteHeld),
+// no such line recorded yet for this hold (its did key, briefHeldKind with the hold fact's seq). The brief stays
+// open; its finished line comes when the hold ends, as briefDone has it.
+func (a *App) briefHeldLine(p *proj, agent string, b *outbox.Brief, now time.Time) (event.Message, bool) {
+	lead := p.out.Lead()
+	if lead == "" || b.HeldSince.IsZero() || b.HoldSeq() == 0 || now.Sub(b.HeldSince) < briefHeldAfter {
+		return event.Message{}, false
+	}
+	of := event.Of{Kind: briefHeldKind, Seq: b.HoldSeq()}
+	if _, did := p.folded.did[of]; did {
+		return event.Message{}, false
+	}
+	return event.Message{To: lead, From: "obor", Line: heldLineText(agent), Of: of}, true
+}
+
+// heldLineText is the lead's line for agent, whose held pane has sat idle briefHeldAfter.
+func heldLineText(agent string) string {
+	return fmt.Sprintf("[obor] %s is idle, its brief still open: it reported background work running (obor read %s)", agent, agent)
 }
 
 // goneAfter is how long a worked brief's agent may stay unidentified with its pane still running an agent before its

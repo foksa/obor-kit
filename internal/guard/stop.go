@@ -50,15 +50,30 @@ type stopEvent struct {
 
 // backgroundTasks is a Stop event's background_tasks: the agent's background work as its turn ended (Claude's own;
 // agy's transport fills one running entry when its Stop is not fullyIdle).
-type backgroundTasks []struct {
-	Status string `json:"status"`
+type backgroundTasks []bgTask
+
+// bgTask is one entry: its friendly type (Claude's: shell, subagent, monitor, …), whether it still runs, and its
+// description.
+type bgTask struct {
+	Type        string `json:"type"`
+	Status      string `json:"status"`
+	Description string `json:"description"`
 }
 
-// running is how many of them still run.
+// artifactWatch: t is Claude's own watch on an artifact in this session (a monitor entry described "live updates
+// for artifact <url> (...)" or "presence on artifact <url>"): a subscription that lasts the session, never work.
+func (t bgTask) artifactWatch() bool {
+	return strings.EqualFold(t.Type, "monitor") &&
+		(strings.HasPrefix(t.Description, "live updates for artifact ") ||
+			strings.HasPrefix(t.Description, "presence on artifact "))
+}
+
+// running is how many of them still run: a running artifact watch is none of them; every other running entry
+// counts, its type known or not (agy's transport entry names no type).
 func (ts backgroundTasks) running() int64 {
 	var n int64
 	for _, t := range ts {
-		if t.Status == "running" {
+		if t.Status == "running" && !t.artifactWatch() {
 			n++
 		}
 	}

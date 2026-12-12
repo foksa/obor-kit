@@ -242,8 +242,8 @@ func (o *Outbox) Move(q *Line, e Event) {
 // followed (its start seen, its end not yet: app's stopped.go turnDecide), and whether its agent's turn was
 // interrupted (fact interrupted; until its next turn, fact turned, its end-of-turn is no finish) with that turn's id
 // ("": its kind's evidence gives none) and the fact's time. Those are the fold's
-// (worked also SawWork's), and Running (fact hold; a turn's start, fact turned, ends it). Where its agent was last
-// seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
+// (worked also SawWork's), and Running with its hold fact's seq (fact hold; a turn's start, fact turned, ends it).
+// Where its agent was last seen (Term, PaneID, Lost; app's gone), IdleSeen and HeldSince are the delivery's, live.
 type Brief struct {
 	seq         int64
 	at          time.Time
@@ -257,6 +257,7 @@ type Brief struct {
 	interrupted bool
 	interruptOf string
 	interruptAt time.Time
+	holdSeq     int64 // the fact hold's seq that set the current Running hold (0: none; the held line's key)
 
 	Term   string    // the terminal (identity.TermOf) its agent was last identified in ("": not seen since replay)
 	PaneID string    // that pane's id then
@@ -264,6 +265,9 @@ type Brief struct {
 	// IdleSeen: its agent's pane was ready since the interrupt (app's roleTurns): with no interrupted turn's id, a
 	// transcript's turn read before that is the interrupted turn's
 	IdleSeen bool
+	// HeldSince: since when its held pane has been identified and ready with no new turn (app's briefsDone notes
+	// it each pass; zero: not held-and-ready now). Live, like Lost: a restart starts the count afresh.
+	HeldSince time.Time
 	// Running: its agent's last Stop hook reported background work still running (a running entry of its
 	// background_tasks: a Claude background task, agy's subagent or daemon), and no turn has begun since nor has its
 	// agent started again: its idle pane is no finish (fact hold, folded: app's turnCall and confirmStart record each
@@ -310,6 +314,9 @@ func (b *Brief) InterruptTurn() string { return b.interruptOf }
 
 // InterruptAt is when the brief's agent was interrupted, while Interrupted (zero: not interrupted).
 func (b *Brief) InterruptAt() time.Time { return b.interruptAt }
+
+// HoldSeq is the fact hold's seq that set the brief's current running-work hold (0: no hold in force).
+func (b *Brief) HoldSeq() int64 { return b.holdSeq }
 
 // Stop is a copy of the brief's agent's stop in force (nil: none).
 func (b *Brief) Stop() *RoleStop {
@@ -517,7 +524,7 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 			b.stop, b.interrupted, b.interruptOf, b.interruptAt = nil, false, "", time.Time{}
 			b.worked, b.logged, b.followed = d.Worked, d.Worked, !d.Worked
 			if !d.Worked {
-				b.Running = false
+				b.Running, b.holdSeq = false, 0
 			}
 		}
 	case r.Kind == event.KindFact && r.Step == event.StepAnswered:
@@ -539,7 +546,10 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 		var d Hold
 		_ = json.Unmarshal(r.Data, &d)
 		if b := o.briefs[d.To]; b != nil && b.seq == d.Brief { // an older brief's hold does not mark a newer one
-			b.Running = d.On
+			b.Running, b.holdSeq = d.On, 0
+			if d.On {
+				b.holdSeq = r.Seq
+			}
 		}
 	case r.Kind == event.KindFact && r.Step == event.StepFailed: // refused before a byte: its reason kept
 		d := r.Fact()

@@ -174,7 +174,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
 | `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait, and one `agent.waiting`/`agent.waiting.ended` fact pair per wait | `blockedRule` |
-| `brief.go` | the brief lifecycle: a brief recorded, the work serve sees on it, the finished brief's line, its line in `obor status` | `App.recordBrief` |
+| `brief.go` | the brief lifecycle: a brief recorded, the work serve sees on it, the finished brief's line, a held brief's idle line, its line in `obor status` | `App.recordBrief` |
 | `callclaim.go` | a call in flight: one request per call id runs the call, a repeat with the same id waits for and answers with its reply or refusal | `App.joinCall` |
 | `cfg.go` | where the core reads the project's config: `Loop.Cfg` for a pass and the verbs that take a Loop, `proj.cfgNow` at the other entries | `proj.cfgNow` |
 | `claims.go` | the serve-start backstop sweep: at serve's first connect, each kind that keeps a resumable claim in its own database (`agents.ClaimReleaser`) releases the claims of this project's recorded sessions for it whose agent has no live pane, and says how many claimed sessions no fact of this project recorded (left) | `App.releaseOrphanClaims` |
