@@ -52,6 +52,9 @@ func TestServeServiceVerbs(t *testing.T) {
 	if rc != 0 || !strings.HasPrefix(stdout, "INSTALLED obor.serve.") || !strings.HasSuffix(stdout, "\nserve ready\n") {
 		t.Fatalf("install: %d %q %q", rc, stdout, stderr)
 	}
+	if !strings.Contains(stdout, "warning: no obor.app at "+filepath.Join(home, "Applications", "obor.app")+":") {
+		t.Errorf("install with no app installed prints no missing-app line:\n%s", stdout)
+	}
 	serve.stop()
 	plists, _ := filepath.Glob(filepath.Join(home, "Library", "LaunchAgents", "obor.serve.*.plist"))
 	if len(plists) != 1 {

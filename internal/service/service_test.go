@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -25,13 +26,27 @@ func relayBinary(t *testing.T, home string) {
 	}
 }
 
+// installApp makes home's ~/Applications/obor.app/Contents/Info.plist a regular file: the installed app a plist
+// names when it and the relay form are there.
+func installApp(t *testing.T, home string) {
+	t.Helper()
+	dir := filepath.Join(home, "Applications", "obor.app", "Contents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Info.plist"), []byte("<plist/>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The plist: obor serve from the kit in the project, at load, kept alive, its output in serve.log, the caller's PATH
 // then the terminal's own variables (escaped, in the order the adapter names them); with none of them set, no such key.
 // The golden's home is /Users/p&j (escaped as the plist writes it); the agent's home is a temp dir holding the
-// relay binary, so its path is swapped for the golden's before the comparison.
+// relay binary and the installed app, so its path is swapped for the golden's before the comparison.
 func TestPlistGolden(t *testing.T) {
 	home := t.TempDir()
 	relayBinary(t, home)
+	installApp(t, home)
 	s := Service{Name: "pj", Root: "/work/p&j", Kit: "/kit", Home: home, Path: "/opt/bin:/usr/bin",
 		Env: []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/herdr.sock"}}}
 	want, err := os.ReadFile(filepath.Join("testdata", "serve.plist"))
@@ -52,11 +67,12 @@ func TestPlistGolden(t *testing.T) {
 
 // The web agent's plist: obor web from the kit in the user's home (the page is every project's), at load, kept
 // alive, its output in ~/.obor/web.log, the caller's PATH then the terminal's own variables; with none of them
-// set, no such key. The agent's home is a temp dir holding the relay binary, swapped for the golden's
-// /Users/p&j (escaped) before the comparison, as TestPlistGolden's.
+// set, no such key. The agent's home is a temp dir holding the relay binary and the installed app, swapped
+// for the golden's /Users/p&j (escaped) before the comparison, as TestPlistGolden's.
 func TestWebPlistGolden(t *testing.T) {
 	home := t.TempDir()
 	relayBinary(t, home)
+	installApp(t, home)
 	w := Web{Kit: "/kit", Home: home, Path: "/opt/bin:/usr/bin",
 		Env: []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/herdr.sock"}}}
 	want, err := os.ReadFile(filepath.Join("testdata", "web.plist"))
@@ -128,6 +144,77 @@ func TestPlistFallbackWithoutRelayBinary(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// AssociatedBundleIdentifiers is written only for the relay form with the app installed: the relay without
+// the app, the app without the relay and the relay with the app's Info.plist a directory all write neither
+// the key nor the identifier, in both agents' plists.
+func TestPlistNamesNoAppWithoutRelayAndApp(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		relay   bool
+		prepare func(t *testing.T, home string)
+	}{
+		{"relay and no app", true, func(t *testing.T, home string) {
+			t.Helper()
+			relayBinary(t, home)
+			if _, err := os.Stat(filepath.Join(home, "Applications", "obor.app", "Contents", "Info.plist")); !os.IsNotExist(err) {
+				t.Fatalf("precondition: no app: %v", err)
+			}
+		}},
+		{"app and no relay", false, func(t *testing.T, home string) {
+			t.Helper()
+			installApp(t, home)
+			if _, err := os.Stat(filepath.Join(home, ".obor", "bin", "obor")); !os.IsNotExist(err) {
+				t.Fatalf("precondition: no relay binary: %v", err)
+			}
+		}},
+		{"relay and the app's Info.plist is a directory", true, func(t *testing.T, home string) {
+			t.Helper()
+			relayBinary(t, home)
+			path := filepath.Join(home, "Applications", "obor.app", "Contents", "Info.plist")
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+				t.Fatalf("precondition: Info.plist is a directory: %v %v", fi, err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			c.prepare(t, home)
+			s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home, Path: "/usr/bin"}
+			w := Web{Kit: "/kit", Home: home, Path: "/usr/bin"}
+			for name, plist := range map[string]string{"serve": string(s.Plist()), "web": string(w.Plist())} {
+				if c.relay && !strings.Contains(plist, "<string>from</string>") {
+					t.Fatalf("precondition: the %s plist is the relay form:\n%s", name, plist)
+				}
+				if !c.relay && strings.Contains(plist, "<string>from</string>") {
+					t.Fatalf("precondition: the %s plist is the direct form:\n%s", name, plist)
+				}
+				if strings.Contains(plist, "AssociatedBundleIdentifiers") || strings.Contains(plist, AppBundleID) {
+					t.Errorf("%s plist names the app:\n%s", name, plist)
+				}
+			}
+		})
+	}
+}
+
+// AppBundleID is the identifier in macos/obor.app/Contents/Info.plist, the app a plist names with it.
+func TestAppBundleIDIsTheAppsIdentifier(t *testing.T) {
+	path := filepath.Join("..", "..", "macos", "obor.app", "Contents", "Info.plist")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`<key>CFBundleIdentifier</key>\s*<string>([^<]*)</string>`).FindSubmatch(b)
+	if m == nil {
+		t.Fatalf("precondition: no CFBundleIdentifier in %s:\n%s", path, b)
+	}
+	if got := string(m[1]); got != AppBundleID {
+		t.Errorf("Info.plist's identifier %q, want AppBundleID %q", got, AppBundleID)
 	}
 }
 

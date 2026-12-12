@@ -22,6 +22,22 @@ import (
 // Elsewhere is every verb's line off darwin (exit 0: nothing to do there yet).
 const Elsewhere = "run `obor serve` yourself (systemd --user later)"
 
+// AppBundleID is the bundle identifier of the obor app in macos/obor.app/Contents/Info.plist: a plist carrying
+// it in AssociatedBundleIdentifiers names that app in Login Items.
+const AppBundleID = "dev.foksa.obor.app"
+
+// AppPath is the installed obor app: <home>/Applications/obor.app, where the installer puts it.
+func AppPath(home string) string { return filepath.Join(home, "Applications", "obor.app") }
+
+// AppInstalled is whether the obor app is installed in home: its Contents/Info.plist is a regular file.
+func AppInstalled(home string) bool {
+	if home == "" {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(AppPath(home), "Contents", "Info.plist"))
+	return err == nil && fi.Mode().IsRegular()
+}
+
 // EnvVar is one variable of the caller's environment a serve launchd starts must have: the terminal's own, as its
 // adapter names them.
 type EnvVar struct {
@@ -139,6 +155,7 @@ func (s Service) target() string { return fmt.Sprintf("gui/%d/%s", s.UID, s.Labe
 type agent struct {
 	label string
 	args  []string
+	app   bool // AssociatedBundleIdentifiers carries AppBundleID (the relay form with the app installed)
 	dir   string
 	log   string
 	path  string
@@ -199,6 +216,7 @@ func isFnmMultishell(entry string) bool {
 
 // plist is the agent's plist: started at load, kept alive, its output in log, run in its working directory, PATH
 // then the terminal's own variables (escaped, in the order the adapter names them); an entry with no name is left out.
+// With app, AssociatedBundleIdentifiers carries AppBundleID after ProgramArguments, so Login Items names the app.
 func (a agent) plist() []byte {
 	var b bytes.Buffer
 	str := func(indent, v string) { fmt.Fprintf(&b, "%s<string>%s</string>\n", indent, esc(v)) }
@@ -216,6 +234,12 @@ func (a agent) plist() []byte {
 		str("\t\t", arg)
 	}
 	b.WriteString("\t</array>\n")
+	if a.app {
+		key("\t", "AssociatedBundleIdentifiers")
+		b.WriteString("\t<array>\n")
+		str("\t\t", AppBundleID)
+		b.WriteString("\t</array>\n")
+	}
 	key("\t", "WorkingDirectory")
 	str("\t", a.dir)
 	key("\t", "RunAtLoad")
@@ -241,25 +265,27 @@ func (a agent) plist() []byte {
 	return b.Bytes()
 }
 
-// programArgs is an agent's ProgramArguments for verb (serve or web): [<home>/.obor/bin/obor, from, kit, verb]
-// when that file is executable — the signed binary at the fixed path hands the process to the kit's shim, which
-// picks the kit's binary — and [<kit>/bin/obor, verb], the shim itself, otherwise (a checkout that never ran the
-// installer has no such file). A plist written in the direct form differs from the relay form as from any other
-// change, so current() calls the old form stale once the file appears and the next install rewrites it.
-func programArgs(home, kit, verb string) []string {
+// programArgs is an agent's ProgramArguments for verb (serve or web), and whether it is the relay form:
+// [<home>/.obor/bin/obor, from, kit, verb] when that file is executable — the signed binary at the fixed path
+// hands the process to the kit's shim, which picks the kit's binary — and [<kit>/bin/obor, verb], the shim
+// itself, otherwise (a checkout that never ran the installer has no such file). A plist written in the direct
+// form differs from the relay form as from any other change, so current() calls the old form stale once the
+// file appears and the next install rewrites it.
+func programArgs(home, kit, verb string) ([]string, bool) {
 	if home != "" {
 		relay := filepath.Join(home, ".obor", "bin", "obor")
 		if fi, err := os.Stat(relay); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
-			return []string{relay, "from", kit, verb}
+			return []string{relay, "from", kit, verb}, true
 		}
 	}
-	return []string{filepath.Join(kit, "bin", "obor"), verb}
+	return []string{filepath.Join(kit, "bin", "obor"), verb}, false
 }
 
 // agent is the plist's content: obor serve in the project (programArgs), its output in LogPath, the caller's PATH
-// and the terminal's own variables (Env).
+// and the terminal's own variables (Env); app when the program is the relay form and the obor app is installed.
 func (s Service) agent() agent {
-	return agent{label: s.Label(), args: programArgs(s.Home, s.Kit, "serve"), dir: s.Root,
+	args, relay := programArgs(s.Home, s.Kit, "serve")
+	return agent{label: s.Label(), args: args, app: relay && AppInstalled(s.Home), dir: s.Root,
 		log: s.LogPath(), path: pathForPlist(s.Path, s.FNMDir, s.Home), env: s.Env}
 }
 
@@ -400,9 +426,11 @@ func (w Web) PlistPath() string {
 func (w Web) LogPath() string { return filepath.Join(w.Home, ".obor", "web.log") }
 
 // agent is the plist's content: obor web from the kit in the user's home (programArgs), its output in LogPath,
-// the caller's PATH and the terminal's own variables (Env).
+// the caller's PATH and the terminal's own variables (Env); app when the program is the relay form and the
+// obor app is installed.
 func (w Web) agent() agent {
-	return agent{label: w.Label(), args: programArgs(w.Home, w.Kit, "web"), dir: w.Home,
+	args, relay := programArgs(w.Home, w.Kit, "web")
+	return agent{label: w.Label(), args: args, app: relay && AppInstalled(w.Home), dir: w.Home,
 		log: w.LogPath(), path: pathForPlist(w.Path, w.FNMDir, w.Home), env: w.Env}
 }
 

@@ -11,6 +11,10 @@
 		<string>/kit</string>
 		<string>serve</string>
 	</array>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>dev.foksa.obor.app</string>
+	</array>
 	<key>WorkingDirectory</key>
 	<string>/work/p&amp;j</string>
 	<key>RunAtLoad</key>
