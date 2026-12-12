@@ -830,6 +830,11 @@ func TestBriefHeldIdleLine(t *testing.T) {
 		if n := heldLines(r); n != 1 {
 			t.Fatalf("a second pass and a restart: %d held lines; want 1", n)
 		}
+		*r.now = (*r.now).Add(briefHeldAfter) // the restart's own passes started the count: past it again, still one line
+		r.deliver()
+		if n := heldLines(r); n != 1 {
+			t.Fatalf("a restart and 5 more minutes held: %d held lines; want 1 (its did key, not the restarted count)", n)
+		}
 		r.bgHook(true, false) // the hold ends: the finished line as before
 		r.deliver()
 		if s := r.state(); s != "closed" || r.finished() != 1 || heldLines(r) != 1 {
@@ -857,7 +862,7 @@ func TestBriefHeldIdleLine(t *testing.T) {
 	})
 }
 
-// An aborted turn after the stop, its work seen → finished; a turn that ends on an error at once → a new stop.
+// An aborted turn after the stop, its work seen → finished; a turn that ends on a new error at once → a new stop.
 func TestTurnCodexAbortedAndNewError(t *testing.T) {
 	t.Parallel()
 	t.Run("aborted after work", func(t *testing.T) {
