@@ -48,7 +48,8 @@ func TestLuaCoversScript(t *testing.T) {
 
 // fitStub is a rex CLI for Fit: target.resolve finds every block in session s1; an owner script (`do`) logs its args,
 // sets the block's size to its cols and rows (the size method answers the last one), logs its end at SIGTERM, and
-// stays until then; each api call's method goes to the log too.
+// stays until then; each api call's method goes to the log too. The size is published by renaming a written temp
+// file over it, so the size method answers the previous or the new size, never an empty file mid-write.
 func fitStub(t *testing.T) (*Client, func() []string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -59,7 +60,8 @@ do)
 	n=$(printf '%s' "$9" | sed 's/.*"cols":\([0-9]*\).*"rows":\([0-9]*\).*/\1x\2/')
 	printf 'do %s %s %s\n' "$3" "$5" "$n" >> ` + shq(log) + `
 	trap 'printf "end %s\n" "$n" >> ` + shq(log) + `; exit 0' TERM
-	printf '%s' "$9" | sed 's/.*"cols":\([0-9]*\).*"rows":\([0-9]*\).*/{"columns":\1,"rows":\2}/' > ` + shq(size) + `
+	printf '%s' "$9" | sed 's/.*"cols":\([0-9]*\).*"rows":\([0-9]*\).*/{"columns":\1,"rows":\2}/' > ` + shq(size+".tmp") + `
+	mv ` + shq(size+".tmp") + ` ` + shq(size) + `
 	while :; do sleep 1 & wait $!; done ;;
 api)
 	case "$3" in
