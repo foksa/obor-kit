@@ -1,5 +1,6 @@
 #!/bin/sh
-# sign: the owner's signing of a held release's darwin binaries (RELEASING.md step 3), run by scripts/ship; POSIX sh.
+# sign: the owner's signing of a held release's darwin binaries (RELEASING.md step 3), run by scripts/ship, and
+# the obor app's one-time signing (macos/); POSIX sh.
 #   sign --check            exactly one codesigning identity matches OBOR_SIGN_IDENTITY (security find-identity -v -p
 #                           codesigning) and the notary profile obor-notary answers (xcrun notarytool history); prints
 #                           what it found or the one thing missing, signs nothing
@@ -15,6 +16,13 @@
 #                           are removed, then the status, the notarytool log command and the fix-and-re-run line,
 #                           exit 1; still In Progress at the timeout or a wait with no status: "re-run make ship:
 #                           it waits on <id>", exit 1
+#   sign app                the obor app (release-lib.sh's $app_dir, from macos/main.c and its Info.plist): the
+#                           stub built for both architectures into the bundle, signed once (a bundle takes its
+#                           identifier from CFBundleIdentifier), submitted (notarytool submit --wait, its status
+#                           read from the JSON), stapled, and a copy verified, the proof the tree keeps it; ends
+#                           "commit macos/obor.app (4 files)"
+#                           done: the app verifies (codesign --verify --strict) with the identifier $app_id and
+#                           xcrun stapler validate passes: nothing is signed or submitted again
 # OBOR_SIGN_IDENTITY defaults to "Developer ID Application": codesign matches an identity by a part of its name, so no
 # name or Team ID is committed; with two matching identities set it to the full name.
 set -eu
@@ -26,7 +34,7 @@ wait_bound=2h
 
 fail() { echo "FAIL $*" >&2; exit 1; }
 say() { echo "sign: $*"; }
-usage() { echo "usage: sign --check | sign sign <file>… | sign notarize <file>…" >&2; exit 2; }
+usage() { echo "usage: sign --check | sign sign <file>… | sign notarize <file>… | sign app" >&2; exit 2; }
 
 # shellcheck source=scripts/release-lib.sh
 . "$(dirname "$0")/release-lib.sh"
@@ -130,6 +138,66 @@ notarize() {
   done
 }
 
+# signed_app <app>: the app verifies (codesign --verify --strict) with the identifier $app_id (the Identifier=
+# line codesign -dv prints).
+signed_app() {
+  codesign --verify --strict "$1" > /dev/null 2>&1 || return 1
+  [ "$(codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)" = "$app_id" ]
+}
+
+# app_done <app>: signed_app, and xcrun stapler validate passes on it.
+app_done() {
+  signed_app "$1" || return 1
+  xcrun stapler validate "$1" > /dev/null 2>&1
+}
+
+sign_app() {
+  [ -f macos/main.c ] || fail "macos/main.c is missing: nothing to build the app from"
+  [ -f "$app_dir/Contents/Info.plist" ] || fail "$app_dir/Contents/Info.plist is missing: nothing to sign"
+  if app_done "$app_dir"; then
+    say "$app_dir verifies with the identifier $app_id and stapled: signing skipped"
+    return 0
+  fi
+  mkdir -p "$app_dir/Contents/MacOS" || fail "cannot create $app_dir/Contents/MacOS"
+  cc -arch arm64 -arch x86_64 -o "$app_dir/Contents/MacOS/obor-app" macos/main.c ||
+    fail "cc could not build $app_dir/Contents/MacOS/obor-app from macos/main.c"
+  codesign --force --sign "$ident" --options runtime --timestamp "$app_dir" ||
+    fail "codesign could not sign $app_dir with '$ident' (sh scripts/sign --check shows the setup)"
+  signed_app "$app_dir" ||
+    fail "$app_dir does not verify as signed with the identifier $app_id after codesign (codesign --verify --strict, codesign -dv)"
+  say "signed $app_dir ($app_id)"
+  sa_tmp=$(mktemp -d "${TMPDIR:-/tmp}/obor-notary.XXXXXX") ||
+    fail "mktemp failed: nothing submitted"
+  trap 'rm -rf "$sa_tmp"' EXIT
+  ditto -c -k --keepParent "$app_dir" "$sa_tmp/obor.zip" ||
+    fail "ditto -c -k --keepParent $app_dir failed: nothing submitted"
+  sa_out=$(xcrun notarytool submit "$sa_tmp/obor.zip" --keychain-profile "$profile" \
+    --wait --timeout "$wait_bound" --output-format json) || true
+  sa_id=$(printf '%s\n' "$sa_out" | jq -r '.id // empty' 2> /dev/null) || sa_id=
+  sa_status=$(printf '%s\n' "$sa_out" | jq -r '.status // empty' 2> /dev/null) || sa_status=
+  case $sa_status in
+    Accepted) say "notarization $sa_id: Accepted" ;;
+    "")
+      fail "xcrun notarytool submit --wait gave no status for $app_dir (output: ${sa_out:-none}): re-run sh scripts/sign app" ;;
+    "In Progress")
+      fail "notarization $sa_id is In Progress after $wait_bound (output: ${sa_out:-none}): re-run sh scripts/sign app" ;;
+    *)
+      fail "notarization $sa_id is $sa_status: see xcrun notarytool log $sa_id --keychain-profile $profile; fix the cause (\`sh scripts/sign --check\` shows the identity), then re-run sh scripts/sign app" ;;
+  esac
+  xcrun stapler staple "$app_dir" ||
+    fail "xcrun stapler staple $app_dir failed"
+  say "stapled $app_dir"
+  mkdir -p "$sa_tmp/copy" || fail "cannot create the copy's temp dir"
+  cp -R "$app_dir" "$sa_tmp/copy/obor.app" ||
+    fail "cp -R $app_dir to its copy failed: the copy could not be verified"
+  app_done "$sa_tmp/copy/obor.app" ||
+    fail "the copy of $app_dir does not verify as signed with the identifier $app_id and stapled (codesign --verify --strict, codesign -dv, xcrun stapler validate)"
+  say "the copy verifies: git keeps $app_dir"
+  rm -rf "$sa_tmp"
+  trap - EXIT
+  say "commit $app_dir (4 files)"
+}
+
 [ "$#" -ge 1 ] || usage
 cmd=$1
 shift
@@ -137,5 +205,6 @@ case $cmd in
   --check) [ "$#" = 0 ] || usage; check ;;
   sign) [ "$#" -ge 1 ] || usage; sign_files "$@" ;;
   notarize) [ "$#" -ge 1 ] || usage; notarize "$@" ;;
+  app) [ "$#" = 0 ] || usage; sign_app ;;
   *) usage ;;
 esac
