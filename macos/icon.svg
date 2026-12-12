@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="A letter o standing behind a small fence">
+  <!-- D, the o behind the fence: B's ring behind a small version of A's pickets and rail. Around the pickets the ring is cut back in the tile's own colour.
+       Canvas 1024; the tile is 824 with 100 clear on each side and macOS 26-27's continuous corner (radius 213.6).
+       The app's .icns is made from this file; how, beside macos/main.c. -->
+  <defs>
+    <linearGradient id="d-sky" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5a6370"/>
+      <stop offset="1" stop-color="#3a414b"/>
+    </linearGradient>
+    <clipPath id="d-tile"><path d="M597.5 100C691.5 100 738.5 100 789.1 116C844.4 136.1 887.9 179.6 908 234.9C924 285.5 924 332.5 924 426.5L924 597.5C924 691.5 924 738.5 908 789.1C887.9 844.4 844.4 887.9 789.1 908C738.5 924 691.5 924 597.5 924L426.5 924C332.5 924 285.5 924 234.9 908C179.6 887.9 136.1 844.4 116 789.1C100 738.5 100 691.5 100 597.5L100 426.5C100 332.5 100 285.5 116 234.9C136.1 179.6 179.6 136.1 234.9 116C285.5 100 332.5 100 426.5 100Z"/></clipPath>
+  </defs>
+  <path id="d-ground" fill="url(#d-sky)" d="M597.5 100C691.5 100 738.5 100 789.1 116C844.4 136.1 887.9 179.6 908 234.9C924 285.5 924 332.5 924 426.5L924 597.5C924 691.5 924 738.5 908 789.1C887.9 844.4 844.4 887.9 789.1 908C738.5 924 691.5 924 597.5 924L426.5 924C332.5 924 285.5 924 234.9 908C179.6 887.9 136.1 844.4 116 789.1C100 738.5 100 691.5 100 597.5L100 426.5C100 332.5 100 285.5 116 234.9C136.1 179.6 179.6 136.1 234.9 116C285.5 100 332.5 100 426.5 100Z"/>
+  <path id="d-o" fill="#f7efe4" fill-rule="evenodd" d="M512 160A272 272 0 1 1 512 704A272 272 0 1 1 512 160ZM512 296A136 136 0 1 0 512 568A136 136 0 1 0 512 296Z"/>
+  <g id="d-gap" clip-path="url(#d-tile)" fill="url(#d-sky)" stroke="url(#d-sky)" stroke-linejoin="round">
+    <path d="M224 616L248 640V840H200V640ZM416 616L440 640V840H392V640ZM608 616L632 640V840H584V640ZM800 616L824 640V840H776V640Z" stroke-width="80"/>
+  </g>
+  <path id="d-pickets" fill="#f7efe4" stroke="#f7efe4" stroke-width="16" stroke-linejoin="round" d="M224 616L248 640V840H200V640ZM416 616L440 640V840H392V640ZM608 616L632 640V840H584V640ZM800 616L824 640V840H776V640Z"/>
+  <rect id="d-rail" x="100" y="704" width="824" height="96" fill="#f0895a" clip-path="url(#d-tile)"/>
+</svg>
