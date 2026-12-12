@@ -434,6 +434,38 @@ func TestServeStartInstallsWeb(t *testing.T) {
 	}
 }
 
+// missingAppLine: on darwin with no obor app installed in the home, the one line naming the installer and the
+// missing app; with the app installed, or off darwin, nothing.
+func TestMissingAppLine(t *testing.T) {
+	home := t.TempDir()
+	s := service.Service{Home: home, GOOS: "darwin"}
+	if _, err := os.Stat(filepath.Join(home, "Applications", "obor.app", "Contents", "Info.plist")); !os.IsNotExist(err) {
+		t.Fatalf("precondition: no app installed: %v", err)
+	}
+	want := "warning: no obor.app at " + filepath.Join(home, "Applications", "obor.app") +
+		": the plists name no app in Login Items: run the installer (install.sh) again, then run obor serve install again"
+	if got := missingAppLine(s); got != want {
+		t.Errorf("missingAppLine with no app = %q, want %q", got, want)
+	}
+	dir := filepath.Join(home, "Applications", "obor.app", "Contents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Info.plist"), []byte("<plist/>\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := missingAppLine(s); got != "" {
+		t.Errorf("missingAppLine with the app installed = %q, want nothing", got)
+	}
+	if err := os.Remove(filepath.Join(dir, "Info.plist")); err != nil {
+		t.Fatal(err)
+	}
+	s.GOOS = "linux"
+	if got := missingAppLine(s); got != "" {
+		t.Errorf("missingAppLine off darwin = %q, want nothing", got)
+	}
+}
+
 // installWeb reports a current web agent as nothing (no launchctl call: serve install leaves it alone) and installs
 // a stale one, with its line: an explicit `obor serve install` is the path that refreshes a plist a serve start
 // leaves alone.
