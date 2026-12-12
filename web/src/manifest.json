@@ -1,5 +1,12 @@
 {
   "name": "obor",
   "short_name": "obor",
-  "display": "standalone"
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icon-512-Dc6BeIPZ.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }

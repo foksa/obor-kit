@@ -18,7 +18,8 @@ function paints(page: Page): string[] {
 }
 
 // oborsIcon: the page's icon link is an SVG the server has, and the sidebar's mark, beside the word obor that names its
-// link, shows that same file, loaded by the page under its own content security policy.
+// link, shows that same file, loaded by the page under its own content security policy; the Home Screen icons (the
+// 180 apple-touch-icon and the manifest's 512) answer as PNGs, the manifest's resolved against the manifest's own URL.
 async function oborsIcon(page: Page) {
   const url = await page.locator('link[rel="icon"]').evaluate((l) => (l as HTMLLinkElement).href);
   const r = await page.request.get(url);
@@ -28,9 +29,26 @@ async function oborsIcon(page: Page) {
   await expect(mark).toBeVisible();
   await expect.poll(() => mark.evaluate((i) => (i as HTMLImageElement).naturalWidth), { message: "the mark loaded" }).toBeGreaterThan(0);
   expect(await mark.evaluate((i) => (i as HTMLImageElement).src), "the mark is the tab's icon").toBe(url);
+
+  const touch = await page.locator('link[rel="apple-touch-icon"][sizes="180x180"]').evaluate((l) => (l as HTMLLinkElement).href);
+  const touchR = await page.request.get(touch);
+  expect(touchR.status(), touch).toBe(200);
+  expect(touchR.headers()["content-type"], touch).toContain("image/png");
+
+  const manifestUrl = await page.locator('link[rel="manifest"]').evaluate((l) => (l as HTMLLinkElement).href);
+  const manifestR = await page.request.get(manifestUrl);
+  expect(manifestR.status(), manifestUrl).toBe(200);
+  const manifest = await manifestR.json() as { icons?: { src: string, sizes: string, type: string }[] };
+  const icon = manifest.icons?.find((i) => i.sizes === "512x512");
+  expect(icon, "the manifest names a 512x512 icon").toBeTruthy();
+  expect(icon!.type, "the manifest's 512 icon is a PNG").toBe("image/png");
+  const iconUrl = new URL(icon!.src, manifestUrl).href;
+  const iconR = await page.request.get(iconUrl);
+  expect(iconR.status(), iconUrl).toBe(200);
+  expect(iconR.headers()["content-type"], iconUrl).toContain("image/png");
 }
 
-test("Terminal: the step's frame is painted; Down on the key bar is serve's term write {keys: [down]}, and the next step's frame is painted; the tab and the sidebar carry obor's icon", async ({ page, request }) => {
+test("Terminal: the step's frame is painted; Down on the key bar is serve's term write {keys: [down]}, and the next step's frame is painted; the tab and the sidebar carry obor's icon, and the Home Screen icons (apple-touch-icon, the manifest's 512) answer as PNGs", async ({ page, request }) => {
   const s = await scripted(request, "keys");
   const got = paints(page);
   await open(page, s);
