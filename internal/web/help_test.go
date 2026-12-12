@@ -11,14 +11,14 @@ import (
 	"obor/internal/help"
 )
 
-// /api/help is the command table (help.Groups, help.Commands) and the kit's README "Install" and "Set up a
-// project" sections, read at the request: a README changed after the start shows its new text.
+// /api/help is the command table (help.Groups, help.Commands) and the kit's README "First steps", "Requirements",
+// "Install" and "Set up a project" sections, read at the request: a README changed after the start shows its new text.
 func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 	t.Parallel()
 	kit := t.TempDir()
 	readme := filepath.Join(kit, "README.md")
 	write := func(install string) {
-		text := "# obor\n\n## Install\n\n" + install + "\n\n```sh\n## not a heading in a code block\n```\n\n" +
+		text := "# obor\n\n## First steps\n\nfirst\n\n## Requirements\n\nneeded\n\n## Install\n\n" + install + "\n\n```sh\n## not a heading in a code block\n```\n\n" +
 			"## Set up a project\n\nrun `obor init`\n\n## Everyday commands\n\nnot shown\n"
 		if err := os.WriteFile(readme, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -38,6 +38,8 @@ func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 			len(help.Commands))
 	}
 	want := []help.Section{
+		{Title: "First steps", Body: "first"},
+		{Title: "Requirements", Body: "needed"},
 		{Title: "Install", Body: "curl one\n\n```sh\n## not a heading in a code block\n```"},
 		{Title: "Set up a project", Body: "run `obor init`"},
 	}
@@ -48,7 +50,7 @@ func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 	// read at the request, not at the start
 	write("curl two")
 	decode(t, get(t, h, "/api/help"), &got)
-	if len(got.Sections) != 2 || !strings.HasPrefix(got.Sections[0].Body, "curl two") {
+	if len(got.Sections) != 4 || !strings.HasPrefix(got.Sections[2].Body, "curl two") {
 		t.Errorf("/api/help after a README change: %q; want the new Install text", got.Sections)
 	}
 
@@ -66,7 +68,7 @@ func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 	}
 }
 
-// The kit's own README has both sections (the page shows them; a renamed heading fails here, not on the page).
+// The kit's own README has every section (the page shows them; a renamed heading fails here, not on the page).
 func TestKitReadmeHasHelpSections(t *testing.T) {
 	t.Parallel()
 	b, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
@@ -74,7 +76,8 @@ func TestKitReadmeHasHelpSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := help.Sections(string(b))
-	if err != nil || len(s) != 2 || !strings.Contains(s[0].Body, "install.sh") || !strings.Contains(s[1].Body, "obor init") {
+	if err != nil || len(s) != 4 || !strings.Contains(s[0].Body, "obor init") || !strings.Contains(s[1].Body, "herdr") ||
+		!strings.Contains(s[2].Body, "install.sh") || !strings.Contains(s[3].Body, "obor init") {
 		t.Errorf("README sections: %q, %v", s, err)
 	}
 }
