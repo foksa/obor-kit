@@ -20,10 +20,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   installed today; Codex quarantine cleared by the lead (allowed).
 - **v0.56.0 shipped 12-12**, the first signed and notarized release: the installed binary and both published darwin
   assets pass `codesign --check-notarization -R=notarized`, checksums match.
-- **Open, owner:** `obor serve install` in each project when idle, obor-kit last; then what Login Items shows (rows,
-  names) and which banners came; a stop/start; at the second signed ship, banners at install. The one-supervisor
-  entry only if still needed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
-  Cleanup list B.
+- **Open, owner:** all seven serves and `obor.web` start through `~/.obor/bin/obor from <kit>` since 12-12 18:16
+  (plists checked). Left: what Login Items shows (rows, names) and which banners came; a stop/start; at the second
+  signed ship, banners at install. The one-supervisor entry only if still needed. Never probe launchd/sfltool on
+  this Mac (owner 12-11: admin prompts, banners). Cleanup list B.
 - **Wave after the tag (12-12):** T-2123..T-2127 merged, RV-396 approved and closed. Nothing in flight. Unreleased
   on staging; the 12-13 nightly's `check_budget` should be OK again (T-2123).
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
