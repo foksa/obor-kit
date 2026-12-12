@@ -24,11 +24,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   closed, nothing in flight. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
 - **Left of it:** which banners the next signed ship's install brings (expected: none); the one-supervisor entry is not
   needed for the rows. `sh scripts/sign app --force` (the owner) only when `macos/` changes.
-- **In flight (owner 12-12): the app and the start page, one release (v0.58.0).** Merged: T-2137 (a click opens obor web),
-  T-2138 (the icon in obor web), T-2139 (Home Screen icon), T-2140 (port 6267). Running: T-2141 (README first steps),
-  T-2142 (the app starts obor web when needed), T-2143 (the start page, opus, after T-2141); one review over
-  T-2139..T-2143. After T-2142 the owner runs `sh scripts/sign app --force` and the lead commits `macos/obor.app`,
-  **before the release** (its guard does not see that the signed app is older than `macos/main.c`). The lead tries the
+- **In flight (owner 12-12): the app and the start page, one release (v0.58.0).** Merged:
+  T-2137..T-2142 (a click opens obor web and starts it when needed, the icon in obor web and on the Home Screen, port
+  6267, README first steps). Running: T-2143 (the start page, opus; hard: its own review on merge). The review of
+  T-2139..T-2142 runs first; once it approves, the owner runs `sh scripts/sign app --force` and the lead commits
+  `macos/obor.app`, **before the release** (its guard does not see that the signed app is older than `macos/main.c`). The lead tries the
   start page in Chrome before the owner. Design `docs/ui/start-page.md`, plan `docs/research/start-page-plan.md`.
 - **Open, owner:** cleanup list B.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
@@ -47,8 +47,8 @@ with the owner; nothing is removed until he says so.
 - B4 pi kind: **stays** (owner 12-09: kinds stay).
 - B6 `obor drive`/`land`/`tell-lead`: **stays** (owner 12-09).
 - B5 `obor answer` (no CLI use; ~1.1k lines). Fable: remove.
-- B7 the History tab's prompt box (7 uses, none since the Terminal; ~300). B8 `GET /api/v1/meta`, `/attention` (no
-  caller; ~200). Fable: remove, one page-and-routes task.
+- B7 the History tab's prompt box (7 uses, none since the Terminal; ~300). B8 `/attention` (no caller;
+  `/api/v1/meta` has one since T-2142, `obor web open`; ~200). Fable: remove, one page-and-routes task.
 - B11 the nightly's `check_budget` time caps (flagged in half the nightlies, never acted on). Fable: keep the
   `git_procs` gate, reset or drop the `full_s` caps.
 - A4 (held with them): the installer's legacy `~/.obor/kit` directory branch and the shim's `obor-kind-*` skips; first
