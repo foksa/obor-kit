@@ -11,8 +11,10 @@
 #                           (--timeout 2h), its status read from the JSON, never the exit code
 #                           done: a kept id whose sums match the files is waited on, never submitted again (a kept id
 #                           whose files changed since is discarded and the files submitted again)
-#                           Accepted: exit 0; Invalid or any other end state: the notarytool log command, exit 1; still
-#                           In Progress at the timeout: "re-run make ship: it waits on <id>", exit 1
+#                           Accepted: exit 0; Invalid or any other end state: the kept id and each file's signature
+#                           are removed, then the status, the notarytool log command and the fix-and-re-run line,
+#                           exit 1; still In Progress at the timeout or a wait with no status: "re-run make ship:
+#                           it waits on <id>", exit 1
 # OBOR_SIGN_IDENTITY defaults to "Developer ID Application": codesign matches an identity by a part of its name, so no
 # name or Team ID is committed; with two matching identities set it to the full name.
 set -eu
@@ -24,7 +26,7 @@ wait_bound=2h
 
 fail() { echo "FAIL $*" >&2; exit 1; }
 say() { echo "sign: $*"; }
-usage() { echo "usage: sign --check | sign <file>… | notarize <file>…" >&2; exit 2; }
+usage() { echo "usage: sign --check | sign sign <file>… | sign notarize <file>…" >&2; exit 2; }
 
 # shellcheck source=scripts/release-lib.sh
 . "$(dirname "$0")/release-lib.sh"
@@ -90,9 +92,11 @@ notarize() {
   fi
   if [ -z "$id" ]; then
     zdir=$(mktemp -d "${TMPDIR:-/tmp}/obor-notary.XXXXXX")
-    zip -q -j "$zdir/obor.zip" "$@" || { rm -rf "$zdir"; fail "zip -j of $* failed: nothing submitted"; }
-    out=$(xcrun notarytool submit "$zdir/obor.zip" --keychain-profile "$profile" --output-format json) || out=
+    trap 'rm -rf "$zdir"' EXIT
+    zip -q -j "$zdir/obor.zip" "$@" || fail "zip -j of $* failed: nothing submitted"
+    out=$(xcrun notarytool submit "$zdir/obor.zip" --keychain-profile "$profile" --output-format json) || true
     rm -rf "$zdir"
+    trap - EXIT
     id=$(printf '%s\n' "$out" | jq -r '.id // empty' 2> /dev/null) || id=
     [ -n "$id" ] || fail "xcrun notarytool submit returned no id (output: ${out:-none}): re-run make ship"
     { echo "id $id"; printf '%s\n' "$now"; } > "$kept.tmp" && mv "$kept.tmp" "$kept" ||
@@ -104,10 +108,17 @@ notarize() {
   status=$(printf '%s\n' "$out" | jq -r '.status // empty' 2> /dev/null) || status=
   case $status in
     Accepted) say "notarization $id: Accepted" ;;
-    "" | "In Progress")
-      fail "notarization $id is ${status:-not answered} after $wait_bound (output: ${out:-none}): re-run make ship: it waits on $id; nothing is tagged" ;;
+    "")
+      fail "notarization $id: notarytool wait gave no status (output: ${out:-none}): re-run make ship: it waits on $id; nothing is tagged" ;;
+    "In Progress")
+      fail "notarization $id is In Progress after $wait_bound (output: ${out:-none}): re-run make ship: it waits on $id; nothing is tagged" ;;
     *)
-      fail "notarization $id is $status: see xcrun notarytool log $id --keychain-profile $profile; nothing is tagged" ;;
+      rm -f "$kept"
+      for f in "$@"; do
+        codesign --remove-signature "$f" ||
+          fail "could not remove the signature of $f: remove it by hand (codesign --remove-signature $f), then re-run make ship"
+      done
+      fail "notarization $id is $status: see xcrun notarytool log $id --keychain-profile $profile; the signatures are removed: fix the cause (\`sh scripts/sign --check\` shows the identity), then re-run make ship: it signs and submits again; nothing is tagged" ;;
   esac
   # Whether a bare Mach-O passes the notarization requirement is not known: printed, not a gate.
   for f in "$@"; do

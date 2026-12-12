@@ -16,8 +16,9 @@
 #                      done: a file that already verifies with that identifier is not signed again
 #            notarize  scripts/sign notarize: the two files zipped and submitted, the id kept beside them
 #                      (notary-submission), then notarytool wait on it for up to 2 h; Accepted goes on, Invalid or any
-#                      other end state stops before the tag naming the notarytool log command, a timeout stops with
-#                      "re-run make ship: it waits on <id>"
+#                      other end state stops before the tag naming the notarytool log command with the kept id and
+#                      the files' signatures removed (fix the cause, then re-run make ship: it signs and submits
+#                      again), a timeout stops with "re-run make ship: it waits on <id>"
 #                      done: a kept id whose files are unchanged is waited on, never submitted again
 #            tag       scripts/release <version> --finish: the catalog taken again from the signed files, commit, tag,
 #                      copy-back, main                            fail: stop (nothing tagged, the signed files kept)
