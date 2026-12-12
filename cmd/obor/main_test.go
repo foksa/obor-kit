@@ -165,7 +165,7 @@ func TestHas(t *testing.T) {
 		{[]string{"dispatch"}, 0}, {[]string{"drop"}, 0}, {[]string{"sendback"}, 1},
 		{[]string{"status"}, 0}, {[]string{"restart"}, 0}, {[]string{"version"}, 0}, {[]string{"config", "get"}, 0},
 		{[]string{"send"}, 0}, {[]string{"brief"}, 0}, {[]string{"tell"}, 1}, {[]string{"inbox"}, 1},
-		{[]string{"flakes"}, 0},
+		{[]string{"flakes"}, 0}, {[]string{"web", "open"}, 0},
 		{[]string{"monitor"}, 1}, {[]string{"setup", "monitor"}, 1}, // obor monitor is no subcommand; the setup step is unknown too
 		{[]string{"plugin"}, 1}, {[]string{"plugin", "restore"}, 1}, // the herdr plugin's command is no subcommand
 		{[]string{"setup", "migrate"}, 1}, // no migration step

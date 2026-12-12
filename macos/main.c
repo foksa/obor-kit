@@ -10,13 +10,35 @@
      done
      iconutil -c icns "$set" -o macos/obor.app/Contents/Resources/obor.icns
    Only the 128, 256, 512 and 1024 px images go in (no 16 or 32: macOS shrinks those onto a grey tile). */
-#include <stddef.h>
+#include <pwd.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
-/* obor web's default listen: web.DefaultListen in internal/web/web.go, the launchd obor.web agent's address. */
-#define OBOR_WEB_URL "http://127.0.0.1:6267/"
+/* Where a click leads when obor is not installed any more and the app still is. */
+#define OBOR_INSTALL_URL "https://github.com/foksa/obor-kit#install"
+
+/* A click is `obor web open --alert`: obor starts its page when it does not run, opens it, and shows an alert when it
+   cannot. This returns only when there is no home or no obor there to start. */
+static void open_web(void) {
+    const char *home = getenv("HOME");
+    char *obor, *kit, *shim;
+
+    if (home == NULL || *home == '\0') {
+        struct passwd *pw = getpwuid(getuid());
+        if (pw == NULL || pw->pw_dir == NULL || setenv("HOME", pw->pw_dir, 1) != 0) return;
+        home = pw->pw_dir;
+    }
+    if (asprintf(&obor, "%s/.obor/bin/obor", home) < 0) return;
+    if (asprintf(&kit, "%s/.obor/kit", home) < 0) return;
+    if (asprintf(&shim, "%s/bin/obor", kit) < 0) return;
+    /* obor from replaces itself with the kit's shim: without one it could only fail, with no alert. */
+    if (access(shim, X_OK) != 0) return;
+    execl(obor, obor, "from", kit, "web", "open", "--alert", (char *)NULL);
+}
 
 int main(void) {
-    execl("/usr/bin/open", "open", OBOR_WEB_URL, (char *)NULL);
+    open_web();
+    execl("/usr/bin/open", "open", OBOR_INSTALL_URL, (char *)NULL);
     return 1;
 }

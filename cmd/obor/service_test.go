@@ -346,10 +346,8 @@ func webLaunchd(t *testing.T) (calls string, loaded map[string]bool) {
 	return calls, loaded
 }
 
-// webAtServeStart installs the web agent when serve is launchd's own run (the label holds its pid) and launchd does
-// not have obor.web loaded: missing, or present but unloaded (an install that failed to bootstrap), it is installed
-// again, and said. A loaded agent is left alone whatever its plist holds — a page another project's environment
-// started keeps running — and a serve not under launchd installs nothing.
+// webAtServeStart applies installUnloadedWeb's rule (TestWebOpen) only when serve is launchd's own run (the label holds
+// its pid): the install is said, a loaded agent is not, and a serve not under launchd installs nothing.
 func TestServeStartInstallsWeb(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("launchd: darwin only")
@@ -388,49 +386,11 @@ func TestServeStartInstallsWeb(t *testing.T) {
 		t.Errorf("what serve said of the install: %q", said.String())
 	}
 
-	// Loaded and current: left alone, no bootstrap or bootout, nothing said.
-	before, _ := os.ReadFile(calls)
+	// Loaded: nothing said.
 	said.Reset()
 	webAtServeStart(ctx, s, w, 4242, &said)
-	after, _ := os.ReadFile(calls)
-	if added := string(after[len(before):]); strings.Contains(added, "bootstrap") || strings.Contains(added, "bootout") {
-		t.Errorf("a loaded current agent was loaded or unloaded again: %q", added)
-	}
 	if said.Len() != 0 {
-		t.Errorf("a loaded current agent was reported: %q", said.String())
-	}
-
-	// Loaded but written from another environment (another PATH than this start's): left alone, no bootout or
-	// bootstrap, its plist unchanged — the page keeps running where it runs.
-	stale := w
-	stale.Path = "/opt/bin:/usr/bin"
-	before, _ = os.ReadFile(calls)
-	said.Reset()
-	webAtServeStart(ctx, s, stale, 4242, &said)
-	after, _ = os.ReadFile(calls)
-	if added := string(after[len(before):]); strings.Contains(added, "bootstrap") || strings.Contains(added, "bootout") {
-		t.Errorf("a loaded web agent was loaded or unloaded again: %q", added)
-	}
-	if b, _ := os.ReadFile(w.PlistPath()); string(b) != string(w.Plist()) {
-		t.Errorf("the loaded web agent's plist was rewritten:\n%s", b)
-	}
-	if said.Len() != 0 {
-		t.Errorf("a loaded web agent was reported: %q", said.String())
-	}
-
-	// Present but unloaded (an install an earlier start left loaded nothing): installed again, as missing.
-	delete(loaded, w.Label())
-	before, _ = os.ReadFile(calls)
-	said.Reset()
-	webAtServeStart(ctx, s, stale, 4242, &said)
-	if b, err := os.ReadFile(w.PlistPath()); err != nil || string(b) != string(stale.Plist()) {
-		t.Errorf("the unloaded agent's plist: %v\n%s", err, b)
-	}
-	if c, _ := os.ReadFile(calls); !strings.Contains(string(c[len(before):]), "bootstrap gui/501 "+w.PlistPath()) {
-		t.Errorf("a present but unloaded web agent was not bootstrapped: %q", c)
-	}
-	if !strings.Contains(said.String(), "obor serve: INSTALLED obor.web (") {
-		t.Errorf("what serve said of the reinstall: %q", said.String())
+		t.Errorf("a loaded agent was reported: %q", said.String())
 	}
 }
 

@@ -66,7 +66,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   kinds, project's pane variables and identity names, the guard's CLI rules and banner, the usage lines, testkit's
   isolation, cmd/obor's terminal rows).
 - `osnotify`: a desktop notification for a terminal that has none of its own (`Notifier.Show`: osascript on macOS,
-  a reason elsewhere); `hc` and `rex` answer `port.Panes.Notify` with it.
+  a reason elsewhere); `hc` and `rex` answer `port.Panes.Notify` with it. `Alert`: a macOS alert, for `obor web open
+  --alert`.
 - `inbox`: the one post into an agent's session inbox, `app.Poster`: `Poster{Root, Kinds}.Post` reads the project's
   record for the agent's slot, takes the pane's kind's lines from it (or the kind sends with it) and writes them to
   its socket, marking the record refused on a refused send or a dead socket. serve's lines and job wakes and the

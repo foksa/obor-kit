@@ -385,11 +385,16 @@ func pathValue(b []byte) (string, error) {
 	return v.S, nil
 }
 
+// systemPATH is the PATH macOS gives an app: a plist written by a click on the obor app has it, and a terminal's CLI
+// (herdr, rex), which obor web runs for the Terminal view, is not on it.
+const systemPATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
 // current: the plist on disk is the one install would write, its PATH value left out, launchd has the label
 // loaded, and the installed PATH is one pathForPlist would leave unchanged. So a present plist launchd does
 // not have loaded is not current (an install left it unloaded), a PATH difference alone is current, and a
 // PATH still holding a per-shell fnm entry (…/fnm_multishells/<id>/bin) is not: the next install writes the
-// stable alias (or drops the entry) once.
+// stable alias (or drops the entry) once. Nor is systemPATH when the caller has another PATH: the next install
+// writes the caller's.
 func (i agentInstall) current(ctx context.Context) bool {
 	b, err := os.ReadFile(i.path)
 	if err != nil || !bytes.Equal(withoutPATH(b), withoutPATH(i.a.plist())) {
@@ -397,6 +402,9 @@ func (i agentInstall) current(ctx context.Context) bool {
 	}
 	installed, err := pathValue(b)
 	if err != nil || pathForPlist(installed, i.fnmDir, i.home) != installed {
+		return false
+	}
+	if installed == systemPATH && i.a.path != systemPATH {
 		return false
 	}
 	_, loaded := runPID(ctx, true, i.target())
@@ -641,7 +649,8 @@ func runPID(ctx context.Context, supported bool, target string) (pid int, loaded
 
 // Current: the plist on disk is the one Install would write, its PATH value left out, and launchd has the label
 // loaded (obor init's installer and obor serve install leave such a web agent alone instead of restarting its
-// page; a PATH difference alone is current, unless the installed PATH still holds a per-shell fnm entry).
+// page; a PATH difference alone is current, unless the installed PATH is systemPATH or still holds a per-shell fnm
+// entry).
 func (w Web) Current(ctx context.Context) bool {
 	if !w.Supported() {
 		return false

@@ -64,6 +64,11 @@ func TestWebRefusesNonLocalhostListen(t *testing.T) {
 		!strings.Contains(stderr, "usage: obor web [--listen 127.0.0.1:<port> | <tailscale-ip>:<port>]") {
 		t.Errorf("obor web --bogus: exit %d, %q, %q; want 2 and the usage", rc, stdout, stderr)
 	}
+	// a refused flag: the one run of obor web open that ends before launchd, the browser and the alert
+	if rc, stdout, stderr := run(t, dir, nil, "web", "open", "--bogus"); rc != 2 || stdout != "" ||
+		stderr != "usage: obor web open [--alert]\n" {
+		t.Errorf("obor web open --bogus: exit %d, %q, %q; want 2 and its usage", rc, stdout, stderr)
+	}
 	if rc, stdout, stderr := run(t, dir, nil, "has", "web"); rc != 0 || stdout+stderr != "" {
 		t.Errorf("obor has web: exit %d, %q %q; want 0 and nothing", rc, stdout, stderr)
 	}
