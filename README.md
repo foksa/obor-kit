@@ -68,6 +68,12 @@ This installs the newest release as a tree under `~/.obor/kits/` and links `~/.o
 `~/.local/bin/obor` (it prints the `PATH` line if needed), then downloads the release binary for your platform and
 checks its checksum. To upgrade, run the same line again.
 
+On macOS it also puts a small app, `obor`, in `~/Applications`. It does nothing when opened: macOS shows its name for
+obor's background processes in System Settings > Login Items.
+
+To remove obor from the machine, run `obor uninstall` in each project, then delete `~/.obor`, `~/.local/bin/obor` and
+`~/Applications/obor.app`.
+
 ## Set up a project
 
 In the project's directory (an empty one works: init runs `git init` and makes the first commit), inside herdr,
