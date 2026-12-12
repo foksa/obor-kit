@@ -17,10 +17,24 @@ function paints(page: Page): string[] {
   return got;
 }
 
-test("Terminal: the step's frame is painted; Down on the key bar is serve's term write {keys: [down]}, and the next step's frame is painted", async ({ page, request }) => {
+// oborsIcon: the page's icon link is an SVG the server has, and the sidebar's mark, beside the word obor that names its
+// link, shows that same file, loaded by the page under its own content security policy.
+async function oborsIcon(page: Page) {
+  const url = await page.locator('link[rel="icon"]').evaluate((l) => (l as HTMLLinkElement).href);
+  const r = await page.request.get(url);
+  expect(r.status(), url).toBe(200);
+  expect(r.headers()["content-type"]).toContain("image/svg+xml");
+  const mark = page.getByRole("navigation", { name: "obor" }).getByRole("link", { name: "obor", exact: true }).locator("img");
+  await expect(mark).toBeVisible();
+  await expect.poll(() => mark.evaluate((i) => (i as HTMLImageElement).naturalWidth), { message: "the mark loaded" }).toBeGreaterThan(0);
+  expect(await mark.evaluate((i) => (i as HTMLImageElement).src), "the mark is the tab's icon").toBe(url);
+}
+
+test("Terminal: the step's frame is painted; Down on the key bar is serve's term write {keys: [down]}, and the next step's frame is painted; the tab and the sidebar carry obor's icon", async ({ page, request }) => {
   const s = await scripted(request, "keys");
   const got = paints(page);
   await open(page, s);
+  await oborsIcon(page);
   const view = page.locator(".term-view");
   await expect(view).toHaveAttribute("data-state", "live");
   await expect.poll(() => got.at(-1) ?? "", { message: "the first paint: the highlight on Red" }).toContain("❯ 1. Red");

@@ -26,6 +26,7 @@
   import { agentsOf, dotState, findAgent, waitingOf, waitWord } from "./lib/agents";
   import Dot from "./ui/Dot.svelte";
   import NewBuild from "./ui/NewBuild.svelte";
+  import icon from "./icon.svg?no-inline"; // the file index.html's tab icon names, not a second copy in the script
 
   const route = $derived(router.route);
   const narrow = new MediaQuery("max-width: 700px");
@@ -122,7 +123,7 @@
   <nav class="side" class:open={navOpen} aria-label="obor">
     <div class="brand">
       <a href={href.fleet()} class="logo">
-        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="4" y="4" width="10" height="10" rx="2" transform="rotate(45 9 9)" fill="var(--accent)"></rect></svg>
+        <img src={icon} width="18" height="18" alt="">
         <span>obor</span>
       </a>
       <button class="btn ghost sm menu" aria-label="Menu" aria-expanded={navOpen} onclick={() => (navOpen = !navOpen)}>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- obor's mark in the page, the browser tab (index.html) and the sidebar (App.svelte): macos/icon.svg's o behind the
+       fence, cropped to its tile and drawn for 16-24 px: a thicker rail and two pickets, their edges on whole pixels at
+       16 px. Colours, tile outline and idea are macos/icon.svg's. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5a6370"/>
+      <stop offset="1" stop-color="#3a414b"/>
+    </linearGradient>
+    <!-- macos/icon.svg's tile: 824 units from 100,100, here 16 from 0,0 -->
+    <clipPath id="tile"><path transform="scale(.01941748) translate(-100 -100)" d="M597.5 100C691.5 100 738.5 100 789.1 116C844.4 136.1 887.9 179.6 908 234.9C924 285.5 924 332.5 924 426.5L924 597.5C924 691.5 924 738.5 908 789.1C887.9 844.4 844.4 887.9 789.1 908C738.5 924 691.5 924 597.5 924L426.5 924C332.5 924 285.5 924 234.9 908C179.6 887.9 136.1 844.4 116 789.1C100 738.5 100 691.5 100 597.5L100 426.5C100 332.5 100 285.5 116 234.9C136.1 179.6 179.6 136.1 234.9 116C285.5 100 332.5 100 426.5 100Z"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="16" height="16" fill="url(#sky)"/>
+    <circle cx="8" cy="6.5" r="4" fill="none" stroke="#f7efe4" stroke-width="3"/>
+    <!-- the o is cut back around each picket in the tile's own colour -->
+    <path fill="url(#sky)" stroke="url(#sky)" stroke-width="1.5" d="M3 8L4 9V15H2V9ZM13 8L14 9V15H12V9Z"/>
+    <path fill="#f7efe4" d="M3 8L4 9V15H2V9ZM13 8L14 9V15H12V9Z"/>
+    <rect y="10" width="16" height="3" fill="#f0895a"/>
+  </g>
+</svg>

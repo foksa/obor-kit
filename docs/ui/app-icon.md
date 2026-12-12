@@ -91,8 +91,12 @@ Measured on this Mac (macOS 27.2.1) with scratch apps that hold only an `.icns`,
 - `macos/obor.app/Contents/Info.plist` has no `CFBundleIconFile` yet. Adding the icon changes the bundle, so it has to
   be signed again (`sh scripts/sign app`, the owner).
 
+## In obor web
+
+The browser tab and the sidebar show D from `web/src/icon.svg`: cropped to the tile (no margin) and drawn for
+16-24 px, where D's four pickets blur into the ring. Its rail is 3 of 16 px and it has two pickets, with their edges on
+whole pixels at 16 px; the colours, the tile and the o behind the fence are D's.
+
 ## Open questions for the owner
 
 1. D or D2?
-2. obor web's mark is a small coral diamond (the browser tab and the sidebar). Should it become the picked icon, so obor
-   has one mark? That would be its own small task.
