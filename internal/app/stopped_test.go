@@ -842,6 +842,27 @@ func TestBriefHeldIdleLine(t *testing.T) {
 				r.finished(), heldLines(r))
 		}
 	})
+	t.Run("a new hold between passes gets five minutes", func(t *testing.T) {
+		t.Parallel()
+		r := held(t)
+		first := r.p.out.Brief("pj-rev").HoldSeq()
+		*r.now = r.now.Add(briefHeldAfter - time.Second)
+		r.bgHook(false, false)
+		r.bgHook(true, true)
+		if seq := r.p.out.Brief("pj-rev").HoldSeq(); first == 0 || seq <= first {
+			t.Fatalf("want a new hold after %d, got %d", first, seq)
+		}
+		*r.now = r.now.Add(time.Second)
+		r.deliver()
+		if n := heldLines(r); n != 0 {
+			t.Fatalf("first pass of the new hold: %d held lines; want 0", n)
+		}
+		*r.now = r.now.Add(briefHeldAfter)
+		r.deliver()
+		if n := heldLines(r); n != 1 {
+			t.Fatalf("new hold after five minutes: %d held lines; want 1", n)
+		}
+	})
 	t.Run("a new turn before 5 minutes: no line", func(t *testing.T) {
 		t.Parallel()
 		r := held(t)
