@@ -172,10 +172,10 @@ func main() {
 }
 
 // recordsInbox: obor command sub records the inbox of the session it runs in before it runs (guard.CommandRecord):
-// every command but the hooks (the SessionStart hook keeps its own record), a kind's transport (obor kind) and the MCP
-// server.
+// every command but the hooks (the SessionStart hook keeps its own record), a kind's transport (obor kind), the MCP
+// server and obor from (launchd's entry: it runs in launchd's environment, not a session's, so it records nothing).
 func recordsInbox(sub string) bool {
-	return sub != "hook" && sub != "kind" && sub != "mcp"
+	return sub != "hook" && sub != "kind" && sub != "mcp" && sub != "from"
 }
 
 // load finds the project of the cwd and loads its effective config (config.Load: a key this obor does not know is a

@@ -80,8 +80,13 @@ func kindCmd(args []string) int {
 // process's append: serve's own lines keep their file), on stderr when that file takes no append (a sandboxed
 // session writes only its workspace). The session already warned of is the marker file's content beside the
 // agent's inbox files (in the state root, whose unknown names the sweep leaves), so a later command of the same
-// session warns not again. Nothing outside a project, without a derivable agent, or running as another kind.
+// session warns not again. The environment decides first: nothing is looked up unless it is an agy command's
+// without the variable (agykind.WithoutRootConversation), so a command of another kind never finds the project
+// for this. Nothing outside a project, without a derivable agent, or running as another kind.
 func agyRootWarn(cwd string, env project.Env, stderr io.Writer) {
+	if !agykind.WithoutRootConversation(env.Get) {
+		return
+	}
 	repo, err := project.Find(cwd)
 	if err != nil {
 		return
