@@ -10,6 +10,8 @@
 	<string>obor</string>
 	<key>CFBundleExecutable</key>
 	<string>obor-app</string>
+	<key>CFBundleIconFile</key>
+	<string>obor</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleInfoDictionaryVersion</key>
