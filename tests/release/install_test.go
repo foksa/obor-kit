@@ -613,6 +613,53 @@ func TestInstallUpgradeReplacesTheFixedBinaryOnDarwin(t *testing.T) {
 	assertFixedBinary(t, f, "0.3.0")
 }
 
+// Darwin: a copy to the fixed binary's temp name that fails stops the install before the kit link moves:
+// the installer exits 1, ~/.obor/kit still names the old tree, and no temp file is left. Off darwin the
+// fixed path is never written, so the same wrapper is inert and the install succeeds onto the new tree.
+func TestInstallFailedCopyLeavesTheOldKitLinkedOnDarwin(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixture(t)
+	if rc, _, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("first install: exit %d\n%s", rc, stderr)
+	}
+	old := filepath.Join(f.home, ".obor", "kits", "v0.2.0")
+	if target, err := os.Readlink(f.kitDir()); err != nil || target != old {
+		t.Fatalf("precondition: ~/.obor/kit -> %q (%v), want the v0.2.0 tree", target, err)
+	}
+	assertFixedBinary(t, f, "0.2.0") // precondition: the old version is in place (absent off darwin)
+	f.commitVersion(t, "0.3.0")
+	f.Git(f.src, "push", "-q", f.bare, "v0.3.0")
+	real, err := exec.LookPath("cp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrap := testkit.Dir(t)
+	writeExec(t, filepath.Join(wrap, "cp"), "#!/bin/sh\nlast=\nfor a in \"$@\"; do last=$a; done\n"+
+		"case \"$last\" in\n*/.obor/bin/.obor.*) printf 'partial\\n' > \"$last\"; exit 1 ;;\nesac\n"+
+		"exec \""+real+"\" \"$@\"\n")
+	rc, stdout, stderr := f.install(t, wrap+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if runtime.GOOS != "darwin" {
+		if rc != 0 {
+			t.Fatalf("install off darwin: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+		}
+		if target, err := os.Readlink(f.kitDir()); err != nil ||
+			target != filepath.Join(f.home, ".obor", "kits", "v0.3.0") {
+			t.Errorf("~/.obor/kit -> %q (%v) after the install off darwin, want the v0.3.0 tree", target, err)
+		}
+		return
+	}
+	if rc != 1 {
+		t.Fatalf("install with a failing copy: exit %d, want 1\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if target, err := os.Readlink(f.kitDir()); err != nil || target != old {
+		t.Errorf("~/.obor/kit -> %q (%v) after the failed copy, want the old tree %q", target, err, old)
+	}
+	if left, _ := filepath.Glob(filepath.Join(f.home, ".obor", "bin", ".obor.*")); len(left) != 0 {
+		t.Errorf("the failed copy left temp files behind: %q", left)
+	}
+	assertFixedBinary(t, f, "0.2.0")
+}
+
 // Darwin: a release without `from` is not put at ~/.obor/bin/obor; the install goes on and says launchd keeps
 // the shim form. Off darwin the fixed path is never written, so only the install's success is asserted there.
 func TestInstallReleaseWithoutFromLeavesNoFixedBinary(t *testing.T) {

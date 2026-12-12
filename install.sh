@@ -27,6 +27,8 @@ bindir="$home/.local/bin"
 stage=
 moved= # the legacy directory's path while ~/.obor/kit has no link (the EXIT trap puts it back)
 drop=  # moved is a duplicate of a tree already beside the new one: removed once the link is in place
+tmpbin=     # the fixed binary's temp name on darwin (the EXIT trap removes it when it is left behind)
+knowsfrom=  # darwin only: 1 when the checked release knows `from`
 cleanup() {
   # Only while the link is not there: after it, $kit is the new tree's link and moving the old directory onto it
   # would land it inside that tree.
@@ -34,6 +36,7 @@ cleanup() {
     mv "$moved" "$kit" 2> /dev/null || :
   fi
   [ -z "$stage" ] || rm -rf "$stage"
+  [ -z "$tmpbin" ] || rm -f "$tmpbin"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -89,8 +92,39 @@ if [ "$reported" != "$tag" ]; then
   fail "the cached binary $home/.obor/bin/obor-${tag#v}-$cached_os-$cached_arch reports '$reported', not $tag: remove it, then re-run the install; $kit is unchanged"
 fi
 
-# One rename of the link: the kit and the binary its VERSION names switch together. A legacy checkout at ~/.obor/kit is
-# moved aside first, and the trap puts it back if this shell stops before the link exists.
+# On darwin launchd starts the signed binary at a fixed path, ~/.obor/bin/obor: a release that knows `from` puts
+# the checked release there by rename (a temp name in the same directory, then mv -f over it), never a write in
+# place under a running signed file, and executable. The copy runs before anything moves ~/.obor/kit, so a
+# failure leaves the old kit linked and `obor version` still reports the old version; a new relay with the old
+# kit is safe, as `obor from <kit>` only execs that kit's shim. A release without `from` is kept off that path
+# after the link moves (below).
+case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
+  darwin)
+    binarch=$(uname -m)
+    case "$binarch" in
+      x86_64|amd64) binarch=amd64 ;;
+      arm64|aarch64) binarch=arm64 ;;
+    esac
+    srcbin="$home/.obor/bin/obor-${tag#v}-darwin-$binarch"
+    tmpbin="$home/.obor/bin/.obor.$$"
+    [ -x "$srcbin" ] || fail "cannot copy $srcbin to $tmpbin"
+    # `obor from` with no args prints its usage line and exits where `from` is known, and
+    # `unknown subcommand: from` where it is not: a cheap call that starts nothing and reads no stdin.
+    from_out=$("$srcbin" from </dev/null 2>&1 || true)
+    case "$from_out" in
+      *"usage: obor from"*)
+        knowsfrom=1
+        rm -f "$tmpbin"
+        cp "$srcbin" "$tmpbin" || fail "cannot copy $srcbin to $tmpbin"
+        chmod 755 "$tmpbin" || fail "cannot make $tmpbin executable"
+        mv -f "$tmpbin" "$home/.obor/bin/obor" || fail "cannot move $tmpbin to $home/.obor/bin/obor"
+        ;;
+    esac
+    ;;
+esac
+
+# One rename of the link: the kit switches to the new tree. A legacy checkout at ~/.obor/kit is moved aside
+# first, and the trap puts it back if this shell stops before the link exists.
 old=
 if [ -L "$kit" ]; then
   # The tree the link names, as it is written (our links are absolute), so the prune's "$kits" match holds.
@@ -134,36 +168,16 @@ else
   rm -f "$swap"
 fi
 
-# On darwin launchd starts the signed binary at a fixed path, ~/.obor/bin/obor: the checked release is put
-# there by rename (a temp name in the same directory, then mv -f over it), never a write in place under a
-# running signed file, and executable. A release without `from` is kept off that path (a fixed file from a
-# newer install is removed): a plist starting `~/.obor/bin/obor from <kit>` exits at once on such a release,
-# and with no file there launchd keeps the shim form.
+# On darwin a release without `from` is kept off the fixed path (a fixed file from a newer install is removed):
+# a plist starting `~/.obor/bin/obor from <kit>` exits at once on such a release, and with no file there
+# launchd keeps the shim form. The removal runs after the link moves, so a failed link move leaves the old
+# kit's relay file in place for its plists.
 case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
   darwin)
-    binarch=$(uname -m)
-    case "$binarch" in
-      x86_64|amd64) binarch=amd64 ;;
-      arm64|aarch64) binarch=arm64 ;;
-    esac
-    srcbin="$home/.obor/bin/obor-${tag#v}-darwin-$binarch"
-    tmpbin="$home/.obor/bin/.obor.$$"
-    [ -x "$srcbin" ] || fail "cannot copy $srcbin to $tmpbin"
-    # `obor from` with no args prints its usage line and exits where `from` is known, and
-    # `unknown subcommand: from` where it is not: a cheap call that starts nothing and reads no stdin.
-    from_out=$("$srcbin" from </dev/null 2>&1 || true)
-    case "$from_out" in
-      *"usage: obor from"*)
-        rm -f "$tmpbin"
-        cp "$srcbin" "$tmpbin" || fail "cannot copy $srcbin to $tmpbin"
-        chmod 755 "$tmpbin" || fail "cannot make $tmpbin executable"
-        mv -f "$tmpbin" "$home/.obor/bin/obor" || fail "cannot move $tmpbin to $home/.obor/bin/obor"
-        ;;
-      *)
-        rm -f "$home/.obor/bin/obor" || fail "cannot remove $home/.obor/bin/obor"
-        echo "obor $tag has no 'from': launchd keeps the shim form"
-        ;;
-    esac
+    if [ -z "$knowsfrom" ]; then
+      rm -f "$home/.obor/bin/obor" || fail "cannot remove $home/.obor/bin/obor"
+      echo "obor $tag has no 'from': launchd keeps the shim form"
+    fi
     ;;
 esac
 
