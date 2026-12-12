@@ -35,8 +35,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **The name in macOS's background-item banner (owner 12-12: wants foksa.dev, not the personal name).** Banners seen
   after the signed installs: "Software from “Djordje Radakovic”" and "“obor”". The name is the certificate's, and an
   individual membership carries the legal name (Apple takes no trade names; an organization needs a legal entity and
-  a D-U-N-S number). Other way, unproven: a small signed `.app` (its own name) and `AssociatedBundleIdentifiers` in
-  the plists; needs a trial on the owner's Mac before any task.
+  a D-U-N-S number). Other way, trial picked 12-12 (named obor if it works): a small signed `.app` and
+  `AssociatedBundleIdentifiers` in the plists. Trial kit `.obor/drafts/nametest/` (`try.sh up|down`, the owner runs
+  it; the app says "obor test" so the result cannot be mistaken). Works = the banner or row says "obor test": plan
+  the app with the advisor. Existing agents may keep their old row (macOS sets an agent's parent once).
 ## Cleanup candidates (owner 12-08: "keep all for now")
 From `docs/research/cleanup-verdict.md` section 2 (who uses each, what removing deletes, fable's recommendation). Revisit
 with the owner; nothing is removed until he says so.
