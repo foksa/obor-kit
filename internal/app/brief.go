@@ -112,17 +112,18 @@ func (a *App) briefsDone(p *proj, fx *Loop, now time.Time) {
 }
 
 // noteHeld notes in brief b since when it has been held and ready (b.HeldSince), on every pass: its pane identified
-// and ready, its line delivered, the hold in force and no new turn followed. Any pass where that does not hold
-// restarts the count (a new turn's evidence ends the hold itself, fact turned, and this reads the state it leaves;
-// a restart starts the count afresh, live like Lost).
+// and ready, its line delivered, the hold in force and no new turn followed. Each hold starts its own count
+// even when a turn begins and stops between passes.
 func noteHeld(b *outbox.Brief, w Where, now time.Time, delivered bool) {
 	switch {
 	case delivered && b.Running && !b.Followed() && w.State == Identified && Ready(w.Pane.Status):
-		if b.HeldSince.IsZero() {
+		if b.HeldSince.IsZero() || b.HeldSinceSeq != b.HoldSeq() {
 			b.HeldSince = now
+			b.HeldSinceSeq = b.HoldSeq()
 		}
 	default:
 		b.HeldSince = time.Time{}
+		b.HeldSinceSeq = 0
 	}
 }
 
