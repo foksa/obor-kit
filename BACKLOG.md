@@ -18,22 +18,17 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **This Mac (trial defaults):** opencode's service off (`~/.config/opencode/service.json`); ember first for
   medium/simple until **12-15** (then deepseek first; owner decides on paid ember). Codex 0.177.1 and agy 1.5.29
   installed today; Codex quarantine cleared by the lead (allowed).
-- **Signing ready (12-11):** plan `docs/research/macos-signing-plan.md`; T-2114..T-2119 merged (plists relay, installer,
-  release holds, ship signs + notarizes, freshness). Throwaway notarization Accepted (~1-1.5 h for the first
-  submission); `codesign --check-notarization -R=notarized` passes on a bare Mach-O; `spctl --assess --type execute`
-  rejects it ("not an app": expected for a CLI tool, not a gate). `scripts/sign --check` OK. RV-394 reviews T-2118.
-  RV-392..394 closed. Now: pre-release deep dives (agy briefed 12-11 ~23:00, then opus on the same brief, then
-  the advisor plans fixes; brief text in `.obor/drafts/DD-v0.56.0-brief.txt`), release notes + UPGRADE-v0.56.md
-  (block: `obor serve install` per project). Then the lead runs `make release V=0.56.0` (holds), the owner `make ship`; then the plan's
-  "After the first signed ship" checks with the owner (codesign -dv, `obor serve install` per project, Login Items rows,
-  banners; at the second signed ship: banners at install).
-- **Open, owner:** Developer ID signing + notarization for the macOS banners/rows once the owner's Apple Developer
-  payment clears (decisions 12-11; BACKLOG "After v0.55"): plan with the advisor, then tasks; the one-supervisor entry
-  only if still needed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners). Cleanup list B.
+- **v0.56.0 shipped 12-12**, the first signed and notarized release: the installed binary and both published darwin
+  assets pass `codesign --check-notarization -R=notarized`, checksums match.
+- **Open, owner:** `obor serve install` in each project when idle, obor-kit last; then what Login Items shows (rows,
+  names) and which banners came; a stop/start; at the second signed ship, banners at install. The one-supervisor
+  entry only if still needed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
+  Cleanup list B.
+- **Wave after the tag (12-12):** T-2123 (internal/app git budget), T-2124..T-2127 = the v0.56.0 plan's tasks 2-5
+  (`docs/research/v0.56.0-release-plan.md`), one review over all five.
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
   Its writer role (foks-writer, agy gemini-neon) and the themed post are trial defaults.
-- **Next (no owner needed):** nothing queued. M12 (T-2112: `internal/checks/treescan`, a Go change 38 s → 1.8 s in the
-  lane) and the opus nits (T-2113) merged 12-11. Left in "Later candidates" wait on their trigger (`ResetIn`, feed store id).
+- **Later:** what is left in "Later candidates" waits on its trigger (`ResetIn`, feed store id).
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")
@@ -64,13 +59,6 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
-- (v0.56.0 plan, next wave after the tag; `docs/research/v0.56.0-release-plan.md` tasks 2-5, specs there) 2: a rejected
-  notarization is repaired by re-running `make ship` (+ M5 submit output/zip trap, M10 a/b); 3: install.sh moves the kit
-  link last on darwin; 4: the agy WARN reads the environment first, `obor from` records nothing (NOT dropping `has`:
-  pi/OpenCode need it); 5: the guard reads `obor from <kit> <verb>` as `<verb>`. After the ship: delete RV-392's line
-  from `docs/accepted.md`.
-- (nightly 12-12, check_budget non-gating) T-2123 is specced (rev 1): internal/app's tests start one git process,
-  budget 0. Dispatch it with the plan tasks after `obor pause --clear`.
 - (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,
   a new signature and notarization. Cheap: the hold line prints the window; real: serve holds non-docs merges while
   `<git dir>/obor-release-*/obor-built` exists. Weigh after two signed releases.
