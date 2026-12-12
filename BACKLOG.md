@@ -26,10 +26,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   needed for the rows. `sh scripts/sign app --force` (the owner) only when `macos/` changes.
 - **In flight (owner 12-12): the app and the start page, one release (v0.58.0).** Merged:
   T-2137..T-2142 (a click opens obor web and starts it when needed, the icon in obor web and on the Home Screen, port
-  6267, README first steps). Running: T-2143 (the start page, opus; hard: its own review on merge). RV-400 closed over
+  6267, README first steps). T-2143 (the start page) merged and tried in Chrome by the lead
+  (no project, a project appearing, reload, Help): RV-401 reviews it, then `make release V=0.58.0` (notes and guide are
+  written, smoke T-2144). RV-400 closed over
   T-2139..T-2142; the app is signed again and committed (12-12), nobody has clicked it yet: the first click after the
-  install is the test. The lead tries the
-  start page in Chrome before the owner. Design `docs/ui/start-page.md`, plan `docs/research/start-page-plan.md`.
+  install is the test. Design `docs/ui/start-page.md`, plan `docs/research/start-page-plan.md`.
 - **Open, owner:** cleanup list B.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
   `.obor/state/logs/web-tailnet.log`; a reboot ends it.
