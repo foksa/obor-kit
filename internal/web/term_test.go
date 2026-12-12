@@ -665,14 +665,16 @@ func (m mouseMsg) takes() string {
 func TestTermMouse(t *testing.T) {
 	var mu sync.Mutex
 	var calls [][]port.MouseEvent
+	called := make(chan []port.MouseEvent, 8) // every Mouse call of this test, signalled before its answer is sent
 	_, ctl, ws, _ := termSocket(t, func(lead string) string { return lead }, "working", func(s *Server) {
 		term := s.Term
 		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
 			tp, err := term(ctx, root, agent)
 			tp.Mouse = func(_ context.Context, evs []port.MouseEvent) (port.MouseMode, error) {
 				mu.Lock()
-				defer mu.Unlock()
 				calls = append(calls, evs)
+				mu.Unlock()
+				called <- append([]port.MouseEvent(nil), evs...)
 				if len(evs) > 0 && evs[0].Button == 2 {
 					return port.MouseMode{}, errors.New("pane gone")
 				}
@@ -684,22 +686,26 @@ func TestTermMouse(t *testing.T) {
 	if m := ws.mouseOf(t); m.takes() != "on" || m.Error != "" {
 		t.Fatalf("at the upgrade: %+v, want the mode, on", m)
 	}
+	if evs := <-called; len(evs) != 0 { // the upgrade read's call, signalled before the answer just read
+		t.Fatalf("the upgrade's read sent %+v, want no events", evs)
+	}
 	// the press and release go in one frame each, back to back: the call after the first holds the rest; then a wheel
 	// over a cell with Ctrl
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7,"alt":true,"mode":"on"}`))
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"release","col":12,"row":7,"alt":true,"mode":"on"}`))
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":-6,"col":30,"row":4,"ctrl":true}`))
-	got := 0
-	for got < 3 {
+	// however the burst batches into calls, exactly one answer per call follows: count the calls off the
+	// mock first (each is signalled before its answer is sent), then read that many answers. Counting the
+	// calls after an answer would miss the runner already having made the next call before the count.
+	burst, events := 0, 0
+	for events < 3 {
+		burst++
+		events += len(<-called)
+	}
+	for range burst {
 		if m := ws.mouseOf(t); m.takes() != "on" {
 			t.Fatalf("a click's answer: %+v, want on", m)
 		}
-		mu.Lock()
-		got = 0
-		for _, c := range calls[1:] {
-			got += len(c)
-		}
-		mu.Unlock()
 	}
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":3,"action":"press","col":1,"row":1}`))
 	if m := ws.mouseOf(t); m.Error != "a mouse button 3: the buttons are 0 to 2" || m.takes() != "none" {
@@ -718,11 +724,7 @@ func TestTermMouse(t *testing.T) {
 	for _, c := range calls[1:] {
 		evs = append(evs, c...)
 	}
-	read := calls[0]
 	mu.Unlock()
-	if len(read) != 0 {
-		t.Errorf("the upgrade's read sent %+v, want no events", read)
-	}
 	want := []port.MouseEvent{{Press: true, Col: 12, Row: 7, Alt: true}, {Col: 12, Row: 7, Alt: true},
 		{Wheel: -6, Col: 30, Row: 4, Ctrl: true},
 		{Button: 2, Press: true, Col: 1, Row: 1}}
