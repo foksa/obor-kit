@@ -18,7 +18,7 @@ import (
 // notary is the stubs' state dir and log, outside the repo so the release's clean-tree check still holds.
 type notary struct {
 	bin   string // the stubs: codesign, security, xcrun
-	state string // status (wait's answer, default Accepted), submits (a counter), zipped, identities, no-profile,
+	state string // status (wait's answer, default Accepted), submits (a counter), submit-fail (submit fails with its text), zipped, identities, no-profile,
 	// fail-copyback-add, fail-main-update (the git wrapper's injected finish failures)
 	log string // one line per stub call
 }
@@ -42,6 +42,8 @@ f=
 for a in "$@"; do f=$a; done
 id=$(sed -n 's/^signed://p' "$f" 2> /dev/null | tail -n 1)
 case " $* " in
+  *" --remove-signature "*)
+    sed '/^signed:/d' "$f" > "$f.stubtmp" && mv "$f.stubtmp" "$f" ;;
   *" --sign "*)
     ident= prev=
     for a in "$@"; do [ "$prev" != --identifier ] || ident=$a; prev=$a; done
@@ -66,6 +68,7 @@ case $2 in
   submit)
     k=$(( $(cat "$st/submits" 2> /dev/null || echo 0) + 1 ))
     echo "$k" > "$st/submits"
+    if [ -f "$st/submit-fail" ]; then cat "$st/submit-fail"; exit 1; fi
     unzip -Z1 "$3" >> "$st/zipped"
     printf '{"message":"Successfully uploaded file","path":"%s","id":"sub-%s"}\n' "$3" "$k" ;;
   wait)
@@ -117,6 +120,12 @@ func (n *notary) calls(t *testing.T, s string) []string {
 func (n *notary) setStatus(t *testing.T, s string) {
 	t.Helper()
 	writeFile(t, filepath.Join(n.state, "status"), s+"\n")
+}
+
+// failSubmit makes the xcrun stub's submit print text on stdout and exit 1.
+func (n *notary) failSubmit(t *testing.T, text string) {
+	t.Helper()
+	writeFile(t, filepath.Join(n.state, "submit-fail"), text+"\n")
 }
 
 // failGit flags the git wrapper to fail the named step (fail-copyback-add, fail-main-update) until clearGitFailure.
@@ -339,10 +348,12 @@ func TestShipResubmitsWhenTheKeptFilesChanged(t *testing.T) {
 	}
 }
 
-// Invalid (here with exit 0) stops before the tag and prints the notarytool log command.
+// Invalid (here with exit 0) stops before the tag, prints the notarytool log command, and removes the kept
+// submission and both signatures, so a re-run (now Accepted) signs twice, submits once more and tags.
 func TestShipInvalidNotarizationStopsBeforeTheTag(t *testing.T) {
 	t.Parallel()
 	f, n, main := heldShip(t)
+	files := f.darwinFiles(t)
 	n.setStatus(t, "Invalid")
 
 	out, failed := f.shipSigned(t, n)
@@ -352,8 +363,74 @@ func TestShipInvalidNotarizationStopsBeforeTheTag(t *testing.T) {
 	if !strings.Contains(out, "notarization sub-1 is Invalid: see xcrun notarytool log sub-1 --keychain-profile obor-notary") {
 		t.Errorf("the refusal does not print the log command:\n%s", out)
 	}
+	if !strings.Contains(out, "the signatures are removed: fix the cause (`sh scripts/sign --check` shows the identity), then re-run make ship: it signs and submits again") {
+		t.Errorf("the refusal does not say the signatures are removed and to fix the cause and re-run:\n%s", out)
+	}
 	if len(n.calls(t, "notarytool wait sub-1")) != 1 {
 		t.Fatalf("precondition: the ship waited on sub-1:\n%s", readFile(t, n.log))
+	}
+	if got := n.calls(t, "codesign --remove-signature"); len(got) != 2 {
+		t.Errorf("codesign removed the signature %d times, want both darwin files:\n%s", len(got), strings.Join(got, "\n"))
+	}
+	kept := filepath.Join(f.scratch("1.2.4"), "dist", "notary-submission")
+	if f.Exists(kept) {
+		t.Errorf("the kept submission %s is still there after the rejection:\n%s", kept, readFile(t, kept))
+	}
+	for _, p := range files {
+		cmd := exec.Command("codesign", "--verify", "--strict", p)
+		cmd.Env = n.env(f.env())
+		if b, err := cmd.CombinedOutput(); err == nil {
+			t.Errorf("%s still verifies after its signature was removed:\n%s", p, b)
+		}
+	}
+	f.notFinished(t, main)
+	if got := n.calls(t, "codesign --force --sign"); len(got) != 2 {
+		t.Fatalf("precondition: the first ship signed both darwin files:\n%s", readFile(t, n.log))
+	}
+
+	n.setStatus(t, "Accepted")
+	out, failed = f.shipSigned(t, n)
+	if failed {
+		t.Fatalf("the re-run after fixing the cause failed:\n%s", out)
+	}
+	if got := n.calls(t, "codesign --force --sign"); len(got) != 4 {
+		t.Errorf("signs = %d, want the re-run to sign both files again (2 + 2):\n%s", len(got), strings.Join(got, "\n"))
+	}
+	if got := n.calls(t, "notarytool submit"); len(got) != 2 {
+		t.Errorf("submits = %d, want the re-run to submit once more (2 in all):\n%s", len(got), strings.Join(got, "\n"))
+	}
+	if got := n.calls(t, "notarytool wait sub-2 "); len(got) != 1 {
+		t.Errorf("no wait on the new submission sub-2:\n%s", readFile(t, n.log))
+	}
+	if !f.hasTag("v1.2.4") {
+		t.Errorf("the re-run made no tag:\n%s", out)
+	}
+}
+
+// A submit that exits 1 with text on stdout: the FAIL line carries that text, and nothing is waited on, kept or tagged.
+func TestShipSubmitFailureCarriesItsOutput(t *testing.T) {
+	t.Parallel()
+	f, n, main := heldShip(t)
+	text := "submit failed: the network is unreachable (stub)"
+	n.failSubmit(t, text)
+
+	out, failed := f.shipSigned(t, n)
+	if !failed {
+		t.Fatalf("a submit that exits 1 must fail the ship:\n%s", out)
+	}
+	want := "xcrun notarytool submit returned no id (output: " + text + ")"
+	if !strings.Contains(out, want) {
+		t.Errorf("the FAIL line does not carry the submit's output %q:\n%s", want, out)
+	}
+	if got := n.calls(t, "notarytool submit"); len(got) != 1 {
+		t.Fatalf("precondition: the ship submitted once:\n%s", readFile(t, n.log))
+	}
+	if got := n.calls(t, "notarytool wait"); len(got) != 0 {
+		t.Errorf("the failed submit was waited on: %v", got)
+	}
+	kept := filepath.Join(f.scratch("1.2.4"), "dist", "notary-submission")
+	if f.Exists(kept) {
+		t.Errorf("a failed submit kept a submission:\n%s", readFile(t, kept))
 	}
 	f.notFinished(t, main)
 }

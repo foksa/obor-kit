@@ -107,7 +107,9 @@ The owner:
    - **notarize** (`scripts/sign notarize`): the two files zipped (`zip -j`) and submitted (`notarytool submit`, no
      `--wait`); the submission id and the files' sums are kept in `notary-submission` beside them; then `notarytool
      wait <id> --timeout 2h`, its status read from the JSON. `Accepted` goes on; `Invalid` or any other end state
-     stops before the tag and prints `xcrun notarytool log <id> --keychain-profile obor-notary`. The wait can be long
+     stops before the tag, prints `xcrun notarytool log <id> --keychain-profile obor-notary`, and removes the kept
+     submission and both files' signatures: fix the cause (`sh scripts/sign --check` shows the identity), then
+     re-run `make ship`: it signs and submits again. The wait can be long
      (a first submission was still `In Progress` after 25 minutes): at the timeout ship stops with `re-run make ship:
      it waits on <id>`, and the re-run signs nothing again and waits on that id, never submitting twice; a kept id
      whose files changed since is discarded and the files are submitted again. Whether `codesign --check-notarization
