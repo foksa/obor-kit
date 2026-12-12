@@ -68,6 +68,11 @@ sid_of() {
   [ -f "$m" ] || return 1
   sed -n 's/^signed://p' "$m" | tail -n 1
 }
+team_of() {
+  if [ -d "$1" ]; then m="$1/Contents/_CodeSignature/CodeResources"; else m="$1"; fi
+  [ -f "$m" ] || return 1
+  sed -n 's/^team://p' "$m" | tail -n 1
+}
 case " $* " in
   *" --sign "*)
     if [ -d "$f" ]; then
@@ -86,9 +91,10 @@ case " $* " in
     [ -n "$sid" ] || { echo "$f: code object is not signed at all (stub)" >&2; exit 1; } ;;
   *" -dv "*)
     sid=$(sid_of "$f") || { echo "$f: code object is not signed at all (stub)" >&2; exit 1; }
+    team=$(team_of "$f" || true)
     echo "Executable=$f" >&2
     echo "Identifier=$sid" >&2
-    echo "TeamIdentifier=TESTTEAM" >&2 ;;
+    echo "TeamIdentifier=${team:-TESTTEAM}" >&2 ;;
   *" --remove-signature "*)
     if [ -d "$f" ]; then
       rm -f "$f/Contents/_CodeSignature/CodeResources" "$f/Contents/CodeResources"
@@ -177,14 +183,15 @@ func (a *appSign) setStatus(t *testing.T, s string) {
 	writeFile(t, filepath.Join(a.state, "status"), s+"\n")
 }
 
-// runApp runs the kit's scripts/sign app (the real script and release-lib.sh) in the fixture repo.
-func (a *appSign) runApp(t *testing.T) (string, bool) {
+// runApp runs the kit's scripts/sign app (the real script and release-lib.sh) in the fixture repo, with any extra
+// arguments after app (args is --force or empty).
+func (a *appSign) runApp(t *testing.T, args ...string) (string, bool) {
 	t.Helper()
 	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "sign"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("sh", script, "app")
+	cmd := exec.Command("sh", append([]string{script, "app"}, args...)...)
 	cmd.Dir = a.root
 	cmd.Env = a.env()
 	b, err := cmd.CombinedOutput()
@@ -217,9 +224,6 @@ func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 	exe := filepath.Join(a.root, "macos", "obor.app", "Contents", "MacOS", "obor-app")
 	if _, err := os.Stat(exe); !os.IsNotExist(err) {
 		t.Fatalf("precondition: %s exists before sign app (stat err %v)", exe, err)
-	}
-	if got := a.lib(t, `. "$0"; app_sealed macos/obor.app && echo sealed || echo unsealed`); got != "unsealed" {
-		t.Fatalf("precondition: app_sealed says %q before sign app, want unsealed", got)
 	}
 
 	out, failed := a.runApp(t)
@@ -296,9 +300,6 @@ func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 	if got := a.lib(t, `. "$0"; team_id macos/obor.app`); got != "TESTTEAM" {
 		t.Errorf("team_id of the signed app = %q, want TESTTEAM (the codesign stub's)", got)
 	}
-	if got := a.lib(t, `. "$0"; app_sealed macos/obor.app && echo sealed || echo unsealed`); got != "sealed" {
-		t.Errorf("app_sealed after sign app = %q, want sealed", got)
-	}
 }
 
 // a sealed app → nothing signed or submitted: the done evidence (verify, identifier, stapler validate) is consulted
@@ -306,15 +307,12 @@ func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 func TestSignAppSealedAppSignsNothing(t *testing.T) {
 	t.Parallel()
 	a := newAppSign(t, true)
-	if got := a.lib(t, `. "$0"; app_sealed macos/obor.app && echo sealed || echo unsealed`); got != "sealed" {
-		t.Fatalf("precondition: app_sealed says %q for the sealed fixture, want sealed", got)
-	}
 
 	out, failed := a.runApp(t)
 	if failed {
 		t.Fatalf("sign app on the sealed app failed:\n%s\ncalls:\n%s", out, strings.Join(a.calls(t, ""), "\n"))
 	}
-	want := "sign: macos/obor.app verifies with the identifier dev.foksa.obor.app and stapled: signing skipped"
+	want := "sign: macos/obor.app verifies with the identifier dev.foksa.obor.app and stapled: signing skipped; re-run sh scripts/sign app --force to sign again"
 	if !strings.Contains(out, want) {
 		t.Errorf("sign app does not print %q:\n%s", want, out)
 	}
@@ -328,6 +326,47 @@ func TestSignAppSealedAppSignsNothing(t *testing.T) {
 		if got := a.calls(t, bad); len(got) != 0 {
 			t.Errorf("a sealed app went to %q: %v", bad, got)
 		}
+	}
+}
+
+// --force: an app that verifies and is stapled, signed by another Team ID, is built, signed, submitted and stapled
+// again (the plain run's skip is pinned in TestSignAppSealedAppSignsNothing).
+func TestSignAppForceResignsAStapledApp(t *testing.T) {
+	t.Parallel()
+	a := newAppSign(t, true)
+	seal := filepath.Join(a.root, "macos", "obor.app", "Contents", "_CodeSignature", "CodeResources")
+	writeFile(t, seal, "signed:dev.foksa.obor.app\nteam:OTHERTEAM\n")
+	ticket := filepath.Join(a.root, "macos", "obor.app", "Contents", "CodeResources")
+	if _, err := os.Stat(ticket); err != nil {
+		t.Fatalf("precondition: the stapled fixture has no ticket %s: %v", ticket, err)
+	}
+	if got := a.lib(t, `. "$0"; signed_app macos/obor.app && echo signed || echo unsigned`); got != "signed" {
+		t.Fatalf("precondition: signed_app says %q for the stapled fixture, want signed", got)
+	}
+	if got := a.lib(t, `. "$0"; team_id macos/obor.app`); got != "OTHERTEAM" {
+		t.Fatalf("precondition: team_id of the stapled app = %q, want OTHERTEAM (another identity's)", got)
+	}
+
+	out, failed := a.runApp(t, "--force")
+	if failed {
+		t.Fatalf("sign app --force on the stapled app failed:\n%s\ncalls:\n%s", out, strings.Join(a.calls(t, ""), "\n"))
+	}
+	if got := a.calls(t, "cc -arch arm64 -arch x86_64 -o macos/obor.app/Contents/MacOS/obor-app macos/main.c"); len(got) != 1 {
+		t.Errorf("cc calls = %v, want one rebuild of the stub", got)
+	}
+	signs := a.calls(t, "codesign --force --sign")
+	wantSign := "codesign --force --sign Developer ID Application --options runtime --timestamp macos/obor.app"
+	if len(signs) != 1 || signs[0] != wantSign {
+		t.Errorf("codesign signs = %v, want [%q]", signs, wantSign)
+	}
+	if got := a.calls(t, "notarytool submit"); len(got) != 1 {
+		t.Errorf("notarytool submits = %v, want one submission", got)
+	}
+	if got := a.calls(t, "xcrun stapler staple macos/obor.app"); len(got) != 1 {
+		t.Errorf("staple calls = %v, want one staple", got)
+	}
+	if got := a.lib(t, `. "$0"; team_id macos/obor.app`); got != "TESTTEAM" {
+		t.Errorf("team_id after --force = %q, want TESTTEAM (signed again with the current identity)", got)
 	}
 }
 

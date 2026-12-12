@@ -354,7 +354,7 @@ require_signed() {
       fail "$src does not verify as signed with the identifier $sign_id (codesign --verify --strict, codesign -dv): make ship signs it before --finish; nothing is tagged"
     file_team=$(team_id "$src")
     [ "$file_team" = "$app_team" ] ||
-      fail "$src's Team ID is '${file_team:-none}', not $app_path's $app_team: the app must be signed by the same identity as the darwin files: the owner runs sh scripts/sign app, the lead commits $app_dir; nothing is tagged"
+      fail "$src's Team ID is '${file_team:-none}', not $app_path's $app_team: the app must be signed by the same identity as the darwin files: the owner runs sh scripts/sign app --force, the lead commits $app_dir; nothing is tagged"
   done
 }
 

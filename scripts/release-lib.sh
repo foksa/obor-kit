@@ -197,11 +197,6 @@ app_dir=macos/obor.app
 # app_id: the identifier the app is signed with, from its CFBundleIdentifier.
 app_id=dev.foksa.obor.app
 
-# app_sealed [<app>]: the app (default $app_dir) holds a signature's resource file, the sealed bundle's mark.
-app_sealed() {
-  [ -f "${1:-$app_dir}/Contents/_CodeSignature/CodeResources" ]
-}
-
 # team_id <file>: the TeamIdentifier codesign -dv prints for the file or bundle (empty when it prints none).
 team_id() {
   codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p' | head -n 1

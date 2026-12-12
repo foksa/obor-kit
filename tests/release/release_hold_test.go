@@ -416,7 +416,7 @@ func TestMakeReleaseUnsignedSkipsTheAppGuard(t *testing.T) {
 }
 
 // --finish refuses a Team ID mismatch between the app it ships (the held build's) and the signed darwin files,
-// naming both sides and the one-time re-signing, with nothing tagged and main unmoved.
+// naming both sides and the re-signing with --force, with nothing tagged and main unmoved.
 func TestReleaseFinishRefusesAForeignApp(t *testing.T) {
 	t.Parallel()
 	f := newReleaseFixture(t)
@@ -432,7 +432,7 @@ func TestReleaseFinishRefusesAForeignApp(t *testing.T) {
 
 	out, failed := f.finish(t, "1.2.4")
 	if !failed || !strings.Contains(out, "Team ID is 'TESTTEAM'") || !strings.Contains(out, "macos/obor.app's OTHERTEAM") ||
-		!strings.Contains(out, "sh scripts/sign app") || !strings.Contains(out, "nothing is tagged") {
+		!strings.Contains(out, "sh scripts/sign app --force") || !strings.Contains(out, "nothing is tagged") {
 		t.Fatalf("--finish with a foreign app must refuse naming the mismatch (failed %v):\n%s", failed, out)
 	}
 	if f.hasTag("v1.2.4") {

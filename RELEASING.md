@@ -71,7 +71,7 @@ of `main`, no separate worktree):
    `scripts/release <x.y.z> --finish`: it refuses unless both darwin files verify as signed with the identifier
    `dev.foksa.obor` (`codesign --verify --strict`, `codesign -dv`), naming the file that fails, and unless the app's
    Team ID (`macos/obor.app`'s, in the held build) equals theirs — a fork that signs with its own identity runs
-   `sh scripts/sign app` first — takes the catalog again from the files as they now are, and goes on below (commit,
+   `sh scripts/sign app --force` first — takes the catalog again from the files as they now are, and goes on below (commit,
    tag, copy-back, main).
 
    **`SIGN=0`** (`make release V=x.y.z SIGN=0`) is the unsigned release: no hold, straight on in the same run.
@@ -101,9 +101,9 @@ The owner:
    is committed; with two matching identities set it to the full name) and the notary profile `obor-notary` answers
    (`xcrun notarytool history`); it prints what it found or the one thing missing. **The app, once:**
    `sh scripts/sign app` builds, signs, notarizes and staples `macos/obor.app` (the same identity and profile), and
-   the lead commits it; it is signed again only when `macos/` changes. Then ship, in signed mode, makes
-   the tag and moves main itself (two commits and the tag, the `--finish` of step 2), in these steps, each with its
-   done evidence:
+   the lead commits it; a change under `macos/` is signed again with `sh scripts/sign app --force`. Then ship,
+   in signed mode, makes the tag and moves main itself (two commits and the tag, the `--finish` of step 2), in
+   these steps, each with its done evidence:
    - a stale build (step 2's window: anything merged since the build but docs other than this release's notes and
      guide, with no shipped instructions, apart from `bin/checksums.txt`) refuses before anything is signed or
      submitted, naming the merges: `make release V=x.y.z` (the lead) builds it again.

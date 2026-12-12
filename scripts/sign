@@ -16,13 +16,15 @@
 #                           are removed, then the status, the notarytool log command and the fix-and-re-run line,
 #                           exit 1; still In Progress at the timeout or a wait with no status: "re-run make ship:
 #                           it waits on <id>", exit 1
-#   sign app                the obor app (release-lib.sh's $app_dir, from macos/main.c and its Info.plist): the
+#   sign app [--force]      the obor app (release-lib.sh's $app_dir, from macos/main.c and its Info.plist): the
 #                           stub built for both architectures into the bundle, signed once (a bundle takes its
 #                           identifier from CFBundleIdentifier), submitted (notarytool submit --wait, its status
 #                           read from the JSON), stapled, and a copy verified, the proof the tree keeps it; ends
 #                           "commit macos/obor.app (4 files)"
 #                           done: the app verifies (codesign --verify --strict) with the identifier $app_id and
-#                           xcrun stapler validate passes: nothing is signed or submitted again
+#                           xcrun stapler validate passes: nothing is signed or submitted again; --force skips
+#                           the done check and builds, signs, notarizes and staples again (another identity, or
+#                           a change under macos/)
 # OBOR_SIGN_IDENTITY defaults to "Developer ID Application": codesign matches an identity by a part of its name, so no
 # name or Team ID is committed; with two matching identities set it to the full name.
 set -eu
@@ -34,7 +36,7 @@ wait_bound=2h
 
 fail() { echo "FAIL $*" >&2; exit 1; }
 say() { echo "sign: $*"; }
-usage() { echo "usage: sign --check | sign sign <file>… | sign notarize <file>… | sign app" >&2; exit 2; }
+usage() { echo "usage: sign --check | sign sign <file>… | sign notarize <file>… | sign app [--force]" >&2; exit 2; }
 
 # shellcheck source=scripts/release-lib.sh
 . "$(dirname "$0")/release-lib.sh"
@@ -148,8 +150,8 @@ app_done() {
 sign_app() {
   [ -f macos/main.c ] || fail "macos/main.c is missing: nothing to build the app from"
   [ -f "$app_dir/Contents/Info.plist" ] || fail "$app_dir/Contents/Info.plist is missing: nothing to sign"
-  if app_done "$app_dir"; then
-    say "$app_dir verifies with the identifier $app_id and stapled: signing skipped"
+  if [ "${1:-}" != --force ] && app_done "$app_dir"; then
+    say "$app_dir verifies with the identifier $app_id and stapled: signing skipped; re-run sh scripts/sign app --force to sign again"
     return 0
   fi
   mkdir -p "$app_dir/Contents/MacOS" || fail "cannot create $app_dir/Contents/MacOS"
@@ -199,6 +201,12 @@ case $cmd in
   --check) [ "$#" = 0 ] || usage; check ;;
   sign) [ "$#" -ge 1 ] || usage; sign_files "$@" ;;
   notarize) [ "$#" -ge 1 ] || usage; notarize "$@" ;;
-  app) [ "$#" = 0 ] || usage; sign_app ;;
+  app)
+    [ "$#" -le 1 ] || usage
+    case "${1:-}" in
+      --force | "") sign_app "${1:-}" ;;
+      *) usage ;;
+    esac
+    ;;
   *) usage ;;
 esac
