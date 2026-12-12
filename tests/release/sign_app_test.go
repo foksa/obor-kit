@@ -17,7 +17,8 @@ import (
 // it, the ditto stub writes the bundle's file list as the zip, and the xcrun stub's notarytool answers with a
 // status held in its state dir while its stapler writes and validates Contents/CodeResources.
 
-// appSign is one sign-app fixture: a repo root holding macos/main.c and the bundle's Info.plist from the kit tree.
+// appSign is one sign-app fixture: a repo root holding macos/main.c and the bundle's Info.plist and
+// Resources/obor.icns from the kit tree.
 type appSign struct {
 	root  string // the fixture repo (sign app's cwd)
 	bin   string // the stubs: cc, codesign, xcrun, ditto
@@ -44,6 +45,8 @@ func newAppSign(t *testing.T, sealed bool) *appSign {
 	writeFile(t, filepath.Join(a.root, "macos", "main.c"), string(treeFile(t, "macos/main.c")))
 	writeFile(t, filepath.Join(a.root, "macos", "obor.app", "Contents", "Info.plist"),
 		string(treeFile(t, "macos/obor.app/Contents/Info.plist")))
+	writeFile(t, filepath.Join(a.root, "macos", "obor.app", "Contents", "Resources", "obor.icns"),
+		string(treeFile(t, "macos/obor.app/Contents/Resources/obor.icns")))
 	if sealed {
 		writeFile(t, filepath.Join(a.root, "macos", "obor.app", "Contents", "MacOS", "obor-app"), "sealed stub executable\n")
 		writeFile(t, filepath.Join(a.root, "macos", "obor.app", "Contents", "_CodeSignature", "CodeResources"),
@@ -216,8 +219,9 @@ func (a *appSign) lib(t *testing.T, source string) string {
 }
 
 // unsigned → built, signed, submitted, stapled, the copy verified: one cc of the stub for both architectures, one
-// codesign of the bundle (no --identifier: it takes CFBundleIdentifier), one submit --wait of the ditto zip, one
-// staple, and a verify of a copy in a temp dir; the bundle then holds its four files and ends "commit … (4 files)".
+// codesign of the bundle (no --identifier: it takes CFBundleIdentifier), one submit --wait of the ditto zip (the
+// icon in Resources included), one staple, and a verify of a copy in a temp dir; the bundle then holds its five
+// files and ends "commit … (5 files)".
 func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 	t.Parallel()
 	a := newAppSign(t, false)
@@ -246,8 +250,9 @@ func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 		t.Errorf("ditto calls = %v, want one zip of the built bundle", got)
 	}
 	zipped := readFile(t, filepath.Join(a.state, "zipped"))
-	if !strings.Contains(zipped, "obor.app/Contents/MacOS/obor-app") || !strings.Contains(zipped, "obor.app/Contents/Info.plist") {
-		t.Errorf("the submitted zip holds %q, want the built executable and the Info.plist", zipped)
+	if !strings.Contains(zipped, "obor.app/Contents/MacOS/obor-app") || !strings.Contains(zipped, "obor.app/Contents/Info.plist") ||
+		!strings.Contains(zipped, "obor.app/Contents/Resources/obor.icns") {
+		t.Errorf("the submitted zip holds %q, want the built executable, the Info.plist and Resources/obor.icns", zipped)
 	}
 	if got := a.calls(t, "xcrun stapler staple macos/obor.app"); len(got) != 1 {
 		t.Errorf("staple calls = %v, want one staple of the bundle", got)
@@ -272,7 +277,7 @@ func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 	if !strings.Contains(out, "sign: the copy verifies: git keeps macos/obor.app") {
 		t.Errorf("sign app does not say the copy verifies:\n%s", out)
 	}
-	if lines := strings.Split(strings.TrimSpace(out), "\n"); lines[len(lines)-1] != "sign: commit macos/obor.app (4 files)" {
+	if lines := strings.Split(strings.TrimSpace(out), "\n"); lines[len(lines)-1] != "sign: commit macos/obor.app (5 files)" {
 		t.Errorf("sign app does not end with the commit line:\n%s", out)
 	}
 	var files []string
@@ -293,9 +298,9 @@ func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(files)
-	wantFiles := "Contents/CodeResources Contents/Info.plist Contents/MacOS/obor-app Contents/_CodeSignature/CodeResources"
+	wantFiles := "Contents/CodeResources Contents/Info.plist Contents/MacOS/obor-app Contents/Resources/obor.icns Contents/_CodeSignature/CodeResources"
 	if got := strings.Join(files, " "); got != wantFiles {
-		t.Errorf("the bundle's files = %v, want the four: %s", files, wantFiles)
+		t.Errorf("the bundle's files = %v, want the five: %s", files, wantFiles)
 	}
 	if got := a.lib(t, `. "$0"; team_id macos/obor.app`); got != "TESTTEAM" {
 		t.Errorf("team_id of the signed app = %q, want TESTTEAM (the codesign stub's)", got)
@@ -448,10 +453,25 @@ func TestAppInfoPlistIdentifierEqualsAppID(t *testing.T) {
 		"CFBundleName":        "obor",
 		"CFBundleDisplayName": "obor",
 		"CFBundleExecutable":  "obor-app",
+		"CFBundleIconFile":    "obor",
 	} {
 		if got := plistValue(key); got != want {
 			t.Errorf("Info.plist's %s = %q, want %q", key, got, want)
 		}
+	}
+	icon := plistValue("CFBundleIconFile")
+	if icon == "" {
+		t.Fatalf("precondition: no CFBundleIconFile in macos/obor.app/Contents/Info.plist:\n%s", text)
+	}
+	iconPath := filepath.Join("..", "..", "macos", "obor.app", "Contents", "Resources", icon)
+	found := false
+	for _, cand := range []string{iconPath, iconPath + ".icns"} {
+		if _, err := os.Stat(cand); err == nil {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("Info.plist's CFBundleIconFile %q names no file in Resources (no %s or %s.icns)", icon, iconPath, iconPath)
 	}
 	ki := strings.Index(text, "<key>LSUIElement</key>")
 	if ki < 0 || !strings.Contains(text[ki:], "<true/>") {

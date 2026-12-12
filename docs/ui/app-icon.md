@@ -1,13 +1,14 @@
-# The obor app icon: three directions
+# The obor app icon
 
 Design (private): https://claude.ai/artifact/7M64mUh7eM9U859XGhMP3e
 
-It shows all three at 16, 32, 64, 128 and 512 px on light and on dark, in a mock Login Items row, and in the looks
-macOS makes from them (clear, tinted). Files: `docs/ui/app-icon/a.svg`, `b.svg`, `c.svg`. The owner picks one.
+It shows A, B, C, D and D2 at 16, 32, 64, 128 and 512 px on light and on dark, in a mock Login Items row, and in the
+looks macOS makes from them (clear, tinted). Files: `docs/ui/app-icon/a.svg`, `b.svg`, `c.svg`, `d.svg`, `d2.svg`.
+The owner asked for D after seeing A, B and C; the choice left is D or D2.
 
-**Recommendation: A, the fence.** It is the only one that is as clear at 16 px as at 512, it says what the word *obor*
-means without a letter or a mascot, and it uses obor web's own colours. C has the most character; pick it if you want
-obor to have a face, and accept that at 16 px it is a pale shape with two eyes.
+**Recommendation: D, with the rail across the whole tile** (its section is below). It keeps the o as the name's first
+letter, says "pen" with the fence, and uses obor web's own colours. Of the first three the recommendation was A, the
+fence: it is still the clearest at 16 px.
 
 ## The directions
 
@@ -30,6 +31,28 @@ in a notification, beside which obor will often appear.
 from 32 px up. Clear and tinted: wool, eyes and rail stay; the dark face drops back. Weak points: at 16 px the face is a
 few pixels, and blue is not a colour obor web uses for itself.
 
+## D, the owner's combination
+
+"O like on second icon, but behind small fence like on first icon. Dark bg like on first icon": B's cream ring stands
+behind a small version of A's fence, on A's slate tile, with the same margins and corner. Four small pickets, none in
+the middle, so the ring's lower edge shows between them and it stays an o; its hole is never covered. Ring and pickets
+are the same cream, so the ring is cut back 32 units around each picket and the slate shows between them.
+
+- **D (`d.svg`)**: the rail runs off both sides of the tile, as in A.
+- **D2 (`d2.svg`)**: a short fence a little wider than the ring, standing free on the slate.
+
+**Recommendation: D.** Its rail is the longest coral line the tile can hold, which is what still shows at 16 px, and
+the outer pickets stand clear of the ring, so fence and o separate better at 32 px. It also reads as the o being inside
+a pen, where D2's short fence reads as an object placed in front of it. D2 is calmer at 128 px and up.
+
+At 32 px both read as an o behind a fence. At 16 px both are an o with a coral bar in front; the pickets are no more
+than light specks there, so A is still the clearest of all at that size. In the clear and tinted looks the ring, the
+pickets and the rail stay apart in both. The grey-tile rule below (no 16 and 32 px images in the `.icns`) holds for
+them too: they were rendered that way.
+
+The slate around the pickets is painted in the tile's gradient. That is right for an `.icns`; a layered `.icon` file,
+where the system recolours the ground, would need those gaps cut out of the ring instead.
+
 ## What Apple asks for, and what was followed
 
 From the Human Interface Guidelines, [App icons](https://developer.apple.com/design/human-interface-guidelines/app-icons)
@@ -41,7 +64,7 @@ From the Human Interface Guidelines, [App icons](https://developer.apple.com/des
 | Filled shapes; no very thin lines or sharp corners | the thinnest part is 56 of 1024 units (B's gate rails) |
 | No baked shadows, highlights or blurs; the system adds them | none |
 | Text only when essential | none; B's o is a drawing |
-| Main content centred, away from the corners | yes; only the rails of A and C run to the edge |
+| Main content centred, away from the corners | yes; only the rails of A, C and D run to the edge |
 | The same features in every appearance | one drawing for all of them |
 | A 1024 x 1024 layout; the system masks a square to the rounded shape | see below |
 
@@ -70,6 +93,6 @@ Measured on this Mac (macOS 27.2.1) with scratch apps that hold only an `.icns`,
 
 ## Open questions for the owner
 
-1. A, B or C?
+1. D or D2?
 2. obor web's mark is a small coral diamond (the browser tab and the sidebar). Should it become the picked icon, so obor
    has one mark? That would be its own small task.
