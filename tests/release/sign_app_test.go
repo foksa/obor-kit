@@ -234,7 +234,7 @@ func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 	if failed {
 		t.Fatalf("sign app on the unsigned app failed:\n%s\ncalls:\n%s", out, strings.Join(a.calls(t, ""), "\n"))
 	}
-	if got := a.calls(t, "cc -arch arm64 -arch x86_64 -o macos/obor.app/Contents/MacOS/obor-app macos/main.c"); len(got) != 1 {
+	if got := a.calls(t, "cc -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -o macos/obor.app/Contents/MacOS/obor-app macos/main.c"); len(got) != 1 {
 		t.Errorf("cc calls = %v, want one build of the stub for both architectures", got)
 	}
 	signs := a.calls(t, "codesign --force --sign")
@@ -356,7 +356,7 @@ func TestSignAppForceResignsAStapledApp(t *testing.T) {
 	if failed {
 		t.Fatalf("sign app --force on the stapled app failed:\n%s\ncalls:\n%s", out, strings.Join(a.calls(t, ""), "\n"))
 	}
-	if got := a.calls(t, "cc -arch arm64 -arch x86_64 -o macos/obor.app/Contents/MacOS/obor-app macos/main.c"); len(got) != 1 {
+	if got := a.calls(t, "cc -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -o macos/obor.app/Contents/MacOS/obor-app macos/main.c"); len(got) != 1 {
 		t.Errorf("cc calls = %v, want one rebuild of the stub", got)
 	}
 	signs := a.calls(t, "codesign --force --sign")

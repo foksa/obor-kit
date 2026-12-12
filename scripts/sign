@@ -155,8 +155,10 @@ sign_app() {
     say "$app_dir verifies with the identifier $app_id and stapled: signing skipped; re-run sh scripts/sign app --force to sign again"
     return 0
   fi
+  sa_minos=$(plutil -extract LSMinimumSystemVersion raw -o - "$app_dir/Contents/Info.plist" 2>/dev/null) || sa_minos=
+  [ -n "$sa_minos" ] || fail "$app_dir/Contents/Info.plist names no LSMinimumSystemVersion: the stub's deployment target is unknown"
   mkdir -p "$app_dir/Contents/MacOS" || fail "cannot create $app_dir/Contents/MacOS"
-  cc -arch arm64 -arch x86_64 -o "$app_dir/Contents/MacOS/obor-app" macos/main.c ||
+  cc -arch arm64 -arch x86_64 -mmacosx-version-min="$sa_minos" -o "$app_dir/Contents/MacOS/obor-app" macos/main.c ||
     fail "cc could not build $app_dir/Contents/MacOS/obor-app from macos/main.c"
   codesign --force --sign "$ident" --options runtime --timestamp "$app_dir" ||
     fail "codesign could not sign $app_dir with '$ident' (sh scripts/sign --check shows the setup)"
