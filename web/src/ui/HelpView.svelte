@@ -1,17 +1,25 @@
 <script lang="ts">
-  // HelpView is the Help page's body: README's setup sections, then every obor command by group under a filter box.
+  // HelpView is the Help page's body: README's first steps (its Requirements inside the first one), its other setup
+  // sections, then every obor command by group under a filter box.
   import { md } from "../lib/md";
   import { filterHelp } from "../lib/help";
+  import { FIRST_STEPS, REQUIREMENTS, stepsOf } from "../lib/start";
   import type { Help } from "../client/types";
   import Section from "./Section.svelte";
+  import Steps from "./Steps.svelte";
 
   let { help, q = $bindable("") }: { help: Help; q?: string } = $props();
   const groups = $derived(filterHelp(help, q));
   const shown = $derived(groups.reduce((n, g) => n + g.commands.length, 0));
+  const steps = $derived(stepsOf(help.sections));
+  const rest = $derived(steps.length ? help.sections.filter((s) => s.title !== FIRST_STEPS && s.title !== REQUIREMENTS) : help.sections);
   const noTask = () => "#/"; // README's sections name no task
 </script>
 
-{#each help.sections as s (s.title)}
+{#if steps.length}
+  <Section title={FIRST_STEPS}><Steps {steps} /></Section>
+{/if}
+{#each rest as s (s.title)}
   <Section title={s.title}>
     <div class="card pad"><div class="prose">{@html md(s.body, noTask)}</div></div>
   </Section>

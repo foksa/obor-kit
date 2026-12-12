@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The Help page: how to install obor and set up a project (the kit's README, read by obor web at each
+  // The Help page: the first steps, how to install obor and set up a project (the kit's README, read by obor web at each
   // request), then every obor command by group with a filter box (the table `obor help` prints).
   import { onDestroy } from "svelte";
   import { api } from "../lib/client";
@@ -14,7 +14,7 @@
 </script>
 
 <div class="page">
-  <div class="page-head"><h1>Help</h1><span class="small muted">every obor command, and how to set up a project</span></div>
+  <div class="page-head"><h1>Help</h1><span class="small muted">the first steps, how to set up a project, and every obor command</span></div>
   {#if help}<HelpView {help} />
   {:else}<p class={error ? "failed" : "loading"}>{error ? "Could not load the help: " + error : "loading…"}</p>{/if}
 </div>

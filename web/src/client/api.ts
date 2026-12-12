@@ -1,6 +1,6 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
-  AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, Prompt,
+  AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, Machine, Prompt,
   ProjectsEntry, ProjectView, Setup, TaskDetail, TaskRow,
 } from "./types";
 
@@ -141,6 +141,7 @@ export function createClient(opts: ClientOptions = {}) {
   return {
     held: (signal: AbortSignal) => (opts.held ? opts.held(signal) : Promise.resolve(new AbortController().signal)),
     projects: (s?: AbortSignal) => get<ProjectsEntry[]>("/api/projects", s),
+    machine: (s?: AbortSignal) => get<Machine>("/api/machine", s),
     view: (p: string, s?: AbortSignal) => get<ProjectView>(`/api/view?project=${enc(p)}`, s),
     setup: (p: string, s?: AbortSignal) => get<Setup>(`/api/setup?project=${enc(p)}`, s),
     tasks: (p: string, s?: AbortSignal) => get<TaskRow[]>(`/api/tasks?project=${enc(p)}`, s),

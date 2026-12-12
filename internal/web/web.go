@@ -73,8 +73,10 @@ const (
 // Server is obor web's handlers over the machine's projects. The zero value is the real thing: project.Projects,
 // view.Load for the overview, and view.LoadTask / LoadAgent / LoadSetup for the pages; a test injects them.
 type Server struct {
-	Projects func() []project.Project                            // the machine's projects (default: project.Projects)
-	Build    func(context.Context, string) (view.Project, error) // one project's view by root (default: view.Load)
+	Projects func() []project.Project // the machine's projects (default: project.Projects)
+	// Listed is the machine's projects with the stopped ones, each marked, for /api/machine (default: project.Listed).
+	Listed func() []project.ListedProject
+	Build  func(context.Context, string) (view.Project, error) // one project's view by root (default: view.Load)
 	// Rows is the agent rows' narrow read (default: view.LoadRows): serve's answer, the config and the store's lane
 	// rows, with no git and no ps. The v1 agents route, the list feed and a stream's status read rows, never the
 	// overview.
@@ -163,15 +165,15 @@ func callWait(c wire.Req) time.Duration {
 	return 12 * time.Second
 }
 
-// Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
-// /api/cursor, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads /api/v1/meta,
-// /api/v1/agents, /api/v1/attention, /api/v1/agent/stream and
-// /api/v1/feed/stream, the terminal view's WebSocket /api/v1/agent/term (term.go), the Fits' list /api/v1/fits
-// (fitoff.go), the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
-// page itself reads).
+// Handler is the page and the API: /api/projects, /api/machine, /api/view, /api/setup, /api/task, /api/tasks,
+// /api/agent, /api/job, /api/cursor, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads
+// /api/v1/meta, /api/v1/agents, /api/v1/attention, /api/v1/agent/stream and /api/v1/feed/stream, the terminal view's
+// WebSocket /api/v1/agent/term (term.go), the Fits' list /api/v1/fits (fitoff.go), the write routes (writeRoutes), and
+// the page for every other path ("/" plus the hash routes the page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/projects", s.projectsAPI)
+	mux.HandleFunc("/api/machine", s.machineAPI)
 	mux.HandleFunc("/api/view", s.viewAPI)
 	mux.HandleFunc("/api/setup", s.setupAPI)
 	mux.HandleFunc("/api/task", s.taskAPI)
@@ -543,6 +545,27 @@ func (s *Server) projectsAPI(w http.ResponseWriter, r *http.Request) {
 		out = append(out, e)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// Machine is /api/machine: how many of the machine's projects run (they are /api/projects' rows) and the names of its
+// stopped ones, so a page with no project to show tells a machine that has none from one whose projects are stopped.
+// Names, counts and booleans only: nothing here describes the Mac (a path, its PATH, the home directory).
+type Machine struct {
+	Running int      `json:"running"`
+	Stopped []string `json:"stopped"`
+}
+
+// machineAPI is /api/machine, from one read of the machine's project list.
+func (s *Server) machineAPI(w http.ResponseWriter, r *http.Request) {
+	m := Machine{Stopped: []string{}}
+	for _, p := range s.listed() {
+		if p.Stopped {
+			m.Stopped = append(m.Stopped, p.Name)
+		} else {
+			m.Running++
+		}
+	}
+	writeJSON(w, http.StatusOK, m)
 }
 
 // viewAPI is /api/view?project=<name>: the project's view, the struct `obor status --json` prints.
@@ -1007,6 +1030,14 @@ func (s *Server) projects() []project.Project {
 		return s.Projects()
 	}
 	return project.Projects(project.OSEnv)
+}
+
+// listed is the machine's projects, stopped ones too.
+func (s *Server) listed() []project.ListedProject {
+	if s.Listed != nil {
+		return s.Listed()
+	}
+	return project.Listed(project.OSEnv)
 }
 
 // build is one project's view, as obor status --json builds it.

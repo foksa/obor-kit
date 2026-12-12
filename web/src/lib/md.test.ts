@@ -14,6 +14,10 @@ describe("md", () => {
     expect(out).toContain("<pre><code>x &lt; y</code></pre>");
     expect(out).not.toContain("<b>");
   });
+  it("keeps a numbered list's numbers: an ordered list from its first number, apart from a bullet list beside it", () => {
+    expect(md("1. one\n   more\n2. two\n\n```\nx\n```\n3. three\n- dot", h)).toBe(
+      '<ol><li>one more</li><li>two</li></ol><pre><code>x</code></pre><ol start="3"><li>three</li></ol><ul><li>dot</li></ul>');
+  });
   it("starts a report's sections on their own paragraph", () => {
     expect(md("Summary: done\nConcerns: none", h)).toBe("<p><strong>Summary:</strong> done</p><p><strong>Concerns:</strong> none</p>");
   });

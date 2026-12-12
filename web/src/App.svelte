@@ -184,7 +184,8 @@
           {@render needsYou(p.name, needs.shown, needs.more)}
         {/if}
       {:else}
-        {#if projects.error}<p class="note">{projects.error}</p>{/if}
+        {#if projects.error}<p class="note">{projects.error}</p>
+        {:else if projects.data}<p class="none">none yet</p>{/if}
       {/each}
     </div>
   </nav>
@@ -265,6 +266,7 @@
   .why { flex: none; font-size: 12px; color: var(--muted); }
   .more-needs { color: var(--muted); font-size: 12px; }
   .note { margin: 0; padding: 0 10px; font-size: 12px; color: var(--bad); }
+  .none { margin: 0; padding: 0 10px; font-size: 12px; color: var(--muted); }
 
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .top {
