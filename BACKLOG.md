@@ -28,11 +28,14 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **The background-item name** (decisions 12-12; plan `docs/research/macos-app-name-plan.md`). The first trial worked:
   an app plus `AssociatedBundleIdentifiers` shows the app's name for a new item. T-2128..T-2132 merged (app source,
   `scripts/sign app [--force]`, plists, installer, release guard), RV-397 closed.
-  - Icon: three drawn (`docs/ui/app-icon.md`, `docs/ui/app-icon/{a,b,c}.svg`), the owner picks. Then a task makes the
-    .icns (128-1024 only, no 16/32: macOS puts those on a grey tile) and `CFBundleIconFile`; then the owner runs
+  - Icon: the owner's D (`docs/ui/app-icon/d.svg`); T-2134 builds it in. Then the lead looks at it, the owner runs
     `sh scripts/sign app` once and the lead commits `macos/obor.app`.
-  - The owner's second trial (`.obor/drafts/nametest/late.sh step1..step4, down`) decides the upgrade guide's steps.
-  - Lead's texts: the plan's "lead" row (design.md, module-map, AGENTS.md layout, README removal, guide, notes).
+  - No second trial (owner 12-12: nobody else uses obor yet). The next release's guide: in each project `obor serve
+    uninstall`, open Login Items once and quit System Settings, then `obor serve install` in each, obor-kit last; the
+    owner's Mac is the check. Cleanup of `~/Applications/obor test.app`: `.obor/drafts/nametest/late.sh down`.
+  - Open question to the owner: obor web's mark (the coral diamond) becomes the same icon?
+- **T-2133 (12-12):** a held brief tells the lead within 5 minutes (ob-designer's finish was never reported). One review
+  over T-2133 and T-2134.
 - **Wave after the tag (12-12):** T-2123..T-2127 merged, RV-396 approved and closed. Nothing in flight. Unreleased
   on staging; the 12-13 nightly's `check_budget` should be OK again (T-2123).
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
