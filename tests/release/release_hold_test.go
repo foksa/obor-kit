@@ -42,10 +42,13 @@ func (f *releaseFixture) holdEnv(t *testing.T) []string {
 	writeExec(t, filepath.Join(signbin, "codesign"), `#!/bin/sh
 f=
 for a in "$@"; do f=$a; done
-id=$(sed -n 's/^signed://p' "$f" 2> /dev/null | tail -n 1)
+m=$f
+[ -d "$f" ] && m="$f/Contents/_CodeSignature/CodeResources"
+id=$(sed -n 's/^signed://p' "$m" 2> /dev/null | tail -n 1)
+team=$(sed -n 's/^team://p' "$m" 2> /dev/null | tail -n 1)
 case " $* " in
   *" --verify "*) [ -n "$id" ] || { echo "$f: code object is not signed at all" >&2; exit 1; } ;;
-  *" -dv "*) [ -n "$id" ] || { echo "$f: code object is not signed at all" >&2; exit 1; }; echo "Executable=$f" >&2; echo "Identifier=$id" >&2 ;;
+  *" -dv "*) [ -n "$id" ] || { echo "$f: code object is not signed at all" >&2; exit 1; }; echo "Executable=$f" >&2; echo "Identifier=$id" >&2; echo "TeamIdentifier=${team:-TESTTEAM}" >&2 ;;
   *) echo "codesign stub: unexpected $*" >&2; exit 2 ;;
 esac
 `)
@@ -359,5 +362,83 @@ func TestReleaseFinishNeedsSignedDarwinFiles(t *testing.T) {
 	}
 	if f.Exists(f.scratch("1.2.4")) {
 		t.Errorf("the scratch worktree is still there after --finish")
+	}
+}
+
+// breakApp removes the fixture app's seal and commits it: the precondition the app-guard tests share (the fixture
+// app starts sealed, or the refusal below would be vacuous).
+func (f *releaseFixture) breakApp(t *testing.T) {
+	t.Helper()
+	seal := filepath.Join(f.Root, "macos", "obor.app", "Contents", "_CodeSignature", "CodeResources")
+	if got := readFile(t, seal); !strings.Contains(got, "signed:dev.foksa.obor.app") {
+		t.Fatalf("precondition: the fixture app's seal is %q, want signed:dev.foksa.obor.app", got)
+	}
+	if err := os.Remove(seal); err != nil {
+		t.Fatal(err)
+	}
+	f.Git(f.Root, "add", "-A")
+	f.Git(f.Root, "commit", "-q", "-m", "drop the app's seal")
+}
+
+// A signed release (SIGN=1, the default) refuses before the build when the tree's app does not verify, naming the
+// owner's sh scripts/sign app and the lead's commit of macos/obor.app: nothing is checked, built or tagged.
+func TestMakeReleaseSignedRefusesABrokenAppBeforeTheBuild(t *testing.T) {
+	t.Parallel()
+	f := newReleaseFixture(t)
+	f.breakApp(t)
+	head := f.Git(f.Root, "rev-parse", "HEAD")
+
+	out, failed := f.releaseSigned(t, "1.2.4")
+	want := "macos/obor.app does not verify as signed with the identifier dev.foksa.obor.app"
+	if !failed || !strings.Contains(out, "FAIL "+want) || !strings.Contains(out, "the owner runs sh scripts/sign app") ||
+		!strings.Contains(out, "the lead commits macos/obor.app") || !strings.Contains(out, "nothing is built") {
+		t.Fatalf("a signed release with a broken app must refuse before the build naming both steps (failed %v):\n%s", failed, out)
+	}
+	f.untouched(t, "1.2.4", head)
+}
+
+// SIGN=0 is the unsigned release: it does not check the app at all and goes straight through to the tag.
+func TestMakeReleaseUnsignedSkipsTheAppGuard(t *testing.T) {
+	t.Parallel()
+	f := newReleaseFixture(t)
+	f.breakApp(t)
+
+	out, failed := f.release(t, "V=1.2.4")
+	if failed {
+		t.Fatalf("SIGN=0 with a broken app must release unsigned:\n%s", out)
+	}
+	if !f.hasTag("v1.2.4") {
+		t.Errorf("SIGN=0 with a broken app made no tag:\n%s", out)
+	}
+	if strings.Contains(out, "does not verify as signed") {
+		t.Errorf("SIGN=0 checked the app:\n%s", out)
+	}
+}
+
+// --finish refuses a Team ID mismatch between the app it ships (the held build's) and the signed darwin files,
+// naming both sides and the one-time re-signing, with nothing tagged and main unmoved.
+func TestReleaseFinishRefusesAForeignApp(t *testing.T) {
+	t.Parallel()
+	f := newReleaseFixture(t)
+	main := f.held(t)
+	f.sign(t, "arm64", "dev.foksa.obor")
+	f.sign(t, "amd64", "dev.foksa.obor")
+	seal := filepath.Join(f.scratch("1.2.4"), "macos", "obor.app", "Contents", "_CodeSignature", "CodeResources")
+	if got := readFile(t, seal); !strings.Contains(got, "signed:dev.foksa.obor.app") {
+		t.Fatalf("precondition: the held build's app seal is %q, want signed:dev.foksa.obor.app", got)
+	}
+	// The stub's TeamIdentifier for a darwin file with no team: line is TESTTEAM; the app now reports another.
+	writeFile(t, seal, "signed:dev.foksa.obor.app\nteam:OTHERTEAM\n")
+
+	out, failed := f.finish(t, "1.2.4")
+	if !failed || !strings.Contains(out, "Team ID is 'TESTTEAM'") || !strings.Contains(out, "macos/obor.app's OTHERTEAM") ||
+		!strings.Contains(out, "sh scripts/sign app") || !strings.Contains(out, "nothing is tagged") {
+		t.Fatalf("--finish with a foreign app must refuse naming the mismatch (failed %v):\n%s", failed, out)
+	}
+	if f.hasTag("v1.2.4") {
+		t.Errorf("the refused --finish made the tag")
+	}
+	if got := f.Git(f.Root, "rev-parse", "refs/heads/main"); got != main {
+		t.Errorf("the refused --finish moved main")
 	}
 }

@@ -4,6 +4,10 @@
 # docs/UPGRADE-v<x.y>.md holding a v<version> heading and docs/releases/v<version>.md holding the release notes, it runs
 # eight steps. Each step first looks for its done evidence (present: the step is skipped, so a re-run resumes where the
 # last run stopped), and a step that fails runs its undo, so the next run starts from a clean tree:
+#   app guard     SIGN=1 only (SIGN=0 and --finish do not run it): the tree's $app_dir verifies as signed with
+#                 $app_id (release-lib.sh's signed_app), checked before the review guard and the checks
+#                 fail: refuse, naming the owner's sh scripts/sign app and the lead's commit of $app_dir;
+#                 nothing is built
 #   review guard  done: no merge since the branch's first-parent "RV-<n> closed" commit changes a path beyond
 #                 `main_neutral` (docs and bookkeeping, not shipped instructions), or UNREVIEWED="<why>" (the
 #                 owner's call; it goes into the tag message)         fail: refuse, nothing changed
@@ -33,8 +37,9 @@
 #                 SIGN=0: no hold, the build goes straight on to the tag
 #   tag           done: a local tag v<version> whose commit changes only the catalog and marketplace name on top of its
 #                 source parent, which differs from HEAD in docs and bin/checksums.txt only (scripts/release-lib.sh)
-#                 make: (--finish only: both darwin files verify as signed with the identifier dev.foksa.obor, and
-#                 `make catalog` takes the catalog again from the files as they are now) commit, tag
+#                 make: (--finish only: both darwin files verify as signed with the identifier dev.foksa.obor, the
+#                 app's Team ID equals theirs, and `make catalog` takes the catalog again from the files as they
+#                 are now) commit, tag
 #                 fail: remove the scratch worktree (--finish: the scratch back at its build commit, never removed: it
 #                 holds the signed files); an existing tag is never touched
 #   copy-back     done: the branch's bin/checksums.txt has the tag's lines for the release and this checkout's dist
@@ -53,7 +58,8 @@
 # The scratch worktree is removed once the copy-back is done. A tag is never moved (a changed release is a new patch
 # version). --dry-run prints the steps and changes nothing. --finish (make ship's, after it signed the held build) is
 # the second half of a signed release: no review guard, no checks, no build; it refuses without a done build in the
-# scratch worktree or with a darwin file that does not verify as signed, then tag, copy-back and main as above.
+# scratch worktree, with a darwin file that does not verify as signed, or with the app's Team ID differing from the
+# darwin files', then tag, copy-back and main as above.
 # POSIX sh, like scripts/publish.
 set -eu
 
@@ -320,9 +326,23 @@ hold() {
   exit 0
 }
 
+# require_app: the tree's app ($app_dir) verifies as signed with $app_id (release-lib.sh's signed_app), or a signed
+# release refuses before the build naming the owner's one-time signing and the lead's commit of the app (SIGN=0
+# skips it; --finish checks the app's Team ID in require_signed instead).
+require_app() {
+  signed_app "$app_dir" ||
+    fail "$app_dir does not verify as signed with the identifier $app_id (codesign --verify --strict, codesign -dv): the owner runs sh scripts/sign app, the lead commits $app_dir; nothing is built"
+}
+
 # require_signed: both darwin files of the release (dist_source: the scratch's copy while it is there) verify as signed
-# with the identifier $sign_id (release-lib.sh's signed_file), or --finish refuses naming the file.
+# with the identifier $sign_id (release-lib.sh's signed_file), and the app the release ships (the scratch's while it
+# is there) has their Team ID (release-lib.sh's team_id), or --finish refuses naming the file.
 require_signed() {
+  app_path=$app_dir
+  [ -d "$scratch/$app_dir" ] && app_path="$scratch/$app_dir"
+  app_team=$(team_id "$app_path")
+  [ -n "$app_team" ] ||
+    fail "$app_path has no Team ID (codesign -dv): the owner runs sh scripts/sign app, the lead commits $app_dir; nothing is tagged"
   for a in $(release_assets "$v"); do
     case $a in
       *-darwin-*) ;;
@@ -332,6 +352,9 @@ require_signed() {
     [ -f "$src" ] || fail "$src is missing: --finish tags only a held build whose darwin files are signed; nothing is tagged"
     signed_file "$src" ||
       fail "$src does not verify as signed with the identifier $sign_id (codesign --verify --strict, codesign -dv): make ship signs it before --finish; nothing is tagged"
+    file_team=$(team_id "$src")
+    [ "$file_team" = "$app_team" ] ||
+      fail "$src's Team ID is '${file_team:-none}', not $app_path's $app_team: the app must be signed by the same identity as the darwin files: the owner runs sh scripts/sign app, the lead commits $app_dir; nothing is tagged"
   done
 }
 
@@ -401,6 +424,13 @@ if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1 && { [ "$sign" 
 fi
 if [ "$finish" = 1 ] && [ "$built" = 0 ] && ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1; then
   fail "no done build of $v in $scratch that HEAD has only docs other than this release's notes and guide, and no shipped instructions, past (none, unfinished, or more than that merged since): make release V=$v (the lead) builds it again; nothing is tagged"
+fi
+
+# --- app guard: a signed release ships the tree's app, so SIGN=1 proves it signed before the build (and before the
+# checks it would waste). A fresh held build passed it when it was built; a tagged release already shipped it.
+if [ "$sign" = 1 ] && [ "$finish" = 0 ] && [ "$built" = 0 ] &&
+  ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null 2>&1; then
+  require_app
 fi
 
 # --- review guard. Code merged since the last review that no cycle covered: the first-parent merges on
