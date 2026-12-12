@@ -68,6 +68,10 @@
         "kind": "opencode",
         "id": "opencode-go/muse-ember-1.1-free"
       },
+      "astra": {
+        "kind": "codex",
+        "id": "gpt-6.3-astra"
+      },
       "terra": {
         "kind": "codex",
         "id": "gpt-6.1-terra"
