@@ -147,3 +147,5 @@ wave (owner 2026-11-11).
   (`codesign --sign`, `notarytool submit`, `make ship`, `scripts/ship`, `scripts/sign sign|notarize`); a wrapped one (a
   copy of the script, another interpreter) is not seen. The boundary is the keychain: the owner answers "Allow" per
   signature (owner 12-11). No fix in obor (0 lines).
+- (RV-398, accepted) RV-398 #1 (low, by design): a held brief's line comes 5:00-5:30 after the pane is idle (the 30 s serve tick); 'within 5 minutes' was the spec's loose wording. Fix cost 40-100 lines (a scheduled deadline).
+- (RV-398, accepted) RV-398 #2 (low): a held brief whose agent takes a turn and stops again with background work between two passes keeps the first hold's clock, so its line comes early; the lead reads the pane and sees it working. Fix cost 15-35 lines (the clock keyed by the hold's sequence); take it with the next change to brief.go's noteHeld.
