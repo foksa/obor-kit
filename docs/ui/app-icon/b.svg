@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="A letter o that is a round pen with a closed gate">
+  <!-- B, the o: a round pen seen from above, which is also the letter o, with a gate across its opening. Drawn, not set in a font.
+       Canvas 1024; the tile is 824 with 100 clear on each side and macOS 26-27's continuous corner (radius 213.6). -->
+  <defs>
+    <linearGradient id="b-sky" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f59a6c"/>
+      <stop offset="1" stop-color="#e6743f"/>
+    </linearGradient>
+  </defs>
+  <path id="b-ground" fill="url(#b-sky)" d="M597.5 100C691.5 100 738.5 100 789.1 116C844.4 136.1 887.9 179.6 908 234.9C924 285.5 924 332.5 924 426.5L924 597.5C924 691.5 924 738.5 908 789.1C887.9 844.4 844.4 887.9 789.1 908C738.5 924 691.5 924 597.5 924L426.5 924C332.5 924 285.5 924 234.9 908C179.6 887.9 136.1 844.4 116 789.1C100 738.5 100 691.5 100 597.5L100 426.5C100 332.5 100 285.5 116 234.9C136.1 179.6 179.6 136.1 234.9 116C285.5 100 332.5 100 426.5 100Z"/>
+  <path id="b-pen" fill="#f7efe4" d="M400 774A296 296 0 1 1 624 774V613A156 156 0 1 0 400 613Z"/>
+  <g id="b-gate" fill="#1a0e07">
+    <rect x="336" y="596" width="64" height="256" rx="24"/>
+    <rect x="624" y="596" width="64" height="256" rx="24"/>
+    <rect x="384" y="640" width="256" height="56"/>
+    <rect x="384" y="752" width="256" height="56"/>
+  </g>
+</svg>

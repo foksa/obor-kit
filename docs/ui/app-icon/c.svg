@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="A sheep looking over a fence rail">
+  <!-- C, the sheep: one of the flock, its chin over the rail of its pen.
+       Canvas 1024; the tile is 824 with 100 clear on each side and macOS 26-27's continuous corner (radius 213.6). -->
+  <defs>
+    <linearGradient id="c-sky" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7db0c6"/>
+      <stop offset="1" stop-color="#437c96"/>
+    </linearGradient>
+    <clipPath id="c-tile"><path d="M597.5 100C691.5 100 738.5 100 789.1 116C844.4 136.1 887.9 179.6 908 234.9C924 285.5 924 332.5 924 426.5L924 597.5C924 691.5 924 738.5 908 789.1C887.9 844.4 844.4 887.9 789.1 908C738.5 924 691.5 924 597.5 924L426.5 924C332.5 924 285.5 924 234.9 908C179.6 887.9 136.1 844.4 116 789.1C100 738.5 100 691.5 100 597.5L100 426.5C100 332.5 100 285.5 116 234.9C136.1 179.6 179.6 136.1 234.9 116C285.5 100 332.5 100 426.5 100Z"/></clipPath>
+  </defs>
+  <path id="c-ground" fill="url(#c-sky)" d="M597.5 100C691.5 100 738.5 100 789.1 116C844.4 136.1 887.9 179.6 908 234.9C924 285.5 924 332.5 924 426.5L924 597.5C924 691.5 924 738.5 908 789.1C887.9 844.4 844.4 887.9 789.1 908C738.5 924 691.5 924 597.5 924L426.5 924C332.5 924 285.5 924 234.9 908C179.6 887.9 136.1 844.4 116 789.1C100 738.5 100 691.5 100 597.5L100 426.5C100 332.5 100 285.5 116 234.9C136.1 179.6 179.6 136.1 234.9 116C285.5 100 332.5 100 426.5 100Z"/>
+  <path id="c-rail" fill="#f0895a" d="M100 704H924V832H100Z" clip-path="url(#c-tile)"/>
+  <g id="c-face" fill="#1a0e07">
+    <ellipse cx="276" cy="580" rx="104" ry="54" transform="rotate(-34 276 580)"/>
+    <ellipse cx="748" cy="580" rx="104" ry="54" transform="rotate(34 748 580)"/>
+    <path d="M320 440H704V600C704 712 624 800 512 800S320 712 320 600Z"/>
+  </g>
+  <g id="c-wool" fill="#f7efe4">
+    <circle cx="350" cy="448" r="94"/>
+    <circle cx="404" cy="342" r="100"/>
+    <circle cx="512" cy="302" r="110"/>
+    <circle cx="620" cy="342" r="100"/>
+    <circle cx="674" cy="448" r="94"/>
+    <circle cx="448" cy="476" r="62"/>
+    <circle cx="576" cy="476" r="62"/>
+    <rect x="350" y="340" width="324" height="140"/>
+  </g>
+  <g id="c-eyes" fill="#f7efe4">
+    <circle cx="416" cy="608" r="46"/>
+    <circle cx="608" cy="608" r="46"/>
+  </g>
+</svg>

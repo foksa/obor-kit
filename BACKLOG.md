@@ -26,10 +26,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   banners at the second signed ship's install. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts,
   banners). Cleanup list B.
 - **The background-item name** (decisions 12-12; plan `docs/research/macos-app-name-plan.md`). The first trial worked:
-  an app plus `AssociatedBundleIdentifiers` shows the app's name for a new item. T-2128 (app source, `scripts/sign
-  app`) and T-2129 (plists) merged; T-2130 (installer) and T-2131 (release guard) in flight; one review over the four.
-  - Icon: ob-designer draws three (`docs/ui/app-icon.md`), the owner picks, a task makes the .icns and the Info.plist
-    key; then the owner runs `sh scripts/sign app` once and the lead commits `macos/obor.app`.
+  an app plus `AssociatedBundleIdentifiers` shows the app's name for a new item. T-2128..T-2132 merged (app source,
+  `scripts/sign app [--force]`, plists, installer, release guard), RV-397 closed.
+  - Icon: three drawn (`docs/ui/app-icon.md`, `docs/ui/app-icon/{a,b,c}.svg`), the owner picks. Then a task makes the
+    .icns (128-1024 only, no 16/32: macOS puts those on a grey tile) and `CFBundleIconFile`; then the owner runs
+    `sh scripts/sign app` once and the lead commits `macos/obor.app`.
   - The owner's second trial (`.obor/drafts/nametest/late.sh step1..step4, down`) decides the upgrade guide's steps.
   - Lead's texts: the plan's "lead" row (design.md, module-map, AGENTS.md layout, README removal, guide, notes).
 - **Wave after the tag (12-12):** T-2123..T-2127 merged, RV-396 approved and closed. Nothing in flight. Unreleased
