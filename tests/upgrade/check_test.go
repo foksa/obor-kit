@@ -153,6 +153,9 @@ func (w *world) setup() error {
 			"  print) [ -f \"$d/loaded.${2##*/}\" ] || exit 113; printf '\\tpid = 999999\\n' ;;\n" +
 			"  bootstrap) l=${3##*/}; : > \"$d/loaded.${l%.plist}\" ;;\n" +
 			"  bootout) rm -f \"$d/loaded.${2##*/}\" ;;\nesac\n",
+		// lsregister: a guide step that runs the installer on darwin registers its app through this stub
+		// (OBOR_LSREGISTER in env), never the real tool on the Mac the check runs on.
+		"lsregister": "#!/bin/sh\necho \"lsregister $*\" >> " + log + "\n",
 	}
 	for name, script := range stubs {
 		if err := os.WriteFile(filepath.Join(w.stub, name), []byte(script), 0o755); err != nil {
@@ -185,6 +188,7 @@ func (w *world) env() []string {
 		env = append(env, kv)
 	}
 	return append(env, "HOME="+w.home, "OBOR_STATE_HOME="+w.state, "OBOR_PLUGIN_ROOT="+w.kit,
+		"OBOR_LSREGISTER="+filepath.Join(w.stub, "lsregister"),
 		"HERDR_SOCKET_PATH="+w.herdr, "PATH="+w.stub+":"+w.oborDir+":"+os.Getenv("PATH"),
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_AUTHOR_NAME=obor upgrade", "GIT_AUTHOR_EMAIL=upgrade@example.invalid",
 		"GIT_COMMITTER_NAME=obor upgrade", "GIT_COMMITTER_EMAIL=upgrade@example.invalid")
