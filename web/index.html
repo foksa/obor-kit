@@ -10,6 +10,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="/src/manifest.json">
 <link rel="icon" type="image/svg+xml" href="/src/icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="/src/icon-180.png">
+<!-- the 512 PNG too: it is the manifest's icon, and naming it here is what makes the build emit it (manifest.json names the emitted file) -->
+<link rel="apple-touch-icon" sizes="512x512" href="/src/icon-512.png">
 <script>
   // the theme before the first paint: the toggle's choice, else the system's
   try { const t = localStorage.getItem("obor-theme"); if (t) document.documentElement.setAttribute("data-theme", t); } catch (e) {}

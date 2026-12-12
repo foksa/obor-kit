@@ -2,6 +2,13 @@
   <!-- obor's mark in the page, the browser tab (index.html) and the sidebar (App.svelte): macos/icon.svg's o behind the
        fence, cropped to its tile and drawn for 16-24 px: a thicker rail and two pickets, their edges on whole pixels at
        16 px. Colours, tile outline and idea are macos/icon.svg's. -->
+  <!-- icon-180.png and icon-512.png beside this file are macos/icon.svg's full drawing made square for a Home Screen:
+       a copy with viewBox "100 100 824 824" (the tile cropped to fill the frame) and the tile clip and gradient
+       ground as the square rect x=100 y=100 width=824 height=824, gradient, o, pickets and rail unchanged, rasterised
+       at 180 and at 512 with headless Chrome as macos/main.c does (its flags, a wrapper page showing the copy at the
+       size, the screenshot at web/src/icon-180.png and web/src/icon-512.png).
+       Regenerating them changes the hashed name manifest.json's icon src carries: rebuild (make web) and match it to
+       the name in internal/web/dist/assets. -->
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="16" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#5a6370"/>
