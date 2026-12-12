@@ -250,7 +250,8 @@ func TestTrackerRowValidates(t *testing.T) {
 	if tr, ok := cfg.Role("tracker"); !ok || tr.Type != "" || !tr.Role.HasVerb("spec_set") || !tr.Role.HasVerb("dispatch") {
 		t.Fatalf("precondition: the project's tracker = %+v, %v; want verbs spec_set, dispatch and no model", tr, ok)
 	}
-	_, fails := cfg.Validate(config.ValidateOptions{})
+	// Trunk answers in place of git: this plain dir is no repository, and internal/app's tests start no git process.
+	_, fails := cfg.Validate(config.ValidateOptions{Trunk: func(string) bool { return true }})
 	for _, f := range fails {
 		if strings.Contains(f, ".agents.roles.tracker") {
 			t.Errorf("validate fails the fixture's tracker row: %s", f)
