@@ -63,7 +63,8 @@ func TestTurnAndStopFailureResolveTheLaneAgent(t *testing.T) {
 }
 
 // Turn's Running: a Stop event's background_tasks with a running entry; entries that all ended, or none, are no
-// running work.
+// running work. Claude's artifact watch (a running monitor described live updates or presence on an artifact)
+// is none either; a monitor the agent started and every unknown type still count.
 func TestTurnRunningBackgroundWork(t *testing.T) {
 	t.Parallel()
 	f, o1 := sessionFx(t, true)
@@ -73,6 +74,9 @@ func TestTurnRunningBackgroundWork(t *testing.T) {
 		want        bool
 	}{
 		{"one running among ended", `[{"status":"completed"},{"status":"running"}]`, true},
+		{"an artifact watch", `[{"type":"monitor","status":"running","description":"live updates for artifact https://claude.ai/artifact/x (auto-armed on publish)"},{"type":"monitor","status":"running","description":"presence on artifact https://claude.ai/artifact/x"}]`, false},
+		{"a monitor the agent started", `[{"type":"monitor","status":"running","description":"Watch deploy events","command":"tail -f deploy.log"}]`, true},
+		{"an unknown type", `[{"type":"frobnicate","status":"running","description":"live updates for artifact https://claude.ai/artifact/x"}]`, true},
 		{"all ended", `[{"status":"completed"},{"status":"failed"}]`, false},
 		{"empty", `[]`, false},
 		{"absent", ``, false},

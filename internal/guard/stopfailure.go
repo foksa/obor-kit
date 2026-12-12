@@ -20,8 +20,8 @@ import (
 const StopFailureLog = project.StopFailureLog
 
 // Stopped is what the StopFailure hook tells serve: the project, the agent and its role (a worker's lane), the error
-// and its details as text (a turn's: none); a turn's (Turn) Running: its Stop event's background_tasks has a running
-// entry.
+// and its details as text (a turn's: none); a turn's (Turn) Running: its Stop event's background_tasks has running
+// work (an artifact watch in it is none: stop.go's artifactWatch).
 type Stopped struct {
 	Root, Agent, Role, Lane string
 	Error, Details          string

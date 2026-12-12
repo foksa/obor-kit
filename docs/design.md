@@ -1046,11 +1046,16 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   `[obor] <agent> finished (briefed <age> ago)` to the lead's session: one line per brief, nothing for task or merge
   flow. An idle pane is no finish while the agent's last Stop hook reported background work still running (a running
   entry of the event's `background_tasks`: a Claude background task, agy's subagent or daemon behind `fullyIdle:
-  false`; the hook's `turn` request carries it). That hold ends at a later stop that reports none; at a new turn
-  (its start, a prompt or a subagent's report, makes the brief follow that turn: it finishes when that turn ends,
+  false`; the hook's `turn` request carries it). Claude's own watch on an artifact in its session — a running
+  `monitor` entry described `live updates for artifact <url> …` or `presence on artifact <url>` — is no such
+  work and holds nothing; every other running entry counts. That hold ends at a later stop that reports none; at
+  a new turn (its start, a prompt or a subagent's report, makes the brief follow that turn: it finishes when that turn ends,
   and that turn's stop holds it again if work still runs); at a start of the agent (fresh or resumed: a restore,
   `obor restart`; background work does not outlive its process); or with the agent gone, which ends the brief all
-  the same. `obor status` shows a held brief whose pane is idle as `background work`. A turn that ends on an API
+  the same. `obor status` shows a held brief whose pane is idle as `background work`. A held brief whose pane has
+  sat identified and ready for 5 minutes with no new turn lines the lead once per hold, `[obor] <agent> is idle,
+  its brief still open: it reported background work running (obor read <agent>)`, recorded with the hold fact's seq
+  as its key, so a restart repeats none; the brief stays open and finishes as above when the hold ends. A turn that ends on an API
   error (the StopFailure hook) ends the brief with
   `[obor] <agent> stopped: <error> (<details>)` instead.
 - **Delivery** is one function in serve (`deliver`, each merge-loop pass): the oldest line per agent, the lead's queued lines as one post per target, one per row; a post's result settles exactly the lines its intent names. The lines

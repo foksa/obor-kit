@@ -238,7 +238,10 @@ moved or whose name changed is left out).
 ## obor brief
 `obor brief <role-agent> [--fresh] "<text>"` — the one way to brief a role agent (reviewer, deep dive, advisor,
 researcher). Serve holds the line until the agent is idle, records the brief and tells you when that agent has
-finished; a brief to a stopped role agent starts it fresh, its first prompt the text.
+finished. If its last stop reported background work still running and its pane then sits idle, identified and
+ready, for 5 minutes with no new turn, serve tells you once per hold, `[obor] <agent> is idle, its brief still
+open: it reported background work running (obor read <agent>)` — the brief stays open (`obor status` shows it
+`background work` meanwhile) and its finished line still comes when the hold ends. A brief to a stopped role agent starts it fresh, its first prompt the text.
 - `--fresh` starts the agent clean on the text, stopping a running one first (working or idle): one command instead
   of stop and brief. Serve does both, only after it has accepted and recorded the brief: a refused brief
   leaves the agent running; a stop or start that fails keeps the brief queued with a needs-you naming the agent (the
