@@ -26,8 +26,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   app with `macos/main.c`, so the lead remembers it.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
   `.obor/state/logs/web-tailnet.log`; a reboot ends it.
-- **Nothing in flight (12-12 22:35).** T-2145 and T-2146 fixed the two tests that flaked most (both faults were in the tests);
-  RV-402 closed. Next: 12-15 ember (below), then the owner's pick.
+- **Model test, gpt-6.3-astra at low (owner 12-12; `--model astra:low`, in no difficulty level):** T-2147..T-2150, three
+  medium and one simple, small tasks. Work to submit 0.8-5.7 min; all merged with no red check and no sendback; one stop
+  on Codex's sandbox (no unix socket binds: `internal/app` integration tests), `--regate` passed. 1.34M tokens, 94% cached,
+  63 calls; $1.72 at list price ($8/$40/$0.40 per 1M), 28-74c a task. Plus plan: 5 h limit 9% → 17%, weekly 3% → 4%.
+  Ember's estimate for a job: 1.6-3.4c. One review over the four; nothing else in flight. Next: 12-15 ember (below).
 - **Trial defaults of 12-12 to keep or drop some day:** the name `obor` and a visible app, port 6267, the start page as
   built (no check of installed tools, the page stays until it is left), the steps in README.
 - **Open, owner:** cleanup list B.
