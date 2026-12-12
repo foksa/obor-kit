@@ -24,8 +24,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   closed, nothing in flight. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
 - **Left of it:** which banners the next signed ship's install brings (expected: none); the one-supervisor entry is not
   needed for the rows. `sh scripts/sign app --force` (the owner) only when `macos/` changes.
-- **The app opens obor web, obor web has the icon (owner 12-12):** T-2137 and T-2138 merged, one review over both. The
-  owner runs `sh scripts/sign app --force`, then the lead commits `macos/obor.app`, **before the next release** (its
+- **The app opens obor web, obor web has the icon (owner 12-12):** T-2137 and T-2138 merged, one review over both. T-2140
+  moves obor web to port 6267 first (this Mac's page moves when it merges; the owner's `tailscale serve` must follow:
+  `tailscale serve --bg 6267`). Then the owner runs `sh scripts/sign app --force`, then the lead commits `macos/obor.app`, **before the next release** (its
   guard does not see that the signed app is older than `macos/main.c`). T-2139: the Home Screen icon; its review goes
   with the start page's.
 - **Start page (owner 12-12: a tutorial when the app starts; with at least one project it opens as it is now):** only a

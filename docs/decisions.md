@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-12 (owner asked for a less common port; the number is a trial default): **obor web listens on 6267**, not 8787
+  (the default of wrangler and RStudio Server). The obor app has the address compiled in, so another change of port
+  needs the app signed again.
 - 2026-12-12 (owner): **a click on the obor app opens obor web**, and **one address, `/`: obor web decides what it
   shows**. With at least one project it opens as it is today; with none, a start page teaches the first steps. Trial
   defaults with it (`docs/ui/start-page.md`): the design as drawn; `install.sh` starts obor web before any project
