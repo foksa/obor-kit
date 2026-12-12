@@ -18,19 +18,17 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **This Mac (trial defaults):** opencode's service off (`~/.config/opencode/service.json`); ember first for
   medium/simple until **12-15** (then deepseek first; owner decides on paid ember). Codex 0.177.1 and agy 1.5.29
   installed today; Codex quarantine cleared by the lead (allowed).
-- **v0.56.0 and v0.57.0 shipped 12-12:** signed and notarized binaries, launchd through `~/.obor/bin/obor`, the obor
-  app (name + icon). On the owner's Mac Login Items shows one entry, "obor", with the icon (owner 12-12, after
-  uninstall, the pane, install in every project); the certificate's name is gone. T-2112..T-2136, RV-392..RV-398
-  closed, nothing in flight. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
-- **Left of it:** which banners the next signed ship's install brings (expected: none); the one-supervisor entry is not
-  needed for the rows. `sh scripts/sign app --force` (the owner) only when `macos/` changes.
-- **In flight (owner 12-12): the app and the start page, one release (v0.58.0).** Merged:
-  T-2137..T-2142 (a click opens obor web and starts it when needed, the icon in obor web and on the Home Screen, port
-  6267, README first steps). T-2143 (the start page) merged and tried in Chrome by the lead
-  (no project, a project appearing, reload, Help): RV-401 reviews it, then `make release V=0.58.0` (notes and guide are
-  written, smoke T-2144). RV-400 closed over
-  T-2139..T-2142; the app is signed again and committed (12-12), nobody has clicked it yet: the first click after the
-  install is the test. Design `docs/ui/start-page.md`, plan `docs/research/start-page-plan.md`.
+- **v0.56.0, v0.57.0 and v0.58.0 shipped 12-12:** signed and notarized binaries; the obor app (name, icon, one Login Items
+  entry "obor"); a click on it opens obor web, started when needed (owner 12-12: works); obor web on port 6267; the
+  start page for a Mac with no project (`docs/ui/start-page.md`, `docs/research/start-page-plan.md`). T-2112..T-2144,
+  RV-392..RV-401 closed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
+- The owner signs the app again (`sh scripts/sign app --force`) only when `macos/` changes; no check compares the signed
+  app with `macos/main.c`, so the lead remembers it.
+- `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
+  `.obor/state/logs/web-tailnet.log`; a reboot ends it.
+- **Running (12-12 evening):** T-2145 and T-2146, the two tests that flake most (8 and 7 times in 7 days); one review.
+- **Trial defaults of 12-12 to keep or drop some day:** the name `obor` and a visible app, port 6267, the start page as
+  built (no check of installed tools, the page stays until it is left), the steps in README.
 - **Open, owner:** cleanup list B.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
   `.obor/state/logs/web-tailnet.log`; a reboot ends it.
