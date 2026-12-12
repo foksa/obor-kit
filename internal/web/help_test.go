@@ -11,14 +11,15 @@ import (
 	"obor/internal/help"
 )
 
-// /api/help is the command table (help.Groups, help.Commands) and the kit's README "First steps", "Requirements",
-// "Install" and "Set up a project" sections, read at the request: a README changed after the start shows its new text.
+// /api/help is the command table (help.Groups, help.Commands), README's opening paragraph (intro) and its "First
+// steps", "Requirements", "Install" and "Set up a project" sections, read at the request: a README changed after
+// the start shows its new text.
 func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 	t.Parallel()
 	kit := t.TempDir()
 	readme := filepath.Join(kit, "README.md")
 	write := func(install string) {
-		text := "# obor\n\n## First steps\n\nfirst\n\n## Requirements\n\nneeded\n\n## Install\n\n" + install + "\n\n```sh\n## not a heading in a code block\n```\n\n" +
+		text := "# obor\n\nopening\n\n## First steps\n\nfirst\n\n## Requirements\n\nneeded\n\n## Install\n\n" + install + "\n\n```sh\n## not a heading in a code block\n```\n\n" +
 			"## Set up a project\n\nrun `obor init`\n\n## Everyday commands\n\nnot shown\n"
 		if err := os.WriteFile(readme, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
@@ -45,6 +46,9 @@ func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Sections, want) {
 		t.Errorf("/api/help sections: %q; want %q", got.Sections, want)
+	}
+	if got.Intro != "opening" {
+		t.Errorf("/api/help intro: %q, want %q", got.Intro, "opening")
 	}
 
 	// read at the request, not at the start

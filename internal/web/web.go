@@ -644,12 +644,13 @@ func (s *Server) jobAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, prompt)
 }
 
-// Help is /api/help: every obor command (help.Commands) by group, and README's "Install" and "Set up a project"
-// sections.
+// Help is /api/help: every obor command (help.Commands) by group, README's opening paragraph (help.Intro) and its
+// "First steps", "Requirements", "Install" and "Set up a project" sections.
 type Help struct {
 	Groups   []string       `json:"groups"`
 	Commands []help.Command `json:"commands"`
 	Sections []help.Section `json:"sections"`
+	Intro    string         `json:"intro"`
 }
 
 // helpAPI is /api/help: the command table and the kit's README sections, read at each request (no copy in the binary).
@@ -673,7 +674,7 @@ func (s *Server) helpAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, filepath.Join(kit, "README.md")+": "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, Help{Groups: help.Groups, Commands: help.Commands, Sections: sections})
+	writeJSON(w, http.StatusOK, Help{Groups: help.Groups, Commands: help.Commands, Sections: sections, Intro: help.Intro(string(readme))})
 }
 
 // docsAPI is /api/docs?project=<name>: the markdown files git's index tracks in the project's main checkout
