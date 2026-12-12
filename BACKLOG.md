@@ -24,14 +24,12 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   closed, nothing in flight. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
 - **Left of it:** which banners the next signed ship's install brings (expected: none); the one-supervisor entry is not
   needed for the rows. `sh scripts/sign app --force` (the owner) only when `macos/` changes.
-- **The app opens obor web, obor web has the icon (owner 12-12):** T-2137 and T-2138 merged, one review over both. T-2140
-  moves obor web to port 6267 first (this Mac's page moves when it merges; the owner's `tailscale serve` must follow:
-  `tailscale serve --bg 6267`). Then the owner runs `sh scripts/sign app --force`, then the lead commits `macos/obor.app`, **before the next release** (its
-  guard does not see that the signed app is older than `macos/main.c`). T-2139: the Home Screen icon; its review goes
-  with the start page's.
-- **Start page (owner 12-12: a tutorial when the app starts; with at least one project it opens as it is now):** only a
-  machine with no project sees it. One route, `/`: obor web decides what it shows (owner 12-12); the app opens `/`. Design `docs/ui/start-page.md`,
-  approved 12-12. The advisor checks it and writes `docs/research/start-page-plan.md`; then its tasks, all in one release.
+- **In flight (owner 12-12): the app and the start page, one release (v0.58.0).** Merged: T-2137 (a click opens obor web),
+  T-2138 (the icon in obor web), T-2139 (Home Screen icon), T-2140 (port 6267). Running: T-2141 (README first steps),
+  T-2142 (the app starts obor web when needed), T-2143 (the start page, opus, after T-2141); one review over
+  T-2139..T-2143. After T-2142 the owner runs `sh scripts/sign app --force` and the lead commits `macos/obor.app`,
+  **before the release** (its guard does not see that the signed app is older than `macos/main.c`). The lead tries the
+  start page in Chrome before the owner. Design `docs/ui/start-page.md`, plan `docs/research/start-page-plan.md`.
 - **Open, owner:** cleanup list B.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
   `.obor/state/logs/web-tailnet.log`; a reboot ends it.
