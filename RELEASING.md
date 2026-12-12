@@ -53,9 +53,10 @@ of `main`, no separate worktree):
    worktree at that commit (under this repo's git dir) it sets the marketplace `name` to `obor-kit`, builds the four
    binaries (`obor-<v>-<os>-<arch>`; the kit's agent kinds are linked into obor) and `bin/checksums.txt` (the shipped
    catalog's lines plus these four, `make catalog`). With `SIGN=1` (the default) the tree's app must verify as signed
-   with `dev.foksa.obor.app` (`codesign --verify --strict`, `codesign -dv`) before the build and the checks:
-   otherwise the release refuses, naming the owner's `sh scripts/sign app` and the lead's commit of
-   `macos/obor.app`. `SIGN=0` skips this check.
+   with `dev.foksa.obor.app` (`codesign --verify --strict`, `codesign -dv`) before the build and the checks.
+   The last commit changing `macos/main.c` must be the same as or an ancestor of the last commit changing
+   `macos/obor.app/Contents/MacOS/obor-app`. Otherwise the owner runs `sh scripts/sign app --force` and the
+   lead commits `macos/obor.app`. `SIGN=0` skips both checks.
 
    **The hold** (signed release, the default): here it stops, exit 0, with `built v<x.y.z> in <scratch>; next
    (owner): make ship (signs, notarizes, tags, publishes)`. A signature changes a binary's bytes and the tag's

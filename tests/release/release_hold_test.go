@@ -397,6 +397,44 @@ func TestMakeReleaseSignedRefusesABrokenAppBeforeTheBuild(t *testing.T) {
 	f.untouched(t, "1.2.4", head)
 }
 
+func TestReleaseAppSourceHistory(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		resigned, unsigned bool
+	}{
+		{name: "source changed"},
+		{name: "program signed again", resigned: true},
+		{name: "unsigned with changed source", unsigned: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newReleaseFixture(t)
+			writeFile(t, filepath.Join(f.Root, "macos/main.c"), "int main(void) { return 1; }\n")
+			f.Git(f.Root, "commit", "-qam", "change app source")
+			if tc.resigned {
+				writeFile(t, filepath.Join(f.Root, "macos/obor.app/Contents/MacOS/obor-app"), "rebuilt sealed executable\n")
+				f.Git(f.Root, "commit", "-qam", "sign rebuilt app")
+				f.held(t)
+				return
+			}
+			if tc.unsigned {
+				out, failed := f.release(t, "V=1.2.4")
+				if failed || !f.hasTag("v1.2.4") {
+					t.Fatalf("unsigned release must tag despite changed source:\n%s", out)
+				}
+				return
+			}
+			head := f.Git(f.Root, "rev-parse", "HEAD")
+			out, failed := f.releaseSigned(t, "1.2.4")
+			if !failed || !strings.Contains(out, "FAIL macos/main.c") ||
+				!strings.Contains(out, "the owner runs sh scripts/sign app --force, the lead commits macos/obor.app") {
+				t.Fatalf("expected refusal naming both steps:\n%s", out)
+			}
+			f.untouched(t, "1.2.4", head)
+		})
+	}
+}
+
 // SIGN=0 is the unsigned release: it does not check the app at all and goes straight through to the tag.
 func TestMakeReleaseUnsignedSkipsTheAppGuard(t *testing.T) {
 	t.Parallel()
