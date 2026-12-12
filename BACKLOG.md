@@ -31,6 +31,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **Later:** what is left in "Later candidates" waits on its trigger (`ResetIn`, feed store id).
 
 ## Owner decisions pending
+- **The name in macOS's background-item banner (owner 12-12: wants foksa.dev, not the personal name).** Banners seen
+  after the signed installs: "Software from “Djordje Radakovic”" and "“obor”". The name is the certificate's, and an
+  individual membership carries the legal name (Apple takes no trade names; an organization needs a legal entity and
+  a D-U-N-S number). Other way, unproven: a small signed `.app` (its own name) and `AssociatedBundleIdentifiers` in
+  the plists; needs a trial on the owner's Mac before any task.
 ## Cleanup candidates (owner 12-08: "keep all for now")
 From `docs/research/cleanup-verdict.md` section 2 (who uses each, what removing deletes, fable's recommendation). Revisit
 with the owner; nothing is removed until he says so.
