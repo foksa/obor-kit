@@ -24,7 +24,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   closed, nothing in flight. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
 - **Left of it:** which banners the next signed ship's install brings (expected: none); the one-supervisor entry is not
   needed for the rows. `sh scripts/sign app --force` (the owner) only when `macos/` changes.
-- **Open, owner:** obor web's mark (the coral diamond) becomes the app's icon? Cleanup list B.
+- **In flight (owner 12-12: yes to both):** T-2137, a click on the app opens obor web (then the owner runs `sh
+  scripts/sign app --force` and the lead commits `macos/obor.app` **before the next release**: its guard does not see
+  that the signed app is older than `macos/main.c`); T-2138, obor web carries the app's icon. One review over both.
+- **Open, owner:** cleanup list B.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
   `.obor/state/logs/web-tailnet.log`; a reboot ends it.
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
