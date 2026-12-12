@@ -188,6 +188,25 @@ signed_file() {
   [ "$(codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)" = "$sign_id" ]
 }
 
+# The obor app: one thin bundle (macos/), signed once (scripts/sign app) and held in the tree. Its identifier is
+# its own, not $sign_id: the binaries keep theirs.
+
+# app_dir: the app bundle's path in the kit tree.
+app_dir=macos/obor.app
+
+# app_id: the identifier the app is signed with, from its CFBundleIdentifier.
+app_id=dev.foksa.obor.app
+
+# app_sealed [<app>]: the app (default $app_dir) holds a signature's resource file, the sealed bundle's mark.
+app_sealed() {
+  [ -f "${1:-$app_dir}/Contents/_CodeSignature/CodeResources" ]
+}
+
+# team_id <file>: the TeamIdentifier codesign -dv prints for the file or bundle (empty when it prints none).
+team_id() {
+  codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p' | head -n 1
+}
+
 # The held build of a signed release: make release builds it in the scratch worktree and stops before the tag;
 # make ship signs it and finishes it (scripts/release --finish). Both decide "a fresh held build" with build_done.
 
