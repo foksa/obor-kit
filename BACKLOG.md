@@ -18,26 +18,15 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **This Mac (trial defaults):** opencode's service off (`~/.config/opencode/service.json`); ember first for
   medium/simple until **12-15** (then deepseek first; owner decides on paid ember). Codex 0.177.1 and agy 1.5.29
   installed today; Codex quarantine cleared by the lead (allowed).
-- **v0.56.0 shipped 12-12**, the first signed and notarized release: the installed binary and both published darwin
-  assets pass `codesign --check-notarization -R=notarized`, checksums match.
-- **Open, owner:** all seven serves and `obor.web` start through `~/.obor/bin/obor from <kit>` since 12-12 18:16
-  (plists checked). Login Items (owner 12-12): no "obor" row left (there were 8), they show as one entry, "Djordje
-  Radakovic". Grouping works, so the one-supervisor entry is not needed for the rows. Left: a stop/start, and
-  banners at the second signed ship's install. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts,
-  banners). Cleanup list B.
-- **The background-item name** (decisions 12-12; plan `docs/research/macos-app-name-plan.md`). The first trial worked:
-  an app plus `AssociatedBundleIdentifiers` shows the app's name for a new item. T-2128..T-2132 merged (app source,
-  `scripts/sign app [--force]`, plists, installer, release guard), RV-397 closed.
-  - The app (icon: the owner's D) is signed, notarized, stapled and committed 12-12; a clone of the repo verifies. Signed
-    again (`sh scripts/sign app --force`, the owner) only when `macos/` changes.
-  - No second trial (owner 12-12: nobody else uses obor yet). The next release's guide: in each project `obor serve
-    uninstall`, open Login Items once and quit System Settings, then `obor serve install` in each, obor-kit last; the
-    owner's Mac is the check. Cleanup of `~/Applications/obor test.app`: `.obor/drafts/nametest/late.sh down`.
-  - Open question to the owner: obor web's mark (the coral diamond) becomes the same icon?
-- **T-2133 (12-12) merged:** a held brief tells the lead within 5 minutes (ob-designer's finish was never reported).
-  RV-398 reviews T-2133..T-2135. Then: the next release (v0.57.0) with T-2123..T-2135.
-- **Wave after the tag (12-12):** T-2123..T-2127 merged, RV-396 approved and closed. Nothing in flight. Unreleased
-  on staging; the 12-13 nightly's `check_budget` should be OK again (T-2123).
+- **v0.56.0 and v0.57.0 shipped 12-12:** signed and notarized binaries, launchd through `~/.obor/bin/obor`, the obor
+  app (name + icon). On the owner's Mac Login Items shows one entry, "obor", with the icon (owner 12-12, after
+  uninstall, the pane, install in every project); the certificate's name is gone. T-2112..T-2136, RV-392..RV-398
+  closed, nothing in flight. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
+- **Left of it:** which banners the next signed ship's install brings (expected: none); the one-supervisor entry is not
+  needed for the rows. `sh scripts/sign app --force` (the owner) only when `macos/` changes.
+- **Open, owner:** obor web's mark (the coral diamond) becomes the app's icon? Cleanup list B.
+- `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
+  `.obor/state/logs/web-tailnet.log`; a reboot ends it.
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
   Its writer role (foks-writer, agy gemini-neon) and the themed post are trial defaults.
 - **Later:** what is left in "Later candidates" waits on its trigger (`ResetIn`, feed store id).
