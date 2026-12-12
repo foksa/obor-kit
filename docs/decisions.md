@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-12 (owner): macOS's background items must not show **the owner's personal name**; and **the app gets an icon
+  before it is signed** (chosen against the default). Trial defaults with it (`docs/research/macos-app-name-plan.md`):
+  the name `obor`, the identifier `dev.foksa.obor.app`, a visible empty app in `~/Applications`.
 - 2026-12-11 (trial defaults, the owner took the advisor's recommendations, v0.56.0 plan M8): **agents are also denied
   `make ship`, `scripts/ship` and `scripts/sign sign|notarize`** (`sh scripts/sign --check` stays open); the owner runs
   `make ship` in his own terminal. **The Developer ID key asks at each signature** ("Allow", not "Always Allow"): the

@@ -25,14 +25,13 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   Radakovic". Grouping works, so the one-supervisor entry is not needed for the rows. Left: a stop/start, and
   banners at the second signed ship's install. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts,
   banners). Cleanup list B.
-- **The background-item name (owner 12-12: not his personal name; the name "obor", the identifier
-  `dev.foksa.obor.app` and a visible empty app in `~/Applications` are trial defaults).** The first trial worked: an
-  app plus `AssociatedBundleIdentifiers` shows the app's name for a new item. Plan:
-  `docs/research/macos-app-name-plan.md`. Tasks: T-2128 (app source, `scripts/sign app`), then T-2129 (plists),
-  T-2130 (installer), T-2131 (release guard); one review. Owner: the second trial
-  (`.obor/drafts/nametest/late.sh step1..step4, down`), which decides the upgrade guide's steps; after T-2128 and
-  his word on name and icon, `sh scripts/sign app` once, then the lead commits `macos/obor.app`. Lead's texts: the
-  plan's "lead" row (design.md, module-map, AGENTS.md layout, README removal, upgrade guide, notes).
+- **The background-item name** (decisions 12-12; plan `docs/research/macos-app-name-plan.md`). The first trial worked:
+  an app plus `AssociatedBundleIdentifiers` shows the app's name for a new item. T-2128 (app source, `scripts/sign
+  app`) and T-2129 (plists) merged; T-2130 (installer) and T-2131 (release guard) in flight; one review over the four.
+  - Icon: ob-designer draws three (`docs/ui/app-icon.md`), the owner picks, a task makes the .icns and the Info.plist
+    key; then the owner runs `sh scripts/sign app` once and the lead commits `macos/obor.app`.
+  - The owner's second trial (`.obor/drafts/nametest/late.sh step1..step4, down`) decides the upgrade guide's steps.
+  - Lead's texts: the plan's "lead" row (design.md, module-map, AGENTS.md layout, README removal, guide, notes).
 - **Wave after the tag (12-12):** T-2123..T-2127 merged, RV-396 approved and closed. Nothing in flight. Unreleased
   on staging; the 12-13 nightly's `check_budget` should be OK again (T-2123).
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
