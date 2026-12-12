@@ -6,8 +6,7 @@
   // together. With no project on the machine it is the start page, or the names of the stopped ones (lib/start's
   // fleetMode, whose /api/machine is read only while there is no project to list).
   import { onDestroy } from "svelte";
-  import { api } from "../lib/client";
-  import { Live } from "../lib/live.svelte";
+  import type { Live } from "../lib/live.svelte";
   import { fleetMode } from "../lib/start";
   import { projects, holdProjects } from "../lib/projects.svelte";
   import Stale from "../ui/Stale.svelte";
@@ -36,22 +35,12 @@
   onDestroy(holdProjects());
 
   const ps = $derived(live.data || []);
-  const none = $derived(live.data?.length === 0);
-  let machine = $state.raw<Live<Machine> | null>(null);
-  $effect(() => {
-    if (!none) return;
-    const read = new Live<Machine>((s) => api.machine(s)); // a new one each time: an old answer never decides
-    machine = read;
-    read.start();
-    return () => {
-      read.stop();
-      machine = null;
-    };
-  });
-  let started = $state(false); // the start page is shown: it stays until the page is left
+  let { machine = null }: { machine?: Live<Machine> | null } = $props();
+  let started = $state(false); // registration keeps the steps until the stopped line or navigation
   const mode = $derived(fleetMode(live.data, machine?.data ?? null, started));
   $effect(() => {
     if (mode === "start") started = true;
+    else if (mode === "stopped") started = false;
   });
   const failed = $derived((live.data ? "" : live.error) || (machine?.data ? "" : machine?.error) || "");
   const sum = (f: (p: ProjectsEntry) => number) => ps.reduce((n, p) => n + f(p), 0);

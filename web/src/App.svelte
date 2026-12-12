@@ -8,12 +8,13 @@
   import { MediaQuery } from "svelte/reactivity";
   import { router, go } from "./lib/router.svelte";
   import { href, pageKey } from "./lib/route";
-  import { mark } from "./lib/live.svelte";
+  import { Live, mark } from "./lib/live.svelte";
+  import { api } from "./lib/client";
   import { projects, holdProjects } from "./lib/projects.svelte";
   import { build, reload } from "./lib/build.svelte";
   import { needsYouOf, ownerWaitsOf, projectState, sidebarNeeds, waitingTitle, whyWord } from "./lib/fleet";
   import { feed, holdFeed } from "./lib/feed.svelte";
-  import type { AgentRow, Waiting } from "./client/types";
+  import type { AgentRow, Machine, Waiting } from "./client/types";
   import Fleet from "./pages/Fleet.svelte";
   import Project from "./pages/Project.svelte";
   import Task from "./pages/Task.svelte";
@@ -34,6 +35,20 @@
 
   // The projects list feeds the sidebar on every page (the fleet page shows the same read).
   onDestroy(holdProjects());
+
+  const none = $derived(projects.data?.length === 0);
+  let machine = $state.raw<Live<Machine> | null>(null);
+  $effect(() => {
+    if (!none) return;
+    const read = new Live<Machine>((s) => api.machine(s)); // a new one each time: an old answer never decides
+    machine = read;
+    read.start();
+    return () => {
+      read.stop();
+      machine = null;
+    };
+  });
+
   // The list feed feeds the shown project's Lead item (whatever the lead's status; the other agents are reached from the
   // project page, the console's switcher and the jump box, and while blocked at a dialog from the sidebar, which reads
   // them from the projects list), the console's switcher and the jump box's agent names.
@@ -185,7 +200,7 @@
         {/if}
       {:else}
         {#if projects.error}<p class="note">{projects.error}</p>
-        {:else if projects.data}<p class="none">none yet</p>{/if}
+        {:else if projects.data}<p class="none">{machine?.data?.stopped.length ? "none running" : "none yet"}</p>{/if}
       {/each}
     </div>
   </nav>
@@ -217,7 +232,7 @@
 
     <main>
       {#key pageKey(route, router.n)}
-        {#if route.kind === ""}<Fleet />
+        {#if route.kind === ""}<Fleet {machine} />
         {:else if route.kind === "p"}<Project project={route.project} />
         {:else if route.kind === "s"}<Setup project={route.project} />
         {:else if route.kind === "tasks"}<Tasks project={route.project} />

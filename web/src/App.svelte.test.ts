@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import App from "./App.svelte";
 import appSource from "./App.svelte?raw";
 import type { AgentRow, Attention, ProjectsEntry, Waiting } from "./client/types";
-import { HIDDEN_GRACE_MS } from "./lib/client";
+import { api, HIDDEN_GRACE_MS } from "./lib/client";
 import { feed } from "./lib/feed.svelte";
 import { projects as projectsList } from "./lib/projects.svelte";
 import { can, flush, ownCSS, stubBrowser, withCSS } from "./ui/testkit";
@@ -37,6 +37,49 @@ async function at(hash: string, narrow: boolean) {
   await flush();
   return target;
 }
+
+describe("an empty projects list", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    projectsList.data = null;
+  });
+
+  async function emptyFleet() {
+    projectsList.data = null;
+    const t = await at("#/", false);
+    const machine = vi.spyOn(api, "machine")
+      .mockResolvedValueOnce({ running: 0, stopped: [] })
+      .mockResolvedValue({ running: 0, stopped: ["pj"] });
+    projectsList.data = [];
+    await flush();
+    expect(t.querySelector(".page.start")).not.toBeNull();
+    return { t, machine };
+  }
+
+  test("registration keeps the steps until a stop, then restarting shows the list", async () => {
+    const { t, machine } = await emptyFleet();
+    projectsList.data = [project("pj", 0, [])];
+    await flush();
+    expect(t.querySelector(".page.start")).not.toBeNull();
+    projectsList.data = [];
+    await flush();
+    expect(t.textContent).toContain("stopped: pj");
+    projectsList.data = [project("pj", 0, [])];
+    await flush();
+    expect(t.querySelector(".proj-card")).not.toBeNull();
+    expect(machine).toHaveBeenCalledTimes(2);
+  });
+
+  test("the sidebar distinguishes no projects from stopped projects", async () => {
+    const { t } = await emptyFleet();
+    expect(t.querySelector(".none")?.textContent).toBe("none yet");
+    projectsList.data = [project("pj", 0, [])];
+    await flush();
+    projectsList.data = [];
+    await flush();
+    expect(t.querySelector(".none")?.textContent).toBe("none running");
+  });
+});
 
 describe("the shell on an agent's console", () => {
   test("under 700 px the agent route has no top bar, and its shell is held to the viewport", async () => {
