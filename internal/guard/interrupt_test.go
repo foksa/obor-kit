@@ -33,3 +33,16 @@ func TestOborAnswerDeniedToEveryAgent(t *testing.T) {
 		bash("-", P, "obor answer pj-l-01 1", ""),
 	})
 }
+
+// obor from <kit> <verb> hands <verb> to the kit's shim, so the guard reads it as <verb>: a wrapped prompt is denied
+// like obor prompt, and a wrapped version passes.
+func TestOborFromWrappedPromptDenied(t *testing.T) {
+	t.Parallel()
+	f := fixture(t)
+	P, L := f.P, f.L
+	check(t, f.Project, []tc{
+		bash("worker", L, "obor from ~/.obor/kit prompt x y", "obor prompt"),
+		bash("lead", P, "obor from ~/.obor/kit prompt x y", "obor prompt"),
+		bash("worker", L, "obor from ~/.obor/kit version", ""),
+	})
+}

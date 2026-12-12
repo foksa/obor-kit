@@ -861,15 +861,21 @@ func (g *guard) agentapiNewConversation(W []string) {
 // way around the wrong-tab guard and the role's own turns. obor answer presses keys at the dialog an agent waits at,
 // which approves or rejects what the agent asked the person. obor prompt types the owner's own prompt into an agent's
 // pane as that agent's user turn, so it is the owner's alone (their shell, obor web): an agent's word to another
-// agent goes through obor's lines (obor brief, obor resume, obor tell-lead). Every other obor verb is serve's or its
-// own command's to admit.
+// agent goes through obor's lines (obor brief, obor resume, obor tell-lead). obor from <kit> <verb> runs <verb>
+// through the kit's shim, so the guard skips from and the kit word and reads it as <verb>; from itself is no denied
+// verb. Every other obor verb is serve's or its own command's to admit.
 func (g *guard) oborCLI(args []string) {
 	if g.role == "" || g.role == "none" {
 		return
 	}
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if strings.HasPrefix(a, "-") {
 			continue // a global flag; the subcommand is the first other word
+		}
+		if a == "from" {
+			i++ // skip <kit>: the verb after it is the one obor runs
+			continue
 		}
 		switch a {
 		case "interrupt":
