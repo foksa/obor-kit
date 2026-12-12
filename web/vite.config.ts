@@ -19,7 +19,7 @@ const DEV_HOST = "127.0.0.1";
 const DEV_PORT = 5173;
 const devOrigins = new Set([`http://${DEV_HOST}:${DEV_PORT}`, `http://localhost:${DEV_PORT}`]);
 // The obor web the dev server proxies to (OBOR_WEB overrides it).
-const target = process.env.OBOR_WEB || "http://127.0.0.1:8787";
+const target = process.env.OBOR_WEB || "http://127.0.0.1:6267";
 // ghostty-web's modules (its entry and the empty node shim it imports), the page's one lazy chunk.
 const ghosttyWeb = /[\\/]node_modules[\\/]ghostty-web[\\/]/;
 

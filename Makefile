@@ -389,7 +389,7 @@ web: web-deps
 	cd web && npm run check && npm test && npm run build
 
 # web-dev serves the page from web/ with hot reload on http://127.0.0.1:5173, its /api proxied to a running obor web
-# (OBOR_WEB, default http://127.0.0.1:8787). It needs web-deps as `make web` does.
+# (OBOR_WEB, default http://127.0.0.1:6267). It needs web-deps as `make web` does.
 web-dev: web-deps
 	cd web && npm run dev
 

@@ -432,7 +432,7 @@ writes and the Fits' release ("obor web's agent-session API (v1)" below) and the
 setup's `config_rev`) and `POST /api/pause` (set with a reason and an optional duration, or clear). Web writes nothing:
 each is a request on the project's app socket (`config_set`, `pause`), so serve stays the one writer; serve down is
 503. The one exception is the Fits' release, which ends a hold obor web itself keeps in memory (the Terminal view's
-Fit, below). It listens on loopback (`127.0.0.1:8787`; the launchd agent's listen) or, with `--listen <ip>:<port>`, on the
+Fit, below). It listens on loopback (`127.0.0.1:6267`; the launchd agent's listen) or, with `--listen <ip>:<port>`, on the
 Mac's Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48; owner 12-07, to test: the phone over the tailnet, no SSH
 tunnel); any other host (a LAN address, every interface) is refused. There is no login: on a Tailscale address every
 tailnet device has full control, as its startup line says. Every request's Host must be a loopback name
@@ -622,7 +622,7 @@ otherwise, and a plist differing only in PATH is current, so a new shell's PATH 
   (a checkout that never ran the installer) the program is `<kit>/bin/obor` directly. A plist in the other form is not
   current, so the next `obor serve install`, `obor start` or `obor init` rewrites it.
 - **The name macOS shows** for both (Login Items, notifications) is `obor`, from a small signed app: opening it
-  opens obor web at `http://127.0.0.1:8787/` in the default browser. The installer copies the kit's
+  opens obor web at `http://127.0.0.1:6267/` in the default browser. The installer copies the kit's
   `macos/obor.app` to `~/Applications/obor.app`, and a plist in the relay form names it
   (`AssociatedBundleIdentifiers`, `dev.foksa.obor.app`) while that app is installed. Without the app the plist has no
   such key and macOS shows the name on the signing certificate; the key counts only when the app and the program carry
@@ -632,14 +632,14 @@ otherwise, and a plist differing only in PATH is current, so a new shell's PATH 
   `.obor/state/logs/serve.log`. `obor serve install` writes and bootstraps it (`obor init` runs that), `obor serve
   uninstall` boots it out and removes it, `obor serve restart` kickstarts it.
 - **`obor.web`**, one per machine (the page covers every project): `<kit>/bin/obor web` on its default listen
-  `127.0.0.1:8787`, its working directory the user's home, its output in `~/.obor/web.log` (a machine path, not a
+  `127.0.0.1:6267`, its working directory the user's home, its output in `~/.obor/web.log` (a machine path, not a
   project's). `obor serve install` installs it or refreshes a stale plist; a current plist whose label is loaded is
   left alone. A serve launchd starts (`obor serve`) installs it at its start when its plist is missing, so an
   upgraded kit brings it with serve's next start and no extra step; serve never restarts or replaces a loaded
   `obor.web`. `obor serve uninstall` removes it only when no other project's `obor.serve.*` plist is left.
 - A web agent whose port is held (a hand-started `obor web`) fails to bind, writes one line naming the port and the
   error and exits non-zero; launchd's throttle starts it again. It hunts no free port.
-- `obor status` shows it under serve's: `web: launchd pid <n> · http://127.0.0.1:8787` when launchd runs it, `web:
+- `obor status` shows it under serve's: `web: launchd pid <n> · http://127.0.0.1:6267` when launchd runs it, `web:
   not running (obor serve install)` when its plist is missing or launchd does not have it loaded; no line on a host
   without launchd.
 

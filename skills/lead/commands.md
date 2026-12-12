@@ -38,7 +38,7 @@ obor brief starts it fresh)`: once per done stretch, a reminder, not a stop — 
 session.
 
 ## obor web
-`obor web` serves a page for every obor project on the machine at `http://127.0.0.1:8787/` (`--listen
+`obor web` serves a page for every obor project on the machine at `http://127.0.0.1:6267/` (`--listen
 127.0.0.1:<port>` for another loopback port, or `<tailscale-ip>:<port>` for the tailnet: no login, and every tailnet
 device has full control, `web.control` included; any other host is refused). Its own process, never inside serve; on
 macOS launchd keeps it up as the machine's `obor.web` agent on loopback (`obor serve install` installs it, and a serve

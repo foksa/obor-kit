@@ -77,7 +77,7 @@ func TestWebBanner(t *testing.T) {
 		"100.67.51.2:8787": "obor web: http://100.67.51.2:8787/ (Tailscale; no login: every tailnet device has full control)",
 		"[fd7a:115c:a1e0::1]:8787": "obor web: http://[fd7a:115c:a1e0::1]:8787/ (Tailscale; no login: every tailnet " +
 			"device has full control)",
-		"127.0.0.1:8787": "obor web: http://127.0.0.1:8787/ (localhost; Ctrl-C ends it)",
+		"127.0.0.1:6267": "obor web: http://127.0.0.1:6267/ (localhost; Ctrl-C ends it)",
 	} {
 		if got := webBanner(addr); got != want {
 			t.Errorf("webBanner(%q) = %q, want %q", addr, got, want)
