@@ -96,6 +96,7 @@ func newReleaseFixture(t *testing.T) *releaseFixture {
 		catalog += strings.Repeat("a", 64) + "  dist/obor-1.2.2-" + pl + "\n"
 	}
 	writeFile(t, filepath.Join(dir, "bin", "checksums.txt"), catalog)
+	writeFile(t, filepath.Join(dir, "macos", "main.c"), "int main(void) { return 0; }\n")
 	// The sealed app (macos/obor.app): the stub codesigns below read its signed: line as every codesign stub does
 	// for a darwin file, so a signed release's guard passes on it until a test breaks the seal.
 	writeFile(t, filepath.Join(dir, "macos", "obor.app", "Contents", "Info.plist"),
