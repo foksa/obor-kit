@@ -24,9 +24,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   closed, nothing in flight. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
 - **Left of it:** which banners the next signed ship's install brings (expected: none); the one-supervisor entry is not
   needed for the rows. `sh scripts/sign app --force` (the owner) only when `macos/` changes.
-- **In flight (owner 12-12: yes to both):** T-2137, a click on the app opens obor web (then the owner runs `sh
-  scripts/sign app --force` and the lead commits `macos/obor.app` **before the next release**: its guard does not see
-  that the signed app is older than `macos/main.c`); T-2138, obor web carries the app's icon. One review over both.
+- **The app opens obor web, obor web has the icon (owner 12-12):** T-2137 and T-2138 merged, one review over both. The
+  owner runs `sh scripts/sign app --force`, then the lead commits `macos/obor.app`, **before the next release** (its
+  guard does not see that the signed app is older than `macos/main.c`). T-2139: the Home Screen icon; its review goes
+  with the start page's.
 - **Start page (owner 12-12: a tutorial when the app starts; with at least one project it opens as it is now):** only a
   machine with no project sees it. One route, `/`: obor web decides what it shows (owner 12-12); the app opens `/`. ob-designer writes `docs/ui/start-page.md`; then the owner approves the direction, the
   advisor checks it covers the whole flow, then tasks. No release of a half page.
