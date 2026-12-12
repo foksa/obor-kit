@@ -138,14 +138,8 @@ notarize() {
   done
 }
 
-# signed_app <app>: the app verifies (codesign --verify --strict) with the identifier $app_id (the Identifier=
-# line codesign -dv prints).
-signed_app() {
-  codesign --verify --strict "$1" > /dev/null 2>&1 || return 1
-  [ "$(codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)" = "$app_id" ]
-}
-
-# app_done <app>: signed_app, and xcrun stapler validate passes on it.
+# app_done <app>: the app verifies with the identifier $app_id (release-lib.sh's signed_app), and xcrun stapler
+# validate passes on it.
 app_done() {
   signed_app "$1" || return 1
   xcrun stapler validate "$1" > /dev/null 2>&1

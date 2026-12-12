@@ -207,6 +207,13 @@ team_id() {
   codesign -dv "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p' | head -n 1
 }
 
+# signed_app <app>: the app verifies (codesign --verify --strict) with the identifier $app_id (the Identifier=
+# line codesign -dv prints). One predicate for scripts/sign app's done evidence and scripts/release's guard.
+signed_app() {
+  codesign --verify --strict "$1" > /dev/null 2>&1 || return 1
+  [ "$(codesign -dv "$1" 2>&1 | sed -n 's/^Identifier=//p' | head -n 1)" = "$app_id" ]
+}
+
 # The held build of a signed release: make release builds it in the scratch worktree and stops before the tag;
 # make ship signs it and finishes it (scripts/release --finish). Both decide "a fresh held build" with build_done.
 

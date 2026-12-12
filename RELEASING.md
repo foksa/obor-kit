@@ -52,7 +52,10 @@ of `main`, no separate worktree):
    the re-run starts here. In a scratch
    worktree at that commit (under this repo's git dir) it sets the marketplace `name` to `obor-kit`, builds the four
    binaries (`obor-<v>-<os>-<arch>`; the kit's agent kinds are linked into obor) and `bin/checksums.txt` (the shipped
-   catalog's lines plus these four, `make catalog`).
+   catalog's lines plus these four, `make catalog`). With `SIGN=1` (the default) the tree's app must verify as signed
+   with `dev.foksa.obor.app` (`codesign --verify --strict`, `codesign -dv`) before the build and the checks:
+   otherwise the release refuses, naming the owner's `sh scripts/sign app` and the lead's commit of
+   `macos/obor.app`. `SIGN=0` skips this check.
 
    **The hold** (signed release, the default): here it stops, exit 0, with `built v<x.y.z> in <scratch>; next
    (owner): make ship (signs, notarizes, tags, publishes)`. A signature changes a binary's bytes and the tag's
@@ -66,8 +69,10 @@ of `main`, no separate worktree):
    builds it again. A build made again after a code merge or a shipped-instruction change runs the full
    `make check` first. `make ship` signs the two darwin binaries in the scratch, notarizes them, then runs
    `scripts/release <x.y.z> --finish`: it refuses unless both darwin files verify as signed with the identifier
-   `dev.foksa.obor` (`codesign --verify --strict`, `codesign -dv`), naming the file that fails, takes the catalog
-   again from the files as they now are, and goes on below (commit, tag, copy-back, main).
+   `dev.foksa.obor` (`codesign --verify --strict`, `codesign -dv`), naming the file that fails, and unless the app's
+   Team ID (`macos/obor.app`'s, in the held build) equals theirs — a fork that signs with its own identity runs
+   `sh scripts/sign app` first — takes the catalog again from the files as they now are, and goes on below (commit,
+   tag, copy-back, main).
 
    **`SIGN=0`** (`make release V=x.y.z SIGN=0`) is the unsigned release: no hold, straight on in the same run.
 
@@ -94,7 +99,9 @@ The owner:
    Before the first signed ship, `sh scripts/sign --check` proves the setup and signs nothing: exactly one codesigning
    identity matches `OBOR_SIGN_IDENTITY` (default `Developer ID Application`, a part of the name, so no name or Team ID
    is committed; with two matching identities set it to the full name) and the notary profile `obor-notary` answers
-   (`xcrun notarytool history`); it prints what it found or the one thing missing. Then ship, in signed mode, makes
+   (`xcrun notarytool history`); it prints what it found or the one thing missing. **The app, once:**
+   `sh scripts/sign app` builds, signs, notarizes and staples `macos/obor.app` (the same identity and profile), and
+   the lead commits it; it is signed again only when `macos/` changes. Then ship, in signed mode, makes
    the tag and moves main itself (two commits and the tag, the `--finish` of step 2), in these steps, each with its
    done evidence:
    - a stale build (step 2's window: anything merged since the build but docs other than this release's notes and

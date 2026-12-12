@@ -40,7 +40,10 @@ func newNotary(t *testing.T, base string) *notary {
 echo "codesign $*" >> "`+n.log+`"
 f=
 for a in "$@"; do f=$a; done
-id=$(sed -n 's/^signed://p' "$f" 2> /dev/null | tail -n 1)
+m=$f
+[ -d "$f" ] && m="$f/Contents/_CodeSignature/CodeResources"
+id=$(sed -n 's/^signed://p' "$m" 2> /dev/null | tail -n 1)
+team=$(sed -n 's/^team://p' "$m" 2> /dev/null | tail -n 1)
 case " $* " in
   *" --remove-signature "*)
     sed '/^signed:/d' "$f" > "$f.stubtmp" && mv "$f.stubtmp" "$f" ;;
@@ -50,7 +53,7 @@ case " $* " in
     printf 'signed:%s\n' "$ident" >> "$f" ;;
   *" --check-notarization "*) echo "$f: no usable notarization ticket" >&2; exit 3 ;;
   *" --verify "*) [ -n "$id" ] || { echo "$f: code object is not signed at all" >&2; exit 1; } ;;
-  *" -dv "*) [ -n "$id" ] || { echo "$f: code object is not signed at all" >&2; exit 1; }; echo "Executable=$f" >&2; echo "Identifier=$id" >&2 ;;
+  *" -dv "*) [ -n "$id" ] || { echo "$f: code object is not signed at all" >&2; exit 1; }; echo "Executable=$f" >&2; echo "Identifier=$id" >&2; echo "TeamIdentifier=${team:-TESTTEAM}" >&2 ;;
   *) echo "codesign stub: unexpected $*" >&2; exit 2 ;;
 esac
 `)

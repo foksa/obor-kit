@@ -96,6 +96,14 @@ func newReleaseFixture(t *testing.T) *releaseFixture {
 		catalog += strings.Repeat("a", 64) + "  dist/obor-1.2.2-" + pl + "\n"
 	}
 	writeFile(t, filepath.Join(dir, "bin", "checksums.txt"), catalog)
+	// The sealed app (macos/obor.app): the stub codesigns below read its signed: line as every codesign stub does
+	// for a darwin file, so a signed release's guard passes on it until a test breaks the seal.
+	writeFile(t, filepath.Join(dir, "macos", "obor.app", "Contents", "Info.plist"),
+		string(treeFile(t, "macos/obor.app/Contents/Info.plist")))
+	writeFile(t, filepath.Join(dir, "macos", "obor.app", "Contents", "MacOS", "obor-app"), "sealed stub executable\n")
+	writeFile(t, filepath.Join(dir, "macos", "obor.app", "Contents", "_CodeSignature", "CodeResources"),
+		"signed:dev.foksa.obor.app\n")
+	writeFile(t, filepath.Join(dir, "macos", "obor.app", "Contents", "CodeResources"), "stapled ticket\n")
 	// A go that logs its argv and writes the -o path; `go test` fails while go-fail exists (a red make check), and a
 	// release build (-o dist/obor-<v>-…) while build-fail exists (a red make release in the scratch worktree).
 	writeExec(t, filepath.Join(dir, "stub", "go"), `#!/bin/bash
