@@ -33,8 +33,11 @@ import (
 
 // webCmd is `obor web [--listen 127.0.0.1:<port> | <tailscale-ip>:<port>]`: says where it listens, then serves until
 // Ctrl-C. A --listen that is neither loopback nor the Mac's Tailscale address (web.ListenAddr: a LAN address, every
-// interface) is refused before anything starts.
+// interface) is refused before anything starts. `obor web open` is webOpenCmd.
 func webCmd(args []string) int {
+	if len(args) > 0 && args[0] == "open" {
+		return webOpenCmd(args[1:])
+	}
 	listen := ""
 	for i := 0; i < len(args); i++ {
 		a := args[i]

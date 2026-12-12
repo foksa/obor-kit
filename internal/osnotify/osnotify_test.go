@@ -3,6 +3,7 @@ package osnotify
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,4 +51,17 @@ func TestShow(t *testing.T) {
 			t.Errorf("post calls = %q, want none off darwin", calls)
 		}
 	})
+}
+
+// An alert's text is osascript's argument after `--`, never part of the script's source.
+func TestAlertPassesItsTextAsAnArgument(t *testing.T) {
+	const line = `-FAIL "quoted" \ it's`
+	args := scriptArgs(alert, "obor", line)
+	end := slices.Index(args, "--")
+	if end < 0 || !slices.Equal(args[end+1:], []string{"obor", line}) {
+		t.Fatalf("osascript's arguments = %q, want the title and the line as they are after --", args)
+	}
+	if source := strings.Join(args[:end], "\n"); !strings.Contains(source, "display alert") || strings.Contains(source, "quoted") {
+		t.Errorf("the script = %q, want display alert without the line in it", source)
+	}
 }

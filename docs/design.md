@@ -614,7 +614,9 @@ allows silently.
 Two LaunchAgents per user, both in `~/Library/LaunchAgents`, both `RunAtLoad` + `KeepAlive`, each with the caller's
 PATH and the terminal's own variables as the installing caller had them (`internal/service`): a per-shell fnm entry
 on that PATH (`fnm_multishells/<id>/bin`) is written as fnm's stable default alias when it exists and dropped
-otherwise, and a plist differing only in PATH is current, so a new shell's PATH alone reinstalls neither agent.
+otherwise, and a plist differing only in PATH is current, so a new shell's PATH alone reinstalls neither agent. The
+one PATH that is not current is the one macOS gives an app (`/usr/bin:/bin:/usr/sbin:/sbin`, in a plist a click on the
+obor app wrote) when the caller has another: the terminal's CLI, which obor web runs for the Terminal view, is not on it.
 - **The program** of both is `~/.obor/bin/obor from <kit> serve|web` when that file is executable: the release binary
   the installer copies there (darwin), one file at a fixed path so a Developer ID signature names it
   (`docs/research/macos-signing-plan.md`); `obor from` replaces itself with `<kit>/bin/obor` (the shim), which picks the
@@ -622,7 +624,8 @@ otherwise, and a plist differing only in PATH is current, so a new shell's PATH 
   (a checkout that never ran the installer) the program is `<kit>/bin/obor` directly. A plist in the other form is not
   current, so the next `obor serve install`, `obor start` or `obor init` rewrites it.
 - **The name macOS shows** for both (Login Items, notifications) is `obor`, from a small signed app: opening it
-  opens obor web at `http://127.0.0.1:6267/` in the default browser. The installer copies the kit's
+  runs `~/.obor/bin/obor from ~/.obor/kit web open --alert` (below), or opens README's install section in the browser
+  when obor is not there; no address of obor web is in the app. The installer copies the kit's
   `macos/obor.app` to `~/Applications/obor.app`, and a plist in the relay form names it
   (`AssociatedBundleIdentifiers`, `dev.foksa.obor.app`) while that app is installed. Without the app the plist has no
   such key and macOS shows the name on the signing certificate; the key counts only when the app and the program carry
@@ -633,10 +636,15 @@ otherwise, and a plist differing only in PATH is current, so a new shell's PATH 
   uninstall` boots it out and removes it, `obor serve restart` kickstarts it.
 - **`obor.web`**, one per machine (the page covers every project): `<kit>/bin/obor web` on its default listen
   `127.0.0.1:6267`, its working directory the user's home, its output in `~/.obor/web.log` (a machine path, not a
-  project's). `obor serve install` installs it or refreshes a stale plist; a current plist whose label is loaded is
-  left alone. A serve launchd starts (`obor serve`) installs it at its start when its plist is missing, so an
-  upgraded kit brings it with serve's next start and no extra step; serve never restarts or replaces a loaded
-  `obor.web`. `obor serve uninstall` removes it only when no other project's `obor.serve.*` plist is left.
+  project's). Who starts it: `obor serve install` (and `obor init`, which runs that) installs it or refreshes a stale
+  plist; a current plist whose label is loaded is left alone. A serve launchd starts (`obor serve`) and `obor web open`
+  install it only when launchd does not have it loaded, and never restart or replace a loaded `obor.web`, whatever its
+  plist holds. The installer (`install.sh`) starts nothing. `obor serve uninstall` removes it only when no other
+  project's `obor.serve.*` plist is left.
+- **`obor web open`** opens the page in the default browser, with or without a project: it starts `obor.web` by the rule
+  above, waits up to 10 s until `/api/v1/meta` answers as obor web, then opens `http://127.0.0.1:6267/`. A failed
+  install, no answer in time or another program on the port opens nothing: one FAIL line that names the cause and
+  `~/.obor/web.log`, exit 1; `--alert` (the obor app) shows the line in a macOS alert too.
 - A web agent whose port is held (a hand-started `obor web`) fails to bind, writes one line naming the port and the
   error and exits non-zero; launchd's throttle starts it again. It hunts no free port.
 - `obor status` shows it under serve's: `web: launchd pid <n> · http://127.0.0.1:6267` when launchd runs it, `web:

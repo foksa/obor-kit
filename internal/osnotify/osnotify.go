@@ -1,5 +1,6 @@
 // Package osnotify shows a desktop notification for a terminal that has none of its own (internal/hc, internal/rex):
-// on macOS a notification from osascript; on another platform none.
+// on macOS a notification from osascript; on another platform none. Alert is a macOS alert, for a command with no
+// terminal to print to.
 package osnotify
 
 import (
@@ -34,22 +35,29 @@ func (n Notifier) Show(ctx context.Context, title, body string) error {
 	return nil
 }
 
-// script is the script osascript runs: its title and body are its arguments, never part of its source.
-var script = []string{
-	"on run argv",
-	"display notification (item 2 of argv) with title (item 1 of argv)",
-	"end run",
+// The scripts osascript runs: the title and body are their arguments, never part of their source.
+const (
+	notification = "display notification (item 2 of argv) with title (item 1 of argv)"
+	alert        = "display alert (item 1 of argv) message (item 2 of argv)"
+)
+
+// Alert shows title and body in a macOS alert and returns once it is dismissed, or with why none showed.
+func Alert(ctx context.Context, title, body string) error { return runScript(ctx, alert, title, body) }
+
+// osascript posts the notification.
+func osascript(ctx context.Context, title, body string) error {
+	return runScript(ctx, notification, title, body)
 }
 
-// osascript posts the notification: the title and body follow the script as its arguments (after `--`, so a title
-// that starts with a dash is no option). A failure carries osascript's own message.
-func osascript(ctx context.Context, title, body string) error {
-	args := make([]string, 0, 2*len(script)+3)
-	for _, l := range script {
-		args = append(args, "-e", l)
-	}
-	args = append(args, "--", title, body)
-	out, err := exec.CommandContext(ctx, "osascript", args...).CombinedOutput()
+// scriptArgs is osascript's arguments for the one-line script do: the title and body follow it after `--`, so a title
+// that starts with a dash is no option.
+func scriptArgs(do, title, body string) []string {
+	return []string{"-e", "on run argv", "-e", do, "-e", "end run", "--", title, body}
+}
+
+// runScript runs do in osascript; a failure carries osascript's own message.
+func runScript(ctx context.Context, do, title, body string) error {
+	out, err := exec.CommandContext(ctx, "/usr/bin/osascript", scriptArgs(do, title, body)...).CombinedOutput()
 	if err != nil {
 		if m := strings.TrimSpace(string(out)); m != "" {
 			return errors.New(m)

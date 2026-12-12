@@ -68,9 +68,11 @@ This installs the newest release as a tree under `~/.obor/kits/` and links `~/.o
 `~/.local/bin/obor` (it prints the `PATH` line if needed), then downloads the release binary for your platform and
 checks its checksum. To upgrade, run the same line again.
 
-On macOS it also puts a small app, `obor`, in `~/Applications`. Opening it opens obor web
-(`http://127.0.0.1:6267/`) in the default browser: macOS shows its name for obor's background processes in
-System Settings > Login Items.
+On macOS it also puts a small app, `obor`, in `~/Applications`. A click on it opens obor web
+(`http://127.0.0.1:6267/`) in the default browser, with or without a project: the app runs `obor web open`, which
+starts obor web first when it does not run. When the page cannot open, an alert says why; when obor itself is gone, the
+click opens these install steps. macOS shows the app's name for obor's background processes in System Settings > Login
+Items.
 
 To remove obor from the machine, run `obor uninstall` in each project, then delete `~/.obor`, `~/.local/bin/obor` and
 `~/Applications/obor.app`.

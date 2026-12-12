@@ -45,10 +45,18 @@ func launched(ctx context.Context, a launchdAgent, pid int) bool {
 	return loaded && lpid == pid
 }
 
-// webAtServeStart installs the machine's obor web agent when serve runs under launchd (its label holds pid) and
-// launchd does not have obor.web loaded: no plist, or one an earlier start left unloaded, is installed. A loaded web
-// agent is left alone whatever its plist holds: serve never replaces the page, so another project's serve start cannot
-// swap a page that runs on this project's PATH and variables. One line says what happened; a failure never ends serve.
+// installUnloadedWeb installs the machine's obor web agent when launchd does not have obor.web loaded (no plist, or one
+// left unloaded), with Install's line. A loaded agent is left alone whatever its plist holds (""): a serve start or a
+// click on the obor app never replaces a page that runs on another environment's PATH and variables.
+func installUnloadedWeb(ctx context.Context, w service.Web) (string, error) {
+	if _, loaded := w.PID(ctx); loaded {
+		return "", nil
+	}
+	return w.Install(ctx)
+}
+
+// webAtServeStart is installUnloadedWeb when serve runs under launchd (its label holds pid). One line says what
+// happened; a failure never ends serve.
 func webAtServeStart(ctx context.Context, s service.Service, w service.Web, pid int, log io.Writer) {
 	if !s.Supported() || !w.Supported() {
 		return
@@ -56,15 +64,14 @@ func webAtServeStart(ctx context.Context, s service.Service, w service.Web, pid 
 	if !launched(ctx, s, pid) {
 		return
 	}
-	if _, loaded := w.PID(ctx); loaded {
-		return
-	}
-	line, err := w.Install(ctx)
+	line, err := installUnloadedWeb(ctx, w)
 	if err != nil {
 		fmt.Fprintf(log, "obor serve: obor.web not installed (%v)\n", err)
 		return
 	}
-	fmt.Fprintf(log, "obor serve: %s\n", line)
+	if line != "" {
+		fmt.Fprintf(log, "obor serve: %s\n", line)
+	}
 }
 
 // missingAppLine is the one line `obor serve install` prints when the obor app is not installed in s's home:
@@ -80,8 +87,7 @@ func missingAppLine(s service.Service) string {
 
 // installWeb is the explicit install's web line — `obor serve install` and `obor init`: the machine's web agent is
 // installed or refreshed when it is missing or stale, with its line when it did; "" when it is current or the host has
-// no launchd. A serve start leaves a loaded agent alone whatever its plist holds (webAtServeStart); only an explicit
-// install refreshes one.
+// no launchd. Only an explicit install refreshes a loaded agent (installUnloadedWeb leaves one alone).
 func installWeb(ctx context.Context, w service.Web) (string, error) {
 	if !w.Supported() || w.Current(ctx) {
 		return "", nil

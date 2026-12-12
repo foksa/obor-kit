@@ -239,7 +239,7 @@ var commands = map[string][]string{
 	"init":      nil,
 	"uninstall": nil,
 	"status":    nil,
-	"web":       nil,
+	"web":       {"open"},
 	"fit":       {"off"},
 	"config":    {"get", "validate"},
 	"hook":      {"noop", "pre-tool-use", "stop", "stop-failure", "session-start", "user-prompt-submit"},

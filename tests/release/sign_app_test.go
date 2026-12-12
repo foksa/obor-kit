@@ -3,6 +3,7 @@
 package release
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"obor/internal/help"
 	"obor/internal/web"
 )
 
@@ -481,13 +483,29 @@ func TestAppInfoPlistIdentifierEqualsAppID(t *testing.T) {
 	}
 }
 
-// macos/main.c opens obor web's default listen (web.DefaultListen, its one Go owner in internal/web/web.go):
-// the C constant and the Go address cannot drift apart.
-func TestAppMainOpensOborWebDefaultListen(t *testing.T) {
+// macos/main.c runs a verb the binary has, with the flag its usage names, and holds no address or port of obor web: the
+// signed app and obor cannot drift apart.
+func TestAppMainRunsOborWebOpen(t *testing.T) {
 	t.Parallel()
 	src := string(treeFile(t, "macos/main.c"))
-	want := `"http://` + web.DefaultListen + `/"`
-	if !strings.Contains(src, want) {
-		t.Errorf("macos/main.c does not name %s (web.DefaultListen in internal/web/web.go):\n%s", want, src)
+	if want := `"from", kit, "web", "open", "--alert", (char *)NULL`; !strings.Contains(src, want) {
+		t.Errorf("macos/main.c does not run obor with %s:\n%s", want, src)
+	}
+	if usage := help.Usage("web open"); !strings.Contains(usage, "obor web open [--alert]") {
+		t.Errorf("obor web open's usage %q does not take --alert", usage)
+	}
+	cmd := exec.Command("go", "run", "./cmd/obor", "has", "web", "open")
+	cmd.Dir = filepath.Join("..", "..")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("obor has web open: %v\n%s", err, out)
+	}
+	_, port, err := net.SplitHostPort(web.DefaultListen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{port, "127.0.0.1", "localhost"} {
+		if strings.Contains(src, bad) {
+			t.Errorf("macos/main.c names obor web's address (%s):\n%s", bad, src)
+		}
 	}
 }

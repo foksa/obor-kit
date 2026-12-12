@@ -716,7 +716,8 @@ func TestWebUninstallLast(t *testing.T) {
 	}
 }
 
-// Current: only after an install of this very plist that launchd has loaded; a PATH difference alone is current,
+// Current: only after an install of this very plist that launchd has loaded; a PATH difference alone is current
+// (unless the installed one is the PATH macOS gives an app),
 // a changed program, working directory, log or another variable is not, and neither are an unloaded label and
 // off darwin. An explicit Install still writes the new PATH.
 func TestCurrent(t *testing.T) {
@@ -751,6 +752,7 @@ func TestCurrent(t *testing.T) {
 		want  bool
 	}{
 		{"only the PATH differs", swap("<string>/usr/bin</string>", "<string>/opt/bin:/usr/bin</string>"), true},
+		{"the installed PATH is an app's", swap("<string>/usr/bin</string>", "<string>/usr/bin:/bin:/usr/sbin:/sbin</string>"), false},
 		{"the program differs", otherKit.Plist(), false},
 		{"the working directory differs", swap("<string>"+s.Root+"</string>", "<string>/elsewhere/pj</string>"), false},
 		{"the log differs", swap("<string>"+s.LogPath()+"</string>", "<string>/elsewhere.log</string>"), false},
