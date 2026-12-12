@@ -1,4 +1,4 @@
-/* The obor app stub. macos/obor.app/Contents/Resources/obor.icns is made from macos/icon.svg (no build step;
+/* The obor app. macos/obor.app/Contents/Resources/obor.icns is made from macos/icon.svg (no build step;
    the .icns is committed) with headless Chrome, whose transparent background keeps the corners outside the
    tile transparent, and iconutil, from the repo root:
      chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -10,4 +10,13 @@
      done
      iconutil -c icns "$set" -o macos/obor.app/Contents/Resources/obor.icns
    Only the 128, 256, 512 and 1024 px images go in (no 16 or 32: macOS shrinks those onto a grey tile). */
-int main(void){return 0;}
+#include <stddef.h>
+#include <unistd.h>
+
+/* obor web's default listen: web.DefaultListen in internal/web/web.go, the launchd obor.web agent's address. */
+#define OBOR_WEB_URL "http://127.0.0.1:8787/"
+
+int main(void) {
+    execl("/usr/bin/open", "open", OBOR_WEB_URL, (char *)NULL);
+    return 1;
+}

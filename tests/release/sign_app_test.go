@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"obor/internal/web"
 )
 
 // scripts/sign app on the obor app (macos/): cc, codesign, xcrun and ditto are stubs on PATH (no keychain, no
@@ -476,5 +478,16 @@ func TestAppInfoPlistIdentifierEqualsAppID(t *testing.T) {
 	ki := strings.Index(text, "<key>LSUIElement</key>")
 	if ki < 0 || !strings.Contains(text[ki:], "<true/>") {
 		t.Errorf("Info.plist's LSUIElement is not true:\n%s", text)
+	}
+}
+
+// macos/main.c opens obor web's default listen (web.DefaultListen, its one Go owner in internal/web/web.go):
+// the C constant and the Go address cannot drift apart.
+func TestAppMainOpensOborWebDefaultListen(t *testing.T) {
+	t.Parallel()
+	src := string(treeFile(t, "macos/main.c"))
+	want := `"http://` + web.DefaultListen + `/"`
+	if !strings.Contains(src, want) {
+		t.Errorf("macos/main.c does not name %s (web.DefaultListen in internal/web/web.go):\n%s", want, src)
 	}
 }

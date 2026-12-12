@@ -621,8 +621,9 @@ otherwise, and a plist differing only in PATH is current, so a new shell's PATH 
   kit's binary as for any command, so serve's self-restart and binary following are unchanged. Without that file
   (a checkout that never ran the installer) the program is `<kit>/bin/obor` directly. A plist in the other form is not
   current, so the next `obor serve install`, `obor start` or `obor init` rewrites it.
-- **The name macOS shows** for both (Login Items, notifications) is `obor`, from a small signed app that does nothing:
-  the installer copies the kit's `macos/obor.app` to `~/Applications/obor.app`, and a plist in the relay form names it
+- **The name macOS shows** for both (Login Items, notifications) is `obor`, from a small signed app: opening it
+  opens obor web at `http://127.0.0.1:8787/` in the default browser. The installer copies the kit's
+  `macos/obor.app` to `~/Applications/obor.app`, and a plist in the relay form names it
   (`AssociatedBundleIdentifiers`, `dev.foksa.obor.app`) while that app is installed. Without the app the plist has no
   such key and macOS shows the name on the signing certificate; the key counts only when the app and the program carry
   the same Team ID (`docs/research/macos-app-name-plan.md`). The owner signs the app once (`sh scripts/sign app`), it
