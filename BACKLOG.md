@@ -24,8 +24,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   names) and which banners came; a stop/start; at the second signed ship, banners at install. The one-supervisor
   entry only if still needed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
   Cleanup list B.
-- **Wave after the tag (12-12):** T-2123 (internal/app git budget), T-2124..T-2127 = the v0.56.0 plan's tasks 2-5
-  (`docs/research/v0.56.0-release-plan.md`), one review over all five.
+- **Wave after the tag (12-12):** T-2123..T-2127 merged, RV-396 approved and closed. Nothing in flight. Unreleased
+  on staging; the 12-13 nightly's `check_budget` should be OK again (T-2123).
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
   Its writer role (foks-writer, agy gemini-neon) and the themed post are trial defaults.
 - **Later:** what is left in "Later candidates" waits on its trigger (`ResetIn`, feed store id).
