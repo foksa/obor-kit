@@ -20,18 +20,17 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   installed today; Codex quarantine cleared by the lead (allowed).
 - **v0.56.0, v0.57.0 and v0.58.0 shipped 12-12:** signed and notarized binaries; the obor app (name, icon, one Login Items
   entry "obor"); a click on it opens obor web, started when needed (owner 12-12: works); obor web on port 6267; the
-  start page for a Mac with no project (`docs/ui/start-page.md`, `docs/research/start-page-plan.md`). T-2112..T-2144,
-  RV-392..RV-401 closed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
+  start page for a Mac with no project (`docs/ui/start-page.md`, `docs/research/start-page-plan.md`). T-2112..T-2146,
+  RV-392..RV-402 closed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
 - The owner signs the app again (`sh scripts/sign app --force`) only when `macos/` changes; no check compares the signed
   app with `macos/main.c`, so the lead remembers it.
 - `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
   `.obor/state/logs/web-tailnet.log`; a reboot ends it.
-- **Running (12-12 evening):** T-2145 and T-2146, the two tests that flake most (8 and 7 times in 7 days); one review.
+- **Nothing in flight (12-12 22:35).** T-2145 and T-2146 fixed the two tests that flaked most (both faults were in the tests);
+  RV-402 closed. Next: 12-15 ember (below), then the owner's pick.
 - **Trial defaults of 12-12 to keep or drop some day:** the name `obor` and a visible app, port 6267, the start page as
   built (no check of installed tools, the page stays until it is left), the steps in README.
 - **Open, owner:** cleanup list B.
-- `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
-  `.obor/state/logs/web-tailnet.log`; a reboot ends it.
 - **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
   Its writer role (foks-writer, agy gemini-neon) and the themed post are trial defaults.
 - **Later:** what is left in "Later candidates" waits on its trigger (`ResetIn`, feed store id).
