@@ -34,6 +34,11 @@ func kinds(pairs ...any) map[osnotify.Kind]bool {
 func TestDecide(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 13, 23, 0, 0, 0, time.UTC)
+	belgrade, err := time.LoadLocation("Europe/Belgrade")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fold0245 := time.Date(2026, 10, 25, 0, 45, 0, 0, time.UTC).In(belgrade) // the first 02:45 in Belgrade
 	muteUntil := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
 	quiet := &settings.Quiet{From: "22:00", To: "08:00"}
 	project := func(mute string, ks map[osnotify.Kind]bool) map[string]settings.Project {
@@ -101,6 +106,9 @@ func TestDecide(t *testing.T) {
 		{name: "quiet hours across midnight hold a dialog",
 			s:       settings.Settings{Notifications: settings.Notifications{Quiet: quiet}},
 			project: "proj", kind: osnotify.KindDialog, at: now, want: settings.OutcomeHeld, reason: "quiet hours"},
+		{name: "Belgrade fall fold: at the first 02:45 a 22:00-02:30 quiet is over, a dialog shows",
+			s:       settings.Settings{Notifications: settings.Notifications{Quiet: &settings.Quiet{From: "22:00", To: "02:30"}}},
+			project: "proj", kind: osnotify.KindDialog, at: fold0245, want: settings.OutcomeShown},
 		{name: "outside quiet hours shows",
 			s:       settings.Settings{Notifications: settings.Notifications{Quiet: quiet}},
 			project: "proj", kind: osnotify.KindDialog, at: time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC),
@@ -133,6 +141,10 @@ func TestDecide(t *testing.T) {
 func TestQuietAt(t *testing.T) {
 	t.Parallel()
 	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	belgrade, err := time.LoadLocation("Europe/Belgrade")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +204,12 @@ func TestQuietAt(t *testing.T) {
 		{name: "fall fold: at the second 01:15 the period is over, tomorrow's is next",
 			s: quiet("00:30", "01:30", nil), now: time.Date(2026, 11, 1, 6, 15, 0, 0, time.UTC).In(ny),
 			start: at(ny, 2026, 11, 2, 0, 30), end: at(ny, 2026, 11, 2, 1, 30)},
+		{name: "Belgrade fall fold: at the first 02:45 a 22:00-02:30 period is over, tonight's is next",
+			s: quiet("22:00", "02:30", nil), now: time.Date(2026, 10, 25, 0, 45, 0, 0, time.UTC).In(belgrade),
+			start: at(belgrade, 2026, 10, 25, 22, 0), end: at(belgrade, 2026, 10, 26, 2, 30)},
+		{name: "Belgrade fall fold: at the first 02:45 a 02:30-08:00 period is on, from the first 02:30",
+			s: quiet("02:30", "08:00", nil), now: time.Date(2026, 10, 25, 0, 45, 0, 0, time.UTC).In(belgrade), on: true,
+			start: time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC).In(belgrade), end: at(belgrade, 2026, 10, 25, 8, 0)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
