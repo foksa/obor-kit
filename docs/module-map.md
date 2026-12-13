@@ -45,7 +45,11 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   its default — off for `idle` and `lead_asks`), a muted project, or a `needs_you` while the lead runs with
   `lead_handles_needs` on (the default) drops a note, quiet hours hold it (except `restart_failed`);
   `QuietAt(s, now)` gives the local quiet
-  period's start and end (DST gap and fold defined there). Read at each decision, written by nobody yet.
+  period's start and end (DST gap and fold defined there); `KindOn` and `Muted` are its effective
+  kind and mute reads, `Defaults` the machine defaults. Read at each decision; `Save(env, base, s)`
+  is its one writer (obor web's settings save): a bounded `project.NewLock` on the sibling lock file,
+  a fresh read's revision compare (`config.Rev`'s form, `absent` for no file), `Validate`,
+  `project.WritePrivate` (0600, temp and rename), a final symlink refused.
 - `config`: effective config. `config.Load(root) (*Config, error)` (every command's, serve's: an unknown key is ignored
   with a warning); `LoadReader` (obor status, obor stop/start, web: the warning returned);
   `LoadForValidate` (obor config validate, the one strict place: a FAIL line per unknown key); `Validate` (removed keys
@@ -509,9 +513,13 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   `fitoff.go`: `GET /api/v1/fits` and the state record each obor web leaves, so `obor fit off` finds it), and the
   page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into `internal/web/dist`
   (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build). Loopback or the Mac's
-  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its seven write routes, one table
+  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its nine write routes, one table
   (`writeRoutes`, which the guard's list of web writes matches): `POST /api/config` (a list of changes and the config
-  revision they were made on, one commit), `POST /api/pause`, the four agent-session writes and
-  `POST /api/v1/fits/release` (obor web's own Fit state, `fitoff.go`), taken only from the page's own origin: all but
-  the release are requests on the project's app socket (`wire`), where serve writes; the release ends a hold obor web
-  keeps in memory.
+  revision they were made on, one commit), `POST /api/pause`, the four agent-session writes,
+  `POST /api/v1/fits/release` (obor web's own Fit state, `fitoff.go`) and the Settings page's
+  `POST /api/settings/save` and `POST /api/settings/test` (`settings.go`, beside the read
+  `GET /api/settings`), taken only from the page's own origin: all but the release and the settings
+  save are requests on the project's app socket (`wire`), where serve writes; the release ends a hold
+  obor web keeps in memory, and the settings save writes the machine settings file itself under its
+  lock and revision check while the test note submits through the desktop backend (`Server.Desktop`,
+  wired in `cmd/obor/web.go`) and writes nothing.

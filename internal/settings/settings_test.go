@@ -1,12 +1,15 @@
 package settings_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"obor/internal/config"
 	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/settings"
@@ -336,6 +339,192 @@ func TestLoad(t *testing.T) {
 }
 
 func strptr(s string) *string { return &s }
+
+// Save's table: the absent base on no file (0600, loadable, the returned rev the file's), a stale or
+// absent base against an existing file (conflict, unwritten), a correct base, an invalid document
+// (refused, unwritten), a final symlink (refused, its target untouched) and no HOME.
+func TestSave(t *testing.T) {
+	t.Parallel()
+	good := settings.Settings{Notifications: settings.Notifications{
+		Kinds:     kinds(osnotify.KindIdle, true),
+		WaitDelay: intp(30),
+		Projects:  map[string]settings.Project{"a.b": {Mute: "on"}},
+	}}
+	for _, c := range []struct {
+		name    string
+		base    string            // "" : the file's rev when a file is seeded, else AbsentRev
+		file    *string           // seeded settings.json bytes (nil: none)
+		link    bool              // settings.json is a symlink to target.json holding file's bytes
+		env     project.Env       // "" : the temp state home
+		s       settings.Settings // the document saved
+		wantErr error             // sentinel (nil: success)
+		wantSub string            // substring of the error ("" : any)
+	}{
+		{name: "absent base on no file writes 0600 and returns the file's rev",
+			s: good},
+		{name: "absent base against an existing file conflicts, unwritten",
+			file: strptr(`{"version":1}` + "\n"), base: settings.AbsentRev, s: good, wantErr: settings.ErrConflict},
+		{name: "stale base conflicts, unwritten",
+			file: strptr(`{"version":1}` + "\n"), base: "0123456789abcdef", s: good, wantErr: settings.ErrConflict},
+		{name: "the file's own rev as base saves over it",
+			file: strptr(`{"version":1}` + "\n"), s: good},
+		{name: "a wait delay out of range is refused, no file written",
+			s:       settings.Settings{Notifications: settings.Notifications{WaitDelay: intp(3601)}},
+			wantErr: settings.ErrInvalid, wantSub: "wait_delay"},
+		{name: "an unknown kind is refused",
+			s: settings.Settings{Notifications: settings.Notifications{
+				Kinds: map[osnotify.Kind]bool{"bogus": true}}},
+			wantErr: settings.ErrInvalid, wantSub: "bogus"},
+		{name: "equal quiet clocks are refused",
+			s: settings.Settings{Notifications: settings.Notifications{
+				Quiet: &settings.Quiet{From: "08:00", To: "08:00"}}},
+			wantErr: settings.ErrInvalid, wantSub: "must differ"},
+		{name: "a bad mute is refused",
+			s: settings.Settings{Notifications: settings.Notifications{
+				Projects: map[string]settings.Project{"proj": {Mute: "tomorrow"}}}},
+			wantErr: settings.ErrInvalid, wantSub: "mute"},
+		{name: "version 2 is refused",
+			s: settings.Settings{Version: intp(2)}, wantErr: settings.ErrInvalid, wantSub: "version 2"},
+		{name: "a final symlink is refused and its target untouched",
+			file: strptr(`{"version":1}` + "\n"), link: true, s: good, wantSub: "symlink"},
+		{name: "no HOME and no state home is an error naming HOME",
+			env: func(k string) (string, bool) { return "", false }, s: good, wantSub: "HOME"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			state := t.TempDir()
+			env := c.env
+			if env == nil {
+				env = envWith(state)
+			}
+			path := filepath.Join(state, "settings.json")
+			seeded := ""
+			if c.file != nil {
+				seeded = *c.file
+				if c.link {
+					if err := os.WriteFile(filepath.Join(state, "target.json"), []byte(seeded), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink("target.json", path); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.WriteFile(path, []byte(seeded), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(state, "target.json")); c.link && err != nil {
+				t.Fatalf("precondition: the symlink target exists: %v", err)
+			}
+			base := c.base
+			if base == "" {
+				if seeded != "" {
+					base = config.Rev([]byte(seeded))
+				} else {
+					base = settings.AbsentRev
+				}
+			}
+			rev, err := settings.Save(env, base, c.s)
+			if c.wantErr != nil || c.wantSub != "" {
+				if err == nil {
+					t.Fatalf("Save = %q, nil; want a refusal", rev)
+				}
+				if c.wantErr != nil && !errors.Is(err, c.wantErr) {
+					t.Fatalf("Save error %v, want one wrapping %v", err, c.wantErr)
+				}
+				if !strings.Contains(err.Error(), c.wantSub) {
+					t.Errorf("Save error %q, want %q in it", err, c.wantSub)
+				}
+				// Nothing written: the seeded bytes (or no file) stand.
+				got, rerr := os.ReadFile(path)
+				if c.link {
+					got, rerr = os.ReadFile(filepath.Join(state, "target.json"))
+				}
+				if seeded == "" {
+					if !errors.Is(rerr, os.ErrNotExist) {
+						t.Errorf("after a refused save: %q exists (%v), want no file", path, rerr)
+					}
+				} else if string(got) != seeded {
+					t.Errorf("after a refused save: file %q, want the seeded %q", got, seeded)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Save: %v", err)
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rev != config.Rev(b) {
+				t.Errorf("Save rev %q, want the file's %q", rev, config.Rev(b))
+			}
+			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+				t.Errorf("saved file mode %v, %v; want 0600", fi, err)
+			}
+			loaded, warns, err := settings.Load(env)
+			if err != nil || len(warns) != 0 {
+				t.Fatalf("Load of the saved file: %v, %q", err, warns)
+			}
+			if loaded.Version == nil || *loaded.Version != 1 {
+				t.Errorf("saved version %v, want 1 written in", loaded.Version)
+			}
+			if loaded.Notifications.WaitDelay == nil || *loaded.Notifications.WaitDelay != 30 ||
+				!loaded.Notifications.Kinds[osnotify.KindIdle] ||
+				loaded.Notifications.Projects["a.b"].Mute != "on" {
+				t.Errorf("saved settings %+v, want the good document", loaded.Notifications)
+			}
+		})
+	}
+}
+
+// Two writers racing on the same base: the lock serializes them, the first wins and the second's
+// fresh read names a changed file — exactly one saves.
+func TestSaveTwoWritersOneWins(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	env := envWith(state)
+	doc := func(delay int) settings.Settings {
+		return settings.Settings{Notifications: settings.Notifications{WaitDelay: intp(delay)}}
+	}
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, 2)
+	for i, delay := range []int{11, 22} {
+		wg.Add(1)
+		go func(i, delay int) {
+			defer wg.Done()
+			<-start
+			_, errs[i] = settings.Save(env, settings.AbsentRev, doc(delay))
+		}(i, delay)
+	}
+	close(start)
+	wg.Wait()
+	wins := 0
+	for i, err := range errs {
+		if err == nil {
+			wins++
+			continue
+		}
+		if !errors.Is(err, settings.ErrConflict) {
+			t.Errorf("writer %d: %v, want a conflict", i, err)
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("%d writers won, want exactly one (%v)", wins, errs)
+	}
+	loaded, _, err := settings.Load(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delay := *loaded.Notifications.WaitDelay
+	want := 11
+	if errs[1] == nil {
+		want = 22
+	}
+	if delay != want {
+		t.Errorf("the file holds wait_delay %d, want the winner's %d", delay, want)
+	}
+}
 
 // Path: an absolute state home from HOME or OBOR_STATE_HOME; an empty HOME with no override errors.
 func TestPath(t *testing.T) {

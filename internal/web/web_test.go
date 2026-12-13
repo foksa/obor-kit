@@ -84,6 +84,7 @@ func fixture(t *testing.T) (*testkit.Project, view.Project, *Server) {
 	want.Idle = &view.Idle{Since: now.Unix(), Last: "T-1 merged abc1234", Acked: true, Why: "nothing to dispatch"}
 	s := &Server{
 		Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		Env:      p.Env(),
 		Build:    func(context.Context, string) (view.Project, error) { return want, nil },
 		Rows:     rowsOf(p, narrowView(want)),
 		Task: func(context.Context, string) (view.Detail, error) {
@@ -722,7 +723,7 @@ func TestViewOfANewerConfigWarns(t *testing.T) {
 	if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
 		t.Fatal(err)
 	}
-	h := (&Server{Projects: func() []project.Project { return []project.Project{{Name: "proj", Root: p.Root}} }}).Handler()
+	h := (&Server{Projects: func() []project.Project { return []project.Project{{Name: "proj", Root: p.Root}} }, Env: p.Env()}).Handler()
 	r := get(t, h, "/api/view?project=proj")
 	if r.Code != http.StatusOK {
 		t.Fatalf("/api/view: %d %s", r.Code, r.Body.String())
@@ -769,7 +770,7 @@ func TestOverviewShowsWorkingRoles(t *testing.T) {
 	if len(v.Roles) < 3 {
 		t.Fatalf("precondition: the view lists the three roles: %+v", v.Roles)
 	}
-	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} }, Env: p.Env(),
 		Build: func(context.Context, string) (view.Project, error) { return v, nil }}
 	var entries []ProjectsEntry
 	decode(t, get(t, s.Handler(), "/api/projects"), &entries)
@@ -823,7 +824,7 @@ func TestOverviewShowsWorkingLead(t *testing.T) {
 		if len(v.Lanes) != 0 || slices.ContainsFunc(v.Roles, func(r view.Role) bool { return r.Status != "" || r.Brief != nil }) {
 			t.Fatalf("precondition: no busy lane and no role agent at work: %+v, %+v", v.Lanes, v.Roles)
 		}
-		s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} }, Env: p.Env(),
 			Build: func(context.Context, string) (view.Project, error) { return v, nil }}
 		var got []ProjectsEntry
 		decode(t, get(t, s.Handler(), "/api/projects"), &got)
@@ -874,7 +875,7 @@ func TestBackgroundOnOverviewAndAgentPage(t *testing.T) {
 	v := view.Build(view.Input{Status: ss, Lanes: laneTable(p, cfg, oneLane), Now: time.Now(), Events: 20,
 		Background: map[string][]view.Background{"pj-l1": {conv}, lead: {{PID: 7, Command: "sleep 600", Background: true, Age: 45},
 			{PID: 8, Command: "go test ./...", Age: 300}}}})
-	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} }, Env: p.Env(),
 		Build: func(context.Context, string) (view.Project, error) { return v, nil },
 		Agent: func(context.Context, string) (view.Detail, error) { return view.Detail{Root: p.Root, Project: v}, nil }}
 	var entries []ProjectsEntry

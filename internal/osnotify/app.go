@@ -132,6 +132,40 @@ func (n AppNotifier) Show(ctx context.Context, note Note) error {
 	return nil
 }
 
+// Capable is whether the installed app at App can take notes (its Info.plist declares OborNotify 1
+// and the obor URL scheme), as Show checks it: false off macOS, with no app, or a plist that does
+// not parse to capable.
+func (n AppNotifier) Capable() bool {
+	if cmp.Or(n.GOOS, runtime.GOOS) != "darwin" || n.App == "" {
+		return false
+	}
+	return appNotifyCapable(n.App)
+}
+
+// Authorization is the last authorization the app reported in its status file under Home: its name
+// (authorized, denied, provisional, notDetermined) and when it reported it (Unix seconds). ok false
+// when there is none: no status file, an unreadable or foreign one. It reads the file only; nothing
+// is asked of the app.
+func (n AppNotifier) Authorization() (string, int64, bool) {
+	home := n.Home
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return "", 0, false
+		}
+		home = h
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".obor", "notify", "status.json"))
+	if err != nil {
+		return "", 0, false
+	}
+	var st notifyStatus
+	if json.Unmarshal(data, &st) != nil || st.V != 1 || st.Authorization == "" {
+		return "", 0, false
+	}
+	return st.Authorization, st.Updated, true
+}
+
 // spoolKind is a note target's kind in the spool file's closed set ("" is obor web's start page): any other
 // kind is refused before anything is written.
 func spoolKind(k TargetKind) (string, error) {

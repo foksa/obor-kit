@@ -8,7 +8,9 @@
 // reviewer or deep_dive writes only under the main checkout's reviews.dir, never in its own role
 // worktree; a custom role — advisor, researcher, triage, a project's own — only its write list; a role
 // whose roles.<name> row is missing while its agent runs writes nothing and reads git only; a final symlink at
-// its destination too), and an editor tool of a worker against its lane's boundary: no other worktree of this repo
+// its destination too); a write to the machine settings file (~/.obor/settings.json, under the
+// hook environment's state home, a final symlink resolved) is denied for every role except the lead
+// — the role-less owner in the main checkout is exempt — and an editor tool of a worker against its lane's boundary: no other worktree of this repo
 // (the main checkout included), no other obor project, no final symlink out of the lane. A GitReadOnly role (reviewer,
 // deep_dive, every custom role) runs git reads only (gitRead); the reviewer and the deep dive also check out a commit
 // in their own role worktree.
@@ -58,6 +60,7 @@ import (
 	"obor/internal/config"
 	"obor/internal/project"
 	"obor/internal/roles"
+	"obor/internal/settings"
 	"obor/internal/spec"
 	"obor/internal/store"
 )
@@ -428,11 +431,49 @@ func (g *guard) checkLink(p string) {
 // checkWriteArg: checkWrite for a path argument (a write target) of a Bash command run in dir. Read arguments are not
 // passed here.
 func (g *guard) checkWriteArg(arg, dir string) {
-	if !g.restricted || arg == "" {
+	if arg == "" {
 		return
 	}
-	if p, ok := g.phys(arg, dir); ok {
-		g.checkWrite(p)
+	p, ok := g.phys(arg, dir)
+	if !ok {
+		return
+	}
+	g.checkSettingsWrite(p)
+	if !g.restricted {
+		return
+	}
+	g.checkWrite(p)
+}
+
+// checkSettingsWrite denies a write to the machine settings file (settings.Path of the hook's
+// environment: the state home it names, redirected or not) for every session but the lead's and the
+// role-less owner's in the main checkout: only the lead may change the file every agent's notes are
+// decided by ("Settings S4"; the owner changes it by hand or from obor web). p is physical (phys
+// resolves its directories); a final symlink at p is resolved too (linkDest), so a link to the file
+// denies as the file does, and a first creation (no file, no state home yet) denies by the path
+// alone. It sits before the early returns that skip checkWrite (checkWriteArg and edit), where an
+// unrestricted role would otherwise pass a write checkWrite never sees. Reads are never passed here.
+func (g *guard) checkSettingsWrite(p string) {
+	if g.role == "lead" || (g.role == "" || g.role == "none") && g.top == g.root {
+		return
+	}
+	path, err := settings.Path(g.env)
+	if err != nil {
+		return
+	}
+	want, ok := g.phys(path, g.cwd)
+	if !ok {
+		return
+	}
+	if p == want {
+		deny(p + " is the machine settings file — only the lead may write it; obor denies a " + g.role +
+			" (the owner changes it from the Settings page in obor web or by hand)")
+	}
+	if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if t, ok := g.linkDest(p); ok && t == want {
+			deny(p + " is a symlink to " + want + ", the machine settings file — only the lead may write it; obor denies a " +
+				g.role + " (the owner changes it from the Settings page in obor web or by hand)")
+		}
 	}
 }
 
@@ -632,11 +673,12 @@ func (g *guard) edit() {
 		}
 		deny(a + g.tool + " call naming no file (tool_input." + arg + " is empty): obor cannot check a write to nothing")
 	}
-	if !g.restricted && !profiled(g.writeProfile()) {
-		return
-	}
 	p, ok := g.phys(g.target, g.cwd)
 	if !ok {
+		return
+	}
+	g.checkSettingsWrite(p)
+	if !g.restricted && !profiled(g.writeProfile()) {
 		return
 	}
 	g.checkWrite(p)
