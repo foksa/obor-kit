@@ -7,12 +7,16 @@ file is what the tasks build: where it differs from the design, this file wins. 
 
 ## Decided
 
-**Owner (12-13):** the lead may write `~/.obor/settings.json`; every other role is denied (the guard). Trial defaults
+**Owner (12-13, via axis-alies' lead, confirmed here):** notes only when the owner has to act: `needs_you` goes to
+the owner only while no lead runs (the lead handles it otherwise); `idle` and `lead_asks` are off by default. **Owner
+(12-13):** the lead may write `~/.obor/settings.json`; every other role is denied (the guard). Trial defaults
 (picked as recommended): a 60 s default wait delay, quiet hours in the first version, the per-project kinds editor in
 the first version, JSON, a mute ends in silence, a worker at a dialog is `dialog`.
 
 **The file.** `project.StateHome(env)/settings.json` (absolute; an empty HOME with no override is an error), JSON,
-version 1 (missing = 1, another version refused), 0600. Keys: `notifications.kinds.<kind>` (bool, absent = on),
+version 1 (missing = 1, another version refused), 0600. Keys: `notifications.kinds.<kind>` (bool; absent = on, except `idle` and `lead_asks`, absent = off),
+`notifications.lead_handles_needs` (bool, default true: while the project's lead agent runs, its `needs_you` notes
+are dropped, the lead acts on them; with no lead running they go),
 `notifications.wait_delay` (seconds, 0..3600, default 60), `notifications.quiet` {`enabled` (absent = true when the
 object exists), `from`, `to`} (local `HH:MM` through `config.ParseClock`, distinct; every day, no weekdays),
 `notifications.projects.<name>` {`mute`: `"on"` or RFC 3339 time, `kinds`: the same map, an explicit value kept even
@@ -27,8 +31,8 @@ Writes are strict: the page refuses to save while the file has an error or an un
 `App` gets the settings through an injected loader (`Options.Settings`), nil meaning the zero policy (no delay, every
 kind on), so rig tests never read the real file and today's rows stay; a test that wants a delay sets it.
 
-**The decision** (`settings.Decide(s, project, kind, now)`): kind off (project's explicit value, else the machine's)
-→ dropped; project muted now → dropped; quiet hours now → held, except `restart_failed`, which goes through quiet
+**The decision** (`settings.Decide(s, project, kind, leadRunning, now)`): kind off (project's explicit value, else the machine's)
+→ dropped; a `needs_you` note while the lead runs and `lead_handles_needs` → dropped; project muted now → dropped; quiet hours now → held, except `restart_failed`, which goes through quiet
 hours (it has no morning recap); else shown. A test note skips the decision. A suppressed note is a success:
 `notify` logs the reason and returns nil (a `call` that errs counts toward a rule failure). Every lead line stays as
 it is: settings change what the owner is shown, never what the lead is told.
