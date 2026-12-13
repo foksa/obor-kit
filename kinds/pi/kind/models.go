@@ -1,19 +1,14 @@
 package kind
 
 import (
-	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"obor/internal/agents"
@@ -33,48 +28,17 @@ const modelsLimit = 4 * time.Second
 
 // piModels is `pi --approve --list-models` on the agent's PATH with args (the type's and the start's model, minus the
 // effort) and in dir (the start's), in its own process group (a wrapper that leaves a child behind is killed with it):
-// its table, or an error naming the failure (a non-zero exit with its stderr's last line, a timeout, no `pi` on PATH).
+// its table, or an error naming the failure (a non-zero exit with its output's last line, a timeout, no `pi` on PATH).
 // The error holds no arg value: the CLI's line may echo one (--api-key's key) and is redacted. --approve is the
 // launch's own trust: without it a project extension's provider is not listed, and the start warns about a model its
 // launch runs.
 func piModels(args []string, dir string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), modelsLimit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, Name, append(append(slices.Clone(fixedArgs), "--list-models"), args...)...)
-	if dir != "" {
-		cmd.Dir = dir
+	argv := append(append([]string{Name}, fixedArgs...), "--list-models")
+	stdout, _, err := agents.RunGroup(modelsLimit, 0, dir, nil, append(argv, args...)...)
+	if err != nil {
+		return nil, errors.New(noArgValues(err.Error(), args))
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-			if errors.Is(err, syscall.ESRCH) {
-				return os.ErrProcessDone
-			}
-			return err
-		}
-		return nil
-	}
-	cmd.WaitDelay = time.Second // a group that held the pipes: gone well within the start's 5 s
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	var ee *exec.ExitError
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, errors.New("no reply within " + modelsLimit.String())
-	case errors.As(err, &ee):
-		why := agents.LastLine(stderr.String())
-		if why == "" {
-			why = "no stderr"
-		}
-		return nil, fmt.Errorf("exit %d: %s", ee.ExitCode(), noArgValues(why, args))
-	case err != nil:
-		return nil, err
-	}
-	return stdout.Bytes(), nil
+	return stdout, nil
 }
 
 // parseModels is `pi --list-models`'s table as the models it lists: one line per model, its provider and its model id

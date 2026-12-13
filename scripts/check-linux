@@ -5,7 +5,8 @@
 #          apt and module downloads in it), with git, jq, make, procps and dbus, a non-root user and the
 #          module cache prefilled from go.mod. The image name carries the toolchain version, so a bump
 #          builds a new image and the old one is no longer used.
-#   check  runs CGO_ENABLED=0 make check in a fresh container from that image, as the non-root user, on a
+#   check  runs CGO_ENABLED=0 make check in a fresh container from that image, with an init as PID 1 that
+#          reaps orphans as a real system's does (--init), as the non-root user, on a
 #          copy of the current commit (git archive, copied in with container cp: never a mount of the repo),
 #          in a private HOME, with no host sockets, no ~/.obor, no credentials and no network
 #          (--network none: loopback only). It prints the run's output and ends in one line,
@@ -95,7 +96,9 @@ fail() { # $1 short reason, $2 the failed command's captured output
 if ! git archive HEAD > "$tmp/tree.tar" 2> "$tmp/git.err"; then
   fail "git archive HEAD failed (check-linux runs on a copy of the current commit)" "$(cat "$tmp/git.err")"
 fi
-out=$(container create --network none --name "$name" --user "$user" \
+# --init: an init as PID 1 reaps orphans as a real system's does, so a killed process group leaves no zombie
+# that signal 0 still reaches.
+out=$(container create --network none --name "$name" --init --user "$user" \
   --cpus 4 --memory 8G -e HOME="$home" "$image" sleep infinity 2>&1) || fail "container create of $image failed" "$out"
 out=$(container start "$name" 2>&1) || fail "container start of $name failed" "$out"
 out=$(container cp "$tmp/tree.tar" "$name:$home/tree.tar" 2>&1) || fail "container cp of the commit archive failed" "$out"

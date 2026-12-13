@@ -57,10 +57,12 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 - `run`: commands under a timeout as a process group; machine-wide check slots. `run.Group`, `run.Slots`.
 - `sysproc`: the one owner of a child command's process group, standard library only: `Group(cmd, grace)` (cmd's own
   group; its cancel TERM-then-KILL after grace, or KILL at once when grace is 0; the returned cleanup KILLs what is
-  left), `SignalGroup(pgid, sig)`, `Alive(pid)`. Callers keep their deadlines and `WaitDelay`. `project.Group` is
-  `Group` with `project.Grace` and its `WaitDelay`; `project.PIDAlive` is `Alive`; `agents.RunGroup` runs its
-  commands through `Group` with grace 0. Off unix `Group` makes no group and its cancel and `SignalGroup` refuse
-  with `ErrUnsupported`; `Alive` is false.
+  left), `SignalGroup(pgid, sig)`, `Alive(pid)` (it runs: on Linux a zombie, `/proc/<pid>/stat` state `Z`, has
+  ended). Callers keep their deadlines and `WaitDelay`. `project.Group` is `Group` with `project.Grace` and its
+  `WaitDelay`; `project.PIDAlive` is `Alive`; `agents.RunGroup` runs its commands through `Group` with the caller's
+  grace (0 for a --help read, a model list, a delete; agy's TERM grace for its models and sends): the kinds' one way
+  to a group. Off unix `Group` makes no group and its cancel and `SignalGroup` refuse with `ErrUnsupported`;
+  `Alive` is false.
 - `linestream`: a source of lines (a socket, a subprocess's stdout) as a channel of events: one goroutine drains the
   lines from the start, `Run` applies each with the caller's rules (`Apply`, `End`, an optional quiet timeout), the
   first error ends the stream once (`Err`, `Close`). The terminal adapters' event streams (`hc`, `rex`) run on it.

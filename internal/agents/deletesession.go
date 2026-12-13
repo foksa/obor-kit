@@ -46,7 +46,7 @@ func DeleteByCLI(env map[string]string, argv ...string) (said string, err error)
 			vars = append(vars, k+"="+env[k])
 		}
 	}
-	stdout, stderr, err := RunGroup(DeleteLimit, "", vars, argv...)
+	stdout, stderr, err := RunGroup(DeleteLimit, 0, "", vars, argv...)
 	cmd := strings.Join(argv, " ")
 	out := strings.TrimSpace(string(stdout) + "\n" + string(stderr))
 	switch {

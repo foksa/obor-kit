@@ -87,8 +87,13 @@ func TestGroupSetup(t *testing.T) {
 	}
 	aliveWithin(t, leader, false)
 	aliveWithin(t, grandchild, false)
-	if err := sysproc.SignalGroup(leader, syscall.SIGKILL); !errors.Is(err, os.ErrProcessDone) {
-		t.Errorf("SignalGroup on the gone group = %v, want os.ErrProcessDone", err)
+	// An ended grandchild can still be an unreaped zombie in the group (Linux): the group is gone once init reaps it.
+	deadline := time.Now().Add(5 * time.Second)
+	for err := sysproc.SignalGroup(leader, syscall.SIGKILL); !errors.Is(err, os.ErrProcessDone); err = sysproc.SignalGroup(leader, syscall.SIGKILL) {
+		if time.Now().After(deadline) {
+			t.Fatalf("SignalGroup on the gone group = %v after 5 s, want os.ErrProcessDone", err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

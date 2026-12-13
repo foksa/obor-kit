@@ -115,6 +115,7 @@ func TestCheckLinuxSkipAndSummary(t *testing.T) {
 			for _, want := range []string{
 				"image inspect obor-check-linux:1.27.5",
 				"create --network none --name obor-check-linux-",
+				"--init",
 				"--user obor",
 				"obor-check-linux:1.27.5 sleep infinity",
 				"start obor-check-linux-",
