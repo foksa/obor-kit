@@ -66,8 +66,8 @@ var Commands = []Command{
 		"serve, lanes, agents, what needs you, the last full check", "project"},
 	{"fit", "obor fit [off [<agent>]]",
 		"the panes a terminal view's Fit holds at another screen's size (every running obor web of the project); off gives them their own size back, the agent's pane alone or every fitted pane, and the view that fitted turns its Fit off", "agents"},
-	{"web", "obor web [--listen 127.0.0.1:<port> | <tailscale-ip>:<port>] | obor web open [--alert]",
-		"a localhost page for every project on this machine (launchd keeps it up on macOS): lanes, queue, needs-you, events, reports, setup, help; --listen on the Mac's Tailscale IP serves it to the tailnet with no login (a LAN address is refused); open opens the page in the browser on macOS, started first when it does not run (--alert: a failure shows in an alert too, for the obor app)", "project"},
+	{"web", "obor web [--listen 127.0.0.1:<port> | <tailscale-ip>:<port>] | obor web open [--alert] [--target <t|a|p> <project> <id>]",
+		"a localhost page for every project on this machine (launchd keeps it up on macOS): lanes, queue, needs-you, events, reports, setup, help; --listen on the Mac's Tailscale IP serves it to the tailnet with no login (a LAN address is refused); open opens the page in the browser, started first when it does not run where a service manager keeps it (on macOS: launchd; with none, only a running page opens and open says to run obor web) (--alert: a failure shows in an alert too, for the obor app; --target <t|a|p> <project> <id>: that task's, agent's or project's page, a project's id empty or absent)", "project"},
 	{"pause", `obor pause [--model <name>] [--for <dur>] "<why>" | obor pause [--model <name>] --clear`,
 		"stop dispatching (quota, waiting on you), or stop using one model; --clear ends it", "project"},
 	{"stop", `obor stop ["<why>"] [--force]`,
@@ -110,7 +110,7 @@ var Commands = []Command{
 // prints: each command's usage error prints Usage of its name.
 var Steps = map[string]string{
 	"review start": `obor review start [--after <T-a>[,<T-b>…]] [--note "<text>"]`,
-	"web open":     `obor web open [--alert]`,
+	"web open":     `obor web open [--alert] [--target <t|a|p> <project> <id>]`,
 	"review close": `obor review close "<summary>" [--accept "<line>"]… [--force]`,
 }
 
