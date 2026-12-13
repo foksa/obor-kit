@@ -24,6 +24,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/osnotify"
+	"obor/internal/settings"
 	"obor/internal/store"
 )
 
@@ -95,6 +96,10 @@ type Options struct {
 	// a "" backend names the project's terminal (the default from panes' own Notifier); nil with panes that
 	// have no Notifier: no notification path.
 	Notify func(ctx context.Context, n osnotify.Note) (backend string, err error)
+	// Settings loads the machine settings (settings.Load of the serve's environment in production) at each
+	// note decision, with its unknown-key warnings; nil: the zero policy (every kind on, no mute, no
+	// quiet hours), so a test that sets no loader never reads the real file.
+	Settings func() (settings.Settings, []string, error)
 	// Env is the environment the serve-start claim sweep reads its kinds' database paths from (HOME and the
 	// kinds' own data dir variables; claims.go). Nil: no sweep (cmd/obor serve sets it from its own
 	// environment, the owner's: the sweep must never read another environment's database by accident).
@@ -132,6 +137,13 @@ type App struct {
 	// start. Both are the process's, like obs.
 	blocked map[string]int64
 	toasts  map[[2]string]bool
+	// settings: the last good read of the machine settings in this serve (toast.go: a read that fails
+	// keeps it, and logs its error once per changed error; settingsErr and settingsWarn are the last
+	// error and warnings so logged). Under mu.
+	lastSettings settings.Settings
+	hasSettings  bool
+	settingsErr  string
+	settingsWarn string
 	// screens: by pane observation (blockedKey), what its screen showed (blockedRead): the watchdog, the toast
 	// rule and the owner-wait facts share one read of an observation between them (cleared at each check).
 	screensMu sync.Mutex

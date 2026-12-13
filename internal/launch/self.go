@@ -206,6 +206,7 @@ func (l *Launcher) scheduledFailed(ctx context.Context, agent string, err error)
 		note := osnotify.Note{
 			Key:    fmt.Sprintf("%s/scheduled-failed/%s/%s", project, agent, op),
 			Group:  project,
+			Kind:   osnotify.KindRestartFailed,
 			Title:  name + ": " + agent + " " + op + " failed",
 			Body:   line,
 			Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: project, ID: agent},

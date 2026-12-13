@@ -144,6 +144,10 @@
       "full_s": 1.1,
       "git_procs": 0
     },
+    "obor/internal/settings": {
+      "full_s": 0.4,
+      "git_procs": 0
+    },
     "obor/internal/setup": {
       "full_s": 16.4,
       "git_procs": 709

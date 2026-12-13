@@ -239,10 +239,11 @@ func TestScheduledFailureReachesTheOwner(t *testing.T) {
 	wantNote := osnotify.Note{
 		Key:    "proj/scheduled-failed/pj-rev/restart",
 		Group:  "proj",
+		Kind:   osnotify.KindRestartFailed,
 		Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: "proj", ID: "pj-rev"},
 	}
-	if len(got) != 1 || got[0].Key != wantNote.Key || got[0].Group != wantNote.Group || got[0].Target != wantNote.Target {
-		t.Errorf("note %+v, want key %q, group %q, target %+v", got, wantNote.Key, wantNote.Group, wantNote.Target)
+	if len(got) != 1 || got[0].Key != wantNote.Key || got[0].Group != wantNote.Group || got[0].Kind != wantNote.Kind || got[0].Target != wantNote.Target {
+		t.Errorf("note %+v, want key %q, group %q, kind %q, target %+v", got, wantNote.Key, wantNote.Group, wantNote.Kind, wantNote.Target)
 	}
 	if w := x.calls("Write"); len(w) != 0 {
 		t.Fatalf("nothing typed into the pane: %q", w)

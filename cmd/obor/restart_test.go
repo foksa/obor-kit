@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,6 +13,8 @@ import (
 	"obor/internal/config"
 	"obor/internal/help"
 	"obor/internal/herdr/herdrtest"
+	"obor/internal/osnotify"
+	"obor/internal/project"
 	"obor/internal/testkit"
 )
 
@@ -285,6 +290,71 @@ func TestRestartCommand(t *testing.T) {
 	}
 	if !typed || started {
 		t.Errorf("--stop typed /exit in the worker's pane, started nothing: typed %v, started %v: %+v", typed, started, srv.Requests())
+	}
+}
+
+// The detached run's notifier closure decides by the machine settings, read cold and keyed by the
+// registry's name: a restart_failed kind turned off for this project drops the note (no error, the
+// underlying notifier untouched), and with no file off it goes through. A file that does not load
+// means the defaults, so the note goes.
+func TestRestartNotifierSettings(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config(testkit.Set("project.name", "proj"))
+	name, ok := project.NameAt(p.Root)
+	if !ok || name != "proj" {
+		t.Fatalf("precondition: registry name %q (ok %v), want proj", name, ok)
+	}
+	note := osnotify.Note{Kind: osnotify.KindRestartFailed, Title: "obor: proj: pj-rev restart failed"}
+	for _, c := range []struct {
+		name   string
+		file   string // settings.json's content ("" : no file)
+		shown  int
+		logHas string
+	}{
+		{name: "restart_failed off for this project: dropped, no error",
+			file: `{"notifications":{"projects":{"proj":{"kinds":{"restart_failed":false}}}}}`},
+		{name: "restart_failed off at the machine: dropped",
+			file: `{"notifications":{"kinds":{"restart_failed":false}}}`},
+		{name: "no file: shown", file: "", shown: 1},
+		{name: "a file that does not load: shown on the defaults", file: `{"version":2}`, shown: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			state := t.TempDir()
+			if c.file != "" {
+				if err := os.WriteFile(filepath.Join(state, "settings.json"), []byte(c.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			env := project.Env(func(k string) (string, bool) {
+				if k == "OBOR_STATE_HOME" {
+					return state, true
+				}
+				return "", false
+			})
+			calls := 0
+			var log bytes.Buffer
+			notify := restartNotifier(func(_ context.Context, n osnotify.Note) (string, error) {
+				calls++
+				if n.Kind != osnotify.KindRestartFailed {
+					t.Errorf("the note handed on has kind %q, want restart_failed", n.Kind)
+				}
+				return "test", nil
+			}, p.Root, env, &log)
+			if err := notify(context.Background(), note); err != nil {
+				t.Fatalf("the closure: %v, want nil (a dropped note is no error)", err)
+			}
+			if calls != c.shown {
+				t.Errorf("the underlying notifier called %d times, want %d (log %q)", calls, c.shown, log.String())
+			}
+			if c.shown == 0 && !strings.Contains(log.String(), "not shown: off in settings") {
+				t.Errorf("log %q, want the off-in-settings reason", log.String())
+			}
+			if c.shown == 1 && log.String() != "" {
+				t.Errorf("log %q, want none for a shown note", log.String())
+			}
+		})
 	}
 }
 

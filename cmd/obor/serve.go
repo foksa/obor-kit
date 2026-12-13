@@ -30,6 +30,7 @@ import (
 	"obor/internal/project"
 	"obor/internal/selfexec"
 	"obor/internal/service"
+	"obor/internal/settings"
 	"obor/internal/setup"
 )
 
@@ -126,7 +127,8 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 		Loop:  mergeLoop(env, term, end, kinds, func() serveApp { return a }),
 		Kinds: kinds.now, Inboxed: inboxed(root), Exit: stop, Binary: serveBinary(binaryWatch(env)), Tick: serveTick, Follow: serveTick,
 		Activity: activity.New(activity.Options{Info: term.Control.ProcessInfo}), Screen: term.Control.Screen, Notify: term.Notify,
-		Env: env.Get},
+		Settings: func() (settings.Settings, []string, error) { return settings.Load(env) },
+		Env:      env.Get},
 		term.Panes, checks.Lanes{})
 	a.SetRestore(restorer(term, paneless(env), a))
 	a.SetAdopt(adopter(term, root))

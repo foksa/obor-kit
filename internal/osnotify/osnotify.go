@@ -33,11 +33,37 @@ type Target struct {
 	ID      string
 }
 
+// Kind is what a note is about, the closed set the machine settings file's
+// notifications.kinds keys name. A backend that only shows the note (the spool, a
+// platform notifier) ignores it; the decision makers (serve's notify, the detached
+// restart's notifier) read it.
+type Kind string
+
+// The note kinds.
+const (
+	KindNeedsYou      Kind = "needs_you"
+	KindDialog        Kind = "dialog"
+	KindLeadAsks      Kind = "lead_asks"
+	KindIdle          Kind = "idle"
+	KindRestartFailed Kind = "restart_failed"
+)
+
+// Valid reports whether k is one of the note kinds.
+func (k Kind) Valid() bool {
+	switch k {
+	case KindNeedsYou, KindDialog, KindLeadAsks, KindIdle, KindRestartFailed:
+		return true
+	}
+	return false
+}
+
 // Note is one notification for the owner. A later note with the same Key replaces this one ("": replaces
-// nothing); Group is the project, whose notes group together.
+// nothing); Group is the project, whose notes group together; Kind says which settings kind it is ("": the
+// senders that are not the owner's notes, a test note among them).
 type Note struct {
 	Key    string
 	Group  string
+	Kind   Kind
 	Title  string
 	Body   string
 	Target Target

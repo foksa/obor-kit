@@ -337,6 +337,7 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 	note := osnotify.Note{
 		Key:    keyText,
 		Group:  p.name,
+		Kind:   osnotify.KindIdle,
 		Title:  "obor: " + p.name + " is idle",
 		Body:   strings.TrimPrefix(idleLine(n.last), "[obor] "),
 		Target: osnotify.Target{Kind: osnotify.TargetProject, Project: p.name},
@@ -464,6 +465,7 @@ func (a *App) idleCall(c wire.IdleReq) (string, error) {
 		a.toast(ctx, p, osnotify.Note{
 			Key:    fmt.Sprintf("%s/owner-wait/%d", p.name, now.UnixNano()),
 			Group:  p.name,
+			Kind:   osnotify.KindLeadAsks,
 			Title:  "obor: " + p.name + " waits on you",
 			Body:   why,
 			Target: osnotify.Target{Kind: osnotify.TargetProject, Project: p.name},

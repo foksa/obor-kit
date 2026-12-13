@@ -15,6 +15,7 @@ import (
 	"obor/internal/launch"
 	"obor/internal/osnotify"
 	"obor/internal/project"
+	"obor/internal/settings"
 	"obor/internal/store"
 )
 
@@ -81,11 +82,9 @@ func restart(args []string) int {
 	}
 	l := &launch.Launcher{Env: project.OSEnv, H: t.Control, Out: out, Cfg: cfg}
 	if t.Panes != nil {
-		notify := t.Notify // a scheduled run's failure reaches the owner, as serve's notifications do
-		l.Notify = func(ctx context.Context, n osnotify.Note) error {
-			_, err := notify(ctx, n)
-			return err
-		}
+		// A scheduled run's failure reaches the owner, as serve's notifications do, decided by the
+		// machine settings read cold here (restartNotifier).
+		l.Notify = restartNotifier(t.Notify, repo.Root, project.OSEnv, out)
 	}
 	l.Job = func(ctx context.Context, role, lane string) (string, error) {
 		return serveAgentJob(ctx, cfg, req.Agent, role, lane)
@@ -98,6 +97,30 @@ func restart(args []string) int {
 		line, err = l.Restart(ctx, req)
 	}
 	return launchResult(out, line, err)
+}
+
+// restartNotifier is the detached run's notifier: it decides each note by the machine settings read
+// cold for it (a file that does not load means the defaults), keyed by project.NameAt(root), never the
+// merged config's name. It only ever sends restart_failed notes, so the lead check passes false.
+// A note the settings drop or hold is not shown and is no error: the run's failure line is what the
+// log, and the pane's owner, already have.
+func restartNotifier(notify func(ctx context.Context, n osnotify.Note) (string, error), root string, env project.Env, log io.Writer) func(ctx context.Context, n osnotify.Note) error {
+	return func(ctx context.Context, n osnotify.Note) error {
+		s, _, err := settings.Load(env)
+		if err != nil {
+			s = settings.Settings{}
+		}
+		name := n.Group
+		if at, ok := project.NameAt(root); ok {
+			name = at
+		}
+		if outcome, reason := settings.Decide(s, name, n.Kind, time.Now(), false); outcome != settings.OutcomeShown {
+			fmt.Fprintf(log, "notification %q: not shown: %s\n", n.Title, reason)
+			return nil
+		}
+		_, err = notify(ctx, n)
+		return err
+	}
 }
 
 // launchResult prints a launch's result (obor restart): the evidence of a give-up, then the result line
