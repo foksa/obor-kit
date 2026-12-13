@@ -33,6 +33,10 @@ func reviewFixture(t *testing.T) (p *testkit.Project, head string) {
 	p = testkit.New(t)
 	reviewTmpl.once.Do(func() {
 		p.Config(testkit.Set("agents.roles.reviewer", ""))
+		// The fixture repo carries its own git identity: reviewGit.Close commits as the host user would, and a
+		// clean guest's private HOME has no global gitconfig (testkit.Git's identity covers only its own calls).
+		p.Git(p.Root, "config", "user.name", "obor test")
+		p.Git(p.Root, "config", "user.email", "obor-test@example.invalid")
 		p.Write("BACKLOG.md", "# Backlog\n\n## Open\n- old line\n\n## Concerns\n")
 		p.Write(".gitignore", ".obor/state/\n")
 		p.Git(p.Root, "add", "BACKLOG.md", ".gitignore")
