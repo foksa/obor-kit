@@ -11,7 +11,10 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
 ## Decisions on record
 - 2026-12-13 (owner asked for it; the route is a trial default): **a Settings page in obor web, notifications first**,
   with machine-wide settings (obor had none). Route: designer → both advisors on the full feature → tasks, nothing
-  shipped before the owner sees the design (`docs/ui/settings-page.md`).
+  shipped before the owner sees the design (`docs/ui/settings-page.md`). Plan: `docs/plan/settings.md`.
+  - (owner, against the recommendation) **the lead may write `~/.obor/settings.json`**; other roles are denied.
+  - (trial defaults, picked as recommended) a 60 s default delay before a "waits on you" note; quiet hours in the
+    first version (every day, a failed restart breaks through); the per-project kinds editor in the first version.
 - 2026-12-13 (owner): **Ports: Linux first, Windows in view.** Platform-dependent code goes behind seams; what changes,
   changes for both platforms where it can. Windows-only work may be left out when it makes sense, but every such
   item goes into a backlog document. Desktop integration starts with notifications from the signed app (trial
