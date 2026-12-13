@@ -47,6 +47,24 @@ describe("Saver", () => {
     expect(r.pending()).toBe(0);
   });
 
+  it("saves nothing on a file that does not load: no document to make the change on", async () => {
+    const shown = { rev: "bad", settings: null };
+    const saves: Settings[] = [];
+    const states: SaveState[] = [];
+    const saver = new Saver<{ rev: string; settings: Settings | null }>({
+      current: () => shown,
+      show: () => {},
+      read: () => Promise.resolve(shown),
+      save: (_, doc) => { saves.push(doc); return Promise.resolve(shown); },
+      changed: (s) => states.push(s),
+    });
+    saver.change(setKind("idle", true));
+    await flush();
+    expect(states[0], "precondition: the change was taken").toEqual({ kind: "saving" });
+    expect(saves).toEqual([]);
+    expect(states.at(-1)).toEqual({ kind: "error", text: "not saved: the file does not load" });
+  });
+
   it("serializes: a change made during a save waits for its answer and is made on the document it saved", async () => {
     const r = rig();
     r.saver.change(setKind("idle", true));

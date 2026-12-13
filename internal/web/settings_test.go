@@ -2,14 +2,17 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	_ "time/tzdata" // TestUntilText's Europe/Berlin on a machine with no zoneinfo
 
 	"obor/internal/config"
 	"obor/internal/osnotify"
@@ -116,12 +119,19 @@ func TestSettingsGETNoFile(t *testing.T) {
 	if len(ans.Projects) != 3 {
 		t.Fatalf("projects %+v, want pj, a.b and the stopped old", ans.Projects)
 	}
+	if ans.Unreadable || ans.Settings == nil || ans.Defaults == nil || ans.Quiet == nil {
+		t.Fatalf("answer %+v, want a readable answer with its values", ans)
+	}
 	for _, p := range ans.Projects {
-		if p.Muted || p.MuteUntil != 0 {
-			t.Errorf("project %+v, want not muted", p)
+		st := p.State
+		if st == nil {
+			t.Fatalf("project %+v, want its state", p)
 		}
-		if p.Kinds[osnotify.KindIdle] || !p.Kinds[osnotify.KindDialog] || len(p.Kinds) != 5 {
-			t.Errorf("project %+v, want the default effective kinds over all five", p)
+		if st.Muted || st.MuteUntil != 0 || st.MuteUntilText != "" {
+			t.Errorf("project %+v, want not muted", st)
+		}
+		if st.Kinds[osnotify.KindIdle] || !st.Kinds[osnotify.KindDialog] || len(st.Kinds) != 5 {
+			t.Errorf("project %+v, want the default effective kinds over all five", st)
 		}
 	}
 	if ans.Projects[2].Name != "old" || !ans.Projects[2].Stopped || ans.Projects[0].Stopped {
@@ -186,9 +196,12 @@ func TestSettingsGETWithFile(t *testing.T) {
 	if !ans.Settings.Notifications.Kinds[osnotify.KindIdle] {
 		t.Errorf("settings %+v, want the file's idle on", ans.Settings.Notifications)
 	}
-	byName := map[string]SettingsProject{}
+	byName := map[string]SettingsProjectState{}
 	for _, p := range ans.Projects {
-		byName[p.Name] = p
+		if p.State == nil {
+			t.Fatalf("project %+v, want its state", p)
+		}
+		byName[p.Name] = *p.State
 	}
 	if pj := byName["pj"]; !pj.Muted || pj.MuteUntil != now.Add(2*time.Hour).Unix() ||
 		pj.Kinds[osnotify.KindDialog] || !pj.Kinds[osnotify.KindIdle] || !pj.Kinds[osnotify.KindNeedsYou] {
@@ -212,12 +225,13 @@ func TestSettingsGETWithFile(t *testing.T) {
 	}
 }
 
-// GET /api/settings with a file that does not load: its error, its rev still the file's, the zero
-// settings, and the projects still listed with the default kinds.
+// GET /api/settings with a file that does not load: marked unreadable with its error and its rev
+// still the file's, and no effective value in any field family — each null on the wire, the project
+// rows their name and stopped only. The machine's zone and desktop backend are still answered.
 func TestSettingsGETBadFile(t *testing.T) {
 	t.Parallel()
 	s, state, _, _ := settingsServer(t)
-	doc := `{"notifications":{"wait_delay":3601}}` + "\n"
+	doc := `{"notifications":{"wait_delay":3601,"projects":{"pj":{"mute":"on"}}}}` + "\n"
 	rev := writeSettingsFile(t, state, doc)
 	r := get(t, s.Handler(), "/api/settings")
 	if r.Code != http.StatusOK {
@@ -225,14 +239,111 @@ func TestSettingsGETBadFile(t *testing.T) {
 	}
 	var ans SettingsAnswer
 	decode(t, r, &ans)
-	if !strings.Contains(ans.Error, "wait_delay") || ans.Rev != rev {
-		t.Errorf("error/rev = %q %q, want the load error and the file's rev %q", ans.Error, ans.Rev, rev)
+	if !ans.Unreadable || !strings.Contains(ans.Error, "wait_delay") || ans.Rev != rev {
+		t.Errorf("unreadable/error/rev = %v %q %q, want marked unreadable with the load error and the file's rev %q",
+			ans.Unreadable, ans.Error, ans.Rev, rev)
 	}
-	if ans.Settings.Notifications.WaitDelay != nil {
-		t.Errorf("settings %+v, want the zero document beside the error", ans.Settings.Notifications)
+	if ans.Zone == "" || ans.Notify.Backend != "app" {
+		t.Errorf("zone/notify = %q %+v, want the machine's beside the error", ans.Zone, ans.Notify)
 	}
-	if len(ans.Projects) != 3 || ans.Projects[0].Kinds[osnotify.KindIdle] {
-		t.Errorf("projects %+v, want the defaults beside the error", ans.Projects)
+	var wire struct {
+		Settings    json.RawMessage              `json:"settings"`
+		Defaults    json.RawMessage              `json:"defaults"`
+		Projects    []map[string]json.RawMessage `json:"projects"`
+		LeftBehind  json.RawMessage              `json:"left_behind"`
+		Quiet       json.RawMessage              `json:"quiet"`
+		MuteChoices json.RawMessage              `json:"mute_choices"`
+	}
+	if err := json.Unmarshal(r.Body.Bytes(), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if len(wire.Projects) != 3 {
+		t.Fatalf("projects %v, want the three listed rows", wire.Projects)
+	}
+	for _, c := range []struct {
+		family string
+		got    []json.RawMessage
+	}{
+		{"machine", []json.RawMessage{wire.Settings, wire.Defaults}},
+		{"project", []json.RawMessage{wire.Projects[0]["state"], wire.Projects[1]["state"], wire.Projects[2]["state"]}},
+		{"left-behind", []json.RawMessage{wire.LeftBehind}},
+		{"quiet", []json.RawMessage{wire.Quiet, wire.MuteChoices}},
+	} {
+		for i, raw := range c.got {
+			if string(raw) != "null" {
+				t.Errorf("%s value %d = %s, want null: no value derived from a failed read", c.family, i, raw)
+			}
+		}
+	}
+	p := ans.Projects[2]
+	if p.Name != "old" || !p.Stopped || len(wire.Projects[2]) != 3 {
+		t.Errorf("project row %+v (%d keys), want old, stopped, its state null and nothing else", p, len(wire.Projects[2]))
+	}
+}
+
+// The answer's ends on a host in UTC+1 read on the host's clock, its zone and offset beside them:
+// quiet hours ending 08:00, a project's mute, a left-behind mute and the mute menu's choices.
+func TestSettingsHostTimes(t *testing.T) {
+	t.Parallel()
+	s, state, _, _ := settingsServer(t)
+	cet := time.FixedZone("CET", 3600)
+	now := time.Date(2026, 12, 13, 23, 30, 0, 0, cet)
+	s.clock = func() time.Time { return now }
+	doc := `{"notifications":{"quiet":{"from":"22:00","to":"08:00"},"projects":{` +
+		`"pj":{"mute":"2026-12-14T00:30:00Z"},"ghost":{"mute":"2026-12-16T08:00:00Z"}}}}` + "\n"
+	writeSettingsFile(t, state, doc)
+	var ans SettingsAnswer
+	decode(t, get(t, s.Handler(), "/api/settings"), &ans)
+	if ans.Unreadable || ans.Quiet == nil || len(ans.Projects) == 0 || ans.Projects[0].State == nil ||
+		len(ans.LeftBehind) != 1 || len(ans.MuteChoices) != 4 {
+		t.Fatalf("answer %+v, want a readable answer with every family", ans)
+	}
+	if ans.Zone != "CET" || ans.Offset != 3600 {
+		t.Errorf("zone/offset = %q %d, want CET 3600", ans.Zone, ans.Offset)
+	}
+	if !ans.Quiet.Now || ans.Quiet.EndText != "08:00 tomorrow" {
+		t.Errorf("quiet %+v, want now, ending 08:00 tomorrow", ans.Quiet)
+	}
+	if st := ans.Projects[0].State; st.MuteUntilText != "01:30 tomorrow" {
+		t.Errorf("pj's mute end text %q, want 01:30 tomorrow (00:30 UTC on the host's clock)", st.MuteUntilText)
+	}
+	if g := ans.LeftBehind[0]; g.MuteUntilText != "Dec 16, 09:00" {
+		t.Errorf("ghost's mute end text %q, want Dec 16, 09:00", g.MuteUntilText)
+	}
+	var texts []string
+	for _, c := range ans.MuteChoices {
+		texts = append(texts, c.UntilText)
+	}
+	if want := []string{"00:30 tomorrow", "02:30 tomorrow", "08:00 tomorrow", ""}; !slices.Equal(texts, want) {
+		t.Errorf("mute choice texts %q, want %q", texts, want)
+	}
+}
+
+// untilText words an end on now's clock: its time today, "… tomorrow", a later day's date, and an
+// end past a DST change in that day's offset.
+func TestUntilText(t *testing.T) {
+	t.Parallel()
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cet := time.FixedZone("CET", 3600)
+	now := time.Date(2026, 12, 13, 12, 41, 0, 0, cet)
+	beforeDST := time.Date(2026, 3, 28, 12, 0, 0, 0, berlin) // CET; DST starts 03-29 02:00
+	for _, c := range []struct {
+		name    string
+		at, now time.Time
+		want    string
+	}{
+		{"later today: its time", time.Date(2026, 12, 13, 18, 0, 0, 0, cet), now, "18:00"},
+		{"tomorrow", time.Date(2026, 12, 14, 8, 0, 0, 0, cet), now, "08:00 tomorrow"},
+		{"a later day: its date", time.Date(2026, 12, 18, 9, 30, 0, 0, cet), now, "Dec 18, 09:30"},
+		{"another zone's end on now's clock", time.Date(2026, 12, 14, 2, 0, 0, 0, time.UTC), now, "03:00 tomorrow"},
+		{"past a DST change: the new offset", beforeDST.Add(24 * time.Hour), beforeDST, "13:00 tomorrow"},
+	} {
+		if got := untilText(c.at, c.now); got != c.want {
+			t.Errorf("%s: untilText(%v, %v) = %q, want %q", c.name, c.at, c.now, got, c.want)
+		}
 	}
 }
 
@@ -397,8 +508,9 @@ func TestSettingsTestNote(t *testing.T) {
 	}
 }
 
-// /api/projects rows carry muted and mute_until from one read of the settings taken outside the
-// build loop: a timed mute's end, an indefinite mute's 0, and both on a row whose view fails.
+// /api/projects rows carry muted, mute_until and its host-clock text from one read of the settings
+// taken outside the build loop: a timed mute's end, an indefinite mute's 0, and both on a row whose
+// view fails; a settings file that does not load leaves muted null on every row.
 func TestProjectsMutedFields(t *testing.T) {
 	t.Parallel()
 	s, state, _, now := settingsServer(t)
@@ -419,8 +531,9 @@ func TestProjectsMutedFields(t *testing.T) {
 		`},"a.b":{"mute":"on"},"bad":{"mute":"on"}}}}` + "\n"
 	var entries []ProjectsEntry
 	decode(t, get(t, h, "/api/projects"), &entries)
+	muted := func(e ProjectsEntry) bool { return e.Muted != nil && *e.Muted }
 	for _, e := range entries {
-		if e.Muted || e.MuteUntil != 0 {
+		if e.Muted == nil || *e.Muted || e.MuteUntil != 0 {
 			t.Errorf("before the file: %+v, want not muted", e)
 		}
 	}
@@ -433,13 +546,24 @@ func TestProjectsMutedFields(t *testing.T) {
 	for _, e := range entries {
 		byName[e.Name] = e
 	}
-	if e := byName["pj"]; !e.Muted || e.MuteUntil != until.Unix() {
-		t.Errorf("pj %+v, want muted until %d", e, until.Unix())
+	if e := byName["pj"]; !muted(e) || e.MuteUntil != until.Unix() || e.MuteUntilText != "14:00" {
+		t.Errorf("pj %+v, want muted until %d, 14:00 on the host's clock", e, until.Unix())
 	}
-	if e := byName["a.b"]; !e.Muted || e.MuteUntil != 0 {
+	if e := byName["a.b"]; !muted(e) || e.MuteUntil != 0 || e.MuteUntilText != "" {
 		t.Errorf("a.b %+v, want muted with no expiry", e)
 	}
-	if e := byName["bad"]; !e.Muted || e.MuteUntil != 0 || e.Error == "" {
+	if e := byName["bad"]; !muted(e) || e.MuteUntil != 0 || e.Error == "" {
 		t.Errorf("bad %+v, want muted beside its view error", e)
+	}
+	writeSettingsFile(t, state, `{"notifications":`+"\n")
+	r := get(t, h, "/api/projects")
+	var raw []map[string]json.RawMessage
+	if err := json.Unmarshal(r.Body.Bytes(), &raw); err != nil || len(raw) != 3 {
+		t.Fatalf("/api/projects with a bad file: %v %s, want three rows", err, r.Body.String())
+	}
+	for _, e := range raw {
+		if string(e["muted"]) != "null" || string(e["mute_until"]) != "0" || e["mute_until_text"] != nil {
+			t.Errorf("row %s with a bad file: muted %s mute_until %s, want muted null and no end", e["name"], e["muted"], e["mute_until"])
+		}
 	}
 }

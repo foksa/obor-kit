@@ -3,19 +3,21 @@
   // (~/.obor/settings.json). Its section is notifications: whether the desktop backend takes notes (and a test note),
   // each kind on or off, the wait before a "waits on you" note, quiet hours, and per project a mute or kinds that
   // differ. Each change saves the whole document on the revision the page read (lib/settingsave); a file that does not
-  // load, or holds a key obor does not know, makes the page read only. Go decides every effective value, mute end and
-  // whether quiet hours hold now; the page presents its answer (lib/settings).
+  // load, or holds a key obor does not know, makes the page read only; one that does not load shows no value at all
+  // (each serve keeps the last settings it read). Go decides every effective value, mute end and whether quiet hours
+  // hold now, and words every end on the host's clock; the page presents its answer (lib/settings), naming the host's
+  // zone where the browser's differs.
   import { onDestroy, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox";
   import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu";
   import { Live } from "../lib/live.svelte";
   import { api } from "../lib/client";
-  import { tick as clock } from "../lib/clock.svelte";
   import {
-    choiceOptions, clockText, DELAYED, delayChip, delayOf, delayOptions, headCard, heldText, KIND_TEXT, KINDS, kindsDiffer,
-    kindsText, leadHandlesOf, machineKind, muteChoiceText, muteText, projectChoice, quietOf, readOnlyReason, removeProject,
-    setDelay, setKind, setLeadHandles, setMute, setProjectKind, setQuiet, testText, type Edit,
+    browserOffset, choiceOptions, clockText, DELAYED, delayChip, delayOf, delayOptions, headCard, heldText, hostZone,
+    KIND_TEXT, KINDS, kindsDiffer, kindsText, leadHandlesOf, machineKind, muteChoiceText, muteText, projectChoice, quietOf,
+    readOnlyReason, removeProject, setDelay, setKind, setLeadHandles, setMute, setProjectKind, setQuiet, testText,
+    type Edit,
   } from "../lib/settings";
   import { CONFLICT, Saver, type SaveState } from "../lib/settingsave";
   import type { NoteKind, SettingsAnswer } from "../client/types";
@@ -44,15 +46,17 @@
   onDestroy(() => live.stop());
 
   const a = $derived(live.data);
-  // doc is the file as the controls show it: the last answer with the changes not saved yet applied
-  const doc = $derived(a ? pending.reduce((s, e) => e(s), a.settings ?? {}) : {});
-  const defs = $derived(a?.defaults ?? {});
+  // doc is the file as the controls show it: the last answer with the changes not saved yet applied (null, as defs: the
+  // file does not load, and the page shows no control)
+  const doc = $derived(a?.settings ? pending.reduce((s, e) => e(s), a.settings) : null);
+  const defs = $derived(a?.defaults ?? null);
   const locked = $derived(!a || readOnlyReason(a) !== "");
-  const now = $derived(Math.max(clock.now, Date.now() / 1000));
-  const head = $derived(a ? headCard(a, now) : null);
+  const head = $derived(a ? headCard(a) : null);
+  const zone = $derived(a ? hostZone(a, browserOffset()) : "");
   const example = $derived(a?.projects[0]?.name || "<project>");
-  const delay = $derived(delayOf(doc, defs));
-  const quiet = $derived(quietOf(doc));
+  const delay = $derived(doc && defs ? delayOf(doc, defs) : 0);
+  const quiet = $derived(doc ? quietOf(doc) : null);
+  const choices = $derived(a?.mute_choices ?? []);
 
   const change = (e: Edit) => { if (!locked) saver.change(e); };
 
@@ -115,7 +119,7 @@
       <section class="card head t-{head.tone}" aria-label="Notifications">
         <span class="hicon">{@render icon(head.icon)}</span>
         <div class="htext">
-          <h2>{head.title}</h2>
+          <h2>{head.title}{#if zone} <span class="zone small muted">{zone}</span>{/if}</h2>
           <p class="muted small">{head.text}</p>
         </div>
         <button class="btn" type="button" disabled={testing} onclick={sendTest}>{testing ? "Sending…" : "Send a test note"}</button>
@@ -131,6 +135,7 @@
       </section>
     {/if}
 
+    {#if doc && defs && quiet}
     <section class="sec" aria-labelledby="kinds-h">
       <div class="sh"><h2 class="lbl" id="kinds-h">What notifies you</h2>
         <span class="muted small">each kind on or off for every project; a project can differ, below · off by default: the lead asks you, a project is idle</span></div>
@@ -171,41 +176,45 @@
     <section class="sec" aria-labelledby="quiet-h">
       <div class="sh"><h2 class="lbl" id="quiet-h">Quiet hours</h2><span class="muted small">every day, in every project · a failed restart still shows</span></div>
       <div class="card pad">
-        <QuietHours {...quiet} disabled={locked} onchange={(p) => change(setQuiet(p))} />
+        <QuietHours {...quiet} {zone} disabled={locked} onchange={(p) => change(setQuiet(p))} />
       </div>
     </section>
+    {/if}
 
     <section class="sec" aria-labelledby="projects-h">
       <div class="sh"><h2 class="lbl" id="projects-h">Projects</h2><span class="muted small">mute one for a while, or let it differ from this machine</span></div>
       {#if a.projects.length}
         <div class="card plist">
-          <div class="phead lbl" aria-hidden="true"><span>Project</span><span>Notes</span><span>Kinds</span><span></span></div>
+          {#if doc}<div class="phead lbl" aria-hidden="true"><span>Project</span><span>Notes</span><span>Kinds</span><span></span></div>{/if}
           {#each a.projects as p (p.name)}
-            {@const custom = kindsDiffer(p, doc, defs).length > 0}
+            {@const st = p.state}
+            {@const custom = st && doc && defs ? kindsDiffer(st, doc, defs).length > 0 : false}
             {@const isOpen = opened === p.name}
-            <div class="prow" class:stopped={p.stopped} class:muted-row={p.muted} class:custom={custom && !p.muted}
+            <div class="prow" class:stopped={p.stopped} class:muted-row={st?.muted} class:custom={custom && !st?.muted}
               bind:this={rows[p.name]} data-project={p.name}>
               <div class="pmain">
                 <span class="pname"><strong class="ell" title={p.name}>{p.name}</strong>{#if p.stopped}<span class="muted small">stopped</span>{/if}</span>
-                <span class="pnotes"><Pill text={muteText(p, now)} tone={p.muted ? "wait" : "idle"} dot={false} /></span>
-                <span class="pkinds small" class:muted={!custom}>{kindsText(p, doc, defs)}</span>
+                {#if st && doc && defs}
+                <span class="pnotes"><Pill text={muteText(st)} tone={st.muted ? "wait" : "idle"} dot={false} /></span>
+                <span class="pkinds small" class:muted={!custom}>{kindsText(st, doc, defs)}</span>
                 <span class="pacts">
-                  {#if p.muted}
+                  {#if st.muted}
                     <button class="btn" type="button" disabled={locked} onclick={() => change(setMute(p.name, null))}>Unmute</button>
                   {:else}
                     <Menu presentation={narrow.current ? "sheet" : "popover"}
-                      onAction={(id) => { const c = a.mute_choices.find((m) => m.id === id); if (c) change(setMute(p.name, c.mute)); }}>
+                      onAction={(id) => { const c = choices.find((m) => m.id === id); if (c) change(setMute(p.name, c.mute)); }}>
                       <MenuTrigger class="btn" disabled={locked} aria-label="Mute {p.name}…">Mute…</MenuTrigger>
                       <MenuContent class="mute-menu" align="end">
-                        {#each a.mute_choices as c (c.id)}<MenuItem value={c.id}>{muteChoiceText(c, now)}</MenuItem>{/each}
+                        {#each choices as c (c.id)}<MenuItem value={c.id}>{muteChoiceText(c)}</MenuItem>{/each}
                       </MenuContent>
                     </Menu>
                   {/if}
                   <button class="btn" class:ghost={!isOpen} type="button" aria-expanded={isOpen}
                     aria-controls="kinds-{p.name}" onclick={() => (opened = isOpen ? "" : p.name)}>{isOpen ? "Done" : "Customise"}</button>
                 </span>
+                {/if}
               </div>
-              {#if isOpen}
+              {#if isOpen && st && doc && defs}
                 <div class="pkindsedit" id="kinds-{p.name}">
                   {#each KINDS as k (k)}
                     {@const choice = projectChoice(doc, p.name, k)}
@@ -222,14 +231,15 @@
             </div>
           {/each}
         </div>
-        <p class="muted small foot">Every project on this machine, stopped ones too. A mute holds every kind; when it ends, nothing is sent for what came in meanwhile.</p>
+        {#if doc}<p class="muted small foot">Every project on this machine, stopped ones too. A mute holds every kind; when it ends, nothing is sent for what came in meanwhile.</p>{/if}
       {:else}
         <p class="muted small">No project on this machine yet.</p>
       {/if}
-      {#each a.left_behind as l (l.name)}
+      {#each a.left_behind ?? [] as l (l.name)}
+        {@const held = heldText(l)}
         <div class="card left">
           <strong class="ell" title={l.name}>{l.name}</strong>
-          <span class="small muted ltext">not a project on this machine any more{heldText(l, now) ? " · " + heldText(l, now) : ""}</span>
+          <span class="small muted ltext">not a project on this machine any more{held ? " · " + held : ""}</span>
           <button class="btn" type="button" disabled={locked} onclick={() => change(removeProject(l.name))}>Remove</button>
         </div>
       {/each}
@@ -257,6 +267,7 @@
     color: var(--c); background: color-mix(in srgb, var(--c) var(--tint), transparent); }
   .htext { flex: 1; min-width: 220px; }
   .htext h2 { margin: 0; font-size: 15px; }
+  .htext h2 .zone { font-weight: 400; white-space: nowrap; }
   .htext p { margin: 2px 0 0; overflow-wrap: anywhere; }
 
   .sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
