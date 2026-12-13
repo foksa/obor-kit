@@ -20,7 +20,7 @@ path).
   merge slot's check-compile runs it; the lane check does not).
 - A change under `web/` that touches a flow `web/e2e` covers (the Terminal view's keys and how a composing keyboard
   types into it, its Full screen, the screen's follow, the page's streams and their three-tab limit): run `make web-e2e`
-  once (installed Chrome; ~30 s). Never `obor run check_affected` or `obor run check` in a lane: the gate runs the class check once (a break in
+  once (Playwright's Chromium; ~30 s). Never `obor run check_affected` or `obor run check` in a lane: the gate runs the class check once (a break in
   an importer comes back as a sendback in the same attempt).
 - Your tests run on the lane's CPU budget (`lanes.cpus`, exported as `OBOR_LANE_CPUS` and, through this
   project's `lanes.env`, as `GOMAXPROCS` and `GOFLAGS=-p=<n>`): no `-p` or `GOMAXPROCS` overrides.
