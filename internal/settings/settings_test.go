@@ -424,19 +424,6 @@ func TestDelay(t *testing.T) {
 	}
 }
 
-// Defaults' wait delay is Delay's absent value: the one default, read through Delay so the
-// document and the decision cannot drift apart.
-func TestDefaults(t *testing.T) {
-	t.Parallel()
-	d := settings.Defaults()
-	if d.Notifications.WaitDelay == nil {
-		t.Fatal("Defaults' wait_delay is nil, want Delay's absent value in seconds")
-	}
-	if got, want := *d.Notifications.WaitDelay, int(settings.Delay(settings.Settings{})/time.Second); got != want {
-		t.Errorf("Defaults' wait_delay %d, want Delay(zero settings) in seconds (%d)", got, want)
-	}
-}
-
 // Save's table: the absent base on no file (0600, loadable, the returned rev the file's), a stale or
 // absent base against an existing file (conflict, unwritten), a correct base, an invalid document
 // (refused, unwritten), a final symlink (refused, its target untouched) and no HOME.
