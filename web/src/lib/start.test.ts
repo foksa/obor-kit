@@ -5,7 +5,7 @@ import { fleetMode, mergedTask, stepStates, stepsOf, whereText, type Step } from
 
 const project = (over: Partial<ProjectsEntry> = {}): ProjectsEntry => ({
   name: "myapp", root: "/w/myapp", up: true, busy: 0, working: 0, free: 2, needs_you: 0, queue: 0, running: [], roles: [],
-  waiting: [], background: 0, lanes: [], events: [], ...over,
+  waiting: [], background: 0, lanes: [], muted: false, mute_until: 0, events: [], ...over,
 });
 
 describe("fleetMode: which page / shows", () => {
