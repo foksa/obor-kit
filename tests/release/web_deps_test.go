@@ -21,15 +21,49 @@ import (
 // run npm ci, the copy is prepared once with it. A lockfile with no copy is the script's SKIP line and exit 3, never a
 // red. The tests below run the script and the two make targets on a kit copy with a stub npm, whose argv they log.
 
+// The fake Playwright a stub npm ci installs and prepareCopy prepares: a version and a chromium revision no real
+// build has, so its browser cache is the test's own temp dir (PLAYWRIGHT_BROWSERS_PATH, webDepsEnv) and no test
+// downloads or touches the developer's.
+const (
+	fakePlaywrightVersion = "9.9.9"
+	fakeChromiumRevision  = "1234"
+	fakeBrowsersJSON      = "{\n  \"browsers\": [\n    {\n      \"name\": \"chromium\",\n      \"revision\": \"" + fakeChromiumRevision + "\"\n    }\n  ]\n}\n"
+	fakePlaywrightPackage = "{\"version\": \"" + fakePlaywrightVersion + "\"}\n"
+	fakePlaywrightBash    = "mkdir -p node_modules/@playwright/test node_modules/playwright-core\n" +
+		"printf '%s\\n' '{\"version\": \"" + fakePlaywrightVersion + "\"}' > node_modules/@playwright/test/package.json\n" +
+		"printf '%s\\n' '{\"version\": \"" + fakePlaywrightVersion + "\"}' > node_modules/playwright-core/package.json\n" +
+		": > node_modules/playwright-core/browsers.json\n" +
+		"printf '%s\\n' '{' '  \"browsers\": [' '    {' '      \"name\": \"chromium\",' '      \"revision\": \"" + fakeChromiumRevision + "\"' '    }' '  ]' '}' >> node_modules/playwright-core/browsers.json\n"
+	fakeNpxInstallBash = "b=${PLAYWRIGHT_BROWSERS_PATH:-$XDG_CACHE_HOME/ms-playwright}\n" +
+		"mkdir -p \"$b/chromium-" + fakeChromiumRevision + "\" && : > \"$b/chromium-" + fakeChromiumRevision + "/INSTALLATION_COMPLETE\"\n"
+)
+
+// writeFakePlaywright puts the fake Playwright's package files in a node_modules tree (prepareCopy).
+func writeFakePlaywright(t *testing.T, tree string) {
+	t.Helper()
+	writeFile(t, filepath.Join(tree, "@playwright", "test", "package.json"), fakePlaywrightPackage)
+	writeFile(t, filepath.Join(tree, "playwright-core", "package.json"), fakePlaywrightPackage)
+	writeFile(t, filepath.Join(tree, "playwright-core", "browsers.json"), fakeBrowsersJSON)
+}
+
+// fakeChromiumBuild is the fake revision's build marker under cache (PLAYWRIGHT_BROWSERS_PATH is cache/ms-playwright).
+func fakeChromiumBuild(cache string) string {
+	return filepath.Join(cache, "ms-playwright", "chromium-"+fakeChromiumRevision, "INSTALLATION_COMPLETE")
+}
+
 // webDepsKit makes dir a kit copy whose page targets can run (writeKit: the tree's Makefile, fake go, scripts/web-deps
-// and a web/ lockfile) and puts a stub npm first on PATH, whose argv goes to the returned log.
+// and a web/ lockfile) and puts a stub npm first on PATH, whose argv goes to the returned log. The stub npm ci installs
+// the fake Playwright beside the body's tree, as the real lockfile's does; a stub npx (its argv in the same log) fakes
+// `playwright install chromium` by writing that build's marker into the browser cache, never a download.
 func webDepsKit(t *testing.T, npmBody string) (dir, npmLog string) {
 	t.Helper()
 	dir = testkit.Dir(t)
 	writeKit(t, dir)
 	npmLog = filepath.Join(dir, "npm.log")
 	writeExec(t, filepath.Join(dir, "stub", "npm"),
-		"#!/bin/bash\nprintf '%s %s\\n' \"$PWD\" \"$*\" >> \""+npmLog+"\"\n"+npmBody)
+		"#!/bin/bash\nprintf '%s %s\\n' \"$PWD\" \"$*\" >> \""+npmLog+"\"\n"+npmBody+fakePlaywrightBash)
+	writeExec(t, filepath.Join(dir, "stub", "npx"),
+		"#!/bin/bash\nprintf '%s %s\\n' \"$PWD\" \"$*\" >> \""+npmLog+"\"\n"+fakeNpxInstallBash)
 	return dir, npmLog
 }
 
@@ -60,15 +94,21 @@ func prepareCopy(t *testing.T, cache, hash string) string {
 	t.Helper()
 	copy := webDepsCopy(cache, hash)
 	writeFile(t, filepath.Join(copy, ".bin", "vitest"), "#!/bin/sh\n")
+	writeFakePlaywright(t, copy)
 	return copy
 }
 
 // webDepsEnv is the environment of a page command: the test process's make variables stripped, the stub npm first on
-// PATH, and the cache under the test's own dir (never the developer's).
+// PATH, and the cache (with the Playwright browser cache in it) under the test's own dir (never the developer's).
 func webDepsEnv(dir, cache string) []string {
-	env := plainMakeEnv()
+	var env []string
+	for _, kv := range plainMakeEnv() {
+		if !strings.HasPrefix(kv, "PLAYWRIGHT_BROWSERS_PATH=") {
+			env = append(env, kv)
+		}
+	}
 	env = append(env, "PATH="+filepath.Join(dir, "stub")+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"XDG_CACHE_HOME="+cache)
+		"XDG_CACHE_HOME="+cache, "PLAYWRIGHT_BROWSERS_PATH="+filepath.Join(cache, "ms-playwright"))
 	return env
 }
 
@@ -98,9 +138,10 @@ func webDepsMake(t *testing.T, dir, cache, target string) (string, error) {
 	return string(out), err
 }
 
-// prepare installs one copy per lockfile (npm ci --ignore-scripts) under the user cache dir and links it into the
-// worktree; a copy that exists runs no second npm, and a new lockfile makes the old link stale (link says there is no
-// copy for it, never runs the old one).
+// prepare installs one copy per lockfile (npm ci --ignore-scripts) under the user cache dir, installs that
+// Playwright's Chromium once when its build is missing (an existing copy with no build installs it, a present build
+// runs no second install), and links the copy into the worktree; a copy that exists runs no second npm, and a new
+// lockfile makes the old link stale (link says there is no copy for it, never runs the old one).
 func TestWebDepsPreparesOneCopyPerLockfileAndLinksIt(t *testing.T) {
 	t.Parallel()
 	dir, npmLog := webDepsKit(t, "mkdir -p node_modules/.bin && touch node_modules/.bin/marker\n")
@@ -117,13 +158,29 @@ func TestWebDepsPreparesOneCopyPerLockfileAndLinksIt(t *testing.T) {
 	if log := readFile(t, npmLog); !strings.Contains(log, "ci --ignore-scripts --no-audit --no-fund") {
 		t.Errorf("prepare ran npm %q, want npm ci --ignore-scripts", log)
 	}
+	if log := readFile(t, npmLog); !strings.Contains(log, "playwright install chromium") {
+		t.Errorf("prepare ran %q, want npx playwright install chromium for the missing build", log)
+	}
+	if got := readFile(t, fakeChromiumBuild(cache)); got != "" {
+		t.Errorf("prepare's Chromium install left no build at %s: %q", fakeChromiumBuild(cache), got)
+	}
 
-	// One prepare per lockfile: the copy is there, so no second npm ci.
+	// One prepare per lockfile: the copy is there, so no second npm ci; with the build gone, a prepare of the
+	// existing copy installs Chromium again, and with it present, no prepare installs it a second time.
+	if err := os.Remove(fakeChromiumBuild(cache)); err != nil {
+		t.Fatal(err)
+	}
 	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
-		t.Fatalf("a second prepare: exit %d\n%s", code, out)
+		t.Fatalf("a second prepare (no Chromium build): exit %d\n%s", code, out)
+	}
+	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
+		t.Fatalf("a third prepare: exit %d\n%s", code, out)
 	}
 	if log := readFile(t, npmLog); strings.Count(log, "ci ") != 1 {
 		t.Errorf("a second prepare ran npm ci again: %q", log)
+	}
+	if log := readFile(t, npmLog); strings.Count(log, "playwright install chromium") != 2 {
+		t.Errorf("prepare installed Chromium %q, want twice (once per missing build, never a present one)", log)
 	}
 
 	if out, code := shWebDeps(t, dir, cache, "link"); code != 0 {
@@ -241,7 +298,9 @@ func TestWebDepsConcurrentPreparesPublishOneCopy(t *testing.T) {
 		"mkdir -p node_modules/.bin\n"+
 		"echo \"$m\" > node_modules/.bin/marker\n"+
 		"echo \"$m\" > node_modules/.bin/install\n"+
-		"sleep 0.2\n")
+		"sleep 0.2\n"+fakePlaywrightBash)
+	writeExec(t, filepath.Join(stub, "npx"), "#!/bin/bash\n"+
+		"printf '%s %s\\n' \"$PWD\" \"$*\" >> \""+npmLog+"\"\n"+fakeNpxInstallBash)
 
 	real, err := exec.LookPath("rm")
 	if err != nil {
@@ -421,7 +480,9 @@ func TestCheckWebRunsThePageSuiteFromThePreparedCopy(t *testing.T) {
 }
 
 // web-e2e (the nightly's web_e2e) runs the browser suite from the same copy, and a lockfile with no copy is its skip
-// line and exit 0, never a red.
+// line and exit 0, never a red. With a copy but no Chromium build in the browser cache (PLAYWRIGHT_BROWSERS_PATH
+// under cache) it is the SKIP web-e2e line naming make web-deps and the suite does not run, never a download; with
+// the build present the suite command runs.
 func TestWebE2ERunsFromThePreparedCopyOrSkips(t *testing.T) {
 	t.Parallel()
 	dir, npmLog := webDepsKit(t, "exit 0\n")
@@ -439,8 +500,23 @@ func TestWebE2ERunsFromThePreparedCopyOrSkips(t *testing.T) {
 	}
 
 	prepareCopy(t, cache, webDepsHash(t, dir))
+	if _, err := os.Stat(fakeChromiumBuild(cache)); !os.IsNotExist(err) {
+		t.Fatalf("precondition: the browser cache holds a Chromium build: %v", err)
+	}
+	out, err = webDepsMake(t, dir, cache, "web-e2e")
+	if err != nil {
+		t.Fatalf("web-e2e with no Chromium build is red: %v\n%s", err, out)
+	}
+	if want := "SKIP web-e2e: no Chromium for Playwright " + fakePlaywrightVersion +
+		" (run make web-deps once, with the network)\n"; !strings.Contains(out, want) {
+		t.Errorf("web-e2e printed no Chromium skip line %q:\n%s", want, out)
+	}
+	if log := npmRan(t, npmLog); log != "" {
+		t.Errorf("web-e2e ran the suite with no Chromium build: %q", log)
+	}
+	writeFile(t, fakeChromiumBuild(cache), "")
 	if out, err := webDepsMake(t, dir, cache, "web-e2e"); err != nil {
-		t.Fatalf("web-e2e with a prepared copy: %v\n%s", err, out)
+		t.Fatalf("web-e2e with a prepared copy and a Chromium build: %v\n%s", err, out)
 	}
 	if log := readFile(t, npmLog); !strings.Contains(log, "run e2e") {
 		t.Errorf("web-e2e ran npm %q, want npm run e2e", log)

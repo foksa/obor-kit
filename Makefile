@@ -404,7 +404,8 @@ web-dev: web-deps
 	cd web && npm run dev
 
 # web-deps prepares the machine's one web/node_modules copy for web/package-lock.json (scripts/web-deps prepare: npm ci
-# --ignore-scripts, the network once per lockfile) and links it into this worktree's web/. check-web and web-e2e link it
+# --ignore-scripts, the network once per lockfile, and that Playwright version's Chromium install once when its build
+# is missing from the browser cache) and links it into this worktree's web/. check-web and web-e2e link it
 # themselves; a lockfile with no prepared copy is a SKIP line, never a red.
 web-deps:
 	@sh scripts/web-deps prepare
@@ -418,12 +419,19 @@ web-test:
 # web-e2e is the page's browser tests (web/e2e, Playwright's Chromium, after the page is built): the built
 # page (internal/web/dist) and obor web's handlers with serve and the terminal scripted (internal/web/e2e_test.go, built
 # behind the e2e tag by web/e2e/setup.ts). web/node_modules comes from scripts/web-deps link; a lockfile with no
-# prepared copy is that script's SKIP line, not a red. The nightly runs it (commands.web_e2e, a non-gating
-# nightly.also_run command).
+# prepared copy is that script's SKIP line, not a red. Before the suite, scripts/web-deps chromium checks the prepared
+# Playwright's Chromium build is in the browser cache (PLAYWRIGHT_BROWSERS_PATH or the default): missing is the
+# SKIP web-e2e line naming make web-deps, never a download here (the nightly never downloads; make web-deps installs
+# the build once, with the network). The nightly runs it (commands.web_e2e, a non-gating nightly.also_run command).
 web-e2e:
 	@sh scripts/web-deps link; d=$$?; \
 	case $$d in \
-	  0) cd web && GO="$(GO)" npm run e2e ;; \
+	  0) sh scripts/web-deps chromium; c=$$?; \
+	     case $$c in \
+	       0) cd web && GO="$(GO)" npm run e2e ;; \
+	       3) ;; \
+	       *) echo "FAIL web-deps exited $$c"; exit "$$c" ;; \
+	     esac ;; \
 	  3) ;; \
 	  *) echo "FAIL web-deps exited $$d"; exit "$$d" ;; \
 	esac

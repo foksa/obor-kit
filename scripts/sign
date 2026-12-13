@@ -25,6 +25,9 @@
 #                           xcrun stapler validate passes: nothing is signed or submitted again; --force skips
 #                           the done check and builds, signs, notarizes and staples again (another identity, or
 #                           a change under macos/)
+#   sign probe              the scratch notification probe (macos/probe/, its own bundle id dev.foksa.obor.probe): built
+#                           with clang for both architectures into dist/obor-probe.app, signed with hardened runtime
+#                           and no entitlements; not notarized (it is never downloaded); docs/research/notify-probe.md
 # OBOR_SIGN_IDENTITY defaults to "Developer ID Application": codesign matches an identity by a part of its name, so no
 # name or Team ID is committed; with two matching identities set it to the full name.
 set -eu
@@ -36,7 +39,7 @@ wait_bound=2h
 
 fail() { echo "FAIL $*" >&2; exit 1; }
 say() { echo "sign: $*"; }
-usage() { echo "usage: sign --check | sign sign <file>… | sign notarize <file>… | sign app [--force]" >&2; exit 2; }
+usage() { echo "usage: sign --check | sign sign <file>… | sign notarize <file>… | sign app [--force] | sign probe" >&2; exit 2; }
 
 # shellcheck source=scripts/release-lib.sh
 . "$(dirname "$0")/release-lib.sh"
@@ -199,6 +202,23 @@ sign_app() {
   say "commit $app_dir (5 files)"
 }
 
+sign_probe() {
+  probe_dir=dist/obor-probe.app
+  [ -f macos/probe/main.m ] || fail "macos/probe/main.m is missing: nothing to build the probe from"
+  [ -f macos/probe/Info.plist ] || fail "macos/probe/Info.plist is missing: nothing to build the probe from"
+  [ -f "$app_dir/Contents/Resources/obor.icns" ] || fail "$app_dir/Contents/Resources/obor.icns is missing: the probe wears the obor icon"
+  rm -rf "$probe_dir"
+  mkdir -p "$probe_dir/Contents/MacOS" "$probe_dir/Contents/Resources" || fail "cannot create $probe_dir"
+  cp macos/probe/Info.plist "$probe_dir/Contents/Info.plist" || fail "cannot copy macos/probe/Info.plist"
+  cp "$app_dir/Contents/Resources/obor.icns" "$probe_dir/Contents/Resources/obor.icns" || fail "cannot copy obor.icns"
+  clang -fobjc-arc -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -framework AppKit -framework UserNotifications \
+    -o "$probe_dir/Contents/MacOS/obor-probe" macos/probe/main.m ||
+    fail "clang could not build $probe_dir/Contents/MacOS/obor-probe from macos/probe/main.m"
+  codesign --force --sign "$ident" --options runtime --timestamp "$probe_dir" ||
+    fail "codesign could not sign $probe_dir with '$ident' (sh scripts/sign --check shows the setup)"
+  say "signed $probe_dir (dev.foksa.obor.probe): steps in docs/research/notify-probe.md"
+}
+
 [ "$#" -ge 1 ] || usage
 cmd=$1
 shift
@@ -213,5 +233,6 @@ case $cmd in
       *) usage ;;
     esac
     ;;
+  probe) [ "$#" = 0 ] || usage; sign_probe ;;
   *) usage ;;
 esac
