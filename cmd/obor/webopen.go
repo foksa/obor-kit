@@ -140,6 +140,36 @@ func parseWebOpenArgs(args []string) (alert bool, target webTarget, err error) {
 	return alert, target, nil
 }
 
+// openNotificationTarget is a desktop notification click's opener: `obor web open --alert --target …` done in
+// this process for a note's target (a target of no page opens the start page). It is the web opener's own work
+// (its service check, its probe, its browser), and a failure is one line in serve's log with the error.
+func openNotificationTarget(ctx context.Context, t osnotify.Target) error {
+	kind := ""
+	switch t.Kind {
+	case osnotify.TargetNone:
+	case osnotify.TargetTask:
+		kind = "t"
+	case osnotify.TargetAgent:
+		kind = "a"
+	case osnotify.TargetProject:
+		kind = "p"
+	default:
+		return fmt.Errorf("notification target kind %q", t.Kind)
+	}
+	target := webTarget{set: kind != "", kind: kind, project: t.Project, id: t.ID}
+	if kind == "" {
+		target = webTarget{}
+	}
+	w := webOf(nil, project.OSEnv)
+	o := webOpener{w: w, target: target, open: openURLFor(w.GOOS),
+		probe: func(ctx context.Context) error { return askWeb(ctx, "http://"+web.DefaultListen) }}
+	if err := o.openPage(ctx); err != nil {
+		fmt.Fprintf(flushWriter{}, "obor serve: notification click: %s\n", oneLine(err.Error()))
+		return err
+	}
+	return nil
+}
+
 // webOpenCmd is `obor web open [--alert] [--target <t|a|p> <project> <id>]`.
 func webOpenCmd(args []string) int {
 	alert, target, err := parseWebOpenArgs(args)

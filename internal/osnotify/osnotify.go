@@ -1,5 +1,6 @@
-// Package osnotify shows a desktop notification through osascript on macOS (the last backend of cmd/obor's
-// notification chain); on another platform it answers why none showed. Alert is a macOS alert, for a command with
+// Package osnotify shows desktop notifications: on Linux over D-Bus (DBusNotifier, the first backend of
+// cmd/obor's notification chain, whose click opens the note's target), through osascript on macOS (the last
+// backend); on another platform it answers why none showed. Alert is a macOS alert, for a command with
 // no terminal to print to. A Note also carries the page it is about (Target): what a click should open.
 package osnotify
 
