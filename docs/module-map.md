@@ -55,6 +55,12 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   four fields (`Report`: state, kind, msg, app) and the rules on them (`Word`, `Note`, `Shown`, `TurnEnded`). An
   adapter decodes its terminal's wire into a `Report`; no obor imports.
 - `run`: commands under a timeout as a process group; machine-wide check slots. `run.Group`, `run.Slots`.
+- `sysproc`: the one owner of a child command's process group, standard library only: `Group(cmd, grace)` (cmd's own
+  group; its cancel TERM-then-KILL after grace, or KILL at once when grace is 0; the returned cleanup KILLs what is
+  left), `SignalGroup(pgid, sig)`, `Alive(pid)`. Callers keep their deadlines and `WaitDelay`. `project.Group` is
+  `Group` with `project.Grace` and its `WaitDelay`; `project.PIDAlive` is `Alive`; `agents.RunGroup` runs its
+  commands through `Group` with grace 0. Off unix `Group` makes no group and its cancel and `SignalGroup` refuse
+  with `ErrUnsupported`; `Alive` is false.
 - `linestream`: a source of lines (a socket, a subprocess's stdout) as a channel of events: one goroutine drains the
   lines from the start, `Run` applies each with the caller's rules (`Apply`, `End`, an optional quiet timeout), the
   first error ends the stream once (`Err`, `Close`). The terminal adapters' event streams (`hc`, `rex`) run on it.
@@ -106,7 +112,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 **bridge** — `agents` and the plugin bridge (`agents/plugin`):
 **what** differs per agent CLI, as data and pure functions, with the caches the plugin kinds share (their CLI's model
 list, `agents.ModelCache`; the efforts it states, `agents.EffortsCache`, keyed by its binary); standard library only,
-imports no obor package (every other layer may import it). `agents.Kind`: `Name`, `NotReady(screen)`, `Stop() Stop` (quit recipe), `Headless() Headless` (argv forms the guard denies), `Install(kit, env)
+imports no obor package but `internal/sysproc`, which runs its CLI's commands (`RunGroup`) as process groups — the
+one treescan exception, so a kind reaches sysproc only through the agents runner (every other layer may import it). `agents.Kind`: `Name`, `NotReady(screen)`, `Stop() Stop` (quit recipe), `Headless() Headless` (argv forms the guard denies), `Install(kit, env)
 Install` (MCP registration), `Transcript(env, sid)` (a glob: the file of that session id, no cwd — a
 kind's directory for it is the kind's own), `Session(first line)` (the session a
 transcript begins with: Codex's `session_meta`), `Context(tail)` (a session's context size from its own transcript
