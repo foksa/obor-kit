@@ -34,7 +34,9 @@ section's merged order is this plan's order) and `docs/research/platform-plan-as
 5. Darwin sender: spool file, `open -g -a`, fallbacks (`internal/osnotify`).
 6. The app: `macos/main.m`, URL scheme, delegate, click relay.
 7. App packaging (`scripts/sign`, `tests/release`); then the owner signs.
-8. godbus, pinned (`go.mod`; owner approves the dependency).
+8. godbus, pinned (`go.mod`). Owner approved 12-13, on the condition that it can be phased out easily (if a GUI app,
+   e.g. Electrobun, takes notifications over): only the tagged `dbus_linux.go` adapter imports it, nothing else
+   sees godbus types, and removing that file plus the go.mod line is the whole exit.
 9. Guest harness on `container`; the three Container Machine questions (`scripts/`, `Makefile`).
 10. First Linux run: failures and fixes, else follow-ups.
 11. Linux sender: bus rules untagged, the adapter tagged; serve starts and closes the listener.
