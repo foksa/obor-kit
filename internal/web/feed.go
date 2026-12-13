@@ -99,7 +99,7 @@ func attentionOf(name string, rows []AgentRow, v view.Project, now int64) []Atte
 	}
 	for _, w := range waitingOf(v, now) {
 		out = append(out, Attention{Project: name, Kind: attentionWaiting, Agent: w.Agent, Blocked: w.Blocked,
-			Task: laneTaskOf(rows, w.Agent), Why: waitingWhy(w), Since: w.Since, URL: agentURL(name, w.Agent)})
+			Task: laneTaskOf(rows, w.Agent), Why: waitingWhy(w), Since: w.Since, URL: AgentURL(name, w.Agent)})
 	}
 	return out
 }
@@ -129,22 +129,28 @@ func laneTaskOf(rows []AgentRow, agent string) string {
 	return ""
 }
 
-// agentURL is an agent's console route and taskURL a task's: the page's hash routes, escaped as href builds them.
-func agentURL(project, agent string) string {
+// AgentURL is an agent's console route, TaskURL a task's and ProjectURL a project's: the page's hash routes,
+// escaped as href builds them. obor web open builds its --target page with them, so a click opens one of the
+// page's own routes and nothing else.
+func AgentURL(project, agent string) string {
 	return "#/a/" + url.PathEscape(project) + "/" + url.PathEscape(agent)
 }
 
-func taskURL(project, task string) string {
+func TaskURL(project, task string) string {
 	return "#/t/" + url.PathEscape(project) + "/" + url.PathEscape(task)
+}
+
+func ProjectURL(project string) string {
+	return "#/p/" + url.PathEscape(project)
 }
 
 // needsURL is the console's route of a needs-you item: its task's page, or the project page for the project's own
 // needs-you (the loop's error, the nightly's red).
 func needsURL(project, task string) string {
 	if task == event.LoopTask || task == event.NightlyTask {
-		return "#/p/" + url.PathEscape(project)
+		return ProjectURL(project)
 	}
-	return taskURL(project, task)
+	return TaskURL(project, task)
 }
 
 // FeedCursor is the feed's cursor event: a project and the seq of its store's newest record (no store: 0).

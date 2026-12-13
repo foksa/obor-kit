@@ -1,7 +1,10 @@
 package main
 
-// obor web open: the page in the browser, obor web started first when launchd does not have it. The obor app
-// (macos/main.c) runs it on a click, so it needs no project and its failure can show as an alert.
+// obor web open: the page in the browser. Where a service manager keeps obor web (launchd on macOS) it starts it
+// first when it does not run; with none known it opens only a page that already answers, and says to run obor web
+// otherwise. --target opens one page of obor web's own (a task's, an agent's or a project's), built by obor web's
+// route builders from validated fields: no caller-supplied URL, port, file or command reaches the browser. The
+// obor app (macos/main.c) runs it on a click, so it needs no project and its failure can show as an alert.
 
 import (
 	"context"
@@ -12,7 +15,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
+	"unicode"
 
 	"obor/internal/help"
 	"obor/internal/osnotify"
@@ -32,22 +37,122 @@ const (
 // errOtherProgram is an answer at obor web's address that is not obor web's.
 var errOtherProgram = errors.New("another program answers")
 
-// webOpener is obor web open's work and what it touches outside this process.
-type webOpener struct {
-	w     service.Web
-	probe func(ctx context.Context) error              // nil: obor web answers; errOtherProgram: something else does; any other: no answer yet
-	open  func(ctx context.Context, url string) error  // the browser
-	alert func(ctx context.Context, line string) error // nil: no alert (no --alert)
+// errWebOpenUsage is a malformed `obor web open` argument shape (an unknown or repeated flag, a missing or extra
+// token): webOpenCmd answers it with the usage line. A target's values are webTarget.route's to refuse.
+var errWebOpenUsage = errors.New("usage")
+
+// webTarget is --target's fields: a task (t), an agent (a) or a project (p) page. set says --target was given; a
+// project's id is empty.
+type webTarget struct {
+	set     bool
+	kind    string
+	project string
+	id      string
 }
 
-// webOpenCmd is `obor web open [--alert]`.
+// route is the target's hash route ("" with no target: the start page), built by obor web's own route builders.
+// An unknown kind, a missing project or id (a task's or an agent's), an id on a project, or a value with a path
+// separator or a control character is refused: spaces, % and unicode pass and the builders escape them, so what
+// opens is exactly one of the page's own routes.
+func (t webTarget) route() (string, error) {
+	if !t.set {
+		return "", nil
+	}
+	switch t.kind {
+	case "t", "a", "p":
+	default:
+		return "", fmt.Errorf("unknown kind %q", t.kind)
+	}
+	if t.project == "" {
+		return "", errors.New("missing project")
+	}
+	if err := checkTargetValue("project", t.project); err != nil {
+		return "", err
+	}
+	if t.kind == "p" {
+		if t.id != "" {
+			return "", fmt.Errorf("a project target takes no id, got %q", t.id)
+		}
+		return web.ProjectURL(t.project), nil
+	}
+	if t.id == "" {
+		return "", errors.New("missing id")
+	}
+	if err := checkTargetValue("id", t.id); err != nil {
+		return "", err
+	}
+	if t.kind == "t" {
+		return web.TaskURL(t.project, t.id), nil
+	}
+	return web.AgentURL(t.project, t.id), nil
+}
+
+// checkTargetValue refuses one target field with a path separator or a control character (%q keeps the refusal on
+// one line whatever the value holds).
+func checkTargetValue(name, v string) error {
+	control := false
+	for _, r := range v {
+		if unicode.IsControl(r) {
+			control = true
+			break
+		}
+	}
+	if control || strings.ContainsAny(v, "/\\") {
+		return fmt.Errorf("%s %q has a path separator or a control character", name, v)
+	}
+	return nil
+}
+
+// webOpener is obor web open's work and what it touches outside this process.
+type webOpener struct {
+	w      service.Web
+	target webTarget
+	probe  func(ctx context.Context) error              // nil: obor web answers; errOtherProgram: something else does; any other: no answer yet
+	open   func(ctx context.Context, url string) error  // the browser
+	alert  func(ctx context.Context, line string) error // nil: no alert (no --alert)
+}
+
+// parseWebOpenArgs is `obor web open`'s arguments: [--alert] and [--target <t|a|p> <project> <id>] in either
+// order, a project's id token empty or absent. A shape error (an unknown or repeated flag, a missing kind or
+// project token, an extra token) is errWebOpenUsage; the target's values are webTarget.route's to refuse.
+func parseWebOpenArgs(args []string) (alert bool, target webTarget, err error) {
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--alert":
+			if alert {
+				return false, webTarget{}, errWebOpenUsage
+			}
+			alert = true
+		case "--target":
+			if target.set || i+2 >= len(args) {
+				return false, webTarget{}, errWebOpenUsage
+			}
+			target = webTarget{set: true, kind: args[i+1], project: args[i+2]}
+			i += 2
+			if i+1 < len(args) && args[i+1] != "--alert" && args[i+1] != "--target" {
+				target.id = args[i+1]
+				i++
+			}
+		default:
+			return false, webTarget{}, errWebOpenUsage
+		}
+	}
+	return alert, target, nil
+}
+
+// webOpenCmd is `obor web open [--alert] [--target <t|a|p> <project> <id>]`.
 func webOpenCmd(args []string) int {
-	alert := len(args) == 1 && args[0] == "--alert"
-	if len(args) > 0 && !alert {
+	alert, target, err := parseWebOpenArgs(args)
+	if errors.Is(err, errWebOpenUsage) {
 		errf("%s", help.Usage("web open"))
 		return 2
 	}
-	o := webOpener{w: webOf(nil, project.OSEnv), open: openURL,
+	if _, err := target.route(); err != nil {
+		errf("obor web open: --target: %v", err)
+		return 2
+	}
+	w := webOf(nil, project.OSEnv)
+	o := webOpener{w: w, target: target, open: openURLFor(w.GOOS),
 		probe: func(ctx context.Context) error { return askWeb(ctx, "http://"+web.DefaultListen) }}
 	if alert {
 		o.alert = func(ctx context.Context, line string) error { return osnotify.Alert(ctx, "obor", line) }
@@ -57,15 +162,14 @@ func webOpenCmd(args []string) int {
 
 // run opens the page, or says in one line on stderr (and in the alert) why it did not: its exit code.
 func (o webOpener) run(ctx context.Context, stderr io.Writer) int {
-	if !o.w.Supported() {
-		fmt.Fprintln(stderr, "obor web open: launchd is not there (macOS only): run obor web by hand")
-		return 1
-	}
 	err := o.openPage(ctx)
 	if err == nil {
 		return 0
 	}
-	line := fmt.Sprintf("FAIL obor web open: %s (log ~/.obor/web.log)", oneLine(err.Error()))
+	line := fmt.Sprintf("FAIL obor web open: %s", oneLine(err.Error()))
+	if o.w.Supported() {
+		line += " (log ~/.obor/web.log)"
+	}
 	fmt.Fprintln(stderr, line)
 	if o.alert != nil {
 		if err := o.alert(ctx, line); err != nil {
@@ -75,17 +179,34 @@ func (o webOpener) run(ctx context.Context, stderr io.Writer) int {
 	return 1
 }
 
-// openPage starts obor web when launchd does not have it, waits for its answer and opens its page.
+// openPage opens the target's page (the start page with no target). Where a service manager keeps obor web it
+// starts obor web when launchd does not have it and waits for its answer; with none it opens only when obor web
+// answers the bounded /api/v1/meta check, and says to run obor web otherwise. Nothing opens on a refused target,
+// at an address another program answers, or where no opener exists for this GOOS.
 func (o webOpener) openPage(ctx context.Context) error {
-	installCtx, cancel := context.WithTimeout(ctx, service.Deadline)
-	defer cancel()
-	if _, err := installUnloadedWeb(installCtx, o.w); err != nil {
-		return fmt.Errorf("%s not installed: %w", o.w.Label(), err)
+	route, err := o.target.route()
+	if err != nil {
+		return fmt.Errorf("invalid --target: %w", err)
 	}
-	if err := o.wait(ctx); err != nil {
-		return err
+	if _, ok := browserCommand(o.w.GOOS); !ok {
+		return fmt.Errorf("opening a page is not supported on %s", o.w.GOOS)
 	}
-	return o.open(ctx, "http://"+web.DefaultListen+"/")
+	if o.w.Supported() {
+		installCtx, cancel := context.WithTimeout(ctx, service.Deadline)
+		defer cancel()
+		if _, err := installUnloadedWeb(installCtx, o.w); err != nil {
+			return fmt.Errorf("%s not installed: %w", o.w.Label(), err)
+		}
+		if err := o.wait(ctx); err != nil {
+			return err
+		}
+	} else if err := o.probe(ctx); err != nil {
+		if errors.Is(err, errOtherProgram) {
+			return fmt.Errorf("%w at %s, obor web's address", err, web.DefaultListen)
+		}
+		return fmt.Errorf("obor web does not answer at %s: run obor web: %w", web.DefaultListen, err)
+	}
+	return o.open(ctx, "http://"+web.DefaultListen+"/"+route)
 }
 
 // wait returns once obor web answers; an answer of another program, or none in webOpenWait, is the error.
@@ -134,10 +255,25 @@ func askWeb(ctx context.Context, base string) error {
 	return nil
 }
 
-// openURL opens url in the default browser.
-func openURL(ctx context.Context, url string) error {
-	if b, err := exec.CommandContext(ctx, "/usr/bin/open", url).CombinedOutput(); err != nil {
-		return fmt.Errorf("open %s: %v: %s", url, err, b)
+// browserCommand is the program that opens a page by GOOS: open on macOS, xdg-open on Linux. Elsewhere there is
+// no opener (openPage says so).
+func browserCommand(goos string) (string, bool) {
+	switch goos {
+	case "darwin":
+		return "/usr/bin/open", true
+	case "linux":
+		return "xdg-open", true
 	}
-	return nil
+	return "", false
+}
+
+// openURLFor is goos's browser opener: its program with the url as its one argument.
+func openURLFor(goos string) func(ctx context.Context, url string) error {
+	program, _ := browserCommand(goos)
+	return func(ctx context.Context, url string) error {
+		if b, err := exec.CommandContext(ctx, program, url).CombinedOutput(); err != nil {
+			return fmt.Errorf("open %s: %v: %s", url, err, b)
+		}
+		return nil
+	}
 }
