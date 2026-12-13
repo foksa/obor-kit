@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-13 (owner asked for it; the route is a trial default): **a Settings page in obor web, notifications first**,
+  with machine-wide settings (obor had none). Route: designer → both advisors on the full feature → tasks, nothing
+  shipped before the owner sees the design (`docs/ui/settings-page.md`).
 - 2026-12-13 (owner): **Ports: Linux first, Windows in view.** Platform-dependent code goes behind seams; what changes,
   changes for both platforms where it can. Windows-only work may be left out when it makes sense, but every such
   item goes into a backlog document. Desktop integration starts with notifications from the signed app (trial
