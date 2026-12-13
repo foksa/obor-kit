@@ -13,6 +13,9 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   with machine-wide settings (obor had none). Route: designer → both advisors on the full feature → tasks, nothing
   shipped before the owner sees the design (`docs/ui/settings-page.md`). Plan: `docs/plan/settings.md`.
   - (owner, against the recommendation) **the lead may write `~/.obor/settings.json`**; other roles are denied.
+  - (owner, asked through axis-alies' lead, confirmed here) **notify the owner only when the owner has to act**:
+    needs-you notes go to the owner only while no lead runs (`lead_handles_needs`, default true); idle and "lead
+    waits on you" notes are off by default.
   - (trial defaults, picked as recommended) a 60 s default delay before a "waits on you" note; quiet hours in the
     first version (every day, a failed restart breaks through); the per-project kinds editor in the first version.
 - 2026-12-13 (owner): **Ports: Linux first, Windows in view.** Platform-dependent code goes behind seams; what changes,
