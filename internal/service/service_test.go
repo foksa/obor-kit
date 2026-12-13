@@ -47,7 +47,7 @@ func TestPlistGolden(t *testing.T) {
 	home := t.TempDir()
 	relayBinary(t, home)
 	installApp(t, home)
-	s := Service{Name: "pj", Root: "/work/p&j", Kit: "/kit", Home: home, Path: "/opt/bin:/usr/bin",
+	s := Service{Name: "pj", Root: "/work/p&j", Kit: "/kit", Home: home, UID: 501, GOOS: "darwin", Path: "/opt/bin:/usr/bin",
 		Env: []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/herdr.sock"}}}
 	want, err := os.ReadFile(filepath.Join("testdata", "serve.plist"))
 	if err != nil {
@@ -60,8 +60,8 @@ func TestPlistGolden(t *testing.T) {
 	if got := string(s.Plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
 		t.Errorf("plist without the terminal's variables:\n%s", got)
 	}
-	if s.PlistPath() != filepath.Join(s.Home, "Library", "LaunchAgents", "obor.serve.pj.plist") {
-		t.Errorf("plist path %s", s.PlistPath())
+	if s.File() != filepath.Join(s.Home, "Library", "LaunchAgents", "obor.serve.pj.plist") || s.Installed() {
+		t.Errorf("file %s installed %v", s.File(), s.Installed())
 	}
 }
 
@@ -73,7 +73,7 @@ func TestWebPlistGolden(t *testing.T) {
 	home := t.TempDir()
 	relayBinary(t, home)
 	installApp(t, home)
-	w := Web{Kit: "/kit", Home: home, Path: "/opt/bin:/usr/bin",
+	w := Web{Kit: "/kit", Home: home, UID: 501, GOOS: "darwin", Path: "/opt/bin:/usr/bin",
 		Env: []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/herdr.sock"}}}
 	want, err := os.ReadFile(filepath.Join("testdata", "web.plist"))
 	if err != nil {
@@ -89,8 +89,8 @@ func TestWebPlistGolden(t *testing.T) {
 	if w.Label() != "obor.web" {
 		t.Errorf("label %q", w.Label())
 	}
-	if w.PlistPath() != filepath.Join(w.Home, "Library", "LaunchAgents", "obor.web.plist") {
-		t.Errorf("plist path %s", w.PlistPath())
+	if w.File() != filepath.Join(w.Home, "Library", "LaunchAgents", "obor.web.plist") || w.Installed() {
+		t.Errorf("file %s installed %v", w.File(), w.Installed())
 	}
 	if w.LogPath() != filepath.Join(w.Home, ".obor", "web.log") {
 		t.Errorf("log path %s", w.LogPath())
@@ -310,7 +310,8 @@ func webAgent(t *testing.T) Web {
 // fakeLaunchd is an in-process launchctl (ExecLaunchctl): it records every call in calls and keeps one label's state:
 // loaded and pid (print's answer while loaded; 0: loaded, no serve). Its knobs are launchd's states a test needs: eio,
 // the number of bootstraps that fail with launchd's "5: Input/output error"; noload, a bootstrap that returns 0 loading
-// nothing; and kick, what kickstart -k does to a loaded label.
+// nothing; printFail, every print failing exit 1 (a manager that could not be asked, not one that does not know the
+// label); and kick, what kickstart -k does to a loaded label.
 type fakeLaunchd struct {
 	calls       []string
 	loaded      bool
@@ -318,6 +319,7 @@ type fakeLaunchd struct {
 	eio         int
 	loadOnError bool
 	noload      bool
+	printFail   bool
 	kick        kick
 }
 
@@ -386,6 +388,9 @@ func (f *fakeLaunchd) run(ctx context.Context, args ...string) ([]byte, error) {
 			return nil, fmt.Errorf("exit status %d", f.kick.exit)
 		}
 	case "print":
+		if f.printFail {
+			return []byte("launchd unavailable\n"), errors.New("exit status 1")
+		}
 		if !f.loaded {
 			return []byte("Could not find service\n"), errors.New("exit status 113")
 		}
@@ -578,7 +583,7 @@ func TestElsewhere(t *testing.T) {
 	ctx := context.Background()
 	for name, verb := range map[string]func(context.Context) (string, error){
 		"install": s.Install, "uninstall": s.Uninstall, "restart": s.Restart} {
-		if line, err := verb(ctx); err != nil || line != "run `obor serve` yourself (systemd --user later)" {
+		if line, err := verb(ctx); err != nil || line != "no service manager on this platform: run `obor serve` yourself" {
 			t.Errorf("%s on linux: %q, %v", name, line, err)
 		}
 	}
@@ -601,7 +606,7 @@ func TestWebElsewhere(t *testing.T) {
 	ctx := context.Background()
 	for name, verb := range map[string]func(context.Context) (string, error){
 		"install": w.Install, "uninstall": w.Uninstall, "uninstall last": w.UninstallLast} {
-		if line, err := verb(ctx); err != nil || line != "run `obor serve` yourself (systemd --user later)" {
+		if line, err := verb(ctx); err != nil || line != "no service manager on this platform: run `obor serve` yourself" {
 			t.Errorf("%s on linux: %q, %v", name, line, err)
 		}
 	}
@@ -616,6 +621,138 @@ func TestWebElsewhere(t *testing.T) {
 	}
 	if _, err := os.Stat(w.PlistPath()); !os.IsNotExist(err) {
 		t.Errorf("plist written on linux: %v", err)
+	}
+}
+
+// Inspect (State): the installed path, whether the definition is installed and current, loaded and pid, and
+// the owner the installed definition names; a manager that could not be asked is CouldNotAsk with Err naming
+// why, the disk facts still readable, never a plain not-installed.
+func TestState(t *testing.T) {
+	ctx := context.Background()
+	wantFile := func(s Service) string {
+		return filepath.Join(s.Home, "Library", "LaunchAgents", "obor.serve.pj.plist")
+	}
+	t.Run("nothing installed", func(t *testing.T) {
+		fakeLaunchctl(t)
+		s := darwin(t)
+		if s.Manager() != "launchd" || s.Installed() {
+			t.Fatalf("precondition: manager %q installed %v", s.Manager(), s.Installed())
+		}
+		st := s.Inspect(ctx)
+		if st.File != wantFile(s) || st.Installed || st.Current || st.Loaded || st.PID != 0 ||
+			st.Owner != "" || st.CouldNotAsk || st.Err != nil {
+			t.Errorf("state of nothing installed: %+v", st)
+		}
+	})
+	t.Run("installed and loaded", func(t *testing.T) {
+		fakeLaunchctl(t)
+		s := darwin(t)
+		if _, err := s.Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		st := s.Inspect(ctx)
+		if st.File != wantFile(s) || !st.Installed || !st.Current || !st.Loaded || st.PID != 4242 ||
+			st.Owner != s.Root || st.CouldNotAsk || st.Err != nil {
+			t.Errorf("state of the installed job: %+v", st)
+		}
+	})
+	t.Run("could not ask", func(t *testing.T) {
+		f := fakeLaunchctl(t)
+		s := darwin(t)
+		if _, err := s.Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		f.printFail = true
+		st := s.Inspect(ctx)
+		if !st.CouldNotAsk || st.Err == nil || !strings.Contains(st.Err.Error(), "launchd unavailable") ||
+			st.Loaded || st.PID != 0 || st.Current || !st.Installed || st.Owner != s.Root {
+			t.Errorf("state when launchd could not be asked: %+v (err %v)", st, st.Err)
+		}
+	})
+}
+
+// A manager that could not be asked blocks every mutation: the verb FAILs naming launchd and why, and no
+// bootstrap, bootout or kickstart runs — a failed query never reads as not installed, so nothing is
+// overwritten, unloaded or restarted on its say-so.
+func TestCouldNotAskBlocksMutations(t *testing.T) {
+	ctx := context.Background()
+	blocked := func(t *testing.T, f *fakeLaunchd, inspect func() State) {
+		t.Helper()
+		st := inspect()
+		if !st.CouldNotAsk || st.Err == nil {
+			t.Fatalf("precondition: could-not-ask state: %+v (err %v)", st, st.Err)
+		}
+		f.calls = nil // the precondition's own print is not the verb's doing
+	}
+	for _, c := range []struct {
+		name    string
+		prepare func(t *testing.T, f *fakeLaunchd) (verb func(context.Context) (string, error), file string, installed bool)
+	}{
+		{"serve install", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
+			s := darwin(t)
+			f.printFail = true
+			blocked(t, f, func() State { return s.Inspect(ctx) })
+			return s.Install, s.PlistPath(), false
+		}},
+		{"serve restart", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
+			s := darwin(t)
+			if _, err := s.Install(ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.printFail = true
+			blocked(t, f, func() State { return s.Inspect(ctx) })
+			return s.Restart, s.PlistPath(), true
+		}},
+		{"serve uninstall", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
+			s := darwin(t)
+			if _, err := s.Install(ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.printFail = true
+			blocked(t, f, func() State { return s.Inspect(ctx) })
+			return s.Uninstall, s.PlistPath(), true
+		}},
+		{"web install", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
+			w := webAgent(t)
+			f.printFail = true
+			blocked(t, f, func() State { return w.Inspect(ctx) })
+			return w.Install, w.PlistPath(), false
+		}},
+		{"web uninstall", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
+			w := webAgent(t)
+			if _, err := w.Install(ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.printFail = true
+			blocked(t, f, func() State { return w.Inspect(ctx) })
+			return w.Uninstall, w.PlistPath(), true
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := fakeLaunchctl(t)
+			verb, file, installed := c.prepare(t, f)
+			if _, err := os.Stat(file); installed && err != nil {
+				t.Fatalf("precondition: the installed file is there: %v", err)
+			} else if !installed && !os.IsNotExist(err) {
+				t.Fatalf("precondition: no installed file: %v", err)
+			}
+			line, err := verb(ctx)
+			if err == nil || !strings.Contains(err.Error(), "could not ask launchd about") ||
+				!strings.Contains(err.Error(), "launchd unavailable") {
+				t.Fatalf("%s when launchd could not be asked: %q, %v", c.name, line, err)
+			}
+			for _, call := range f.calls {
+				if strings.HasPrefix(call, "bootstrap") || strings.HasPrefix(call, "bootout") ||
+					strings.HasPrefix(call, "kickstart") {
+					t.Errorf("%s mutated launchd: %q", c.name, call)
+				}
+			}
+			if _, err := os.Stat(file); installed && err != nil {
+				t.Errorf("%s removed the installed file: %v", c.name, err)
+			} else if !installed && !os.IsNotExist(err) {
+				t.Errorf("%s wrote the installed file: %v", c.name, err)
+			}
+		})
 	}
 }
 

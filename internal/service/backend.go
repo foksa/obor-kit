@@ -1,0 +1,81 @@
+package service
+
+import "context"
+
+// State is one job as its service manager reports it: the installed definition file, whether that definition is
+// the one an install would write now, whether the manager has the job loaded and the process it runs, and the
+// root the installed definition names. A failed manager query is CouldNotAsk, with Err naming why: Loaded, PID
+// and Current then say nothing, and every mutation refuses. Err also names an unread installed definition
+// (Owner then "").
+type State struct {
+	File        string // the installed definition's file ("" when the platform has no service manager)
+	Installed   bool   // File is there
+	Current     bool   // the definition on disk is the one Install would write now, and the job is loaded
+	Loaded      bool   // the manager has the job loaded (active)
+	PID         int    // the job's running process (0: none now)
+	Owner       string // the root the installed definition names ("" when there is no file)
+	CouldNotAsk bool   // the manager could not be asked (Err says why)
+	Err         error  // why part of the state could not be read
+}
+
+// backend is the service manager inside the package: it alone knows its files, labels and commands. The caller
+// types Service and Web build one job each; every verb goes through this interface.
+type backend interface {
+	name() string      // "launchd"; "" when the platform has no service manager
+	available() bool   // a manager is there
+	file(j job) string // the job's installed definition file
+	inspect(ctx context.Context, j job) State
+	pid(ctx context.Context, j job) (pid int, loaded bool)
+	install(ctx context.Context, j job) (string, error)
+	restart(ctx context.Context, j job) (string, error)
+	uninstall(ctx context.Context, j job) (string, error)
+	listServes(home string) ([]string, error) // the serve jobs' files installed for a home
+}
+
+// backendFor is the manager for a GOOS value (the caller's injected runtime.GOOS): launchd on darwin, the
+// explicit no-manager backend everywhere else.
+func backendFor(goos string) backend {
+	if goos == "darwin" {
+		return launchdBackend{}
+	}
+	return noneBackend{}
+}
+
+// job is one service job in neutral terms: a serve job per project, the web job per machine. Its definition is
+// the agent value its verbs render; a backend turns that into its own file.
+type job struct {
+	id         string // the job's manager name (launchd's label: obor.serve.<name>, obor.web)
+	verb       string // "serve" or "web": the program the job runs
+	name       string // serve: the project's config name (the owner message's); web: ""
+	root       string // serve: the project's root the installed definition must name; web: ""
+	checkOwner bool   // serve: owner checks guard every mutation; web: none
+	home       string // the user's home: the manager's files live under it
+	uid        int    // the caller's user id (the manager's domain)
+	def        agent  // the definition an install writes
+	log        string // where the job's stdout and stderr go
+	before     func() error
+	retry      string // the install verb's retry command ("obor serve install", "obor web open")
+	fnmDir     string // the caller's FNM_DIR ("" : home's .local/share/fnm), for the definition's PATH
+}
+
+// noneBackend is the explicit no-service-manager backend: it refuses every mutation with Elsewhere and reports
+// nothing installed or loaded.
+type noneBackend struct{}
+
+func (noneBackend) name() string    { return "" }
+func (noneBackend) available() bool { return false }
+func (noneBackend) file(job) string { return "" }
+func (noneBackend) inspect(context.Context, job) State {
+	return State{}
+}
+func (noneBackend) pid(context.Context, job) (int, bool) { return 0, false }
+func (noneBackend) install(context.Context, job) (string, error) {
+	return Elsewhere, nil
+}
+func (noneBackend) restart(context.Context, job) (string, error) {
+	return Elsewhere, nil
+}
+func (noneBackend) uninstall(context.Context, job) (string, error) {
+	return Elsewhere, nil
+}
+func (noneBackend) listServes(string) ([]string, error) { return nil, nil }
