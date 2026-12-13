@@ -58,6 +58,11 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Concerns (12-09)
+- (12-13, trial default: leave it) **macOS names obor for what serve's commands do:** since obor is signed, a gate,
+  nightly job or git hook that changes an app shows "obor was prevented from modifying apps" (seen 12-13 02:14: the
+  web test's Chrome updater; T-2152 moved our tests to Playwright's Chromium). Fix if a user sees it:
+  `docs/research/macos-responsibility.md` option A (serve's `run.Execute` and git runner start the child disclaimed,
+  a private libSystem call), after the owner's §5.1 trial. Terminal apps keep the blame on purpose.
 - (12-09, fixed in v0.53.0: T-2050 claim release, T-2055/T-2065 claim sweep, guard requires `--standalone`) opencode's
   background service resumed dropped workers; service.json `disabled: true` stays on this Mac (trial default).
 
