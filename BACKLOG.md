@@ -36,6 +36,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   sessions; hand off sooner and batch small checks.
 
 ## Owner decisions pending
+- (12-13) **Settings S5 (the page):** once the designer's revision of `docs/ui/settings-page.md` is in, the owner
+  looks at the boards; then spec S5 (`docs/plan/settings.md`, `Model: opus`, `--after` S4 = T-2189).
 ## Cleanup candidates (owner 12-08: "keep all for now")
 From `docs/research/cleanup-verdict.md` section 2 (who uses each, what removing deletes, fable's recommendation). Revisit
 with the owner; nothing is removed until he says so.
