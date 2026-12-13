@@ -54,7 +54,7 @@ of `main`, no separate worktree):
    binaries (`obor-<v>-<os>-<arch>`; the kit's agent kinds are linked into obor) and `bin/checksums.txt` (the shipped
    catalog's lines plus these four, `make catalog`). With `SIGN=1` (the default) the tree's app must verify as signed
    with `dev.foksa.obor.app` (`codesign --verify --strict`, `codesign -dv`) before the build and the checks.
-   The last commit changing `macos/main.c` must be the same as or an ancestor of the last commit changing
+   The last commit changing `macos/main.m` must be the same as or an ancestor of the last commit changing
    `macos/obor.app/Contents/MacOS/obor-app`. Otherwise the owner runs `sh scripts/sign app --force` and the
    lead commits `macos/obor.app`. `SIGN=0` skips both checks.
 

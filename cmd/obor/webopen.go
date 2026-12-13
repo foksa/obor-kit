@@ -4,7 +4,7 @@ package main
 // first when it does not run; with none known it opens only a page that already answers, and says to run obor web
 // otherwise. --target opens one page of obor web's own (a task's, an agent's or a project's), built by obor web's
 // route builders from validated fields: no caller-supplied URL, port, file or command reaches the browser. The
-// obor app (macos/main.c) runs it on a click, so it needs no project and its failure can show as an alert.
+// obor app (macos/main.m) runs it on a click, so it needs no project and its failure can show as an alert.
 
 import (
 	"context"

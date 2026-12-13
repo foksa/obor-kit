@@ -330,12 +330,12 @@ hold() {
 require_app() {
   signed_app "$app_dir" ||
     fail "$app_dir does not verify as signed with the identifier $app_id (codesign --verify --strict, codesign -dv): the owner runs sh scripts/sign app, the lead commits $app_dir; nothing is built"
-  source_commit=$(git log -1 --format=%H -- macos/main.c) && [ -n "$source_commit" ] ||
-    fail "cannot find the last commit for macos/main.c"
+  source_commit=$(git log -1 --format=%H -- macos/main.m) && [ -n "$source_commit" ] ||
+    fail "cannot find the last commit for macos/main.m"
   program_commit=$(git log -1 --format=%H -- "$app_dir/Contents/MacOS/obor-app") && [ -n "$program_commit" ] ||
     fail "cannot find the last commit for $app_dir/Contents/MacOS/obor-app"
   git merge-base --is-ancestor "$source_commit" "$program_commit" ||
-    fail "macos/main.c has changes outside the signed program's history: the owner runs sh scripts/sign app --force, the lead commits $app_dir; nothing is built"
+    fail "macos/main.m has changes outside the signed program's history: the owner runs sh scripts/sign app --force, the lead commits $app_dir; nothing is built"
 }
 
 # require_signed: both darwin files of the release (dist_source: the scratch's copy while it is there) verify as signed

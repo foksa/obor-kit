@@ -16,8 +16,8 @@
 #                           are removed, then the status, the notarytool log command and the fix-and-re-run line,
 #                           exit 1; still In Progress at the timeout or a wait with no status: "re-run make ship:
 #                           it waits on <id>", exit 1
-#   sign app [--force]      the obor app (release-lib.sh's $app_dir, from macos/main.c, its Info.plist and its
-#                           Resources/obor.icns): the stub built for both architectures into the bundle, signed
+#   sign app [--force]      the obor app (release-lib.sh's $app_dir, from macos/main.m, its Info.plist and its
+#                           Resources/obor.icns): the program built (clang, AppKit and UserNotifications) for both architectures into the bundle, signed
 #                           once (a bundle takes its identifier from CFBundleIdentifier), submitted (notarytool
 #                           submit --wait, its status read from the JSON), stapled, and a copy verified (icon
 #                           included), the proof the tree keeps it; ends "commit macos/obor.app (5 files)"
@@ -151,7 +151,7 @@ app_done() {
 }
 
 sign_app() {
-  [ -f macos/main.c ] || fail "macos/main.c is missing: nothing to build the app from"
+  [ -f macos/main.m ] || fail "macos/main.m is missing: nothing to build the app from"
   [ -f "$app_dir/Contents/Info.plist" ] || fail "$app_dir/Contents/Info.plist is missing: nothing to sign"
   [ -f "$app_dir/Contents/Resources/obor.icns" ] || fail "$app_dir/Contents/Resources/obor.icns is missing: CFBundleIconFile names obor in Resources"
   if [ "${1:-}" != --force ] && app_done "$app_dir"; then
@@ -159,10 +159,11 @@ sign_app() {
     return 0
   fi
   sa_minos=$(plutil -extract LSMinimumSystemVersion raw -o - "$app_dir/Contents/Info.plist" 2>/dev/null) || sa_minos=
-  [ -n "$sa_minos" ] || fail "$app_dir/Contents/Info.plist names no LSMinimumSystemVersion: the stub's deployment target is unknown"
+  [ -n "$sa_minos" ] || fail "$app_dir/Contents/Info.plist names no LSMinimumSystemVersion: the program's deployment target is unknown"
   mkdir -p "$app_dir/Contents/MacOS" || fail "cannot create $app_dir/Contents/MacOS"
-  cc -arch arm64 -arch x86_64 -mmacosx-version-min="$sa_minos" -o "$app_dir/Contents/MacOS/obor-app" macos/main.c ||
-    fail "cc could not build $app_dir/Contents/MacOS/obor-app from macos/main.c"
+  clang -fobjc-arc -arch arm64 -arch x86_64 -mmacosx-version-min="$sa_minos" -framework AppKit -framework UserNotifications \
+    -o "$app_dir/Contents/MacOS/obor-app" macos/main.m ||
+    fail "clang could not build $app_dir/Contents/MacOS/obor-app from macos/main.m"
   codesign --force --sign "$ident" --options runtime --timestamp "$app_dir" ||
     fail "codesign could not sign $app_dir with '$ident' (sh scripts/sign --check shows the setup)"
   signed_app "$app_dir" ||
