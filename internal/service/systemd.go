@@ -138,13 +138,19 @@ var bakedUnitEnv = map[string]bool{
 	"WAYLAND_DISPLAY":          true,
 }
 
-// bytes is the unit text: [Unit] Description, [Service] Type=exec with the job's program, working directory,
+// unitMarker is the first line of every unit obor writes: a unit file at obor's path without it is not obor's to
+// rewrite or remove.
+const unitMarker = "# Written by obor: its install rewrites this file and its uninstall removes it.\n"
+
+// bytes is the unit text: unitMarker, then [Unit] Description, [Service] Type=exec with the job's program, working directory,
 // environment (PATH, then the terminal's variables in their order, an entry with no name left out), restart
 // with its delay, and stdout and stderr appended to the same log file, and [Install]
 // WantedBy. Each directive carries its own escaping, because systemd reads them differently: ExecStart is a
 // quoted, C-escaped, $-expanding command line; Environment is quoted and C-escaped (%% for specifiers, a $
 // is a literal dollar there); WorkingDirectory and the append: paths are the rest of their line, unquoted,
-// with only %% escaped. A value holding a newline is refused.
+// with only %% escaped. A value holding a newline is refused. No KillMode is set: systemd's default
+// (control-group) ends every process left in the unit's group when serve exits, so a serve crash leaves no gate
+// running.
 func (u unitDef) bytes() ([]byte, error) {
 	quoted := func(what, v string) (string, error) {
 		if strings.ContainsAny(v, "\n\r") {
@@ -178,6 +184,7 @@ func (u unitDef) bytes() ([]byte, error) {
 		return nil, err
 	}
 	var b strings.Builder
+	b.WriteString(unitMarker)
 	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n\n", u.description)
 	fmt.Fprintf(&b, "[Service]\nType=exec\nExecStart=%s %s\nWorkingDirectory=%s\n", prog, u.verb, dir)
 	fmt.Fprintf(&b, "Environment=%s\n", path)
@@ -259,6 +266,17 @@ func (w Web) ParseSystemdShow(out []byte, file string, current bool) State {
 	return parseSystemdShow(out, file, current)
 }
 
+// showProps is a systemctl show answer's Key=value lines as a map.
+func showProps(out []byte) map[string]string {
+	props := map[string]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSuffix(line, "\r"), "="); ok {
+			props[k] = v
+		}
+	}
+	return props
+}
+
 // parseSystemdShow is ParseSystemdShow's mapping: Loaded is LoadState=loaded, PID the MainPID, Owner the
 // WorkingDirectory, Installed whether the loaded fragment is file, and Current current with those. An answer
 // that cannot be read — missing properties, a MainPID that is no number, a LoadState other than loaded or
@@ -272,12 +290,7 @@ func parseSystemdShow(out []byte, file string, current bool) State {
 		st.Err = err
 		return st
 	}
-	props := map[string]string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		if k, v, ok := strings.Cut(strings.TrimSuffix(line, "\r"), "="); ok {
-			props[k] = v
-		}
-	}
+	props := showProps(out)
 	for _, k := range systemdShowProps {
 		if _, ok := props[k]; !ok {
 			return couldNotAsk(fmt.Errorf("could not ask systemd about %s: show output has no %s", file, k))

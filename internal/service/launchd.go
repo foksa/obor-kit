@@ -450,10 +450,13 @@ func (b launchdBackend) restart(ctx context.Context, j job) (string, error) {
 	return "", fmt.Errorf("%v: %s still runs the old serve (pid %d), not restarted: obor %s restart again", err, j.id, pid, j.verb)
 }
 
-// listServes is the project launch agents installed for a home: <home>/Library/LaunchAgents/obor.serve.*.plist.
-func (launchdBackend) listServes(home string) ([]string, error) {
-	return filepath.Glob(filepath.Join(home, "Library", "LaunchAgents", "obor.serve.*.plist"))
+// listServes is the project launch agents installed for j's home: <home>/Library/LaunchAgents/obor.serve.*.plist.
+func (launchdBackend) listServes(j job) ([]string, error) {
+	return filepath.Glob(filepath.Join(j.home, "Library", "LaunchAgents", "obor.serve.*.plist"))
 }
+
+// lockWeb takes no lock: launchd's web verbs keep their own order (bootout, then bootstrap).
+func (launchdBackend) lockWeb(context.Context, job) (func(), error) { return func() {}, nil }
 
 // poll reads a label's pid (pidFn) until done says so or settle has passed, every pollEvery: the last read.
 func poll(ctx context.Context, pidFn func() (int, bool), done func(pid int, loaded bool) bool) (int, bool) {

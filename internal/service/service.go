@@ -1,7 +1,8 @@
 // Package service holds the jobs a service manager keeps running for obor: one serve job per project and one
 // web job per machine, so both outlive the pane (and herdr) they were typed in. The manager stays inside the
-// package behind its backend (launchd on darwin); on a platform with no service manager every mutation
-// says to run obor serve yourself, and Inspect reports no manager, nothing installed, nothing loaded.
+// package behind its backend (launchd on darwin, systemd's user manager on linux when one answers); on a platform
+// with no service manager every mutation says to run obor serve yourself, and Inspect reports no manager, nothing
+// installed, nothing loaded.
 package service
 
 import (
@@ -48,6 +49,7 @@ type Service struct {
 	GOOS   string   // runtime.GOOS: the backend is chosen by it
 	Path   string   // the caller's PATH (a manager's own has no claude, codex, herdr or jq)
 	FNMDir string   // the caller's FNM_DIR ("" : <Home>/.local/share/fnm; for the job definition's PATH)
+	XDG    string   // the caller's XDG_CONFIG_HOME ("": <Home>/.config; systemd's user unit directory is under it)
 	Env    []EnvVar // the terminal's variables as the caller has them (none: not written)
 }
 
@@ -61,11 +63,12 @@ type Web struct {
 	GOOS   string   // runtime.GOOS: the backend is chosen by it
 	Path   string   // the caller's PATH
 	FNMDir string   // the caller's FNM_DIR ("" : <Home>/.local/share/fnm; for the job definition's PATH)
+	XDG    string   // the caller's XDG_CONFIG_HOME ("": <Home>/.config; systemd's user unit directory is under it)
 	Env    []EnvVar // the terminal's variables as the caller has them (none: not written)
 }
 
-func (s Service) backend() backend { return backendFor(s.GOOS) }
-func (w Web) backend() backend     { return backendFor(w.GOOS) }
+func (s Service) backend() backend { return backendFor(s.GOOS, s.Home, s.XDG) }
+func (w Web) backend() backend     { return backendFor(w.GOOS, w.Home, w.XDG) }
 
 // selfUID is uid, or the process's own user id when uid is 0: callers need not name their uid; the backend
 // that needs the manager's domain resolves it here.
@@ -78,25 +81,25 @@ func selfUID(uid int) int {
 
 func (s Service) job() job {
 	return job{id: s.Label(), verb: "serve", name: s.Name, root: s.Root, checkOwner: true,
-		home: s.Home, uid: selfUID(s.UID), def: s.agent(), log: s.LogPath(), before: s.rotateLog,
+		home: s.Home, uid: selfUID(s.UID), def: s.agent(), unit: s.Unit, log: s.LogPath(), before: s.rotateLog,
 		retry: "obor serve install", fnmDir: s.FNMDir}
 }
 
 func (w Web) job() job {
-	return job{id: w.Label(), verb: "web", home: w.Home, uid: selfUID(w.UID), def: w.agent(), log: w.LogPath(),
-		retry: "obor web open", fnmDir: w.FNMDir}
+	return job{id: w.Label(), verb: "web", home: w.Home, uid: selfUID(w.UID), def: w.agent(), unit: w.Unit,
+		log: w.LogPath(), retry: "obor web open", fnmDir: w.FNMDir}
 }
 
-// Supported: the platform has a service manager (darwin's launchd).
+// Supported: the platform has a service manager (darwin's launchd, linux's systemd user manager when it answers).
 func (s Service) Supported() bool { return s.backend().available() }
 
-// Supported: the platform has a service manager (darwin's launchd).
+// Supported: the platform has a service manager (darwin's launchd, linux's systemd user manager when it answers).
 func (w Web) Supported() bool { return w.backend().available() }
 
-// Manager is the platform's service manager: "launchd" on darwin, "" where there is none.
+// Manager is the platform's service manager: "launchd" on darwin, "systemd" on linux, "" where there is none.
 func (s Service) Manager() string { return s.backend().name() }
 
-// Manager is the platform's service manager: "launchd" on darwin, "" where there is none.
+// Manager is the platform's service manager: "launchd" on darwin, "systemd" on linux, "" where there is none.
 func (w Web) Manager() string { return w.backend().name() }
 
 // File is the job's installed definition file ("" where the platform has no service manager).
@@ -212,8 +215,15 @@ func (s Service) Install(ctx context.Context) (string, error) {
 }
 
 // Install installs the web job's definition and loads it, refusing a manager that could not be asked first.
+// Every project installs the same web job: its manager's web lock (lockWeb) holds the projects off each other.
 func (w Web) Install(ctx context.Context) (string, error) {
-	return w.backend().install(ctx, w.job())
+	b, j := w.backend(), w.job()
+	unlock, err := b.lockWeb(ctx, j)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return b.install(ctx, j)
 }
 
 // Restart restarts the job's process: a new binary takes over. Another project's job and a manager that could
@@ -228,27 +238,42 @@ func (s Service) Uninstall(ctx context.Context) (string, error) {
 	return s.backend().uninstall(ctx, s.job())
 }
 
-// Uninstall unloads the web job and removes its definition, refusing a manager that could not be asked first.
+// Uninstall unloads the web job and removes its definition, refusing a manager that could not be asked first,
+// under the web lock as Install.
 func (w Web) Uninstall(ctx context.Context) (string, error) {
-	return w.backend().uninstall(ctx, w.job())
+	b, j := w.backend(), w.job()
+	unlock, err := b.lockWeb(ctx, j)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return b.uninstall(ctx, j)
 }
 
 // UninstallLast unloads and removes the web job when no project's serve job is left: the page goes with the
-// machine's last obor serve. "" (no error) when another project's job is there and the page stays.
+// machine's last obor serve. "" (no error) when another project's job is there and the page stays. The serve
+// jobs left are read under the web lock, so a project installing its serve and then web meanwhile is seen.
 func (w Web) UninstallLast(ctx context.Context) (string, error) {
-	if !w.Supported() {
+	b, j := w.backend(), w.job()
+	if !b.available() {
 		return Elsewhere, nil
 	}
-	left, err := w.backend().listServes(w.Home)
+	unlock, err := b.lockWeb(ctx, j)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	left, err := b.listServes(j)
 	if err != nil {
 		return "", err
 	}
 	if len(left) > 0 {
 		return "", nil
 	}
-	return w.Uninstall(ctx)
+	return b.uninstall(ctx, j)
 }
 
-// Deadline is the most a verb (Install, Uninstall, Restart) may take: each bootout and kickstart under stopTimeout,
-// Install's retry included. Callers give their context at least this.
+// Deadline is the most a verb (Install, Uninstall, Restart) may take: each bootout and kickstart (each systemctl
+// call that waits for a job to stop or start) under stopTimeout, Install's retry included. Callers give their
+// context at least this.
 const Deadline = 3 * time.Minute
