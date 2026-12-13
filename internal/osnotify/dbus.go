@@ -31,9 +31,9 @@ const (
 	clickTimeout = 20 * time.Second
 )
 
-// UnavailableError is why a DBusNotifier showed nothing definite enough that
-// the notification chain falls through to its next backend: no session bus, or
-// no notification server on it, or this notifier already closed.
+// UnavailableError is why a desktop notifier showed nothing definite enough
+// that the notification chain falls through to its next backend: no session
+// bus or notification server on it, no capable obor.app, or a closed notifier.
 type UnavailableError struct {
 	Reason string
 }

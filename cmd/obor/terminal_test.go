@@ -333,6 +333,13 @@ func TestNotifyChain(t *testing.T) {
 			backend: "herdr", wantErr: "boom", calls: []string{"herdr"}},
 		{name: "no desktop, no own: osascript fails is final", terms: bare, scriptErr: errors.New("no route to the desktop"),
 			backend: "osascript", wantErr: "no route to the desktop", notShown: true, calls: []string{"osascript"}},
+		{name: "desktop denied, the terminal's own shows", terms: herdrOnly, desk: true,
+			deskErr: &osnotify.DeniedError{Reason: "notifications are off for obor in System Settings"},
+			backend: "herdr", calls: []string{"desktop", "herdr"}},
+		{name: "desktop denied, no own shows: osascript is skipped", terms: bare, desk: true,
+			deskErr: &osnotify.DeniedError{Reason: "notifications are off for obor in System Settings"},
+			backend: "desktop", wantErr: "notifications are off for obor in System Settings", notShown: true,
+			calls: []string{"desktop"}},
 	} {
 		for _, term := range c.terms {
 			t.Run(c.name+"/"+term, func(t *testing.T) {
@@ -384,19 +391,21 @@ func TestNotifyChain(t *testing.T) {
 	}
 }
 
-// The desktop list on Linux is the one D-Bus backend over the caller's
-// notifier, named for serve's log; off Linux, or with none, there is none.
+// The desktop list is the platform's one backend over the caller's notifier,
+// named for serve's log: D-Bus on Linux, the obor app on macOS; off its
+// platform, or with none for it, there is none.
 func TestDesktopBackends(t *testing.T) {
 	t.Parallel()
 	desk := osnotify.NewDBusNotifier(nil)
 	defer func() { _ = desk.Close() }()
-	if got := desktopBackends("linux", desk); len(got) != 1 || got[0].name != "dbus" {
-		t.Errorf("desktopBackends(linux, desk) = %v, want one backend named dbus", got)
+	app := &osnotify.AppNotifier{GOOS: "darwin"}
+	if got := desktopBackends("linux", desk, nil); len(got) != 1 || got[0].name != "dbus" {
+		t.Errorf("desktopBackends(linux, desk, nil) = %v, want one backend named dbus", got)
 	}
-	if got := desktopBackends("linux", nil); got != nil {
-		t.Errorf("desktopBackends(linux, nil) = %v, want none", got)
+	if got := desktopBackends("darwin", desk, app); len(got) != 1 || got[0].name != "app" {
+		t.Errorf("desktopBackends(darwin, desk, app) = %v, want one backend named app", got)
 	}
-	if got := desktopBackends("darwin", desk); got != nil {
-		t.Errorf("desktopBackends(darwin, desk) = %v, want none", got)
+	if got := desktopBackends("darwin", desk, nil); got != nil {
+		t.Errorf("desktopBackends(darwin, desk, nil) = %v, want none", got)
 	}
 }
