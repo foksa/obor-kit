@@ -229,7 +229,7 @@ func (p *proj) has(task, step, reason string) bool {
 // loop's failed step or undelivered job, a hold. Someone answers it (obor resume, obor drop), however long that takes.
 // A project key (msg, nightly, …) names no task and is on nobody's person. Under mu.
 func (p *proj) onAPerson(task string) bool {
-	if task == "" || projectKey(task) {
+	if task == "" || event.ProjectKey(task) {
 		return false
 	}
 	for _, f := range p.folded.active[task] {
@@ -274,7 +274,7 @@ func (p *proj) setLanes(ls []port.Lane) {
 	}
 	cleared := false
 	for task := range p.folded.active {
-		if _, ok := open[task]; !ok && !projectKey(task) {
+		if _, ok := open[task]; !ok && !event.ProjectKey(task) {
 			p.clear(task)
 			cleared = true
 		}
@@ -316,14 +316,6 @@ func (p *proj) keptTask(l port.Lane) port.Lane {
 		l.Agent = cmp.Or(l.Agent, p.folded.loop[l.Task].agent)
 	}
 	return l
-}
-
-// projectKey: task is a key of the project's own facts (the merge loop's, the nightly's, the lines', the disk's, the
-// review requests', a failed self-restart's, a failing rule's, the config rewrite's, an interrupt's), not a task's.
-func projectKey(task string) bool {
-	return task == event.LoopTask || task == event.NightlyTask || task == event.MsgTask || task == event.DiskTask || task == event.ReviewTask ||
-		task == event.ServeTask || task == event.RuleTask || task == event.ConfigTask || task == event.TrustTask ||
-		task == event.PruneTask || task == event.InterruptTask || strings.HasPrefix(task, event.LaneTaskPrefix)
 }
 
 // roleKind is role's kind as configured: its type's kind, else agents.Default (as launch starts it).
