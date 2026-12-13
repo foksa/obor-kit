@@ -12,6 +12,7 @@ import (
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
 	"obor/internal/app/outbox"
+	"obor/internal/osnotify"
 )
 
 // msgWait is how long a line may wait for its delivery before it needs the owner.
@@ -117,22 +118,33 @@ func needsRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int6
 		}
 		act := action{line: p.needsLine(r, n, now)}
 		if n == 0 { // the owner's toast rides the key's first line; a repeat does not toast again
-			title, body := needsToast(p, r)
-			act.after = func(ctx context.Context) { a.toast(ctx, p, title, body) }
+			note := needsNote(p, r)
+			act.after = func(ctx context.Context) { a.toast(ctx, p, note) }
 		}
 		return needsKey(r.Seq, n), act, true
 	}
 	return 0, action{}, false
 }
 
-// needsToast is the owner's herdr toast for needs-you fact r: the task and lane, or the project fact's reason alone.
-func needsToast(p *proj, r event.Record) (title, body string) {
+// needsNote is the owner's note for needs-you fact r: its target is the task, or the project for a project fact
+// (projectKey); its key is the project, this rule and the fact's subject and seq, so distinct needs-yous stay
+// distinct and none meets another rule's key.
+func needsNote(p *proj, r event.Record) osnotify.Note {
 	d := r.Fact()
-	body = describe.NeedsText(d)
-	if !projectKey(r.Task) {
+	body := describe.NeedsText(d)
+	target := osnotify.Target{Kind: osnotify.TargetTask, Project: p.name, ID: r.Task}
+	if projectKey(r.Task) {
+		target = osnotify.Target{Kind: osnotify.TargetProject, Project: p.name}
+	} else {
 		body = fmt.Sprintf("%s in %s: %s", r.Task, d.Lane, body)
 	}
-	return "obor: " + p.name + " needs you", body
+	return osnotify.Note{
+		Key:    fmt.Sprintf("%s/needs/%s/%d", p.name, r.Task, r.Seq),
+		Group:  p.name,
+		Title:  "obor: " + p.name + " needs you",
+		Body:   body,
+		Target: target,
+	}
 }
 
 // needsYou is p's needs-you facts in force, the one source obor status, the needs rule and the view read: the

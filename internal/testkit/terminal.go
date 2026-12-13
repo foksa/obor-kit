@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/osnotify"
 )
 
 // Terminal is a terminal adapter as the contract drives it: the core's ports onto it (PaneControl for launch and
@@ -29,7 +30,7 @@ type Terminal struct {
 	Setup   port.TerminalSetup
 	// Notify shows the owner a notification, as the terminal is built with it (port.Terminal.Notify): the adapter's
 	// own toast, or the OS one. A row that calls it needs it set.
-	Notify func(ctx context.Context, title, body string) error
+	Notify func(ctx context.Context, n osnotify.Note) error
 	Group  string
 	Cwd    string
 	Stale  func(pane string) error
@@ -229,7 +230,7 @@ var Contract = []Row{
 			return errors.New("notify: the terminal has no toast")
 		}
 		var shown *port.NotShown
-		if err := t.Notify(ctx, "obor contract", "a terminal contract row"); err != nil && !errors.As(err, &shown) {
+		if err := t.Notify(ctx, osnotify.Note{Title: "obor contract", Body: "a terminal contract row"}); err != nil && !errors.As(err, &shown) {
 			return fmt.Errorf("notify: %v; want shown, or not shown with a reason", err)
 		}
 		return nil

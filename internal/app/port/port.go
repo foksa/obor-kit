@@ -8,6 +8,8 @@ package port
 import (
 	"context"
 	"errors"
+
+	"obor/internal/osnotify"
 )
 
 // Pane is one terminal pane as the core sees it: the pane's own fields and those of the agent that runs in it (none:
@@ -114,7 +116,7 @@ type Terminal struct {
 	Note func(ctx context.Context) (string, error)
 	// Notify shows the owner a notification: the adapter's own when it has one, else the OS notification osnotify
 	// shows (Toast).
-	Notify func(ctx context.Context, title, body string) error
+	Notify func(ctx context.Context, n osnotify.Note) error
 	// Stream is a pane's raw stream, obor web's terminal view (nil: the terminal offers none).
 	Stream PaneStreamer
 	// Size sets one pane's size, obor web's Fit (nil: the terminal cannot size one pane alone).
@@ -133,7 +135,7 @@ type Panes interface {
 // Notifier is an optional capability of a terminal's Panes: Notify shows the owner a toast (herdr's
 // notification.show). A terminal whose adapter has none gets the OS notification (Toast).
 type Notifier interface {
-	Notify(ctx context.Context, title, body string) error
+	Notify(ctx context.Context, n osnotify.Note) error
 }
 
 // Lane is one lane of a project, the lane table's row (checks.LaneTable; obor status --json's lane, which view.Lane

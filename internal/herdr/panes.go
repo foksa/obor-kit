@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/osnotify"
 )
 
 // Panes is port.Panes over the herdr socket.
@@ -112,6 +113,6 @@ func (p Panes) Snapshot(ctx context.Context) (port.Snapshot, error) {
 }
 
 // Notify is notification.show.
-func (p Panes) Notify(ctx context.Context, title, body string) error {
-	return p.S.Notify(ctx, title, body)
+func (p Panes) Notify(ctx context.Context, n osnotify.Note) error {
+	return p.S.Notify(ctx, n.Title, n.Body)
 }

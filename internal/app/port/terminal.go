@@ -608,12 +608,12 @@ func (p Process) Program() string {
 
 // Toast is a terminal's toast: p's own Notify when the adapter has one, else the OS notification osnotify shows, its
 // failure a NotShown naming the terminal. A terminal is built with it (Terminal.Notify).
-func Toast(name string, p Panes) func(ctx context.Context, title, body string) error {
+func Toast(name string, p Panes) func(ctx context.Context, n osnotify.Note) error {
 	if n, ok := p.(Notifier); ok {
 		return n.Notify
 	}
-	return func(ctx context.Context, title, body string) error {
-		if err := (osnotify.Notifier{}).Show(ctx, title, body); err != nil {
+	return func(ctx context.Context, note osnotify.Note) error {
+		if err := (osnotify.Notifier{}).Show(ctx, note); err != nil {
 			return &NotShown{Reason: name + ": " + err.Error()}
 		}
 		return nil

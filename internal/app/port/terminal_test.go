@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"obor/internal/osnotify"
 )
 
 // ctx is the port's tests' context.
@@ -396,7 +398,7 @@ func TestNoteOf(t *testing.T) {
 // notifier is an adapter's own toast: it records each call.
 type notifier struct{ calls int }
 
-func (n *notifier) Notify(context.Context, string, string) error { n.calls++; return nil }
+func (n *notifier) Notify(context.Context, osnotify.Note) error { n.calls++; return nil }
 
 // pagePanes is a Panes that notifies through notifier.
 type pagePanes struct {
@@ -404,8 +406,8 @@ type pagePanes struct {
 	n *notifier
 }
 
-func (p pagePanes) Notify(ctx context.Context, title, body string) error {
-	return p.n.Notify(ctx, title, body)
+func (p pagePanes) Notify(ctx context.Context, n osnotify.Note) error {
+	return p.n.Notify(ctx, n)
 }
 
 // fakePanes is a Panes with no toast of its own.
@@ -419,14 +421,14 @@ func (fakePanes) Snapshot(context.Context) (Snapshot, error) { return Snapshot{}
 func TestToast(t *testing.T) {
 	t.Parallel()
 	p := pagePanes{n: &notifier{}}
-	if err := Toast("hc", p)(ctx, "t", "b"); err != nil || p.n.calls != 1 {
+	if err := Toast("hc", p)(ctx, osnotify.Note{Title: "t", Body: "b"}); err != nil || p.n.calls != 1 {
 		t.Errorf("Toast over an adapter with its own Notify = %v, calls %d; want the adapter's", err, p.n.calls)
 	}
 	// A cancelled context stops osnotify before osascript runs: the terminal's name is in the reason.
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	var ns *NotShown
-	if err := Toast("rex", fakePanes{})(canceled, "t", "b"); !errors.As(err, &ns) ||
+	if err := Toast("rex", fakePanes{})(canceled, osnotify.Note{Title: "t", Body: "b"}); !errors.As(err, &ns) ||
 		len(ns.Reason) < 5 || ns.Reason[:5] != "rex: " {
 		t.Errorf("Toast over an adapter without one = %v, want a NotShown naming the terminal", err)
 	}

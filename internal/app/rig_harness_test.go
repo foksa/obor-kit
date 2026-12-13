@@ -14,6 +14,7 @@ import (
 	"obor/internal/app/outbox"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/osnotify"
 	"obor/internal/store"
 	"os"
 	"path/filepath"
@@ -783,6 +784,7 @@ type fakePanes struct {
 	screens    []string // the panes Screen was asked about
 	notifyFn   func() error
 	notes      []string
+	fullNotes  []osnotify.Note
 	asked      []string // the panes Busy was asked about
 	turn       agents.Turn
 	turned     bool // Turn knows turn
@@ -855,13 +857,14 @@ func (f *fakePanes) Turn(agents.Kind, port.Pane, string) (agents.Turn, bool) {
 	return f.turn, f.turned
 }
 
-func (f *fakePanes) Notify(_ context.Context, title, body string) error {
+func (f *fakePanes) Notify(_ context.Context, n osnotify.Note) error {
 	if f.notifyFn != nil {
 		if err := f.notifyFn(); err != nil {
 			return err
 		}
 	}
-	f.notes = append(f.notes, title+": "+body)
+	f.notes = append(f.notes, n.Title+": "+n.Body)
+	f.fullNotes = append(f.fullNotes, n)
 	return nil
 }
 
