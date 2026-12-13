@@ -79,7 +79,7 @@ var reachable struct {
 // a user manager answers (systemctl --user show -p UnitPath) with that directory on its UnitPath: a manager that
 // reads other directories (another HOME, another XDG_CONFIG_HOME) would never load a unit obor writes there.
 func systemdReachable(home, xdgConfigHome string) (string, bool) {
-	dir, err := SystemdUnitDir(home, xdgConfigHome)
+	dir, err := systemdUnitDir(home, xdgConfigHome)
 	if err != nil {
 		return "", false
 	}
@@ -181,7 +181,7 @@ func (b systemdBackend) inspectUnit(ctx context.Context, j job) unitState {
 		return unitState{State: State{File: file, Installed: true, CouldNotAsk: true, Err: rerr}}
 	}
 	equal := false
-	if want, err := j.unit(); err == nil && present {
+	if want, err := b.unit(j); err == nil && present {
 		equal = definitionCurrentUnit(disk, want, j)
 	}
 	args := []string{"show"}
@@ -294,12 +294,12 @@ func unquoteUnitEnv(v string) string {
 }
 
 // definitionCurrentUnit: the unit file installed is the one an install would write, its PATH line left out, and
-// the installed PATH is one pathForPlist would leave unchanged: a PATH difference alone is current (each shell's
+// the installed PATH is one stablePath would leave unchanged: a PATH difference alone is current (each shell's
 // PATH differs), a PATH still holding a per-shell fnm entry is not (launchd's definitionCurrent).
 func definitionCurrentUnit(installed, want []byte, j job) bool {
 	rest, path := unitPATH(installed)
 	wantRest, _ := unitPATH(want)
-	return rest == wantRest && pathForPlist(path, j.fnmDir, j.home) == path
+	return rest == wantRest && stablePath(path, j.fnmDir, j.home) == path
 }
 
 // mutationState is a mutation's opening read: a manager that could not be asked, a unit obor cannot claim (Err)
@@ -328,7 +328,7 @@ func (b systemdBackend) install(ctx context.Context, j job) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	want, err := j.unit()
+	want, err := b.unit(j)
 	if err != nil {
 		return "", err
 	}
@@ -518,6 +518,9 @@ func (b systemdBackend) uninstall(ctx context.Context, j job) (string, error) {
 func (b systemdBackend) listServes(job) ([]string, error) {
 	return filepath.Glob(filepath.Join(b.dir, "obor-serve-*.service"))
 }
+
+// missingAppLine: systemd units name no app, so there is no warning.
+func (systemdBackend) missingAppLine(job) string { return "" }
 
 // lockWeb takes the machine's web lock (<home>/.obor/web.lock) for one web verb: every project installs and
 // removes the same unit, and the verb's opening read must still hold when it acts. It waits up to Deadline (and

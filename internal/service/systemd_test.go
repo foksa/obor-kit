@@ -74,6 +74,25 @@ WantedBy=default.target
 		Home: "/home/p j", Path: "/opt/a b/bin:/opt/100%/bin:/opt/$v/bin:/opt/back\\slash/bin",
 		Env: []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "va l%ue$\\x"}}}
 	withEnv := func(env []EnvVar) Service { s := plain; s.Env = env; return s }
+	serveUnit := func(s Service) ([]byte, error) { return systemdBackend{}.unit(s.job()) }
+	webUnit := func(w Web) ([]byte, error) { return systemdBackend{}.unit(w.job()) }
+	serveFile := func(s Service, xdg string) (string, error) {
+		if _, err := unitName(s.job()); err != nil {
+			return "", err
+		}
+		dir, err := systemdUnitDir(s.Home, xdg)
+		if err != nil {
+			return "", err
+		}
+		return systemdBackend{dir: dir}.file(s.job()), nil
+	}
+	webFile := func(w Web, xdg string) (string, error) {
+		dir, err := systemdUnitDir(w.Home, xdg)
+		if err != nil {
+			return "", err
+		}
+		return systemdBackend{dir: dir}.file(w.job()), nil
+	}
 
 	type refusal struct {
 		name string
@@ -85,40 +104,40 @@ WantedBy=default.target
 		{"a newline in the project root", func() ([]byte, error) {
 			s := plain
 			s.Root = "/work/p\nj"
-			return s.Unit()
+			return serveUnit(s)
 		}, nil, "holds a newline"},
 		{"a newline in a variable value", func() ([]byte, error) {
-			return withEnv([]EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h\nsock"}}).Unit()
+			return serveUnit(withEnv([]EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h\nsock"}}))
 		}, nil, "holds a newline"},
 		{"a session bus variable", func() ([]byte, error) {
-			return withEnv([]EnvVar{{Name: "DBUS_SESSION_BUS_ADDRESS", Value: "unix:path=/run/user/501/bus"}}).Unit()
+			return serveUnit(withEnv([]EnvVar{{Name: "DBUS_SESSION_BUS_ADDRESS", Value: "unix:path=/run/user/501/bus"}}))
 		}, nil, "never baked into a unit"},
 		{"a display variable", func() ([]byte, error) {
-			return withEnv([]EnvVar{{Name: "DISPLAY", Value: ":0"}}).Unit()
+			return serveUnit(withEnv([]EnvVar{{Name: "DISPLAY", Value: ":0"}}))
 		}, nil, "never baked into a unit"},
 		{"a variable name that is no name", func() ([]byte, error) {
-			return withEnv([]EnvVar{{Name: "BAD-NAME", Value: "x"}}).Unit()
+			return serveUnit(withEnv([]EnvVar{{Name: "BAD-NAME", Value: "x"}}))
 		}, nil, "not a valid variable name"},
 		{"PATH among the terminal variables", func() ([]byte, error) {
-			return withEnv([]EnvVar{{Name: "PATH", Value: "/opt/bin"}}).Unit()
+			return serveUnit(withEnv([]EnvVar{{Name: "PATH", Value: "/opt/bin"}}))
 		}, nil, "terminal variables hold PATH"},
 		{"a relative kit path", func() ([]byte, error) {
 			s := plain
 			s.Kit = "relative/kit"
-			return s.Unit()
+			return serveUnit(s)
 		}, nil, "is not absolute"},
 		{"a relative XDG_CONFIG_HOME", nil, func() (string, error) {
-			return plain.SystemdFile("relative")
+			return serveFile(plain, "relative")
 		}, "is not absolute"},
 		{"a trailing space in the working directory", func() ([]byte, error) {
 			s := plain
 			s.Root = "/work/pj "
-			return s.Unit()
+			return serveUnit(s)
 		}, nil, "leading or trailing space"},
 		{"a working directory ending in a backslash", func() ([]byte, error) {
 			s := plain
 			s.Root = "/work/pj\\"
-			return s.Unit()
+			return serveUnit(s)
 		}, nil, "ends in a backslash"},
 		{"a '-' working directory", func() ([]byte, error) {
 			return unitDef{description: "obor serve", prog: "/kit/bin/obor", verb: "serve",
@@ -143,30 +162,30 @@ WantedBy=default.target
 		refusals    []refusal
 	}{
 		{"serve plain, XDG_CONFIG_HOME set",
-			func() ([]byte, error) { return plain.Unit() },
-			func() (string, error) { return plain.SystemdFile("/home/pj/.config") },
+			func() ([]byte, error) { return serveUnit(plain) },
+			func() (string, error) { return serveFile(plain, "/home/pj/.config") },
 			serveGolden, "", "/home/pj/.config/systemd/user/obor-serve-pj.service", "", "", "", nil},
 		{"web plain, XDG_CONFIG_HOME unset",
 			func() ([]byte, error) {
-				return Web{Kit: "/kit", Home: "/home/pj", Path: "/opt/bin:/usr/bin", Env: termEnv}.Unit()
+				return webUnit(Web{Kit: "/kit", Home: "/home/pj", Path: "/opt/bin:/usr/bin", Env: termEnv})
 			},
-			func() (string, error) { return Web{Home: "/home/pj"}.SystemdFile("") },
+			func() (string, error) { return webFile(Web{Home: "/home/pj"}, "") },
 			webGolden, "", "/home/pj/.config/systemd/user/obor-web.service", "", "", "", nil},
 		{"hostile values are quoted",
-			func() ([]byte, error) { return hostile.Unit() },
-			func() (string, error) { return hostile.SystemdFile("/xdg config") },
+			func() ([]byte, error) { return serveUnit(hostile) },
+			func() (string, error) { return serveFile(hostile, "/xdg config") },
 			hostileGolden, "", "/xdg config/systemd/user/obor-serve-p\\x20j\\xc3\\xbcn\\xc3\\xaf.service", "", "", "", nil},
 		{"refuses what would make a wrong unit",
 			nil, nil, "", "", "", "", "", "", refuses},
 		{"an overlong name",
 			nil,
 			func() (string, error) {
-				return Service{Name: strings.Repeat("a", 245), Home: "/home/pj"}.SystemdFile("")
+				return serveFile(Service{Name: strings.Repeat("a", 245), Home: "/home/pj"}, "")
 			},
 			"", "", "", "over systemd's 255-byte limit", "", "", nil},
 		{"escaping cannot collide: a slash and a dash differ",
 			nil,
-			func() (string, error) { return Service{Name: "a/b", Home: "/home/pj"}.SystemdFile("") },
+			func() (string, error) { return serveFile(Service{Name: "a/b", Home: "/home/pj"}, "") },
 			"", "", "/home/pj/.config/systemd/user/obor-serve-a-b.service", "", "a-b",
 			"/home/pj/.config/systemd/user/obor-serve-a\\x2db.service", nil},
 	} {
@@ -207,7 +226,7 @@ WantedBy=default.target
 				t.Errorf("%s: file %q, want %q", c.name, got, c.wantFile)
 			}
 			if c.alsoName != "" {
-				also, err := Service{Name: c.alsoName, Home: "/home/pj"}.SystemdFile("")
+				also, err := serveFile(Service{Name: c.alsoName, Home: "/home/pj"}, "")
 				if err != nil {
 					t.Errorf("%s: second file: %v", c.name, err)
 				} else if also != c.alsoFile {
@@ -255,7 +274,7 @@ func TestParseSystemdShow(t *testing.T) {
 			if out == "" {
 				continue
 			}
-			got := Service{}.ParseSystemdShow([]byte(out), file, c.current)
+			got := parseSystemdShow([]byte(out), file, c.current)
 			if got.File != c.want.File || got.Installed != c.want.Installed || got.Current != c.want.Current ||
 				got.Loaded != c.want.Loaded || got.PID != c.want.PID || got.Owner != c.want.Owner ||
 				got.CouldNotAsk != c.want.CouldNotAsk {

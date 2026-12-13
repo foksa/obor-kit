@@ -53,11 +53,11 @@ func TestPlistGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.ReplaceAll(string(s.agent().plist()), home, "/Users/p&amp;j"); got != string(want) {
+	if got := strings.ReplaceAll(string(launchdBackend{}.agent(s.job()).plist()), home, "/Users/p&amp;j"); got != string(want) {
 		t.Errorf("plist:\n%s\nwant:\n%s", got, want)
 	}
 	s.Env = nil
-	if got := string(s.agent().plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
+	if got := string(launchdBackend{}.agent(s.job()).plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
 		t.Errorf("plist without the terminal's variables:\n%s", got)
 	}
 	if s.File() != filepath.Join(s.Home, "Library", "LaunchAgents", "obor.serve.pj.plist") || s.Installed() {
@@ -79,11 +79,11 @@ func TestWebPlistGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.ReplaceAll(string(w.agent().plist()), home, "/Users/p&amp;j"); got != string(want) {
+	if got := strings.ReplaceAll(string(launchdBackend{}.agent(w.job()).plist()), home, "/Users/p&amp;j"); got != string(want) {
 		t.Errorf("plist:\n%s\nwant:\n%s", got, want)
 	}
 	w.Env = nil
-	if got := string(w.agent().plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
+	if got := string(launchdBackend{}.agent(w.job()).plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
 		t.Errorf("plist without the terminal's variables:\n%s", got)
 	}
 	if w.Label() != "obor.web" {
@@ -129,7 +129,7 @@ func TestPlistFallbackWithoutRelayBinary(t *testing.T) {
 			c.prepare(t, home)
 			s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home, Path: "/usr/bin"}
 			w := Web{Kit: "/kit", Home: home, Path: "/usr/bin"}
-			for name, plist := range map[string]string{"serve": string(s.agent().plist()), "web": string(w.agent().plist())} {
+			for name, plist := range map[string]string{"serve": string(launchdBackend{}.agent(s.job()).plist()), "web": string(launchdBackend{}.agent(w.job()).plist())} {
 				verb := "serve"
 				if name == "web" {
 					verb = "web"
@@ -187,14 +187,14 @@ func TestPlistNamesNoAppWithoutRelayAndApp(t *testing.T) {
 			c.prepare(t, home)
 			s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home, Path: "/usr/bin"}
 			w := Web{Kit: "/kit", Home: home, Path: "/usr/bin"}
-			for name, plist := range map[string]string{"serve": string(s.agent().plist()), "web": string(w.agent().plist())} {
+			for name, plist := range map[string]string{"serve": string(launchdBackend{}.agent(s.job()).plist()), "web": string(launchdBackend{}.agent(w.job()).plist())} {
 				if c.relay && !strings.Contains(plist, "<string>from</string>") {
 					t.Fatalf("precondition: the %s plist is the relay form:\n%s", name, plist)
 				}
 				if !c.relay && strings.Contains(plist, "<string>from</string>") {
 					t.Fatalf("precondition: the %s plist is the direct form:\n%s", name, plist)
 				}
-				if strings.Contains(plist, "AssociatedBundleIdentifiers") || strings.Contains(plist, AppBundleID) {
+				if strings.Contains(plist, "AssociatedBundleIdentifiers") || strings.Contains(plist, appBundleID) {
 					t.Errorf("%s plist names the app:\n%s", name, plist)
 				}
 			}
@@ -202,7 +202,7 @@ func TestPlistNamesNoAppWithoutRelayAndApp(t *testing.T) {
 	}
 }
 
-// AppBundleID is the identifier in macos/obor.app/Contents/Info.plist, the app a plist names with it.
+// appBundleID is the identifier in macos/obor.app/Contents/Info.plist, the app a plist names with it.
 func TestAppBundleIDIsTheAppsIdentifier(t *testing.T) {
 	path := filepath.Join("..", "..", "macos", "obor.app", "Contents", "Info.plist")
 	b, err := os.ReadFile(path)
@@ -213,8 +213,8 @@ func TestAppBundleIDIsTheAppsIdentifier(t *testing.T) {
 	if m == nil {
 		t.Fatalf("precondition: no CFBundleIdentifier in %s:\n%s", path, b)
 	}
-	if got := string(m[1]); got != AppBundleID {
-		t.Errorf("Info.plist's identifier %q, want AppBundleID %q", got, AppBundleID)
+	if got := string(m[1]); got != appBundleID {
+		t.Errorf("Info.plist's identifier %q, want appBundleID %q", got, appBundleID)
 	}
 }
 
@@ -240,7 +240,7 @@ func TestCurrentOldPlistWhenRelayBinaryAppears(t *testing.T) {
 		t.Fatalf("precondition: the installed plist is the direct form:\n%s", b)
 	}
 	relayBinary(t, s.Home)
-	if got := string(s.agent().plist()); !strings.Contains(got, "<string>from</string>") {
+	if got := string(launchdBackend{}.agent(s.job()).plist()); !strings.Contains(got, "<string>from</string>") {
 		t.Fatalf("precondition: an install would now write the relay form:\n%s", got)
 	}
 	if s.Inspect(ctx).Current {
@@ -272,17 +272,17 @@ func TestPlistPathFnmMultishell(t *testing.T) {
 	multi := filepath.Join(home, ".local", "state", "fnm_multishells", "123_456", "bin")
 	s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home,
 		Path: "/usr/bin:" + multi + ":/opt/bin", FNMDir: fnmdir}
-	if got := string(s.agent().plist()); !strings.Contains(got, "<string>/usr/bin:"+alias+":/opt/bin</string>") ||
+	if got := string(launchdBackend{}.agent(s.job()).plist()); !strings.Contains(got, "<string>/usr/bin:"+alias+":/opt/bin</string>") ||
 		strings.Contains(got, "fnm_multishells") {
 		t.Errorf("the alias in the per-shell entry's place:\n%s", got)
 	}
 	w := Web{Kit: "/kit", Home: home, Path: multi + ":/usr/bin", FNMDir: fnmdir}
-	if got := string(w.agent().plist()); !strings.Contains(got, "<string>"+alias+":/usr/bin</string>") {
+	if got := string(launchdBackend{}.agent(w.job()).plist()); !strings.Contains(got, "<string>"+alias+":/usr/bin</string>") {
 		t.Errorf("the web plist's PATH with the alias:\n%s", got)
 	}
 	// No alias directory (an FNM_DIR without one): the entry is dropped.
 	s.FNMDir = t.TempDir()
-	if got := string(s.agent().plist()); !strings.Contains(got, "<string>/usr/bin:/opt/bin</string>") ||
+	if got := string(launchdBackend{}.agent(s.job()).plist()); !strings.Contains(got, "<string>/usr/bin:/opt/bin</string>") ||
 		strings.Contains(got, "fnm_multishells") {
 		t.Errorf("the per-shell entry with no alias:\n%s", got)
 	}
@@ -291,13 +291,13 @@ func TestPlistPathFnmMultishell(t *testing.T) {
 	other := filepath.Join(home, ".local", "state", "fnm_multishells", "789_0", "bin")
 	s.FNMDir = ""
 	s.Path = multi + ":/usr/bin:" + other
-	if got := string(s.agent().plist()); !strings.Contains(got, "<string>"+homeAlias+":/usr/bin</string>") ||
+	if got := string(launchdBackend{}.agent(s.job()).plist()); !strings.Contains(got, "<string>"+homeAlias+":/usr/bin</string>") ||
 		strings.Count(got, homeAlias) != 1 || strings.Contains(got, "fnm_multishells") {
 		t.Errorf("two per-shell entries with the home alias, written once:\n%s", got)
 	}
 	// Nothing else is rewritten: an entry naming no directory there is kept.
 	s.Path = "/no/such/bin:/usr/bin"
-	if got := string(s.agent().plist()); !strings.Contains(got, "<string>/no/such/bin:/usr/bin</string>") {
+	if got := string(launchdBackend{}.agent(s.job()).plist()); !strings.Contains(got, "<string>/no/such/bin:/usr/bin</string>") {
 		t.Errorf("a PATH with no per-shell entry:\n%s", got)
 	}
 }
@@ -441,7 +441,7 @@ func TestVerbs(t *testing.T) {
 	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.serve.pj (") {
 		t.Fatalf("install: %q, %v", line, err)
 	}
-	if b, err := os.ReadFile(s.File()); err != nil || string(b) != string(s.agent().plist()) {
+	if b, err := os.ReadFile(s.File()); err != nil || string(b) != string(launchdBackend{}.agent(s.job()).plist()) {
 		t.Errorf("plist on disk: %v\n%s", err, b)
 	}
 	if _, err := os.Stat(filepath.Dir(s.LogPath())); err != nil {
@@ -493,20 +493,20 @@ func TestInstallLabelClash(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(s.File()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.File(), other.agent().plist(), 0o644); err != nil {
+	if err := os.WriteFile(s.File(), launchdBackend{}.agent(other.job()).plist(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, err := s.Install(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "runs obor serve for /elsewhere/pj, not "+s.Root) {
 		t.Fatalf("install over another project's plist: %v", err)
 	}
-	if b, _ := os.ReadFile(s.File()); string(b) != string(other.agent().plist()) {
+	if b, _ := os.ReadFile(s.File()); string(b) != string(launchdBackend{}.agent(other.job()).plist()) {
 		t.Errorf("the other project's plist was changed:\n%s", b)
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("launchctl called: %q", f.calls)
 	}
-	if err := os.WriteFile(s.File(), s.agent().plist(), 0o644); err != nil {
+	if err := os.WriteFile(s.File(), launchdBackend{}.agent(s.job()).plist(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Install(context.Background()); err != nil {
@@ -524,10 +524,10 @@ func TestVerbsLeaveAnotherRootsAgent(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(s.File()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.File(), other.agent().plist(), 0o644); err != nil {
+	if err := os.WriteFile(s.File(), launchdBackend{}.agent(other.job()).plist(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(other.agent().plist()), "<string>/elsewhere/pj</string>") {
+	if !strings.Contains(string(launchdBackend{}.agent(other.job()).plist()), "<string>/elsewhere/pj</string>") {
 		t.Fatal("precondition: the plist runs serve for another root")
 	}
 	f.loaded = true
@@ -541,7 +541,7 @@ func TestVerbsLeaveAnotherRootsAgent(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "runs obor serve for /elsewhere/pj, not "+s.Root) {
 			t.Fatalf("%s over another project's plist: %v", name, err)
 		}
-		if b, _ := os.ReadFile(s.File()); string(b) != string(other.agent().plist()) {
+		if b, _ := os.ReadFile(s.File()); string(b) != string(launchdBackend{}.agent(other.job()).plist()) {
 			t.Errorf("%s changed the other project's plist:\n%s", name, b)
 		}
 		if !f.loaded {
@@ -778,7 +778,7 @@ func TestWebVerbs(t *testing.T) {
 	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
 		t.Fatalf("install: %q, %v", line, err)
 	}
-	if b, err := os.ReadFile(w.File()); err != nil || string(b) != string(w.agent().plist()) {
+	if b, err := os.ReadFile(w.File()); err != nil || string(b) != string(launchdBackend{}.agent(w.job()).plist()) {
 		t.Errorf("plist on disk: %v\n%s", err, b)
 	}
 	if _, err := os.Stat(filepath.Dir(w.LogPath())); err != nil {
@@ -806,7 +806,7 @@ func TestWebVerbs(t *testing.T) {
 	if line, err := stale.Install(ctx); err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
 		t.Fatalf("install of the stale plist: %q, %v", line, err)
 	}
-	if b, _ := os.ReadFile(stale.File()); string(b) != string(stale.agent().plist()) {
+	if b, _ := os.ReadFile(stale.File()); string(b) != string(launchdBackend{}.agent(stale.job()).plist()) {
 		t.Errorf("stale plist not rewritten:\n%s", b)
 	}
 	if !strings.Contains(f.joined(), "bootout gui/501/obor.web") || !strings.Contains(f.joined(), "bootstrap gui/501 ") {
@@ -883,7 +883,7 @@ func TestCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(installed) != string(s.agent().plist()) {
+	if string(installed) != string(launchdBackend{}.agent(s.job()).plist()) {
 		t.Fatal("precondition: the plist on disk is the installed one")
 	}
 	swap := func(old, new string) []byte {
@@ -899,10 +899,10 @@ func TestCurrent(t *testing.T) {
 	}{
 		{"only the PATH differs", swap("<string>/usr/bin</string>", "<string>/opt/bin:/usr/bin</string>"), true},
 		{"the installed PATH is an app's", swap("<string>/usr/bin</string>", "<string>/usr/bin:/bin:/usr/sbin:/sbin</string>"), false},
-		{"the program differs", otherKit.agent().plist(), false},
+		{"the program differs", launchdBackend{}.agent(otherKit.job()).plist(), false},
 		{"the working directory differs", swap("<string>"+s.Root+"</string>", "<string>/elsewhere/pj</string>"), false},
 		{"the log differs", swap("<string>"+s.LogPath()+"</string>", "<string>/elsewhere.log</string>"), false},
-		{"another variable differs", otherEnv.agent().plist(), false},
+		{"another variable differs", launchdBackend{}.agent(otherEnv.job()).plist(), false},
 	} {
 		if string(c.plist) == string(installed) {
 			t.Fatalf("precondition: %s: the plist differs from the installed one", c.name)
@@ -925,7 +925,7 @@ func TestCurrent(t *testing.T) {
 	if _, err := moved.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(moved.File()); err != nil || string(b) != string(moved.agent().plist()) {
+	if b, err := os.ReadFile(moved.File()); err != nil || string(b) != string(launchdBackend{}.agent(moved.job()).plist()) {
 		t.Errorf("an explicit install with another PATH: the plist it wrote:\n%s\n%v", b, err)
 	}
 	f.loaded = false

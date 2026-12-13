@@ -28,72 +28,20 @@ func (b launchdBackend) target(j job) string { return fmt.Sprintf("gui/%d/%s", j
 
 // agent is what a launchd job's plist carries: its label, the program and its arguments, the working directory,
 // the file its stdout and stderr go to, and the caller's PATH — with a per-shell fnm entry replaced by fnm's stable
-// default alias when there is one, and dropped when there is not (pathForPlist) — and the caller's variables.
+// default alias when there is one, and dropped when there is not (stablePath) — and the caller's variables.
 type agent struct {
 	label string
 	args  []string
-	app   bool // AssociatedBundleIdentifiers carries AppBundleID (the relay form with the app installed)
+	app   bool // AssociatedBundleIdentifiers carries appBundleID (the relay form with the app installed)
 	dir   string
 	log   string
 	path  string
 	env   []EnvVar
 }
 
-// pathForPlist is path with each per-shell fnm entry (…/fnm_multishells/<id>/…) replaced by fnm's stable default
-// alias when that directory exists, and dropped when it does not: the per-shell directory is gone with its shell,
-// the alias is fnm's standing one. A replacement already on the PATH is not written again. Other entries are kept
-// as they are, present or not.
-func pathForPlist(path, fnmDir, home string) string {
-	alias := fnmDefaultBin(fnmDir, home)
-	sep := string(os.PathListSeparator)
-	var out []string
-	seen, replaced := map[string]bool{}, map[string]bool{}
-	for _, entry := range strings.Split(path, sep) {
-		if isFnmMultishell(entry) {
-			if alias == "" || seen[alias] {
-				continue
-			}
-			out, seen[alias], replaced[alias] = append(out, alias), true, true
-			continue
-		}
-		if replaced[entry] {
-			continue
-		}
-		out, seen[entry] = append(out, entry), true
-	}
-	return strings.Join(out, sep)
-}
-
-// fnmDefaultBin is fnmDir's (else home's .local/share/fnm) aliases/default/bin when it is a directory, else "".
-func fnmDefaultBin(fnmDir, home string) string {
-	dir := fnmDir
-	if dir == "" {
-		if home == "" {
-			return ""
-		}
-		dir = filepath.Join(home, ".local", "share", "fnm")
-	}
-	alias := filepath.Join(dir, "aliases", "default", "bin")
-	if fi, err := os.Stat(alias); err != nil || !fi.IsDir() {
-		return ""
-	}
-	return alias
-}
-
-// isFnmMultishell is entry's carrying a fnm_multishells/<id> component pair.
-func isFnmMultishell(entry string) bool {
-	parts := strings.Split(entry, "/")
-	for i, p := range parts {
-		if p == "fnm_multishells" && i+1 < len(parts) && parts[i+1] != "" {
-			return true
-		}
-	}
-	return false
-}
-
 // plist is the job's plist: started at load, kept alive, its output in log, run in its working directory, PATH
 // then the terminal's own variables (escaped, in the order the adapter names them); an entry with no name is left out.
-// With app, AssociatedBundleIdentifiers carries AppBundleID after ProgramArguments, so Login Items names the app.
+// With app, AssociatedBundleIdentifiers carries appBundleID after ProgramArguments, so Login Items names the app.
 func (a agent) plist() []byte {
 	var b bytes.Buffer
 	str := func(indent, v string) { fmt.Fprintf(&b, "%s<string>%s</string>\n", indent, esc(v)) }
@@ -114,7 +62,7 @@ func (a agent) plist() []byte {
 	if a.app {
 		key("\t", "AssociatedBundleIdentifiers")
 		b.WriteString("\t<array>\n")
-		str("\t\t", AppBundleID)
+		str("\t\t", appBundleID)
 		b.WriteString("\t</array>\n")
 	}
 	key("\t", "WorkingDirectory")
@@ -158,22 +106,13 @@ func programArgs(home, kit, verb string) ([]string, bool) {
 	return []string{filepath.Join(kit, "bin", "obor"), verb}, false
 }
 
-// agent is the serve job's definition: obor serve in the project (programArgs), its output in LogPath, the
-// caller's PATH and the terminal's own variables (Env); app when the program is the relay form and the obor
-// app is installed.
-func (s Service) agent() agent {
-	args, relay := programArgs(s.Home, s.Kit, "serve")
-	return agent{label: s.Label(), args: args, app: relay && AppInstalled(s.Home), dir: s.Root,
-		log: s.LogPath(), path: pathForPlist(s.Path, s.FNMDir, s.Home), env: s.Env}
-}
-
-// agent is the web job's definition: obor web from the kit in the user's home (programArgs), its output in
-// LogPath, the caller's PATH and the terminal's own variables (Env); app when the program is the relay form
-// and the obor app is installed.
-func (w Web) agent() agent {
-	args, relay := programArgs(w.Home, w.Kit, "web")
-	return agent{label: w.Label(), args: args, app: relay && AppInstalled(w.Home), dir: w.Home,
-		log: w.LogPath(), path: pathForPlist(w.Path, w.FNMDir, w.Home), env: w.Env}
+// agent is j's launchd definition, built when the backend is asked: the job's program in its working directory
+// (programArgs), its output in j.log, the caller's PATH (stablePath) and variables; app when the program is the
+// relay form and the obor app is installed.
+func (launchdBackend) agent(j job) agent {
+	args, relay := programArgs(j.home, j.kit, j.verb)
+	return agent{label: j.id, args: args, app: relay && appInstalled(j.home), dir: j.dir,
+		log: j.log, path: stablePath(j.path, j.fnmDir, j.home), env: j.env}
 }
 
 func esc(v string) string {
@@ -237,21 +176,22 @@ func pathValue(b []byte) (string, error) {
 const systemPATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 // definitionCurrent: the plist on disk is the one an install would write, its PATH value left out, and the
-// installed PATH is one pathForPlist would leave unchanged. So a PATH difference alone is current, and a PATH
+// installed PATH is one stablePath would leave unchanged. So a PATH difference alone is current, and a PATH
 // still holding a per-shell fnm entry (…/fnm_multishells/<id>/bin) is not: the next install writes the stable
 // alias (or drops the entry) once. Nor is systemPATH when the caller has another PATH: the next install writes
 // the caller's. Loaded is State.Current's other half, read by inspect.
 func (b launchdBackend) definitionCurrent(j job) bool {
 	file := b.file(j)
+	want := b.agent(j)
 	installed, err := os.ReadFile(file)
-	if err != nil || !bytes.Equal(withoutPATH(installed), withoutPATH(j.def.plist())) {
+	if err != nil || !bytes.Equal(withoutPATH(installed), withoutPATH(want.plist())) {
 		return false
 	}
 	value, err := pathValue(installed)
-	if err != nil || pathForPlist(value, j.fnmDir, j.home) != value {
+	if err != nil || stablePath(value, j.fnmDir, j.home) != value {
 		return false
 	}
-	if value == systemPATH && j.def.path != systemPATH {
+	if value == systemPATH && want.path != systemPATH {
 		return false
 	}
 	return true
@@ -351,7 +291,7 @@ func (b launchdBackend) installJob(ctx context.Context, j job, loaded bool) (str
 			return "", err
 		}
 	}
-	if err := os.WriteFile(file, j.def.plist(), 0o644); err != nil {
+	if err := os.WriteFile(file, b.agent(j).plist(), 0o644); err != nil {
 		return "", err
 	}
 	if loaded {
@@ -457,6 +397,16 @@ func (launchdBackend) listServes(j job) ([]string, error) {
 
 // lockWeb takes no lock: launchd's web verbs keep their own order (bootout, then bootstrap).
 func (launchdBackend) lockWeb(context.Context, job) (func(), error) { return func() {}, nil }
+
+// missingAppLine is the one line `obor serve install` prints when the obor app is not installed in j's home:
+// the plists then carry no AssociatedBundleIdentifiers, so Login Items names no app.
+func (launchdBackend) missingAppLine(j job) string {
+	if appInstalled(j.home) {
+		return ""
+	}
+	return fmt.Sprintf("warning: no obor.app at %s: the plists name no app in Login Items: run the installer (install.sh) again, then run obor serve install again",
+		AppPath(j.home))
+}
 
 // poll reads a label's pid (pidFn) until done says so or settle has passed, every pollEvery: the last read.
 func poll(ctx context.Context, pidFn func() (int, bool), done func(pid int, loaded bool) bool) (int, bool) {

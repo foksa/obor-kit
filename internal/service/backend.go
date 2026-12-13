@@ -32,6 +32,8 @@ type backend interface {
 	// lockWeb serializes the web job's changes across projects where the manager needs it: the returned func
 	// releases it. It wraps one verb's manager calls, never a wait for a serve (a serve's start ensures web).
 	lockWeb(ctx context.Context, j job) (func(), error)
+	// missingAppLine is the backend's missing-app warning: "" unless its definitions name an app it cannot find.
+	missingAppLine(j job) string
 }
 
 // backendFor is the manager for a GOOS value (the caller's injected runtime.GOOS): launchd on darwin; on linux
@@ -49,19 +51,21 @@ func backendFor(goos, home, xdgConfigHome string) backend {
 	return noneBackend{}
 }
 
-// job is one service job in neutral terms: a serve job per project, the web job per machine. Its definition is
-// the agent value its verbs render; a backend turns that into its own file.
+// job is one service job in neutral terms: a serve job per project, the web job per machine. Each backend
+// renders its own definition from these inputs when asked; nothing backend-specific is built here.
 type job struct {
-	id         string                 // the job's manager name (launchd's label: obor.serve.<name>, obor.web)
-	verb       string                 // "serve" or "web": the program the job runs
-	name       string                 // serve: the project's config name (the owner message's); web: ""
-	root       string                 // serve: the project's root the installed definition must name; web: ""
-	checkOwner bool                   // serve: owner checks guard every mutation; web: none
-	home       string                 // the user's home: the manager's files live under it
-	uid        int                    // the caller's user id (the manager's domain)
-	def        agent                  // the definition an install writes
-	log        string                 // where the job's stdout and stderr go
-	unit       func() ([]byte, error) // the systemd unit an install writes (Service.Unit, Web.Unit)
+	id         string   // the job's manager name (launchd's label: obor.serve.<name>, obor.web)
+	verb       string   // "serve" or "web": the program the job runs
+	name       string   // serve: the project's config name (the owner message's); web: ""
+	root       string   // serve: the project's root the installed definition must name; web: ""
+	checkOwner bool     // serve: owner checks guard every mutation; web: none
+	kit        string   // the obor kit: the job runs through ~/.obor/bin/obor when executable, else <kit>/bin/obor
+	dir        string   // the job's working directory (serve: root; web: home)
+	log        string   // where the job's stdout and stderr go
+	path       string   // the caller's PATH (written through stablePath)
+	env        []EnvVar // the terminal's variables as the caller has them (none: not written)
+	home       string   // the user's home: the manager's files live under it
+	uid        int      // the caller's user id (the manager's domain)
 	before     func() error
 	retry      string // the install verb's retry command ("obor serve install", "obor web open")
 	fnmDir     string // the caller's FNM_DIR ("" : home's .local/share/fnm), for the definition's PATH
@@ -88,3 +92,4 @@ func (noneBackend) uninstall(context.Context, job) (string, error) {
 }
 func (noneBackend) listServes(job) ([]string, error)             { return nil, nil }
 func (noneBackend) lockWeb(context.Context, job) (func(), error) { return func() {}, nil }
+func (noneBackend) missingAppLine(job) string                    { return "" }
