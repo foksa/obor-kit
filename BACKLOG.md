@@ -7,38 +7,33 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-11 midday (lead; previous Handoff: `git show 4b6b9312d:BACKLOG.md`). **v0.55.0 shipped** (`make ship` done,
-  leads told, their inboxes not live: queued). Since v0.54.0: subagents per role (`agents.roles.<role>.subagents`, every
-  role and kind; OpenCode now enforces it; agy via `rootConversationId`, workspace other than inherit denied,
-  `agentapi new-conversation` denied); a brief held while its agent's last stop reports running work (`background
-  work` in status; persisted; ends by a followed turn, a start, or a stop with none); agy bookkeeping tools answered
-  with empty stdout (P18: `{}` denies them); stopped projects' sessions deleted; Go 1.27.5. RV-381..RV-391 closed;
-  deep dives DD-v0.55.0-{agy,opus}, plan `docs/research/v0.55.0-release-plan.md`. Nothing in flight, no watches.
+- 2026-12-13 midday (lead; previous Handoff: `git show 71438c196:BACKLOG.md`). **v0.59.0 shipped** (owner `make ship`;
+  installed obor v0.59.0, obor.app 1.1 in ~/Applications, release public with 4 assets). **macOS notifications work end
+  to end** (owner 12-13: allowed, set to Alerts; a project note and a task note each opened their page). Nothing in
+  flight, no watches, pause cleared. Reviews RV-404..RV-409 closed (accepted lines in `docs/accepted.md`).
+- **Platform work (owner 12-13):** `docs/plan/platform.md` (21 tasks; done: 1-9, 11-17, 19-21 as T-2153..T-2181),
+  `docs/plan/windows-backlog.md`, decisions in `docs/decisions.md` (Linux first, Windows in view; hc first, Rex's server
+  tested; godbus behind one adapter). Linux: systemd user units, D-Bus notes, launcher entry; `make check-linux` green
+  (54/54) in Apple's `container` 1.7.1 (owner installed and started it; nightly `check_linux`, non-gating). **Next:**
+  task 18 (in a Container Machine: hc's Linux build and the terminal contract, then Rex's server; recipe and the
+  systemd answers in `docs/research/linux-guest.md`: needs `/sbin/init`, libpam-systemd, dbus-user-session, linger);
+  T-2166's Linux integration test in such a machine; a graphical Linux login is a per-release hand check (needs a VM;
+  none installed). Linux is not claimed as supported until that runs.
+- **Later, owner's list (12-13):** menu bar icon in obor.app, maybe a GUI app (Electrobun named; research says Wails or
+  a thin native shell, `docs/research/desktop-integration.md`); Code Mode parked (Ideas). macOS blame for serve's child
+  commands left as is (Concerns, `docs/research/macos-responsibility.md`).
+- `macos/probe/` and `scripts/sign probe` stay until the owner says otherwise (the probe app itself was removed).
+- New role `astra_advisor` (astra:high, owner 12-13) beside `advisor` (fable): plans go to both, then a sync round.
 - **Running outside obor:** the phone mod in the system tab's `needs-you-telegram` pane: restart it after a mod change.
-- **This Mac (trial defaults):** opencode's service off (`~/.config/opencode/service.json`); ember first for
-  medium/simple until **12-15** (then deepseek first; owner decides on paid ember). Codex 0.177.1 and agy 1.5.29
-  installed today; Codex quarantine cleared by the lead (allowed).
-- **v0.56.0, v0.57.0 and v0.58.0 shipped 12-12:** signed and notarized binaries; the obor app (name, icon, one Login Items
-  entry "obor"); a click on it opens obor web, started when needed (owner 12-12: works); obor web on port 6267; the
-  start page for a Mac with no project (`docs/ui/start-page.md`, `docs/research/start-page-plan.md`). T-2112..T-2146,
-  RV-392..RV-402 closed. Never probe launchd/sfltool on this Mac (owner 12-11: admin prompts, banners).
-- The owner signs the app again (`sh scripts/sign app --force`) only when `macos/` changes; `make release` refuses an app
-  signed before its source changed (T-2150).
-- `obor web --listen 100.67.51.2:8788` (the tailnet page) was started by hand 12-12 18:23, log
-  `.obor/state/logs/web-tailnet.log`; a reboot ends it.
-- **Model test, gpt-6.3-astra at low (owner 12-12; `--model astra:low`, in no difficulty level):** T-2147..T-2150, three
-  medium and one simple, small tasks. Work to submit 0.8-5.7 min; all merged with no red check and no sendback; one stop
-  on Codex's sandbox (no unix socket binds: `internal/app` integration tests), `--regate` passed. 1.34M tokens, 94% cached,
-  63 calls; $1.72 at list price ($8/$40/$0.40 per 1M), 28-74c a task. Plus plan: 5 h limit 9% → 17%, weekly 3% → 4%.
-  Ember's estimate for a job: 1.6-3.4c. RV-403
-  (terra, 5 h 17% → 20%): one low finding, the lead's own wording, accepted. Nothing in flight; unreleased on staging:
-  T-2145..T-2150. Next: 12-15 ember (below).
-- **Trial defaults of 12-12 to keep or drop some day:** the name `obor` and a visible app, port 6267, the start page as
-  built (no check of installed tools, the page stays until it is left), the steps in README.
-- **Open, owner:** cleanup list B.
-- **foksa.dev post (owner 12-11):** fact-checked and OK'd to foksa-dev's lead (draft + project page); it publishes.
-  Its writer role (foks-writer, agy gemini-neon) and the themed post are trial defaults.
-- **Later:** what is left in "Later candidates" waits on its trigger (`ResetIn`, feed store id).
+  `obor web --listen 100.67.51.2:8788` started by hand 12-12 (log `.obor/state/logs/web-tailnet.log`; a reboot ends it).
+- **This Mac (trial defaults):** opencode's service off; ember first for medium/simple until **12-15**, then bring the
+  owner the choice (paid ember? its limit) before changing `agents.difficulty` (deepseek first unless ember stays).
+  Never probe launchd/sfltool on this Mac (owner 12-11). The owner signs the app only when `macos/` changes (T-2150).
+- **Trial defaults to keep or drop some day:** the name `obor` and a visible app, port 6267, the start page as built,
+  a note's click opening its page, the 10-minute denial freshness.
+- **Open, owner:** cleanup list B. foksa.dev post: with foksa-dev's lead.
+- **Lead token use (owner asked 12-13):** ~15.9M non-cached tokens a week, ~98% of all tokens are cache reads of long
+  sessions; hand off sooner and batch small checks.
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")
