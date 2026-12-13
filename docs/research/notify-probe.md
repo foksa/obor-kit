@@ -46,8 +46,10 @@ Expect `Identifier=dev.foksa.obor.probe`, `flags=0x10000(runtime)`, and no entit
 
 ### 2. First start: the prompt (questions 1 and 2)
 
+This empties the log (terminal 2 keeps following it) and starts the app:
+
 ```sh
-printf '' > ~/Library/Logs/obor-probe.log   # empty the log (terminal 2 keeps following it)
+cat /dev/null > ~/Library/Logs/obor-probe.log
 open dist/obor-probe.app
 ```
 
