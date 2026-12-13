@@ -78,6 +78,13 @@ describe("the Settings page", () => {
     expect(t.querySelector(".qzone")?.textContent).toBe("host time, CET");
   });
 
+  test("the 'only when no lead is running' checkbox is found by role and name", async () => {
+    const t = await render(answer({}));
+    expect(t.querySelector("#kinds-h"), "precondition: the kinds section shows").not.toBeNull();
+    const boxes = [...t.querySelectorAll('[role="checkbox"][aria-label="only when no lead is running"]')];
+    expect(boxes.length, "one checkbox named by its visible text").toBe(1);
+  });
+
   test("the same offset: no zone label anywhere", async () => {
     const t = await render(answer({}));
     expect(t.querySelector("#quiet-h"), "precondition: the quiet hours show").not.toBeNull();

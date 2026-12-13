@@ -136,6 +136,30 @@ func TestOverviewWorkingLeadWithOwnerWaitInForce(t *testing.T) {
 	}
 }
 
+// TestProjectsWaitingUsesFeedClock: /api/projects under a fixed feed clock computes a blocked agent's since from
+// that clock (now less its age), not from the wall clock.
+func TestProjectsWaitingUsesFeedClock(t *testing.T) {
+	t.Parallel()
+	fixed := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	v := view.Project{Serve: view.Serve{Up: true},
+		Lead: &view.Role{Role: "lead", Agent: "pj-lead", Status: "blocked", Age: 21, Note: "permission: approve Bash: ls"}}
+	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: "/work/pj"}} },
+		Env:   func(string) (string, bool) { return "", false }, // no settings file: its muted fields stay unset
+		Build: func(context.Context, string) (view.Project, error) { return v, nil },
+		clock: func() time.Time { return fixed }}
+	var got []ProjectsEntry
+	decode(t, get(t, s.Handler(), "/api/projects"), &got)
+	if len(got) != 1 || got[0].Error != "" {
+		t.Fatalf("/api/projects: %+v, want one project without an error", got)
+	}
+	if len(got[0].Waiting) != 1 || got[0].Waiting[0].Agent != "pj-lead" {
+		t.Fatalf("precondition: waiting %+v, want the blocked lead alone", got[0].Waiting)
+	}
+	if w := got[0].Waiting[0]; w.Since != fixed.Unix()-21 {
+		t.Errorf("waiting since %d, want the feed clock less the lead's age 21s (%d)", w.Since, fixed.Unix()-21)
+	}
+}
+
 // TestRowsListTheOwnerWait: an agent row copies serve's wait on the owner (why, since, why line) and the waiting list
 // lists an agent that waits without a dialog once, an agent that is both blocked and waiting once with both on its
 // entry, and a blocked one once; /api/projects' waiting list counts each agent once.

@@ -150,7 +150,7 @@
               <div class="muted small">{t.what}</div>
               {#if k === "needs_you"}
                 <label class="lead">
-                  <Checkbox checked={leadHandlesOf(doc, defs)} disabled={locked}
+                  <Checkbox checked={leadHandlesOf(doc, defs)} disabled={locked} aria-label="only when no lead is running"
                     onCheckedChange={(v, d) => { d.cancel(); change(setLeadHandles(v === true)); }}>
                     <CheckboxIndicator />
                   </Checkbox>
