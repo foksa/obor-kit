@@ -158,6 +158,14 @@ func TestChangedFailingProbe(t *testing.T) {
 	k := newKit(t)
 	k.bin(k.dev())
 	w := watchOf(k.root, k.home, k.dev())
+	// The running binary keeps its inode alive while it runs (serve execs from it); hold it open here, or the
+	// next bin()'s rename frees its number and Linux hands it to that bin()'s .tmp, so the new candidate stats
+	// as the running file itself (macOS does not reuse inode numbers promptly).
+	running, err := os.Open(k.dev())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer running.Close()
 	passes := false
 	probes := 0
 	w.Probe = func(string) (string, bool) { probes++; return "obor v1.2.3", passes }

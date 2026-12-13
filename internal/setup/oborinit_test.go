@@ -13,6 +13,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/hc"
+	"obor/internal/project"
 	"obor/internal/testkit"
 )
 
@@ -246,20 +247,27 @@ func TestOborInitRefusesAnUnloadableConfig(t *testing.T) {
 func TestOborInitRefusesATooLongSocketPath(t *testing.T) {
 	t.Parallel()
 	x := newFakeGitInitFx(t, false)
-	// A directory outside the fixture's repository: init would make this one a repository.
-	dir := filepath.Join(x.Base, strings.Repeat("d", 40))
+	// A directory outside the fixture's repository: init would make this one a repository. Its name is sized so
+	// the serve socket path is one byte over the platform's limit on any host: TMPDIR's length is the host's
+	// (/tmp is short, this Mac's is long), and the limit itself differs (103 on macOS, 107 on Linux).
+	atLimit := filepath.Join(x.Base, ".obor", "state", "serve.sock")
+	pad := project.MaxSocketPath - len(atLimit)
+	if pad < 1 {
+		t.Fatalf("precondition: %s leaves no room for a name under the %d-byte socket limit", x.Base, project.MaxSocketPath)
+	}
+	dir := filepath.Join(x.Base, strings.Repeat("d", pad))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	sock := filepath.Join(dir, ".obor", "state", "serve.sock")
-	if len(sock) <= 103 {
-		t.Fatalf("precondition: %s is %d bytes, not over 103", sock, len(sock))
+	if len(sock) <= project.MaxSocketPath {
+		t.Fatalf("precondition: %s is %d bytes, not over %d", sock, len(sock), project.MaxSocketPath)
 	}
 	out, rc := x.runIn(t, dir, "obor-init")
-	want := fmt.Sprintf("socket path is %d bytes, longer than the 103", len(sock))
+	want := fmt.Sprintf("socket path is %d bytes, longer than the %d", len(sock), project.MaxSocketPath)
 	if rc != 1 || !strings.HasPrefix(last(out), "FAIL ") || !strings.Contains(last(out), want) ||
 		!strings.Contains(last(out), sock) {
-		t.Fatalf("exit %d, last line %q; want FAIL naming %s and 103\n%s", rc, last(out), sock, out)
+		t.Fatalf("exit %d, last line %q; want FAIL naming %s and %d\n%s", rc, last(out), sock, project.MaxSocketPath, out)
 	}
 	for _, f := range []string{".git", ".obor", "BACKLOG.md"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
