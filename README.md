@@ -85,6 +85,17 @@ your XDG data home (`~/.local/share` by default), and a click on it opens obor w
 `obor-serve-<project>.service` per project and `obor-web.service` for the page, kept alive by your user
 manager. Notifications carry obor's name and icon through the desktop entry.
 
+On Linux, also remove the launcher entry and its four icons — `$XDG_DATA_HOME/applications/dev.foksa.obor.desktop`
+and `$XDG_DATA_HOME/icons/hicolor/<size>/apps/dev.foksa.obor.png` (under `~/.local/share` by default):
+
+```sh
+rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/dev.foksa.obor.desktop" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/48/apps/dev.foksa.obor.png" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/128/apps/dev.foksa.obor.png" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256/apps/dev.foksa.obor.png" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/512/apps/dev.foksa.obor.png"
+```
+
 Not supported yet: Windows has no installer and no support. The terminal is hc first on Linux
 (`docs/plan/platform.md`): herdr is not the Linux target, and Rex's server is tested too.
 
