@@ -70,6 +70,8 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
+- (RV-415 design concern) serve's status gives an agent's blocked wait as an age; every client converts it with its own
+  clock. An absolute observation time at the status boundary would remove that; take it with the next status/view change.
 - (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,
   a new signature and notarization. Cheap: the hold line prints the window; real: serve holds non-docs merges while
   `<git dir>/obor-release-*/obor-built` exists. Weigh after two signed releases.
