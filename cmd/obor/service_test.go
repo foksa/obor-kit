@@ -292,9 +292,11 @@ func TestServiceOfTakesTheTerminalsVariables(t *testing.T) {
 
 // webOf carries the same PATH and terminal variables into the web job, one job for the machine: the label
 // obor.web, obor web from the kit in the user's home, its log in ~/.obor. (What a definition carries is
-// internal/service's golden tests'; here the wiring is the job's fields.)
+// internal/service's golden tests'; here the wiring is the job's fields.) The manager follows the job's GOOS:
+// launchd's plist on darwin, systemd's user unit on linux, so each case sets the GOOS the job carries and a
+// fake systemctl answers the reachability probe with the unit directory (the replaced call is the process's,
+// so this test does not run parallel, as fakeLaunchctl's users do not).
 func TestWebOf(t *testing.T) {
-	t.Parallel()
 	p := testkit.NewPlain(t)
 	p.Config()
 	cfg, err := config.Load(p.Root)
@@ -302,11 +304,30 @@ func TestWebOf(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
+	unitDir := filepath.Join(home, ".config", "systemd", "user")
+	was := service.ExecSystemctl
+	service.ExecSystemctl = func(_ context.Context, args ...string) ([]byte, error) {
+		if len(args) > 0 && args[len(args)-1] == "UnitPath" {
+			return []byte("UnitPath=" + unitDir + "\n"), nil
+		}
+		return nil, errors.New("systemctl: no other call in TestWebOf")
+	}
+	t.Cleanup(func() { service.ExecSystemctl = was })
 	w := webOf(cfg, testkit.MapEnv(map[string]string{"HOME": home, "PATH": "/opt/bin",
 		"HERDR_SOCKET_PATH": "/tmp/h.sock"}))
-	if w.Label() != "obor.web" || w.File() != filepath.Join(home, "Library", "LaunchAgents", "obor.web.plist") ||
-		w.LogPath() != filepath.Join(home, ".obor", "web.log") {
-		t.Errorf("the web agent: label %q, plist %s, log %s", w.Label(), w.File(), w.LogPath())
+	for _, c := range []struct {
+		goos, manager, file string
+	}{
+		{"darwin", "launchd", filepath.Join(home, "Library", "LaunchAgents", "obor.web.plist")},
+		{"linux", "systemd", filepath.Join(unitDir, "obor-web.service")},
+	} {
+		web := w
+		web.GOOS = c.goos
+		if web.Label() != "obor.web" || web.File() != c.file || web.Manager() != c.manager ||
+			web.LogPath() != filepath.Join(home, ".obor", "web.log") {
+			t.Errorf("%s: the web job: label %q, file %s, manager %q, log %s; want obor.web, %s, %s, its log in ~/.obor",
+				c.goos, web.Label(), web.File(), web.Manager(), web.LogPath(), c.file, c.manager)
+		}
 	}
 	if len(w.Env) != 1 || w.Env[0] != (service.EnvVar{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h.sock"}) || w.Path != "/opt/bin" {
 		t.Errorf("the web job's variables and PATH = %+v, %q; want HERDR_SOCKET_PATH=/tmp/h.sock, /opt/bin", w.Env, w.Path)

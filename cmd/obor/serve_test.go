@@ -84,7 +84,16 @@ func TestServeSocketPathTooLong(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
 	p.Config()
-	deep := filepath.Join(p.Base, strings.Repeat("d", 60))
+	// The pad is sized from the platform's own limit so the socket path is over it whatever TMPDIR the host gave
+	// the fixture: one byte over project.MaxSocketPath once the separators and the suffix the joins add are
+	// counted (the precondition below asserts it). A fixed-width pad is over on a long TMPDIR and under on a
+	// short one.
+	suffix := filepath.Join("proj", ".obor", "state", "serve.sock")
+	pad := project.MaxSocketPath + 1 - len(p.Base) - len(suffix) - 2 // the separators between base, pad and proj
+	if pad < 1 {
+		pad = 1 // the base alone is already over the limit
+	}
+	deep := filepath.Join(p.Base, strings.Repeat("d", pad))
 	if err := os.MkdirAll(deep, 0o755); err != nil {
 		t.Fatal(err)
 	}
