@@ -2,7 +2,10 @@ package hc_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -169,6 +172,10 @@ func TestSnapshot(t *testing.T) {
 
 // SocketPath finds the core's socket as hc does: HC_SOCKET, else the runtime dir's, else the session's state dir.
 func TestSocketPath(t *testing.T) {
+	homeWant := "/h/.local/state/herdr-core/default/default.sock"
+	if _, err := os.Stat(filepath.Join("/run/user", strconv.Itoa(os.Getuid()))); err == nil {
+		homeWant = filepath.Join("/run/user", strconv.Itoa(os.Getuid()), "herdr-core", "default.sock")
+	}
 	for _, c := range []struct {
 		env  map[string]string
 		want string
@@ -176,7 +183,7 @@ func TestSocketPath(t *testing.T) {
 		{map[string]string{"HC_SOCKET": "/s.sock", "XDG_RUNTIME_DIR": "/run"}, "/s.sock"},
 		{map[string]string{"XDG_RUNTIME_DIR": "/run", "HC_SESSION": "p1"}, "/run/herdr-core/p1.sock"},
 		{map[string]string{"XDG_STATE_HOME": "/st", "HC_SESSION": "p1"}, "/st/herdr-core/p1/p1.sock"},
-		{map[string]string{"HOME": "/h"}, "/h/.local/state/herdr-core/default/default.sock"},
+		{map[string]string{"HOME": "/h"}, homeWant},
 	} {
 		env := func(k string) (string, bool) { v, ok := c.env[k]; return v, ok }
 		if got := hc.SocketPath(env); got != c.want {

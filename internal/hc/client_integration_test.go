@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,8 +39,13 @@ func realCore(t *testing.T) (env map[string]string, run func(args ...string) str
 			t.Fatal(err)
 		}
 	}
+	// SHELL is the shell new terminals start: /bin/sh off macOS, where a stock Linux guest has no zsh.
+	shell := "/bin/zsh"
+	if runtime.GOOS != "darwin" {
+		shell = "/bin/sh"
+	}
 	env = map[string]string{"HOME": os.Getenv("HOME"), "USER": os.Getenv("USER"), "LOGNAME": os.Getenv("LOGNAME"),
-		"SHELL": "/bin/zsh", "TERM": "xterm-256color", "LANG": "en_US.UTF-8", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+		"SHELL": shell, "TERM": "xterm-256color", "LANG": "en_US.UTF-8", "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
 		"HC_SESSION": "obor-test-" + strconv.Itoa(os.Getpid()), "XDG_STATE_HOME": filepath.Join(dir, "state"),
 		"XDG_CONFIG_HOME": filepath.Join(dir, "config"), "XDG_RUNTIME_DIR": filepath.Join(dir, "run")}
 	var list []string

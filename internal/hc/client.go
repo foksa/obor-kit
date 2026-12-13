@@ -86,9 +86,18 @@ func (e *Error) Error() string {
 }
 
 // SocketPath is the core's socket for env, as hc finds it: $HC_SOCKET, else $XDG_RUNTIME_DIR/herdr-core/<session>.sock,
-// else <state>/herdr-core/<session>/<session>.sock with <state> $XDG_STATE_HOME or ~/.local/state; the session is
+// else /run/user/<uid>/herdr-core/<session>.sock when that runtime dir exists, else
+// <state>/herdr-core/<session>/<session>.sock with <state> $XDG_STATE_HOME or ~/.local/state; the session is
 // $HC_SESSION, else default.
 func SocketPath(env project.Env) string {
+	return socketPath(env, os.Getuid(), func(uid int) bool {
+		_, err := os.Stat(filepath.Join("/run/user", strconv.Itoa(uid)))
+		return err == nil
+	})
+}
+
+// socketPath is SocketPath with the uid and the runtime-dir existence its /run/user fallback reads handed in.
+func socketPath(env project.Env, uid int, hasRuntime func(int) bool) string {
 	if p := env.Get("HC_SOCKET"); p != "" {
 		return p
 	}
@@ -98,6 +107,9 @@ func SocketPath(env project.Env) string {
 	}
 	if run := env.Get("XDG_RUNTIME_DIR"); run != "" {
 		return filepath.Join(run, "herdr-core", session+".sock")
+	}
+	if uid >= 0 && hasRuntime(uid) {
+		return filepath.Join("/run/user", strconv.Itoa(uid), "herdr-core", session+".sock")
 	}
 	state := env.Get("XDG_STATE_HOME")
 	if state == "" {

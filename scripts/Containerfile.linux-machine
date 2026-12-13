@@ -13,7 +13,7 @@ ARG DEADCODE_VERSION
 # Debian's systemd package does not ship, the masks a machine in Apple's container needs, the
 # multi-user default target and an empty machine-id (systemd fills it on first boot).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      git jq make procps dbus systemd libpam-systemd dbus-user-session \
+      git jq make procps dbus systemd libpam-systemd dbus-user-session zsh \
   && rm -rf /var/lib/apt/lists/* \
   && ln -sf /lib/systemd/systemd /sbin/init \
   && systemctl mask \
@@ -25,7 +25,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   && systemctl set-default multi-user.target \
   && : > /etc/machine-id
 
-RUN useradd --create-home --uid 1000 obor \
+# bash is the image user's shell: it starts fast enough that a terminal's first typed line is not lost
+# (a cold zsh start swallows it) and its readline editor takes long input lines (a dash terminal's
+# canonical line discipline truncates them past ~4 KiB). zsh is installed beside it.
+RUN useradd --create-home --uid 1000 --shell /bin/bash obor \
   && mkdir -p /home/obor/work /home/obor/prefill \
   && chown -R obor:obor /home/obor/work /home/obor/prefill
 
