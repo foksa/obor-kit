@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The shell: the sidebar (the fleet's projects; the shown project's pages and its lead; each project's agents blocked
-  // at a dialog, from the projects list), the top bar (where
+  // The shell: the sidebar (Fleet, Help and Settings; the fleet's projects, a struck bell on one whose notifications
+  // are muted; the shown project's pages and its lead; each project's agents blocked at a dialog, from the projects
+  // list), the top bar (where
   // you are, a jump box, the live mark, the theme), and the routed page. An agent's console is viewport-tall and the shell does not scroll
   // around it; on a narrow screen the console's own header stands in for the top bar, and for the sidebar's bar too
   // while a phone's keyboard is open there. The Terminal's full screen hides the sidebar and the top bar.
@@ -24,7 +25,10 @@
   import Tasks from "./pages/Tasks.svelte";
   import Docs from "./pages/Docs.svelte";
   import Help from "./pages/Help.svelte";
+  import Settings from "./pages/Settings.svelte";
   import { agentsOf, dotState, findAgent, waitingOf, waitWord } from "./lib/agents";
+  import { untilText } from "./lib/settings";
+  import { tick as clock } from "./lib/clock.svelte";
   import Dot from "./ui/Dot.svelte";
   import NewBuild from "./ui/NewBuild.svelte";
   import icon from "./icon.svg?no-inline"; // the file index.html's tab icon names, not a second copy in the script
@@ -67,6 +71,7 @@
     const r = route;
     const c: { text: string; href?: string; mono?: boolean }[] = [];
     if (r.kind === "h") c.push({ text: "Help" });
+    if (r.kind === "settings") c.push({ text: "Settings" });
     if (!r.project) return c;
     c.push({ text: r.project, href: r.kind === "p" ? undefined : href.project(r.project) });
     if (r.kind === "s") c.push({ text: "Setup" });
@@ -154,6 +159,10 @@
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6.2"></circle><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.75c-.5.2-.8.6-.8 1.1v.4"></path><circle cx="8" cy="11.6" r="0.4" fill="currentColor"></circle></svg>
         Help
       </a>
+      <a class="item" class:on={route.kind === "settings"} href={href.settings()}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4h7M12 4h2M2 8h2M7 8h7M2 12h9M14 12h0"></path><circle cx="10.5" cy="4" r="1.5"></circle><circle cx="5.5" cy="8" r="1.5"></circle><circle cx="12.5" cy="12" r="1.5"></circle></svg>
+        Settings
+      </a>
     </div>
     <div class="items">
       <h2 class="lbl group">Projects</h2>
@@ -165,6 +174,10 @@
         <a class="item" class:on={here && route.kind === "p"} href={href.project(p.name)}>
           <Dot state={state} title={state} />
           <span class="ell">{p.name}</span>
+          {#if p.muted}
+            {@const why = p.mute_until ? `notifications muted until ${untilText(p.mute_until, clock.now)}` : "notifications muted"}
+            <svg class="bell" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" role="img" aria-label={why}><title>{why}</title><path d="M4 11V7a4 4 0 0 1 6.5-3.1M12 7v4l1 1H5M6.5 13.5a1.6 1.6 0 0 0 3 0M2 2l12 12"></path></svg>
+          {/if}
           {#if need}<span class="badge bad" title="needs you">{need}</span>
           {:else if owner}<span class="badge wait" title="waiting for you">{owner}</span>
           {:else}<span class="meta mono">{p.busy}/{p.busy + p.free}</span>{/if}
@@ -241,6 +254,7 @@
         {:else if route.kind === "a"}<Agent project={route.project} id={route.id} view={route.view} />
         {:else if route.kind === "j"}<Job project={route.project} id={route.id} />
         {:else if route.kind === "h"}<Help />
+        {:else if route.kind === "settings"}<Settings open={route.id} />
         {/if}
       {/key}
     </main>
@@ -271,6 +285,8 @@
   .item.on { background: var(--surface-3); color: var(--fg); font-weight: 500; }
   .item.sub { padding-left: 28px; height: 30px; }
   .meta { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .bell { margin-left: auto; flex: none; color: var(--muted); }
+  .bell + :is(.meta, .badge) { margin-left: 0; }
   .badge { margin-left: auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
   .badge.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) var(--tint), transparent); }
   .badge.wait { color: var(--wait); background: color-mix(in srgb, var(--wait) var(--tint), transparent); }

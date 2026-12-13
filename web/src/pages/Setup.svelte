@@ -8,6 +8,7 @@
   import Stale from "../ui/Stale.svelte";
   import { api } from "../lib/client";
   import { roleName } from "../lib/format";
+  import { href } from "../lib/route";
   import {
     addRef, anyEffort, body, busyDropped, chip, current, DIST_RANGES, distCount, efforts, inUse, joinRef, keepEffort, model, move, pauseBody,
     roleModelOptions, show, splitRef, stage, usedBy, value, type Staged, type Value,
@@ -357,6 +358,7 @@
               onchange={(v) => set("web.control", v)} />
             <span class="muted small">off: reads the screen and status · on: prompts, interrupts and a worker's resume too</span>
           </div>
+          <p class="small notes-link">Notifications are set for this machine, per project, on <a href={href.settings(project)}>Settings ›</a></p>
         </Section>
       </div>
     </div>
@@ -469,6 +471,7 @@
   .rname { display: flex; align-items: center; gap: 8px; }
   .webrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; }
   .webrow.changed { box-shadow: inset 3px 0 0 var(--accent); }
+  .notes-link { margin: 0; color: var(--fg-2); }
   .wname { display: flex; align-items: baseline; gap: 6px; }
 
   .heat { padding: 16px 18px; overflow-x: auto; }

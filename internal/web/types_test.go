@@ -20,6 +20,8 @@ import (
 
 	"obor/internal/app/describe"
 	"obor/internal/app/wire"
+	"obor/internal/osnotify"
+	"obor/internal/settings"
 	"obor/internal/view"
 )
 
@@ -35,72 +37,83 @@ var (
 // ProjectView is view.Project) is in tsOnly; a new interface must be one or the other, so the test never silently
 // skips one.
 var goStructs = map[string]reflect.Type{
-	"Background":       reflect.TypeOf(view.Background{}),
-	"Running":          reflect.TypeOf(view.Running{}),
-	"Serve":            reflect.TypeOf(view.Serve{}),
-	"Job":              reflect.TypeOf(view.Job{}),
-	"Task":             reflect.TypeOf(view.Task{}),
-	"Lane":             reflect.TypeOf(view.Lane{}),
-	"BriefStatus":      reflect.TypeOf(wire.BriefStatus{}),
-	"Role":             reflect.TypeOf(view.Role{}),
-	"NeedsYou":         reflect.TypeOf(view.NeedsYou{}),
-	"FullCheck":        reflect.TypeOf(view.FullCheck{}),
-	"Pause":            reflect.TypeOf(view.Pause{}),
-	"PendingStep":      reflect.TypeOf(wire.PendingStep{}),
-	"AgentStatus":      reflect.TypeOf(wire.AgentStatus{}),
-	"WaitStatus":       reflect.TypeOf(wire.WaitStatus{}),
-	"MessageStatus":    reflect.TypeOf(wire.MessageStatus{}),
-	"WatchStatus":      reflect.TypeOf(wire.WatchStatus{}),
-	"Idle":             reflect.TypeOf(view.Idle{}),
-	"OwnerWait":        reflect.TypeOf(wire.OwnerWaitStatus{}),
-	"MergeItem":        reflect.TypeOf(view.MergeItem{}),
-	"WaitItem":         reflect.TypeOf(view.WaitItem{}),
-	"ReviewItem":       reflect.TypeOf(view.ReviewItem{}),
-	"ReviewOpenStatus": reflect.TypeOf(wire.ReviewOpenStatus{}),
-	"ReviewFix":        reflect.TypeOf(wire.ReviewFix{}),
-	"OutboxItem":       reflect.TypeOf(view.OutboxItem{}),
-	"Queue":            reflect.TypeOf(view.Queue{}),
-	"Event":            reflect.TypeOf(view.Event{}),
-	"Cursor":           reflect.TypeOf(Cursor{}),
-	"FeedCursor":       reflect.TypeOf(FeedCursor{}),
-	"LaneDot":          reflect.TypeOf(LaneDot{}),
-	"Waiting":          reflect.TypeOf(Waiting{}),
-	"ProjectsEntry":    reflect.TypeOf(ProjectsEntry{}),
-	"Machine":          reflect.TypeOf(Machine{}),
-	"TaskRecord":       reflect.TypeOf(view.TaskRecord{}),
-	"Prompt":           reflect.TypeOf(view.Prompt{}),
-	"TaskDetail":       reflect.TypeOf(view.TaskDetail{}),
-	"TaskRow":          reflect.TypeOf(view.TaskRow{}),
-	"TaskFixes":        reflect.TypeOf(view.TaskFixes{}),
-	"AgentSession":     reflect.TypeOf(view.AgentSession{}),
-	"AgentLine":        reflect.TypeOf(view.AgentLine{}),
-	"Sent":             reflect.TypeOf(view.Sent{}),
-	"AgentDetail":      reflect.TypeOf(view.AgentDetail{}),
-	"SetupLevel":       reflect.TypeOf(view.SetupLevel{}),
-	"SetupType":        reflect.TypeOf(view.SetupType{}),
-	"SetupModel":       reflect.TypeOf(view.SetupModel{}),
-	"SetupKind":        reflect.TypeOf(view.SetupKind{}),
-	"SetupLane":        reflect.TypeOf(view.SetupLane{}),
-	"SetupRole":        reflect.TypeOf(view.SetupRole{}),
-	"DispatchCount":    reflect.TypeOf(view.DispatchCount{}),
-	"Setup":            reflect.TypeOf(view.Setup{}),
-	"Help":             reflect.TypeOf(Help{}),
-	"Doc":              reflect.TypeOf(view.Doc{}),
-	"DocGroup":         reflect.TypeOf(view.DocGroup{}),
-	"DocList":          reflect.TypeOf(view.DocList{}),
-	"DocText":          reflect.TypeOf(DocText{}),
-	"DocHit":           reflect.TypeOf(view.DocHit{}),
-	"DocHits":          reflect.TypeOf(view.DocHits{}),
-	"Can":              reflect.TypeOf(Can{}),
-	"AgentRow":         reflect.TypeOf(AgentRow{}),
-	"RowDialog":        reflect.TypeOf(RowDialog{}),
-	"Attention":        reflect.TypeOf(Attention{}),
-	"Unavailable":      reflect.TypeOf(Unavailable{}),
-	"CtlReq":           reflect.TypeOf(ctlReq{}),
-	"TermMsg":          reflect.TypeOf(termMsg{}),
-	"FitMsg":           reflect.TypeOf(fitMsg{}),
-	"ScrollMsg":        reflect.TypeOf(scrollMsg{}),
-	"MouseMsg":         reflect.TypeOf(mouseMsg{}),
+	"Background":         reflect.TypeOf(view.Background{}),
+	"Running":            reflect.TypeOf(view.Running{}),
+	"Serve":              reflect.TypeOf(view.Serve{}),
+	"Job":                reflect.TypeOf(view.Job{}),
+	"Task":               reflect.TypeOf(view.Task{}),
+	"Lane":               reflect.TypeOf(view.Lane{}),
+	"BriefStatus":        reflect.TypeOf(wire.BriefStatus{}),
+	"Role":               reflect.TypeOf(view.Role{}),
+	"NeedsYou":           reflect.TypeOf(view.NeedsYou{}),
+	"FullCheck":          reflect.TypeOf(view.FullCheck{}),
+	"Pause":              reflect.TypeOf(view.Pause{}),
+	"PendingStep":        reflect.TypeOf(wire.PendingStep{}),
+	"AgentStatus":        reflect.TypeOf(wire.AgentStatus{}),
+	"WaitStatus":         reflect.TypeOf(wire.WaitStatus{}),
+	"MessageStatus":      reflect.TypeOf(wire.MessageStatus{}),
+	"WatchStatus":        reflect.TypeOf(wire.WatchStatus{}),
+	"Idle":               reflect.TypeOf(view.Idle{}),
+	"OwnerWait":          reflect.TypeOf(wire.OwnerWaitStatus{}),
+	"MergeItem":          reflect.TypeOf(view.MergeItem{}),
+	"WaitItem":           reflect.TypeOf(view.WaitItem{}),
+	"ReviewItem":         reflect.TypeOf(view.ReviewItem{}),
+	"ReviewOpenStatus":   reflect.TypeOf(wire.ReviewOpenStatus{}),
+	"ReviewFix":          reflect.TypeOf(wire.ReviewFix{}),
+	"OutboxItem":         reflect.TypeOf(view.OutboxItem{}),
+	"Queue":              reflect.TypeOf(view.Queue{}),
+	"Event":              reflect.TypeOf(view.Event{}),
+	"Cursor":             reflect.TypeOf(Cursor{}),
+	"FeedCursor":         reflect.TypeOf(FeedCursor{}),
+	"LaneDot":            reflect.TypeOf(LaneDot{}),
+	"Waiting":            reflect.TypeOf(Waiting{}),
+	"ProjectsEntry":      reflect.TypeOf(ProjectsEntry{}),
+	"Machine":            reflect.TypeOf(Machine{}),
+	"TaskRecord":         reflect.TypeOf(view.TaskRecord{}),
+	"Prompt":             reflect.TypeOf(view.Prompt{}),
+	"TaskDetail":         reflect.TypeOf(view.TaskDetail{}),
+	"TaskRow":            reflect.TypeOf(view.TaskRow{}),
+	"TaskFixes":          reflect.TypeOf(view.TaskFixes{}),
+	"AgentSession":       reflect.TypeOf(view.AgentSession{}),
+	"AgentLine":          reflect.TypeOf(view.AgentLine{}),
+	"Sent":               reflect.TypeOf(view.Sent{}),
+	"AgentDetail":        reflect.TypeOf(view.AgentDetail{}),
+	"SetupLevel":         reflect.TypeOf(view.SetupLevel{}),
+	"SetupType":          reflect.TypeOf(view.SetupType{}),
+	"SetupModel":         reflect.TypeOf(view.SetupModel{}),
+	"SetupKind":          reflect.TypeOf(view.SetupKind{}),
+	"SetupLane":          reflect.TypeOf(view.SetupLane{}),
+	"SetupRole":          reflect.TypeOf(view.SetupRole{}),
+	"DispatchCount":      reflect.TypeOf(view.DispatchCount{}),
+	"Setup":              reflect.TypeOf(view.Setup{}),
+	"Help":               reflect.TypeOf(Help{}),
+	"Doc":                reflect.TypeOf(view.Doc{}),
+	"DocGroup":           reflect.TypeOf(view.DocGroup{}),
+	"DocList":            reflect.TypeOf(view.DocList{}),
+	"DocText":            reflect.TypeOf(DocText{}),
+	"DocHit":             reflect.TypeOf(view.DocHit{}),
+	"DocHits":            reflect.TypeOf(view.DocHits{}),
+	"Can":                reflect.TypeOf(Can{}),
+	"AgentRow":           reflect.TypeOf(AgentRow{}),
+	"RowDialog":          reflect.TypeOf(RowDialog{}),
+	"Attention":          reflect.TypeOf(Attention{}),
+	"Unavailable":        reflect.TypeOf(Unavailable{}),
+	"CtlReq":             reflect.TypeOf(ctlReq{}),
+	"TermMsg":            reflect.TypeOf(termMsg{}),
+	"FitMsg":             reflect.TypeOf(fitMsg{}),
+	"ScrollMsg":          reflect.TypeOf(scrollMsg{}),
+	"MouseMsg":           reflect.TypeOf(mouseMsg{}),
+	"Settings":           reflect.TypeOf(settings.Settings{}),
+	"Notifications":      reflect.TypeOf(settings.Notifications{}),
+	"Quiet":              reflect.TypeOf(settings.Quiet{}),
+	"ProjectNotes":       reflect.TypeOf(settings.Project{}),
+	"SettingsAnswer":     reflect.TypeOf(SettingsAnswer{}),
+	"SettingsProject":    reflect.TypeOf(SettingsProject{}),
+	"LeftBehindProject":  reflect.TypeOf(LeftBehindProject{}),
+	"QuietStatus":        reflect.TypeOf(QuietStatus{}),
+	"MuteChoice":         reflect.TypeOf(MuteChoice{}),
+	"NotifyInfo":         reflect.TypeOf(NotifyInfo{}),
+	"SettingsTestAnswer": reflect.TypeOf(SettingsTestAnswer{}),
 }
 
 // tsOnly are the interfaces with no same-named Go struct: help's rows are help.Command and help.Section (web.Help ties
@@ -114,6 +127,7 @@ var tsOnly = map[string]bool{"HelpCommand": true, "HelpSection": true, "ProjectV
 var goNames = map[string]string{
 	"Idle": "IdleStatus", "OwnerWait": "OwnerWaitStatus",
 	"CtlReq": "ctlReq", "TermMsg": "termMsg", "FitMsg": "fitMsg", "ScrollMsg": "scrollMsg", "MouseMsg": "mouseMsg",
+	"ProjectNotes": "Project",
 }
 
 // TestTypesTSMatchesGoJSON: every interface of types.ts has exactly its Go struct's json names, no more and no fewer.
@@ -245,6 +259,22 @@ func TestTSStringSetsMatchGo(t *testing.T) {
 		if src := readTS(t, filepath.Join(tsPages, page)); strings.Contains(src, "stageOf(l.column)") {
 			t.Errorf("%s places a lane by its column: a lane git calls working is not the phase (T-883)", page)
 		}
+	}
+	// the Settings page's kinds are osnotify's, in Go's order, and NoteKind is their union in types.ts.
+	var noteKinds []string
+	for _, k := range osnotify.Kinds() {
+		noteKinds = append(noteKinds, string(k))
+	}
+	settingsTS := readTS(t, filepath.Join(tsLib, "settings.ts"))
+	if got, ok := tsStringSet(settingsTS, "export const KINDS = [", "]"); !ok || !slices.Equal(got, noteKinds) {
+		t.Errorf("settings.ts: KINDS %v (parsed %v), want %v (osnotify.Kinds)", got, ok, noteKinds)
+	}
+	union := make([]string, 0, len(noteKinds))
+	for _, k := range noteKinds {
+		union = append(union, strconv.Quote(k))
+	}
+	if types := readTS(t, tsTypes); !strings.Contains(types, "export type NoteKind = "+strings.Join(union, " | ")+";") {
+		t.Errorf("types.ts: NoteKind is not the union of osnotify.Kinds %v", noteKinds)
 	}
 	// the project page warns on serve's terminal, by the name view.Serve sends (types.ts's Serve): no herdr of its own.
 	page := readTS(t, filepath.Join(tsPages, "Project.svelte"))

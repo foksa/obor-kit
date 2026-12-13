@@ -19,6 +19,17 @@ describe("routes", () => {
     expect(parseRoute(href.help())).toEqual({ kind: "h", project: "", id: "", section: "" });
     for (const h of ["#/h/pj", "#/h/pj/x"]) expect(parseRoute(h).kind).toBe("");
   });
+  it("parses Settings, a page of no project, and settings/<project> with the project as its id and no route project", () => {
+    for (const h of ["#/settings", "#/settings/", "#settings"]) {
+      expect(parseRoute(h)).toEqual({ kind: "settings", project: "", id: "", section: "" });
+    }
+    expect(parseRoute("#/settings/obor-kit")).toEqual({ kind: "settings", project: "", id: "obor-kit", section: "" });
+    expect(parseRoute("#/settings/a%20b")).toEqual({ kind: "settings", project: "", id: "a b", section: "" });
+    expect(href.settings()).toBe("#/settings");
+    expect(href.settings("a b")).toBe("#/settings/a%20b");
+    expect(parseRoute(href.settings("a/b"))).toEqual({ kind: "settings", project: "", id: "a/b", section: "" });
+    for (const h of ["#/settings/pj/x", "#/settingsx"]) expect(parseRoute(h).kind).toBe("");
+  });
   it("parses a project's tasks page, tasks/<project>, and links to it", () => {
     expect(parseRoute("#/tasks/obor-kit")).toEqual({ kind: "tasks", project: "obor-kit", id: "", section: "" });
     expect(parseRoute("#/tasks/a%20b")).toEqual({ kind: "tasks", project: "a b", id: "", section: "" });

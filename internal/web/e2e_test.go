@@ -12,7 +12,9 @@ package web
 // each step, and records what is typed into it (a write of method term: its keys or its text), walking the script by
 // it as an answer's keys do. A step may hold its screen's first read for a while (a press's reply then reaches the
 // page well before its screen does). POST /e2e/step moves the script one step on by hand (a new frame with no write),
-// and GET /e2e/streams counts the stream connections open now (the agent's and the list feed's). The frames are the
+// and GET /e2e/streams counts the stream connections open now (the agent's and the list feed's). The machine settings
+// file lives in a temp state home, the Settings page lists the scripted projects, and /e2e/settings reads (GET) or
+// writes (PUT; empty removes it) the file by hand, as an editor would. The frames are the
 // conformance suite's captures (tests/conformance/testdata/question), some with the highlight moved or a mark changed.
 //
 // It runs only when asked: `go test -c -tags e2e` builds it, and the binary run with -test.run '^TestE2EBackend$'
@@ -23,6 +25,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -102,13 +105,14 @@ func (p *e2eProject) move(next int) {
 // .obor/config.json, copied into each project's root for the reads that load it there: the terminal view's) and the
 // open stream connections.
 type e2eBackend struct {
-	base    string
-	cfg     *config.Config
-	cfgFile string
-	agent   string
-	mu      sync.Mutex
-	order   []*e2eProject
-	streams atomic.Int64
+	base      string
+	stateHome string // the settings file's state home (OBOR_STATE_HOME)
+	cfg       *config.Config
+	cfgFile   string
+	agent     string
+	mu        sync.Mutex
+	order     []*e2eProject
+	streams   atomic.Int64
 }
 
 // TestE2EBackend serves the scripted backend until it is stopped (see the file's comment). It is no test of its own:
@@ -121,11 +125,14 @@ func TestE2EBackend(t *testing.T) {
 	if lead == "" {
 		t.Fatal("the config names no lead")
 	}
-	b := &e2eBackend{base: t.TempDir(), cfg: cfg, cfgFile: filepath.Join(p.Root, ".obor", "config.json"), agent: lead}
-	// Kit is this checkout: /api/help reads its README, the text the page shows
+	b := &e2eBackend{base: t.TempDir(), cfg: cfg, cfgFile: filepath.Join(p.Root, ".obor", "config.json"), agent: lead,
+		stateHome: t.TempDir()}
+	// Kit is this checkout: /api/help reads its README, the text the page shows. The settings file lives in a temp state
+	// home and the Settings page lists the scripted projects, never this machine's.
 	s := &Server{Projects: b.list, Build: b.build, Rows: b.rows, Agent: b.detail, Task: b.detail, Call: b.call,
-		Kit: filepath.Join("..", ".."), Term: b.term, StreamPoll: 250 * time.Millisecond}
+		Kit: filepath.Join("..", ".."), Term: b.term, StreamPoll: 250 * time.Millisecond, Env: b.env, Listed: b.listed}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/e2e/settings", b.settingsAPI)
 	mux.HandleFunc("/e2e/new", b.newAPI)
 	mux.HandleFunc("/e2e/writes", b.writesAPI)
 	mux.HandleFunc("/e2e/step", b.stepAPI)
@@ -197,6 +204,55 @@ func (b *e2eBackend) list() []project.Project {
 		out = append(out, project.Project{Name: p.name, Root: p.root})
 	}
 	return out
+}
+
+// listed is the scripted projects as the machine's list (none stopped).
+func (b *e2eBackend) listed() []project.ListedProject {
+	var out []project.ListedProject
+	for _, p := range b.list() {
+		out = append(out, project.ListedProject{Project: p})
+	}
+	return out
+}
+
+// env is the machine environment the settings routes read: only OBOR_STATE_HOME, the temp state home.
+func (b *e2eBackend) env(key string) (string, bool) {
+	if key == "OBOR_STATE_HOME" {
+		return b.stateHome, true
+	}
+	return "", false
+}
+
+// settingsAPI is /e2e/settings, the settings file by hand: GET its bytes ("" for none), PUT them (an empty body removes
+// the file), as an editor would, outside settings.Save.
+func (b *e2eBackend) settingsAPI(w http.ResponseWriter, r *http.Request) {
+	path := filepath.Join(b.stateHome, "settings.json")
+	switch r.Method {
+	case http.MethodGet:
+		data, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(data)
+	case http.MethodPut:
+		data, err := io.ReadAll(r.Body)
+		if err == nil && len(data) == 0 {
+			err = os.Remove(path)
+			if os.IsNotExist(err) {
+				err = nil
+			}
+		} else if err == nil {
+			err = os.WriteFile(path, data, 0o600)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
+	}
 }
 
 // viewOf is the project's view at its current step as serve answers it: serve up, the lead at the step's status and

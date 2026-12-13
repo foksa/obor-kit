@@ -1,10 +1,11 @@
-// Routes: a hash as a page and the hash of every page a link points to. Help ("h") is the one page of no project;
-// "tasks" is a project's list of every task, "docs" its tracked markdown (the id: a doc's path, "" the list; the
-// section: a heading id in that doc, "" its top). An agent's console takes an optional view after the agent's name:
-// "history" is its History; none, or any other word (a bookmarked "screen", "chat" or "term"), is its default view,
-// the Terminal.
+// Routes: a hash as a page and the hash of every page a link points to. Help ("h") and Settings ("settings") are the
+// pages of no project (Settings' id may name a project: the row it opens at; the route's project stays empty, so the
+// sidebar selects none); "tasks" is a project's list of every task, "docs" its tracked markdown (the id: a doc's
+// path, "" the list; the section: a heading id in that doc, "" its top). An agent's console takes an optional view
+// after the agent's name: "history" is its History; none, or any other word (a bookmarked "screen", "chat" or "term"),
+// is its default view, the Terminal.
 
-export type Kind = "" | "p" | "s" | "tasks" | "docs" | "t" | "a" | "j" | "h";
+export type Kind = "" | "p" | "s" | "tasks" | "docs" | "t" | "a" | "j" | "h" | "settings";
 export type AgentView = "history";
 export interface Route {
   kind: Kind;
@@ -20,11 +21,14 @@ const dec = (s: string | undefined) => {
   try { return decodeURIComponent(s || ""); } catch { return s || ""; }
 };
 
-// parseRoute is a hash as its route: an unknown kind, or a project page with no project, is the fleet; help has none.
+// parseRoute is a hash as its route: an unknown kind, or a project page with no project, is the fleet; help and
+// settings have none.
 // A doc's section is the "#<heading id>" after its path (href.docs encodes a "#" in the path, so the one there is the
 // section's); an id no heading has is kept as given, and the page opens the doc at its top.
 export function parseRoute(hash: string): Route {
   if (/^#?\/?h\/?$/.test(String(hash || ""))) return { kind: "h", project: "", id: "", section: "" };
+  const set = /^#?\/?settings(?:\/([^/#]*))?\/?$/.exec(String(hash || ""));
+  if (set) return { kind: "settings", project: "", id: dec(set[1]), section: "" };
   const raw = String(hash || "").replace(/^#\/?/, "");
   const cut = raw.indexOf("#");
   const section = cut < 0 ? "" : dec(raw.slice(cut + 1));
@@ -46,6 +50,8 @@ const enc = encodeURIComponent;
 export const href = {
   fleet: () => "#/",
   help: () => "#/h",
+  // settings is the Settings page, at project's row (its Customise open) when project is given
+  settings: (p = "") => (p ? `#/settings/${enc(p)}` : "#/settings"),
   project: (p: string) => `#/p/${enc(p)}`,
   setup: (p: string) => `#/s/${enc(p)}`,
   tasks: (p: string) => `#/tasks/${enc(p)}`,
