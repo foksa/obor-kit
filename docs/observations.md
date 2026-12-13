@@ -54,6 +54,8 @@ live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working r
 - **Only obor-kit and axis-alies count for compat** (owner 11-10).
 
 ## Local traps
+- **Any change under `macos/` stops `make release`** until the owner runs `sh scripts/sign app --force` (12-13: a
+  comment in `main.m` from T-2214). A spec that touches `macos/` says so, so the signing is asked before the release.
 - **The handoff reminder fires at 500k** (the window is larger since 12-07's /config: 700k auto-compact); hand off at
   the reminder's next break.
 - **Agents may not drive terminals**: live probes go in `tests/conformance` through obor's adapters.
