@@ -265,16 +265,20 @@ type kindRecord struct {
 	recorded bool
 }
 
-// readKind is KindFile at root (none for root "").
-func readKind(root string) kindRecord {
+// readKind is KindFile at root (none for root ""): an absent or empty record is none, any other read
+// failure is an error naming the path.
+func readKind(root string) (kindRecord, error) {
 	if root == "" {
-		return kindRecord{}
+		return kindRecord{}, nil
 	}
 	b, err := os.ReadFile(KindFile(root))
-	if err != nil {
-		return kindRecord{}
+	if errors.Is(err, os.ErrNotExist) {
+		return kindRecord{}, nil
 	}
-	return kindRecord{name: strings.TrimSpace(string(b)), recorded: true}
+	if err != nil {
+		return kindRecord{}, fmt.Errorf("obor: cannot read %s: %w", KindFile(root), err)
+	}
+	return kindRecord{name: strings.TrimSpace(string(b)), recorded: true}, nil
 }
 
 // TerminalKind is the terminal kind the project runs: KindFile's, read at the config's load; else the default
@@ -641,7 +645,11 @@ func readWithLocal(root string, doc []byte, withLocal bool) (*Config, []string, 
 	if files[1] != nil {
 		merged = mergeConfig(files[0], files[1])
 	}
-	c := &Config{Root: root, Data: Defaults(), local: files[1], kind: readKind(root)}
+	kind, err := readKind(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	c := &Config{Root: root, Data: Defaults(), local: files[1], kind: kind}
 	merged, unknown := dropUnknown(merged, reflect.TypeOf(c.Data), "")
 	if err := strict(merged, &c.Data); err != nil {
 		// Name the file at fault: config.json when it fails alone, else local.json.
