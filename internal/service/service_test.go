@@ -583,7 +583,7 @@ func TestElsewhere(t *testing.T) {
 	ctx := context.Background()
 	for name, verb := range map[string]func(context.Context) (string, error){
 		"install": s.Install, "uninstall": s.Uninstall, "restart": s.Restart} {
-		if line, err := verb(ctx); err != nil || line != "no service manager on this platform: run `obor serve` yourself" {
+		if line, err := verb(ctx); err != nil || line != "run `obor serve` yourself (no service manager on this platform)" {
 			t.Errorf("%s on linux: %q, %v", name, line, err)
 		}
 	}
@@ -606,7 +606,7 @@ func TestWebElsewhere(t *testing.T) {
 	ctx := context.Background()
 	for name, verb := range map[string]func(context.Context) (string, error){
 		"install": w.Install, "uninstall": w.Uninstall, "uninstall last": w.UninstallLast} {
-		if line, err := verb(ctx); err != nil || line != "no service manager on this platform: run `obor serve` yourself" {
+		if line, err := verb(ctx); err != nil || line != "run `obor serve` yourself (no service manager on this platform)" {
 			t.Errorf("%s on linux: %q, %v", name, line, err)
 		}
 	}

@@ -14,7 +14,7 @@ import (
 )
 
 // Elsewhere is every mutation's line on a platform with no service manager: nothing is done there.
-const Elsewhere = "no service manager on this platform: run `obor serve` yourself"
+const Elsewhere = "run `obor serve` yourself (no service manager on this platform)"
 
 // AppBundleID is the bundle identifier of the obor app in macos/obor.app/Contents/Info.plist: a plist carrying
 // it in AssociatedBundleIdentifiers names that app in Login Items.
