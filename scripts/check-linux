@@ -9,7 +9,8 @@
 #          the older tags of the same image name and prunes, one output line saying what it deleted.
 #   check  runs CGO_ENABLED=0 make check in a fresh container from that image, with an init as PID 1 that
 #          reaps orphans as a real system's does (--init), as the non-root user, on a
-#          copy of the current commit (git archive, copied in with container cp: never a mount of the repo),
+#          copy of the working tree (its tracked and untracked-not-ignored files as they are on disk,
+#          copied in with container cp: never a mount of the repo and no .git),
 #          in a private HOME, with no host sockets, no ~/.obor, no credentials and no network
 #          (--network none: loopback only). It prints the run's output and ends in one line,
 #          "check-linux: <make check's go test summary>", or "FAIL check-linux: ..." with exit 1 when the
@@ -21,8 +22,8 @@
 #          dbus-user-session added, /sbin/init linked, the machine masks and multi-user.target set, and
 #          an empty /etc/machine-id. Its fingerprint covers the same inputs with its own Containerfile.
 #   machine creates a Container Machine from that image (--home-mount none: no host mount, no host
-#          sockets, no credentials), enables linger for the image's user, copies the current commit in
-#          (git archive, never a mount of the repo) and runs, as that user with
+#          sockets, no credentials), enables linger for the image's user, copies the working tree in
+#          (no .git, never a mount of the repo) and runs, as that user with
 #          XDG_RUNTIME_DIR=/run/user/<uid> for its session,
 #          CGO_ENABLED=0 go test -tags integration on the packages whose tests need a user manager or a
 #          session bus. A skipped test in the machine fails the run and is named in its FAIL line. It
@@ -119,6 +120,18 @@ sha256_stream() {
 # sha256_file: sha256_stream of a file's bytes.
 sha256_file() {
   sha256_stream < "$1"
+}
+
+# stage_tree <tar>: tar the working tree as it is on disk into <tar>: the tracked and
+# untracked-not-ignored files git ls-files names, skipping paths that are deleted or no
+# longer a file or link on disk. The NUL list keeps names with spaces or newlines whole
+# (xargs batches them to a sh loop, BSD and GNU xargs alike), and tar reads that filtered
+# list with --null -T. ls-files never names .git, so no .git reaches the guest. The
+# caller's stderr carries a failure's output.
+stage_tree() {
+  git ls-files -z --cached --others --exclude-standard > "$1.list" || return 1
+  xargs -0 sh -c 'for f; do if [ -f "$f" ] || [ -L "$f" ]; then printf "%s\0" "$f"; fi; done' sh < "$1.list" > "$1.keep" || return 1
+  tar -cf "$1" --null -T "$1.keep"
 }
 
 # container_image_present <image>: reports whether the image is there. No container command, or the
@@ -306,10 +319,10 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
     fi
   fi
 
-  # The copy of the current commit: never a mount of the repo, so the run cannot write the host tree
+  # The copy of the working tree: never a mount of the repo, so the run cannot write the host tree
   # (and no host socket, credential or ~/.obor reaches it).
-  if ! git archive HEAD > "$tmp/tree.tar" 2> "$tmp/git.err"; then
-    fail "git archive HEAD failed ($label runs on a copy of the current commit)" "$(cat "$tmp/git.err")"
+  if ! stage_tree "$tmp/tree.tar" 2> "$tmp/tree.err"; then
+    fail "staging the working tree failed ($label runs on a copy of the working tree)" "$(cat "$tmp/tree.err")"
   fi
   # --home-mount none: no host home (or anything on it) is mounted into the machine. --user with the
   # image user's uid and gid makes that user the machine account, so a run session is that user in
@@ -340,11 +353,11 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
     sleep 1
   done
 
-  # The archive is streamed over the run session's stdin and unpacked as the image's user in its
+  # The tree archive is streamed over the run session's stdin and unpacked as the image's user in its
   # work directory: -i keeps that stdin open (without it the session reads EOF at once). Commands
   # run as plain argv here: a machine run joins its arguments into the guest shell's command line.
   out=$(container machine run -n "$name" --user "$user" -i -w "$work" -- tar -xf - < "$tmp/tree.tar" 2>&1) \
-    || fail "copying the commit archive into $name failed" "$out"
+    || fail "copying the tree archive into $name failed" "$out"
 
   if [ "$mode" = machine ]; then
   # One run, its output captured. A machine session does not carry the image's ENV (its PATH has
@@ -384,7 +397,7 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
   fi
 
   # terminal with TERMINAL=rex: install the fetched tarball to the user's ~/.local/bin (the one rex binary
-  # it holds), streamed over a run session's stdin as the commit archive was: no install script, no network
+  # it holds), streamed over a run session's stdin as the tree archive was: no install script, no network
   # in the guest. Then its tiers, each its own run with its output captured and printed: the KIND=rex probes
   # and the keys probe on rex (there are no internal/rex integration tests). A machine session carries none
   # of the image's ENV, so each run passes HOME, the caches, the offline Go settings, its PATH with
@@ -438,7 +451,7 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
   fi
 
   # terminal with TERMINAL=hc: install the fetched tarball to the user's ~/.local/bin (herdr-core, hc linked
-  # beside it), streamed over a run session's stdin as the commit archive was: no install script, no network
+  # beside it), streamed over a run session's stdin as the tree archive was: no install script, no network
   # in the guest.
   out=$(container machine run -n "$name" --user "$user" -- mkdir -p "$home/.local/bin" "$home/hc-stage" 2>&1) \
     || fail "making hc's install dirs in $name failed" "$out"
@@ -532,17 +545,17 @@ fail() { # $1 short reason, $2 the failed command's captured output
   exit 1
 }
 
-# The copy of the current commit, copied in and unpacked as the image's user: never a mount of the repo,
+# The copy of the working tree, copied in and unpacked as the image's user: never a mount of the repo,
 # so the run cannot write the host tree (and no host socket, credential or ~/.obor reaches it).
-if ! git archive HEAD > "$tmp/tree.tar" 2> "$tmp/git.err"; then
-  fail "git archive HEAD failed (check-linux runs on a copy of the current commit)" "$(cat "$tmp/git.err")"
+if ! stage_tree "$tmp/tree.tar" 2> "$tmp/tree.err"; then
+  fail "staging the working tree failed (check-linux runs on a copy of the working tree)" "$(cat "$tmp/tree.err")"
 fi
 # --init: an init as PID 1 reaps orphans as a real system's does, so a killed process group leaves no zombie
 # that signal 0 still reaches.
 out=$(container create --network none --name "$name" --init --user "$user" \
   --cpus 4 --memory 8G -e HOME="$home" "$image" sleep infinity 2>&1) || fail "container create of $image failed" "$out"
 out=$(container start "$name" 2>&1) || fail "container start of $name failed" "$out"
-out=$(container cp "$tmp/tree.tar" "$name:$home/tree.tar" 2>&1) || fail "container cp of the commit archive failed" "$out"
+out=$(container cp "$tmp/tree.tar" "$name:$home/tree.tar" 2>&1) || fail "container cp of the tree archive failed" "$out"
 
 # One run, its output captured: the summary below is its last line.
 out=$(container exec --user "$user" -e HOME="$home" -e GOPROXY=off -e GOTOOLCHAIN=local \
