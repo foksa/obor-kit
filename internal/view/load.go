@@ -54,7 +54,7 @@ func (r reading) open(ctx context.Context, root string) inputs {
 
 // Load is reading{}.load: the project's whole view, built as `obor status --json` builds it. `obor web` builds every
 // project of the machine this way; the CLI builds the same Input itself, since it also needs the config for serve's
-// launchd line. info is the terminal's process info of one pane (ScanBackground; nil: no background processes read).
+// and web's service lines. info is the terminal's process info of one pane (ScanBackground; nil: no background processes read).
 func Load(ctx context.Context, root string, now time.Time, events int,
 	info func(ctx context.Context, pane string) (port.ProcessInfo, error)) (Project, error) {
 	return reading{info: info}.load(ctx, root, now, events)

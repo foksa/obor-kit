@@ -21,9 +21,12 @@ import (
 	"obor/internal/checks"
 	"obor/internal/config"
 	"obor/internal/herdr/herdrtest"
+	"obor/internal/project"
+	"obor/internal/service"
 	"obor/internal/store"
 	"obor/internal/testkit"
 	"obor/internal/view"
+	"obor/internal/web"
 )
 
 // statusOf is obor status of p's project with serve's answer ss (err: serve gave none), and its text at now.
@@ -268,32 +271,59 @@ func TestStatusFactLine(t *testing.T) {
 	}
 }
 
-// the serve line names who runs serve: launchd (its agent's pid is serve's), a pane (any other serve), or
-// nobody with no launchd agent (install it); a down serve whose agent is installed keeps the reason.
+// the serve line names who runs serve: its manager (the manager's pid is serve's), a pane (any other serve), or
+// nobody with no manager job (install it); a down serve whose job is with its manager keeps the reason, and a
+// manager that could not be asked is said as such. legacy is the launchd field's JSON value for the row.
 func TestStatusServeLine(t *testing.T) {
 	since := time.Now().Add(-time.Hour)
 	at := since.Format(time.RFC3339)
 	for _, c := range []struct {
-		name string
-		s    view.Serve
-		want string
+		name   string
+		s      view.Serve
+		legacy string
+		want   string
 	}{
-		{"launchd", view.Serve{Up: true, Since: at, Terminal: true, Project: true, Merging: true, PID: 4242, Launchd: "running"},
+		{"manager's serve", view.Serve{Up: true, Since: at, Terminal: true, Project: true, Merging: true, PID: 4242,
+			Backend: "launchd", State: "running", Launchd: "running"}, "running",
 			"serve: launchd pid 4242 since " + since.Local().Format("Jan 2 15:04") + " (1h)"},
-		{"pane, agent installed", view.Serve{Up: true, Since: at, Terminal: true, Project: true, Merging: true, PID: 77,
-			Launchd: "loaded"}, "serve: pane pid 77 since " + since.Local().Format("Jan 2 15:04") + " (1h)"},
-		{"pane, no agent", view.Serve{Up: true, Since: at, Terminal: true, Project: true, Merging: true, PID: 77,
-			Launchd: "none"}, "serve: pane pid 77 since " + since.Local().Format("Jan 2 15:04") + " (1h)"},
-		{"down, no agent", view.Serve{Error: "obor serve is not running", Launchd: "none"},
+		{"systemd's serve", view.Serve{Up: true, Since: at, Terminal: true, Project: true, Merging: true, PID: 4242,
+			Backend: "systemd", State: "running"}, "",
+			"serve: systemd pid 4242 since " + since.Local().Format("Jan 2 15:04") + " (1h)"},
+		{"pane, job installed", view.Serve{Up: true, Since: at, Terminal: true, Project: true, Merging: true, PID: 77,
+			Backend: "launchd", State: "loaded", Launchd: "loaded"}, "loaded", "serve: pane pid 77 since " + since.Local().Format("Jan 2 15:04") + " (1h)"},
+		{"pane, no job", view.Serve{Up: true, Since: at, Terminal: true, Project: true, Merging: true, PID: 77,
+			Backend: "launchd", State: "none", Launchd: "none"}, "none", "serve: pane pid 77 since " + since.Local().Format("Jan 2 15:04") + " (1h)"},
+		{"down, no job", view.Serve{Error: "obor serve is not running", Backend: "launchd", State: "none", Launchd: "none"}, "none",
 			"serve: down (obor serve install)"},
-		{"down, agent installed", view.Serve{Error: "obor serve is not running", Launchd: "loaded"},
+		{"down, job installed", view.Serve{Error: "obor serve is not running", Backend: "launchd", State: "loaded", Launchd: "loaded"}, "loaded",
 			"serve: down (obor serve is not running)"},
+		{"down, could not ask", view.Serve{Error: "obor serve is not running", Backend: "launchd", State: "could not ask", Launchd: "none"}, "none",
+			"serve: down (could not ask launchd)"},
 	} {
 		c.s.SinceTime, _ = time.Parse(time.RFC3339, c.s.Since)
 		var b bytes.Buffer
 		writeStatus(&b, view.Project{Serve: c.s}, time.Now())
 		if got := strings.SplitN(b.String(), "\n", 2)[0]; got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+		bJSON, err := json.Marshal(view.Project{Serve: c.s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var js struct {
+			Serve struct {
+				PID     int    `json:"pid"`
+				Backend string `json:"backend"`
+				State   string `json:"state"`
+				Launchd string `json:"launchd"`
+			} `json:"serve"`
+		}
+		if err := json.Unmarshal(bJSON, &js); err != nil {
+			t.Fatal(err)
+		}
+		if js.Serve.PID != c.s.PID || js.Serve.Backend != c.s.Backend || js.Serve.State != c.s.State || js.Serve.Launchd != c.legacy {
+			t.Errorf("%s: --json serve %+v, want pid %d backend %q state %q launchd %q (%s)",
+				c.name, js.Serve, c.s.PID, c.s.Backend, c.s.State, c.legacy, bJSON)
 		}
 	}
 }
@@ -351,19 +381,24 @@ func TestServeLineSkew(t *testing.T) {
 	}
 }
 
-// obor status' web line under serve's: launchd runs obor.web (its pid and the page's address), it is not running
-// (no agent, or launchd does not have it loaded), and there is no line at all on a host without launchd.
+// obor status' web line under serve's: its manager runs obor.web (its pid and the page's address), it is not
+// running (no job, or the manager does not have it loaded with a process), a manager that could not be asked is
+// said as such, and there is no line at all on a host without a manager. legacy is the launchd field's JSON value.
 func TestStatusWebLine(t *testing.T) {
 	up := view.Serve{Up: true, Terminal: true, Project: true, Merging: true}
 	for _, c := range []struct {
-		name string
-		web  *view.Web
-		want string // "" : no web line
+		name   string
+		web    *view.Web
+		legacy string
+		want   string // "" : no web line
 	}{
-		{"launchd", &view.Web{Launchd: "running", PID: 4242, URL: "http://127.0.0.1:6267"},
+		{"manager's web", &view.Web{Backend: "launchd", State: "running", Launchd: "running", PID: 4242, URL: "http://127.0.0.1:6267"}, "running",
 			"web: launchd pid 4242 · http://127.0.0.1:6267"},
-		{"not running", &view.Web{Launchd: "none"}, "web: not running (obor serve install)"},
-		{"no launchd", nil, ""},
+		{"systemd's web", &view.Web{Backend: "systemd", State: "running", PID: 4242, URL: "http://127.0.0.1:6267"}, "",
+			"web: systemd pid 4242 · http://127.0.0.1:6267"},
+		{"not running", &view.Web{Backend: "launchd", State: "none", Launchd: "none"}, "none", "web: not running (obor serve install)"},
+		{"could not ask", &view.Web{Backend: "launchd", State: "could not ask", Launchd: "none"}, "none", "web: could not ask launchd"},
+		{"no manager", nil, "", ""},
 	} {
 		var b bytes.Buffer
 		writeStatus(&b, view.Project{Serve: up, Web: c.web}, time.Now())
@@ -379,11 +414,32 @@ func TestStatusWebLine(t *testing.T) {
 		if len(lines) < 2 || lines[1] != c.want {
 			t.Errorf("%s: line 2 is %q, want %q under serve's (in\n%s)", c.name, lines[0], c.want, b.String())
 		}
+		bJSON, err := json.Marshal(view.Project{Serve: up, Web: c.web})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var js struct {
+			Web struct {
+				Backend string `json:"backend"`
+				State   string `json:"state"`
+				Launchd string `json:"launchd"`
+				PID     int    `json:"pid"`
+			} `json:"web"`
+		}
+		if err := json.Unmarshal(bJSON, &js); err != nil {
+			t.Fatal(err)
+		}
+		if js.Web.Backend != c.web.Backend || js.Web.State != c.web.State || js.Web.Launchd != c.legacy || js.Web.PID != c.web.PID {
+			t.Errorf("%s: --json web %+v, want backend %q state %q launchd %q pid %d (%s)",
+				c.name, js.Web, c.web.Backend, c.web.State, c.legacy, c.web.PID, bJSON)
+		}
 	}
 }
 
-// obor status' view of the web agent: none while its plist is missing (launchd is not asked), none while launchd
-// does not have it loaded, and running with launchd's pid and the page's address once it does.
+// obor status' view of the web job: none while its definition file is missing (the manager is not asked), none
+// while the manager does not have it loaded with a process, running with the manager's pid and the page's
+// address once it does, and "could not ask" when the manager cannot be asked. The port-holder hint reads the
+// same state.
 func TestWebStatus(t *testing.T) {
 	ctx := context.Background()
 	callsLog, state := fakeLaunchctl(t)
@@ -393,8 +449,8 @@ func TestWebStatus(t *testing.T) {
 	if !w.Supported() {
 		t.Skip("launchd: darwin only")
 	}
-	if got := webStatus(ctx, env); got == nil || got.Launchd != "none" || got.PID != 0 {
-		t.Fatalf("no plist: %+v, want none", got)
+	if got := webStatus(ctx, env); got == nil || got.Backend != "launchd" || got.State != "none" || got.Launchd != "none" || got.PID != 0 {
+		t.Fatalf("no plist: %+v, want launchd/none", got)
 	}
 	if calls, _ := os.ReadFile(callsLog); len(calls) != 0 {
 		t.Errorf("launchd was asked while the plist is missing: %q", calls)
@@ -405,15 +461,69 @@ func TestWebStatus(t *testing.T) {
 	if err := os.WriteFile(w.PlistPath(), w.Plist(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := webStatus(ctx, env); got == nil || got.Launchd != "none" {
+	if got := webStatus(ctx, env); got == nil || got.Backend != "launchd" || got.State != "none" || got.Launchd != "none" {
 		t.Fatalf("plist, label not loaded: %+v, want none", got)
 	}
 	if err := os.WriteFile(state, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := webStatus(ctx, env); got == nil || got.Launchd != "running" || got.PID != 4242 ||
+	if got := webStatus(ctx, env); got == nil || got.Backend != "launchd" || got.State != "running" || got.Launchd != "running" || got.PID != 4242 ||
 		got.URL != "http://127.0.0.1:6267" {
 		t.Errorf("loaded: %+v, want running, pid 4242, http://127.0.0.1:6267", got)
+	}
+	if got := heldBy(env, web.DefaultListen); got != " (obor.web runs as pid 4242)" {
+		t.Errorf("heldBy loaded: %q, want the pid 4242 hint", got)
+	}
+	service.ExecLaunchctl = func(context.Context, ...string) ([]byte, error) {
+		return nil, errors.New("exit status 1")
+	}
+	if got := webStatus(ctx, env); got == nil || got.Backend != "launchd" || got.State != "could not ask" || got.Launchd != "none" || got.PID != 0 {
+		t.Errorf("could not ask: %+v, want launchd/could not ask, launchd none", got)
+	}
+	if got := heldBy(env, web.DefaultListen); got != "" {
+		t.Errorf("heldBy could not ask: %q, want no hint", got)
+	}
+}
+
+// serveProcess reads the manager's job against the serve that answered: loaded while the answering serve is a
+// manual one (its pid differs from the manager's), running while they are the same process, and "could not ask"
+// when the manager cannot be asked.
+func TestServeProcess(t *testing.T) {
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := serviceOf(cfg, project.OSEnv); !s.Supported() {
+		t.Skip("launchd: darwin only")
+	}
+	_, loaded := fakeLaunchctl(t)
+	if err := os.WriteFile(loaded, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	flock := app.FlockFile(cfg.Root)
+	if err := os.MkdirAll(filepath.Dir(flock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := os.WriteFile(flock, []byte("77\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if pid, backend, state, launchd := serveProcess(ctx, cfg, true); pid != 77 || backend != "launchd" || state != "loaded" || launchd != "loaded" {
+		t.Errorf("manual serve: pid %d backend %q state %q launchd %q, want 77 launchd loaded loaded", pid, backend, state, launchd)
+	}
+	if err := os.WriteFile(flock, []byte("4242\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if pid, backend, state, launchd := serveProcess(ctx, cfg, true); pid != 4242 || backend != "launchd" || state != "running" || launchd != "running" {
+		t.Errorf("manager's serve: pid %d backend %q state %q launchd %q, want 4242 launchd running running", pid, backend, state, launchd)
+	}
+	service.ExecLaunchctl = func(context.Context, ...string) ([]byte, error) {
+		return nil, errors.New("exit status 1")
+	}
+	if pid, backend, state, launchd := serveProcess(ctx, cfg, true); pid != 4242 || backend != "launchd" || state != "could not ask" || launchd != "none" {
+		t.Errorf("could not ask: pid %d backend %q state %q launchd %q, want 4242 launchd could not ask none", pid, backend, state, launchd)
 	}
 }
 

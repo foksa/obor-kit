@@ -255,7 +255,8 @@ func setTailscale(ws *web.Server, name string, w io.Writer) {
 var tailscaleName = web.TailscaleName
 
 // heldBy is a refused bind's hint at the port's holder, when it is known: on the default listen, the machine's
-// obor.web agent when launchd runs it as another process. "" when the holder cannot be told.
+// obor.web job when its manager runs it as another process. "" when the holder cannot be told — the manager
+// could not be asked included.
 func heldBy(env project.Env, addr string) string {
 	if addr != web.DefaultListen {
 		return ""
@@ -264,11 +265,11 @@ func heldBy(env project.Env, addr string) string {
 	if !w.Supported() {
 		return ""
 	}
-	pid, loaded := w.PID(context.Background())
-	if !loaded || pid == 0 || pid == os.Getpid() {
+	st := w.Inspect(context.Background())
+	if st.CouldNotAsk || !st.Loaded || st.PID == 0 || st.PID == os.Getpid() {
 		return ""
 	}
-	return fmt.Sprintf(" (obor.web runs as pid %d)", pid)
+	return fmt.Sprintf(" (obor.web runs as pid %d)", st.PID)
 }
 
 // watchBinary calls follow once changed says a new obor binary is there, asking every webFollowEvery until ctx ends.

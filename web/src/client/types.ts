@@ -29,6 +29,8 @@ export interface Serve {
   merging: boolean;
   log_error?: string;
   pid?: number;
+  backend?: string;
+  state?: string;
   launchd?: string;
 }
 
