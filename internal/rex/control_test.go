@@ -251,6 +251,8 @@ func TestStartedRule(t *testing.T) {
 			true, "", false, ""},
 		{"a record without an owner does not count", under(claude), &Record{State: "working", App: "claude-code"},
 			true, "claude", false, "unknown"},
+		{"a record whose owner is the shell itself", Processes{Child: &zsh, Foreground: &zsh}, rec("idle", 200),
+			true, "", false, ""},
 		{"login itself in the foreground (the shell not up)", Processes{Child: &login, Foreground: &login}, nil,
 			true, "", false, ""},
 		{"no foreground", Processes{Child: &login}, nil, false, "", false, ""},

@@ -29,16 +29,17 @@
 #          "FAIL check-linux-machine: ..." with exit 1, and deletes its machine either way. With no
 #          image for the current fingerprint (or no container command) it prints the one SKIP line and
 #          exits 0, never a red.
-#   terminal runs the agent-free hc tiers in a Container Machine from the machine image (the machine mode's
-#          create/linger/copy/delete steps, TERMINAL=hc only): it fetches hc 0.1.23 on this Mac from its
-#          manifest (the one network step besides an image build), checks the tarball against the sha256 its
-#          manifest names (pinned below), copies it in and installs herdr-core to the user's ~/.local/bin
-#          (hc linked beside it), then runs, as that user with XDG_RUNTIME_DIR set, make conformance
-#          TIER=live KIND=hc, make conformance TIER=live KIND=keys TERMINAL=hc and the internal/hc integration
-#          tests. It prints the runs' output and ends in "check-linux-terminal: hc <pass/fail/skip/warn
-#          counts>", or a "FAIL check-linux-terminal: ..." line with exit 1, and deletes its machine either
-#          way. With no image for the current fingerprint (or no container command) it prints the one SKIP
-#          line and exits 0, never a red.
+#   terminal runs the agent-free hc or rex tiers in a Container Machine from the machine image (the machine
+#          mode's create/linger/copy/delete steps, TERMINAL=hc or rex): it fetches the terminal's pinned
+#          release on this Mac from its manifest (the one network step besides an image build), checks the
+#          tarball against the sha256 its manifest names (pinned below), copies it in and installs it to the
+#          user's ~/.local/bin (herdr-core, hc linked beside it; or the one rex binary), then runs, as that
+#          user with XDG_RUNTIME_DIR set, make conformance TIER=live KIND=<terminal>, make conformance
+#          TIER=live KIND=keys TERMINAL=<terminal> and, for hc, the internal/hc integration tests. It prints
+#          the runs' output and ends in "check-linux-terminal: <terminal> <pass/fail/skip/warn counts>", or a
+#          "FAIL check-linux-terminal: ..." line with exit 1, and deletes its machine either way. With no
+#          image for the current fingerprint (or no container command) it prints the one SKIP line and
+#          exits 0, never a red.
 # POSIX sh, run from the worktree root.
 set -u
 
@@ -62,9 +63,9 @@ case "$mode" in
   machine) prog=check-linux-machine ;;
   terminal) prog=check-linux-terminal ;;
 esac
-# terminal runs hc only: another terminal's tiers are a later mode's payload, not a silent hc run.
-if [ "$mode" = terminal ] && [ "${TERMINAL:-}" != hc ]; then
-  echo "FAIL check-linux-terminal: TERMINAL must be hc (make check-linux-terminal TERMINAL=hc)" >&2
+# terminal runs hc or rex: a TERMINAL naming neither fails here, never as a silent run of the other's tiers.
+if [ "$mode" = terminal ] && [ "${TERMINAL:-}" != hc ] && [ "${TERMINAL:-}" != rex ]; then
+  echo "FAIL check-linux-terminal: TERMINAL must be hc or rex (make check-linux-terminal TERMINAL=hc|rex)" >&2
   exit 1
 fi
 # The Containerfile and image name the mode builds from or runs in.
@@ -208,7 +209,7 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
   # terminal: hc 0.1.23 fetched on this Mac (the one network step besides an image build), checked against
   # the sha256 its manifest names and the pin below, staged in $tmp to copy into the machine. The pin is the
   # manifest's sha256 for the version: a manifest naming another digest fails here, never in the guest.
-  if [ "$mode" = terminal ]; then
+  if [ "$mode" = terminal ] && [ "$TERMINAL" = hc ]; then
     hc_version=0.1.23
     case $(uname -m) in
       arm64) hc_target=aarch64; hc_sha=7ea2d4a3ed1d5b8b93331f72666aabf6e219dc73c1791a84ab4ff4a6ef93483d ;;
@@ -233,6 +234,46 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
     got=$(sha256_file "$tmp/hc.tar.gz") || fail "hashing the hc tarball failed" ""
     if [ "$got" != "$hc_sha" ]; then
       fail "the hc tarball's sha256 $got != the pinned $hc_sha" ""
+    fi
+  fi
+
+  # terminal with TERMINAL=rex: Rex 1.0.1 fetched on this Mac (the one network step besides an image build),
+  # checked against the stable manifest's version, commit and sha256 for the Linux tarball (all pinned
+  # below), staged in $tmp to copy into the machine. A manifest naming another version, commit or digest
+  # fails here, never in the guest.
+  if [ "$mode" = terminal ] && [ "$TERMINAL" = rex ]; then
+    rex_version=1.0.1
+    rex_commit=fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0
+    case $(uname -m) in
+      arm64) rex_arch=arm64; rex_sha=8668f9a895c444e18c6df83094e290cdb920c5ae7cbc92eb4d3e12fc10d05cea ;;
+      x86_64) rex_arch=amd64; rex_sha=5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac ;;
+      *) rex_arch= ;;
+    esac
+    if [ -z "$rex_arch" ]; then
+      fail "no Rex $rex_version Linux build for this Mac's architecture $(uname -m)" ""
+    fi
+    if ! command -v curl > /dev/null 2>&1; then
+      fail "no curl on PATH: fetching Rex $rex_version needs it once" ""
+    fi
+    out=$(curl -fsSL "https://blob.superlogical.com/api/releases/rex/stable" -o "$tmp/rex-manifest.json" 2>&1) \
+      || fail "fetching the Rex $rex_version manifest failed" "$out"
+    manifest_version=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$tmp/rex-manifest.json" | head -n 1)
+    if [ "$manifest_version" != "$rex_version" ]; then
+      fail "the Rex stable manifest names version ${manifest_version:-none}, want the pinned $rex_version" ""
+    fi
+    manifest_commit=$(sed -n 's/.*"commit":"\([^"]*\)".*/\1/p' "$tmp/rex-manifest.json" | head -n 1)
+    if [ "$manifest_commit" != "$rex_commit" ]; then
+      fail "the Rex $rex_version manifest names commit ${manifest_commit:-none}, want the pinned $rex_commit" ""
+    fi
+    manifest_sha=$(sed -n 's/.*"filename":"rex-linux-'"$rex_arch"'\.tar\.gz"[^}]*"sha256":"\([^"]*\)".*/\1/p' "$tmp/rex-manifest.json" | head -n 1)
+    if [ "$manifest_sha" != "$rex_sha" ]; then
+      fail "the Rex $rex_version manifest names sha256 ${manifest_sha:-none} for linux-$rex_arch, want the pinned $rex_sha" ""
+    fi
+    out=$(curl -fsSL "https://blob.superlogical.com/download/rex/stable/$rex_commit/rex-linux-$rex_arch.tar.gz" -o "$tmp/rex.tar.gz" 2>&1) \
+      || fail "fetching Rex $rex_version for linux-$rex_arch failed" "$out"
+    got=$(sha256_file "$tmp/rex.tar.gz") || fail "hashing the Rex tarball failed" ""
+    if [ "$got" != "$rex_sha" ]; then
+      fail "the Rex tarball's sha256 $got != the pinned $rex_sha" ""
     fi
   fi
 
@@ -313,8 +354,63 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
   exit 0
   fi
 
-  # terminal: install the fetched tarball to the user's ~/.local/bin (herdr-core, hc linked beside it),
-  # streamed over a run session's stdin as the commit archive was: no install script, no network in the guest.
+  # terminal with TERMINAL=rex: install the fetched tarball to the user's ~/.local/bin (the one rex binary
+  # it holds), streamed over a run session's stdin as the commit archive was: no install script, no network
+  # in the guest. Then its tiers, each its own run with its output captured and printed: the KIND=rex probes
+  # and the keys probe on rex (there are no internal/rex integration tests). A machine session carries none
+  # of the image's ENV, so each run passes HOME, the caches, the offline Go settings, its PATH with
+  # ~/.local/bin first, the image user's shell (bash, as the hc runs below) and XDG_RUNTIME_DIR itself, and
+  # drops the host-services SSH socket the session inherits. This block ends the run; the hc tiers below are
+  # the other TERMINAL's.
+  if [ "$TERMINAL" = rex ]; then
+    out=$(container machine run -n "$name" --user "$user" -- mkdir -p "$home/.local/bin" "$home/rex-stage" 2>&1) \
+      || fail "making rex's install dirs in $name failed" "$out"
+    out=$(container machine run -n "$name" --user "$user" -i -- tar -xzf - -C "$home/rex-stage" < "$tmp/rex.tar.gz" 2>&1) \
+      || fail "copying the rex tarball into $name failed" "$out"
+    out=$(container machine run -n "$name" --user "$user" -- install -m 0755 "$home/rex-stage/rex" "$home/.local/bin/rex" 2>&1) \
+      || fail "installing rex in $name failed" "$out"
+    out=$(container machine run -n "$name" --user "$user" \
+      -e PATH="$home/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      -e XDG_RUNTIME_DIR="/run/user/$uid" -- rex version 2>&1) \
+      || fail "rex version in $name failed" "$out"
+    case "$out" in
+      *"$rex_commit"*) ;;
+      *) fail "rex version in $name printed $out, want commit $rex_commit" "" ;;
+    esac
+    term_out=
+    term_rc=0
+    out=$(container machine run -n "$name" --user "$user" -w "$work" \
+      -e HOME="$home" -e GOPATH="$home/go" -e GOCACHE="$home/.cache/go-build" -e GOPROXY=off -e GOTOOLCHAIN=local \
+      -e XDG_RUNTIME_DIR="/run/user/$uid" -e SHELL=/bin/bash -e PATH="$home/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      -- env -u SSH_AUTH_SOCK make conformance TIER=live KIND=rex 2>&1) && rc=0 || rc=$?
+    if [ -n "$out" ]; then printf '%s\n' "$out"; fi
+    term_out="$term_out$out
+"
+    if [ "$rc" -ne 0 ]; then term_rc=1; fi
+    out=$(container machine run -n "$name" --user "$user" -w "$work" \
+      -e HOME="$home" -e GOPATH="$home/go" -e GOCACHE="$home/.cache/go-build" -e GOPROXY=off -e GOTOOLCHAIN=local \
+      -e XDG_RUNTIME_DIR="/run/user/$uid" -e SHELL=/bin/bash -e PATH="$home/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      -- env -u SSH_AUTH_SOCK make conformance TIER=live KIND=keys TERMINAL=rex 2>&1) && rc=0 || rc=$?
+    if [ -n "$out" ]; then printf '%s\n' "$out"; fi
+    term_out="$term_out$out
+"
+    if [ "$rc" -ne 0 ]; then term_rc=1; fi
+    pass_count=$(printf '%s\n' "$term_out" | grep -c '^PASS ' || true)
+    fail_count=$(printf '%s\n' "$term_out" | grep -c '^FAIL ' || true)
+    skip_count=$(printf '%s\n' "$term_out" | grep -c '^SKIP ' || true)
+    warn_count=$(printf '%s\n' "$term_out" | grep -c '^WARN ' || true)
+    summary="rex $pass_count pass, $fail_count fail, $skip_count skip, $warn_count warn"
+    if [ "$term_rc" -ne 0 ] || [ "$fail_count" -ne 0 ] || [ "$pass_count" -eq 0 ]; then
+      echo "FAIL $label: $summary"
+      exit 1
+    fi
+    echo "$label: $summary"
+    exit 0
+  fi
+
+  # terminal with TERMINAL=hc: install the fetched tarball to the user's ~/.local/bin (herdr-core, hc linked
+  # beside it), streamed over a run session's stdin as the commit archive was: no install script, no network
+  # in the guest.
   out=$(container machine run -n "$name" --user "$user" -- mkdir -p "$home/.local/bin" "$home/hc-stage" 2>&1) \
     || fail "making hc's install dirs in $name failed" "$out"
   out=$(container machine run -n "$name" --user "$user" -i -- tar -xzf - -C "$home/hc-stage" < "$tmp/hc.tar.gz" 2>&1) \

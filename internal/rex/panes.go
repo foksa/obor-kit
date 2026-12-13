@@ -128,10 +128,14 @@ func label(b Block) string {
 	return b.Label
 }
 
-// ownerRuns: the root record's owner holds the foreground now.
+// ownerRuns: the root record's owner holds the foreground now, and a program other than the block's shell
+// holds it (programRuns): at the shell itself a record counts for nothing. A shell reports no agent status;
+// a short-lived program's report can arrive with the shell as its owner (Rex on Linux attributes a report to
+// the foreground it sees when it processes the output, by when the program has exited), and that record
+// would otherwise pass for an agent at the shell.
 func (t term) ownerRuns() bool {
 	f := t.Proc.Foreground
-	return t.Status != nil && t.Status.Owner != nil && f != nil && t.Status.Owner.PID == f.PID
+	return t.programRuns() && t.Status != nil && t.Status.Owner != nil && f != nil && t.Status.Owner.PID == f.PID
 }
 
 // programRuns: a program other than the block's shell holds the foreground. The block's shell is its own program
