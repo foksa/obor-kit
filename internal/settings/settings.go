@@ -626,15 +626,34 @@ func QuietAt(s Settings, now time.Time) (on bool, start, end time.Time) {
 }
 
 // resolveWall is the instant of the wall time hh:mm on day d in loc. A wall time that occurs twice
-// (a fall-back hour) resolves to its first occurrence, as time.Date does. A wall time in a
-// spring-forward gap occurs never: it resolves to the transition instant, the first instant whose
-// wall time is at or after it (found by searching the seconds before time.Date's shifted answer).
+// (a fall-back hour) resolves to its earliest matching instant, its first occurrence: time.Date
+// picks an occurrence of its own, and in some zones the second. A wall time in a spring-forward
+// gap occurs never: it resolves to the transition instant, the first instant whose wall time is at
+// or after it (found by searching the seconds before time.Date's shifted answer).
 func resolveWall(day time.Time, hh, mm int, loc *time.Location) time.Time {
-	c := time.Date(day.Year(), day.Month(), day.Day(), hh, mm, 0, 0, loc)
-	if c.Hour() == hh && c.Minute() == mm {
-		return c
-	}
 	target := wallKey(day.Year(), day.Month(), day.Day(), hh, mm, 0)
+	asUTC := time.Date(day.Year(), day.Month(), day.Day(), hh, mm, 0, 0, time.UTC)
+	// An instant showing this wall time is asUTC shifted back by the zone offset at that instant.
+	// The offsets the zone takes in the two days around the wall time (sampled hourly) therefore
+	// give every candidate: keep the earliest candidate that shows the wall time. No candidate
+	// shows it exactly when the wall time is in a gap.
+	seen := map[int]bool{}
+	var first time.Time
+	for h := -48; h <= 48; h++ {
+		_, off := asUTC.Add(time.Duration(h) * time.Hour).In(loc).Zone()
+		if seen[off] {
+			continue
+		}
+		seen[off] = true
+		cand := asUTC.Add(-time.Duration(off) * time.Second).In(loc)
+		if wallKeyOf(cand) == target && (first.IsZero() || cand.Before(first)) {
+			first = cand
+		}
+	}
+	if !first.IsZero() {
+		return first
+	}
+	c := time.Date(day.Year(), day.Month(), day.Day(), hh, mm, 0, 0, loc)
 	lo, hi := c.Add(-4*time.Hour).Unix(), c.Add(4*time.Hour).Unix()
 	for lo < hi {
 		mid := lo + (hi-lo)/2
