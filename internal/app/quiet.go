@@ -1,6 +1,6 @@
 // quiet.go: the quiet hours' morning summary. Notes are held all night; at the first pass at or
 // after a period's end, one note lists what the night held that is still in force. It is derived from
-// the current state and the remembered end of the period the last pass was in (App.quietEnd), so a
+// the current state and the remembered end of the period the last pass was in (notes.quietEnd), so a
 // serve restarted in the night still sends it, and one started after the end sends none.
 package app
 
@@ -115,14 +115,14 @@ func quietRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (in
 	s := a.settingsNow()
 	if on, _, end := settings.QuietAt(s, now); on {
 		a.mu.Lock()
-		a.quietEnd = end
+		a.notes.quietEnd = end
 		a.mu.Unlock()
 		a.noteDue(end)
 		return 0, action{}, false
 	}
 	a.mu.Lock()
-	prev := a.quietEnd
-	a.quietEnd = time.Time{}
+	prev := a.notes.quietEnd
+	a.notes.quietEnd = time.Time{}
 	a.mu.Unlock()
 	switch {
 	case prev.IsZero(), now.Before(prev), !notifyDue(prev, a.since):
