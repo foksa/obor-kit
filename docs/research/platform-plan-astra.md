@@ -384,3 +384,61 @@ recorded. The Windows column of the inventory supplies the detailed call sites
   complete failure count (`docs/research/platform-inventory.md:7-10,167-174`). Keep this diagnostic
   alongside the ledger and gate individual portable packages as they become buildable. No Windows
   runtime or native activation was tested.
+
+## Sync
+
+Use this order for dispatch. I adopt Fable’s smaller Linux scope and herdr first.
+
+- **Build tags.** Choose injected GOOS and untagged, fakeable backends so Mac lanes exercise both
+  (`docs/research/platform-plan-fable.md:17-21`). Tag only incompatible bindings. Check godbus
+  on all three targets before tagging its transport. Use `//go:build unix` for Unix syscalls and
+  `//go:build linux && integration` for real Linux I/O. The suffix `_linux_integration_test.go`
+  alone does not select Linux.
+- **Three seams now.** Keep Service/Web over a private backend, osnotify and one URL opener.
+  IPC already handles Linux lengths (`internal/project/socket.go:8-18`). Sysproc removes duplication
+  but adds an import exception. Home/files and config/guard rewrites solve no demonstrated Linux
+  failure. Defer all four to `docs/plan/windows-backlog.md`, fixing shared defects on both hosts
+  when reproduced. A failed inspection must block replacement. Keep systemd’s default group
+  cleanup so a serve crash cannot leave gates running.
+- **Mac handoff.** Adopt `obor://notify/<random-id>` and a private, expiring, single-use spool file.
+  A website can invoke the scheme but cannot supply the message or destination. Drop base64 JSON.
+  On click pass only a validated project/task/agent fragment to `web open --alert <page>`.
+  Reuse `internal/web/feed.go:132-148` for escaping and `internal/app/project.go:320-326` for
+  project facts. Fall back on definite unavailability. Respect denial and avoid duplicate delivery.
+- **Both blockers covered.** Yes, Fable’s P-2 and P-3 precede backend activation
+  (`docs/research/platform-plan-fable.md:205-206`). Desktop first overrides herdr precedence
+  (`internal/app/port/terminal.go:609-621`). Probe running web even without a manager
+  (`cmd/obor/webopen.go:59-88`). Route D-Bus clicks through that same checked opener.
+  Keep my detached failure handoff so its click survives the sender’s exit.
+- **Terminal.** [Herdr v0.9.5 ships both Linux binaries](https://github.com/herdrdev/herdr/releases/expanded_assets/v0.9.5).
+  Prove the default adapter in a throwaway named session. Try headless hc only if that fails.
+- **Linux tier.** Confirmed `container` 1.7.1 locally. No Lima required. Nightly, copy the commit
+  into a disposable non-root arm64 container’s Linux filesystem for `CGO_ENABLED=0 make check`
+  and private D-Bus tests. [Apple’s Machine guide](https://github.com/apple/container/blob/1.7.1/docs/container-machine.md)
+  documents booting systemd and sharing host HOME read-write and the SSH agent. Probe only under
+  an isolated Mac account. Require a real login, working `systemctl --user`, user bus and restart
+  across reboot. Otherwise use a booted Linux VM. Actual banner, click and browser focus still
+  need a graphical Linux login. Neither tier was run here.
+
+### Merged worker order
+
+1. Add cgo-free Linux build and integration vet for both architectures plus verified Windows package vet (Makefile, release tests).
+2. Share the feed’s route builders (web, wire).
+3. Carry structured notices from rules and preserve replay tests (app, osnotify).
+4. Implement checked page opening and manual Linux probing (cmd/obor, help).
+5. Implement Mac spool submission and osascript fallback (osnotify).
+6. Implement app posting and activation after the owner’s signed launch probe (macos).
+7. Wire universal build and scheme checks (sign script, release tests). Owner seals the bundle.
+8. Wire desktop-first routing and actual delivery logging (cmd/obor, app).
+9. Pin owner-approved godbus separately and gate with `make check`.
+10. Add and run the Apple container nightly harness (scripts, Makefile). Split failures by package.
+11. Add D-Bus delivery, action listener and private-bus test (osnotify, cmd/obor).
+12. Accept scheduled failures once in serve (wire, app).
+13. Forward detached failures and keep the absent-serve fallback (launch, cmd/obor).
+14. Extract service inspection and launchd backend (service).
+15. Migrate lifecycle and rename checks (cmd/obor, setup).
+16. Expose neutral status with Darwin JSON compatibility (cmd/obor, view).
+17. Implement systemd units and fake command tests (service).
+18. Activate and verify managed serve/web across two projects and reboot (service, cmd/obor).
+19. Install and test the Linux desktop entry and icon (installer, release tests).
+20. Prove herdr, live agent turns and desktop clicks before publishing Linux support (conformance, smoke docs).

@@ -310,3 +310,139 @@ Not verified at all: Windows beyond compile counts; the inventory's line numbers
 - `docs/module-map.md:68-70,419-422` describe `osnotify` and `service` as macOS-only; P-2 and P-11 update them.
 - The inventory lists per-call `osnotify` use in `hc` and `rex` (`platform-inventory.md:34`); in the code the one
   caller is `port.Toast` (`internal/app/port/terminal.go:616`). Its counts are a guide, not a checklist.
+
+## Sync
+
+After reading `docs/research/platform-plan-astra.md` (2026-12-13). Its line references are cited as `astra:<line>`.
+
+### Where we agree
+
+- Notifications first, one path for every terminal, a typed destination, one opener, serve owns the Linux bus
+  connection, godbus as its own owner-approved task, the app in Objective-C built by `scripts/sign`.
+- `internal/service` keeps its place and hides plists, uid and commands; `systemd --user` units with
+  `Restart=always`, `WantedBy=default.target`, append logs.
+- No `internal/platform`; no shell dialect, no new terminal adapter, no tray or GUI now.
+- The gate adds Linux build and vet for both architectures; the suite runs in a Linux guest nightly; a desktop
+  login is checked by hand; the ledger is `docs/plan/windows-backlog.md`.
+- The same measurements: Linux builds and vets, Windows stops at `internal/agents/efforts.go:87,118`.
+
+### What I take from astra
+
+| From astra | Change in my plan |
+|---|---|
+| A typed `Target{Kind, Project, ID}` built at the rule (astra:67-80) | `Note.Page string` becomes `Note.Target`. `web open` builds the route with `internal/web/feed.go:132-147`, so my move of the route builders to a shared leaf (P-2) is dropped. |
+| The chain is composed in `cmd/obor`; `port.Toast` returns the adapter's own notifier or `NotShown` (astra:159-168,182-185) | Replaces my "`port.Toast` composes it" (§1.2). `osnotify` stays ignorant of terminals. |
+| A random one-use nonce, a 0700 directory, an exclusive 0600 file, expiry, no link following, stale files reaped (astra:124-133) | Replaces my `<id>` taken from the note in §1.2. The note's own key travels inside the file. |
+| A failed manager query is its own state, never "absent" (astra:196-199; `internal/service/service.go:638-651`) | Added to P-10: installed, loaded, pid, and "could not ask", which blocks every mutation. |
+| The import boundary: a kind may import only the bridge (astra:45-50; `internal/checks/treescan/boundary_test.go:25-48`) | My P-15 was wrong as written. `sysproc` is registered in treescan with one exception, `internal/agents → internal/sysproc`, and the kinds reach it through the agents runner. |
+| Status keeps the `launchd` JSON field and adds neutral ones (astra:211-215) | Settles my flag on `view.Serve.Launchd`. |
+| A serve-started terminal core can die with serve's control group (astra:263-268) | Added to the terminal probe's questions. |
+
+### The seven points
+
+**(1) Build tags between darwin and linux.** Tag by what a file needs to compile or link, not by which platform
+uses it.
+- Untagged, chosen by a `GOOS` value: everything that only starts a program or writes a file. That is launchd
+  (`launchctl`), systemd (`systemctl`), `open`, `xdg-open`, osascript, the spool file, unit and plist text.
+  These compile everywhere, and on this Mac the lane tests and deadcode then cover the Linux code.
+- Tagged: a file that imports an OS-only package or calls an OS-only syscall. That is the godbus adapter
+  (`dbus_linux.go` beside a `dbus_other.go` that reports "no session bus"), which I concede to astra: it keeps
+  godbus out of the macOS binary and removes my risk 7. And `sysproc`, with `//go:build unix` written out, since
+  a `_unix.go` name selects nothing (astra:26).
+- The D-Bus rules (key to id, signal checks, the capability read) stay untagged on a small bus interface and
+  are reached through the constructor both tagged files define, so they are tested on the Mac and not dead.
+
+Astra's own rule that parsers, renderers and injected runners stay host-independent (astra:29-30) leaves little
+between us: only whether the forty lines around `exec.Command("systemctl", …)` carry a tag. They should not.
+
+**(2) How many seams now.** Still two and a function. Of astra's shared Unix work:
+
+| Astra's item | Buys for Linux now | Verdict |
+|---|---|---|
+| `internal/ipc` extraction, five tasks (astra:269-276) | Nothing: `AF_UNIX` is the same and 107 bytes is handled. It moves serve's socket code with no second implementation to shape the interface. | Windows backlog |
+| config and guard paths (astra:277-282) | Nothing: `/` is right on Linux. | Windows backlog |
+| Home and files, SQLite URIs (astra:283-289) | Nothing for the port. A path with `%`, `?` or `#` breaking a SQLite URI is a bug on macOS too; if it reproduces it is its own bug task. | Windows backlog; bug flagged |
+| `sysproc` (astra:290-295) | One owner for six copies; the Windows compile ratchet. | Keep, last, two tasks |
+| Process observation: procps, procfs (astra:296-300) | Yes, this is real Linux risk. | Keep, but driven by what the first guest run fails on (my P-8), not rewritten up front |
+| `sha256sum` fallback (astra:301-304) | Only when release tooling runs in the guest. | One small late task |
+| Explicit service state, hc core lifetime | Yes. | Taken, see above |
+| Detached failure handoff through serve (astra:170-181) | One rare note gains a click on Linux, for two tasks and a new wire request. | Deferred: that note is text-only on Linux for now |
+
+**(3) The macOS hand-off.** The two plans already agree on the hand-off itself: astra's sender also passes an
+id-only URL and a private file (astra:127-133), for the reason I gave. So: **spool file plus
+`obor://notify?v=1&id=<nonce>`**, with astra's hardening. The open point is the click's argument. I take astra's
+typed target and drop its base64url JSON (astra:82-86): the app passes three plain arguments,
+`web open --alert --target <kind> <project> <id>`. Both ends are obor's, `execv` arguments need no encoding, and a
+closed kind set (`t`, `a`, `p`) with the two strings escaped by `web`'s route builders is the whole validation. No
+decoder, no version field.
+
+**(4) Herdr's precedence and `web open` on Linux.** Both were in my order, and astra's wiring is the better
+form. Precedence: the desktop backend is tried first for every terminal and the terminal's own notifier is the
+one fallback (merged task 4). `web open`: opening is separated from supervision, so on a host with no manager
+it opens when obor web answers and otherwise names the command (merged task 3; my P-3 said the same in one
+line).
+
+**(5) The Linux terminal.** herdr first. It is the default terminal (`cmd/obor/terminal.go:211-216`) and a Linux
+binary is known to exist (v0.9.5 assets, fetched today). For hc nobody has shown a Linux build: on this Mac it
+lives inside a macOS bundle path, and astra says itself that an XDG socket path proves no binary ships
+(astra:254-255). One probe task tries herdr, then hc if a Linux build is found; the first to pass the terminal
+contract is the terminal the Linux docs name.
+
+**(6) The test tier with Apple's `container` 1.7.1.** It replaces Lima in my plan. Read here from its help only;
+`container system status` says the service is not started, and I did not start it.
+- **Suite tier: a plain `container run`.** Each container is its own small VM, so the kernel is real Linux:
+  unix sockets, flock, `/proc`, process groups, real git. Image: Debian-based Go at the repo's toolchain version
+  plus git, jq, make, procps, dbus. The commit is copied in (`container cp`), not mounted; a non-root user; a
+  private HOME; the module cache mounted read-only. `make check` runs inside. A private `dbus-daemon` for the
+  D-Bus integration test needs no systemd, so it runs here too. `--arch amd64 --rosetta` may give an amd64 run
+  (unverified), which would close my risk 12.
+- **systemd tier: try a Container Machine, then decide.** The harness task answers three things first: does a
+  machine made from an image with systemd installed boot it as PID 1; does `systemctl --user` answer for the
+  machine's user; does a unit survive `container machine stop` and start. If yes, `internal/service`'s Linux
+  integration test and astra's `systemd-analyze --user verify` (astra:232) run there. **Set `home-mount=none`**:
+  the default mounts the host home read-write into the machine (`container machine create --help`), which would
+  hand the tests the owner's `~/.obor` and terminal sockets.
+- **What still needs a booted VM or a real machine:** a graphical login. That is GNOME Shell and KDE showing,
+  replacing and reporting a click; `xdg-open` reaching a browser from a user unit (display variables in the
+  manager's environment); units starting at login. And the systemd tier too, if Container Machines do not boot
+  systemd. That VM is a per-release hand check, not a nightly.
+
+**(7) One merged order.** One worker each; O is the owner's.
+
+| # | Task | Packages |
+|---|---|---|
+| 1 | Gate: Linux build and vet, both architectures, `FAIL linux/<arch> …`; `WINDOWS_PKGS` vet list | `Makefile`, `tests/release` |
+| 2 | `Note`, `Target`, the key; the four rules build them; today's callback adapted | `internal/osnotify`, `internal/app` |
+| 3 | `web open [--alert] [--target <kind> <project> <id>]`; opener by `GOOS`; open without a manager when web answers | `cmd/obor`, `internal/help` |
+| 4 | The chain in `cmd/obor`: desktop first for every terminal, the terminal's own as the one fallback, osascript last on macOS; `port.Toast` loses its OS fallback; the log names the real backend | `cmd/obor`, `internal/app/port` |
+| O | Owner probe of a scratch signed app: the six questions of my O-1 plus a re-sign keeping its Settings row | none |
+| 5 | Darwin sender: nonce file, `open -g -a`, the app's capability and status read, osascript only when the app cannot take it | `internal/osnotify` |
+| 6 | The app: `main.m`, URL scheme, delegate, the three launches, the click's relay | `macos/` |
+| 7 | App packaging: the build line, fixtures, version assertions; then the owner signs | `scripts/sign`, `tests/release` |
+| 8 | Dependency: godbus, pinned | `go.mod` |
+| 9 | Guest harness on `container`: image, copy-in, `make check-linux`, nightly line; the three machine questions of (6) | `scripts/`, `Makefile` |
+| 10 | First Linux run: the failures and their causes; fixes that stay in one or two packages, else follow-ups (procps output, procfs paths, `lsof` absent) | as found |
+| 11 | Linux sender: the bus rules untagged, the godbus adapter in `dbus_linux.go`, serve starts the listener and closes it before exec | `internal/osnotify`, `cmd/obor` |
+| 12 | Service: the state with "could not ask", the backend interface, launchd behind it | `internal/service` |
+| 13 | Status and view: backend, state and pid as neutral fields; `launchd` field kept | `cmd/obor`, `internal/view` |
+| 14 | The other callers: install, init, start, stop, uninstall, kind switch, the followers | `cmd/obor`, `internal/setup` |
+| 15 | systemd: unit text and the `show` state table, on captured output | `internal/service` |
+| 16 | systemd: the driver and activation, serialized web changes, the Linux integration test | `internal/service`, `cmd/obor` |
+| 17 | Linux install: the launcher entry and icon, README's Linux steps | `install.sh`, `tests/release` |
+| 18 | Terminal and agent probe in the guest: herdr, then hc; core lifetime under a unit; live conformance per kind the owner logs in | research file |
+| 19 | `sysproc`: the leaf, the treescan row and exception, `project` and `agents` moved | `internal/sysproc`, `internal/project`, `internal/agents` |
+| 20 | The kinds' copies through the agents runner; `WINDOWS_PKGS` grows | `kinds/{agy,codex,pi}/kind` |
+| 21 | `sha256sum` where `shasum` is absent | `scripts/`, `tests/release` |
+
+First acceptance is astra's (astra:187-192), run after 7 on macOS and after 11 on Linux. Task 12 has no
+dependency and can fill an idle lane from the start.
+
+### Where we still differ
+
+- **Tags on exec-only backends** (point 1): astra tags `launchd_darwin.go` and `systemd_linux.go`; I leave them
+  untagged so the Mac tests them.
+- **Shared Unix refactors now** (point 2): astra does ipc, paths and home as shared work; I put them in the
+  ledger, because none changes Linux behaviour and each moves working code without its second implementation.
+- **The target's encoding** (point 3): plain arguments against base64url JSON.
+- **Terminal order** (point 5): herdr before hc.
+- **The scheduled-failure handoff**: astra builds it in the first deliverable; I defer it.
