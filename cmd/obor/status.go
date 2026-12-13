@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -76,7 +75,7 @@ func status(args []string) int {
 	st := view.Build(view.Input{Status: ss, Err: err, Lanes: checks.NewLaneTable(context.Background(), cfg), DB: db, Now: time.Now(),
 		Events: statusEvents, Notes: view.Notes(cfg.Root, warn),
 		Background: view.ScanBackground(ctx, cfg.Root, ss, err, info)})
-	st.Serve.PID, st.Serve.Launchd = serveProcess(ctx, cfg, st.Serve.Up)
+	st.Serve.PID, st.Serve.Backend, st.Serve.State, st.Serve.Launchd = serveProcess(ctx, cfg, st.Serve.Up)
 	st.Web = webStatus(ctx, project.OSEnv)
 	if !asJSON {
 		switch {
@@ -110,40 +109,65 @@ func openStore(root string) *sql.DB {
 	return db
 }
 
-// serveProcess is the serve that answered (up: its pid) and the project's launchd agent (view.Serve.Launchd).
-func serveProcess(ctx context.Context, cfg *config.Config, up bool) (pid int, launchd string) {
+// serveProcess is the serve that answered (up: its pid) and the project's service job in neutral terms
+// (backend, state) with its launchd reading (view.Serve).
+func serveProcess(ctx context.Context, cfg *config.Config, up bool) (pid int, backend, state, launchd string) {
 	if up {
 		pid = servePID(cfg.Root)
 	}
 	s := serviceOf(cfg, project.OSEnv)
-	if !s.Supported() {
-		return pid, ""
+	backend = backendOf(s.Manager())
+	st := s.Inspect(ctx)
+	switch {
+	case backend == "none":
+		return pid, backend, "none", ""
+	case st.CouldNotAsk:
+		return pid, backend, "could not ask", launchdOf(backend, "none")
+	case !st.Loaded:
+		return pid, backend, "none", launchdOf(backend, "none")
+	case pid != 0 && st.PID == pid:
+		return pid, backend, "running", launchdOf(backend, "running")
 	}
-	switch lpid, loaded := s.PID(ctx); {
-	case !loaded:
-		return pid, "none"
-	case pid != 0 && lpid == pid:
-		return pid, "running"
-	}
-	return pid, "loaded"
+	return pid, backend, "loaded", launchdOf(backend, "loaded")
 }
 
-// webStatus is the machine's obor web agent as obor status shows it: running (its launchd pid and the page's
-// address) when launchd has it loaded with a process; none (its plist is missing, or launchd has the label without a
-// process); nil off darwin, where there is no line.
+// backendOf is a manager name as the neutral backend field carries it: "none" where there is no manager.
+func backendOf(manager string) string {
+	if manager == "" {
+		return "none"
+	}
+	return manager
+}
+
+// launchdOf is v in the launchd field: v where launchd is the backend, "" elsewhere.
+func launchdOf(backend, v string) string {
+	if backend == "launchd" {
+		return v
+	}
+	return ""
+}
+
+// webStatus is the machine's obor web job as obor status shows it: running (its manager's pid and the page's
+// address) when the manager has it loaded with a process; none (no definition file, or the manager has the job
+// without a process); "could not ask" when the manager cannot be asked; nil where there is no manager.
 func webStatus(ctx context.Context, env project.Env) *view.Web {
 	w := webOf(nil, env)
 	if !w.Supported() {
 		return nil
 	}
-	if _, err := os.Stat(w.PlistPath()); err != nil {
-		return &view.Web{Launchd: "none"}
+	backend := backendOf(w.Manager())
+	if !w.Installed() {
+		return &view.Web{Backend: backend, State: "none", Launchd: launchdOf(backend, "none")}
 	}
-	pid, loaded := w.PID(ctx)
-	if !loaded || pid == 0 {
-		return &view.Web{Launchd: "none"}
+	st := w.Inspect(ctx)
+	switch {
+	case st.CouldNotAsk:
+		return &view.Web{Backend: backend, State: "could not ask", Launchd: launchdOf(backend, "none")}
+	case !st.Loaded || st.PID == 0:
+		return &view.Web{Backend: backend, State: "none", Launchd: launchdOf(backend, "none")}
 	}
-	return &view.Web{Launchd: "running", PID: pid, URL: "http://" + web.DefaultListen}
+	return &view.Web{Backend: backend, State: "running", Launchd: launchdOf(backend, "running"),
+		PID: st.PID, URL: "http://" + web.DefaultListen}
 }
 
 // writeStatus is the text of st at now: serve's line, the running line (what serve does without an agent), one line per
@@ -507,18 +531,20 @@ func writeStatusShort(w io.Writer, st view.Project, now time.Time) {
 	writeNeedsYou(w, st)
 }
 
-// writeServe is serve's line at now: up (launchd, a pane, since when), down and why, and a broken event log under it.
+// writeServe is serve's line at now: up (its manager, a pane, since when), down and why, and a broken event log under it.
 func writeServe(w io.Writer, s view.Serve, now time.Time) {
 	switch {
-	case !s.Up && s.Launchd == "none":
+	case !s.Up && s.State == "could not ask":
+		fmt.Fprintf(w, "serve: down (could not ask %s)\n", s.Backend)
+	case !s.Up && s.Backend != "none" && s.Backend != "" && s.State == "none":
 		fmt.Fprintln(w, "serve: down (obor serve install)")
 	case !s.Up:
 		fmt.Fprintf(w, "serve: down (%s)\n", s.Error)
 	default:
 		line := "serve: up"
 		switch {
-		case s.PID != 0 && s.Launchd == "running":
-			line = fmt.Sprintf("serve: launchd pid %d", s.PID)
+		case s.PID != 0 && s.State == "running":
+			line = fmt.Sprintf("serve: %s pid %d", s.Backend, s.PID)
 		case s.PID != 0:
 			line = fmt.Sprintf("serve: pane pid %d", s.PID)
 		}
@@ -545,17 +571,21 @@ func writeServe(w io.Writer, s view.Serve, now time.Time) {
 	}
 }
 
-// writeWeb is the machine's web agent's line under serve's: launchd runs it (its pid and the page's address), or it
-// is not running — no agent, or launchd does not have it loaded — and obor serve install brings it.
+// writeWeb is the machine's web job's line under serve's: its manager runs it (its pid and the page's address),
+// the manager could not be asked, or it is not running — no job, or the manager does not have it loaded with a
+// process — and obor serve install brings it.
 func writeWeb(w io.Writer, web *view.Web) {
 	if web == nil {
 		return
 	}
-	if web.Launchd == "running" && web.PID != 0 {
-		fmt.Fprintf(w, "web: launchd pid %d · %s\n", web.PID, web.URL)
-		return
+	switch {
+	case web.State == "could not ask":
+		fmt.Fprintf(w, "web: could not ask %s\n", web.Backend)
+	case web.State == "running" && web.PID != 0:
+		fmt.Fprintf(w, "web: %s pid %d · %s\n", web.Backend, web.PID, web.URL)
+	default:
+		fmt.Fprintln(w, "web: not running (obor serve install)")
 	}
-	fmt.Fprintln(w, "web: not running (obor serve install)")
 }
 
 // writeReviewOpen is the open review's line under serve's, nothing when none is open: its id, its stage with what the

@@ -35,8 +35,8 @@ import (
 // events.
 type Project struct {
 	Serve Serve `json:"serve"`
-	// Web is the machine's obor web agent (darwin): one launchd agent for every project's page. A nil Web is a
-	// host without launchd, and the reader prints no line. The caller fills it (cmd/obor asks the service adapter).
+	// Web is the machine's obor web agent: one service job for every project's page. A nil Web is a
+	// host without a service manager, and the reader prints no line. The caller fills it (cmd/obor asks the service adapter).
 	Web       *Web               `json:"web,omitempty"`
 	Running   []Running          `json:"running"`
 	Pending   []wire.PendingStep `json:"pending"` // the open command steps whose effect does not run now
@@ -96,18 +96,30 @@ type Serve struct {
 	Merging  bool   `json:"merging"`             // its merge loop runs for it
 	LogError string `json:"log_error,omitempty"` // its event log's last append error
 	PID      int    `json:"pid,omitempty"`       // the serve that answered (its serve.flock's pid)
-	// Launchd is the project's launchd agent (darwin): "none" (not installed), "loaded" (installed, its
-	// process not the serve that answered), "running" (the serve that answered is launchd's); "": not asked. The
-	// caller fills PID and Launchd (cmd/obor asks the service adapter).
+	// Backend is the service manager of the project's serve job: "launchd", "systemd" or "none" (no manager);
+	// "": not asked.
+	Backend string `json:"backend,omitempty"`
+	// State is that job as its manager reports it, against the serve that answered: "running" (the manager's
+	// process is the serve that answered), "loaded" (the manager has the job, and the serve that answered is
+	// another process or none), "none" (the manager has no such job, or there is no manager), "could not ask"
+	// (the manager could not be asked); "": not asked.
+	State string `json:"state,omitempty"`
+	// Launchd is the project's launchd agent, for readers of the JSON field: on launchd, "none", "loaded" or
+	// "running" as State reads (a manager that could not be asked reads "none"); "": not launchd, or not asked.
+	// The caller fills PID, Backend, State and Launchd (cmd/obor asks the service adapter).
 	Launchd   string    `json:"launchd,omitempty"`
 	SinceTime time.Time `json:"-"` // Since, parsed (zero: unknown)
 }
 
-// Web is the machine's obor web page agent (darwin): one launchd agent, obor.web, for every project's page.
-// Launchd is "running" (PID is its process, URL the page) or "none" (its plist is missing or launchd does not have
-// it loaded). obor status prints its line; a nil Web is a host without launchd.
+// Web is the machine's obor web page agent: one service job, obor.web, for every project's page. Backend is its
+// manager ("launchd", "systemd" or "none"); State is "running" (PID is its process, URL the page), "none" (no
+// such job, or none running) or "could not ask" (the manager could not be asked). Launchd carries State on
+// launchd ("running" or "none"; a manager that could not be asked reads "none") and is empty elsewhere. obor
+// status prints its line; a nil Web is a host without a service manager.
 type Web struct {
-	Launchd string `json:"launchd"`
+	Backend string `json:"backend,omitempty"`
+	State   string `json:"state,omitempty"`
+	Launchd string `json:"launchd,omitempty"`
 	PID     int    `json:"pid,omitempty"`
 	URL     string `json:"url,omitempty"`
 }
