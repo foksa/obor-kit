@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../client/api";
 import type { Settings } from "../client/types";
 import { setDelay, setKind } from "./settings";
-import { Saver, type SaveState } from "./settingsave";
+import { CONFLICT, Saver, type SaveState } from "./settingsave";
 
 // The page's saves against a stub obor web: each save and read is held until the test answers it, so the order of a
 // save, a change made meanwhile and a poll's read is the test's.
@@ -87,8 +87,45 @@ describe("Saver", () => {
     r.reads[0].resolve({ rev: "hand", settings: { notifications: { wait_delay: 300 } } });
     await flush();
     expect(r.shown()).toEqual({ rev: "hand", settings: { notifications: { wait_delay: 300 } } });
-    expect(r.states.at(-1)).toEqual({ kind: "conflict" });
+    expect(r.states.at(-1)).toEqual({ kind: "conflict", text: CONFLICT });
     expect(r.saves.length).toBe(1);
+    expect(r.pending()).toBe(0);
+  });
+
+  it("a change made during a conflict's refetch is dropped and named, not stranded as pending", async () => {
+    const r = rig();
+    r.saver.change(setKind("idle", true));
+    r.saves[0].d.reject(new ApiError("the settings file changed since it was read", 409));
+    await flush();
+    expect(r.reads.length).toBe(1);
+    r.saver.change(setDelay(0));
+    expect(r.saves.length).toBe(1);
+    r.reads[0].resolve({ rev: "hand", settings: { notifications: { wait_delay: 300 } } });
+    await flush();
+    expect(r.saves.length).toBe(1);
+    expect(r.shown()).toEqual({ rev: "hand", settings: { notifications: { wait_delay: 300 } } });
+    expect(r.states.at(-1)).toEqual({
+      kind: "conflict",
+      text: "settings.json changed since this page read it (a hand edit or another tab). Your change was not saved; the page shows the file as it is now. 1 later change was not saved.",
+    });
+    expect(r.pending()).toBe(0);
+  });
+
+  it("a change after a conflict's refetch completes is saved against the refetched revision", async () => {
+    const r = rig();
+    r.saver.change(setKind("idle", true));
+    r.saves[0].d.reject(new ApiError("the settings file changed since it was read", 409));
+    await flush();
+    r.reads[0].resolve({ rev: "hand", settings: { notifications: { wait_delay: 300 } } });
+    await flush();
+    expect(r.states.at(-1)).toEqual({ kind: "conflict", text: CONFLICT });
+    r.saver.change(setDelay(0));
+    expect(r.saves.length).toBe(2);
+    expect(r.saves[1].base).toBe("hand");
+    expect(r.saves[1].doc).toEqual({ notifications: { wait_delay: 0 } });
+    r.saves[1].d.resolve({ rev: "r-after", settings: r.saves[1].doc });
+    await flush();
+    expect(r.states.at(-1)).toEqual({ kind: "saved", at: 1000 });
     expect(r.pending()).toBe(0);
   });
 
@@ -120,6 +157,25 @@ describe("Saver", () => {
     expect(r.saves.length).toBe(2);
     expect(r.saves[1].base).toBe("r5");
     expect(r.saves[1].doc).toEqual({ notifications: { kinds: { idle: true }, wait_delay: 0 } });
+  });
+
+  it("a change made during an uncertain answer's refetch is dropped and named, not stranded as pending", async () => {
+    const r = rig();
+    r.saver.change(setKind("idle", true));
+    r.saves[0].d.reject(new ApiError("could not reach obor web: Failed to fetch", 0, "", true));
+    await flush();
+    expect(r.reads.length).toBe(1);
+    r.saver.change(setDelay(0));
+    expect(r.saves.length).toBe(1);
+    r.reads[0].resolve({ rev: "r2", settings: {} });
+    await flush();
+    expect(r.saves.length).toBe(1);
+    expect(r.shown()?.rev).toBe("r2");
+    expect(r.states.at(-1)).toEqual({
+      kind: "error",
+      text: "maybe not saved: could not reach obor web: Failed to fetch; the page shows the file as it is now. 1 later change was not saved.",
+    });
+    expect(r.pending()).toBe(0);
   });
 
   it("an answer it cannot read counts as uncertain", async () => {

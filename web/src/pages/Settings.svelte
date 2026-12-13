@@ -17,7 +17,7 @@
     kindsText, leadHandlesOf, machineKind, muteChoiceText, muteText, projectChoice, quietOf, readOnlyReason, removeProject,
     setDelay, setKind, setLeadHandles, setMute, setProjectKind, setQuiet, testText, type Edit,
   } from "../lib/settings";
-  import { CONFLICT, Saver, type SaveState } from "../lib/settingsave";
+  import { Saver, type SaveState } from "../lib/settingsave";
   import type { NoteKind, SettingsAnswer } from "../client/types";
   import Toggle from "../ui/Toggle.svelte";
   import Segmented from "../ui/Segmented.svelte";
@@ -104,7 +104,7 @@
     {#if a}<Stale error={live.error} />{/if}
   </div>
   <div class="lines" aria-live="polite">
-    {#if save.kind === "conflict"}<p class="line wait">{CONFLICT}</p>
+    {#if save.kind === "conflict"}<p class="line wait">{save.text}</p>
     {:else if save.kind === "error"}<p class="line bad">{save.text}</p>{/if}
   </div>
 
