@@ -4,10 +4,17 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"obor/internal/app/port"
 	"obor/internal/osnotify"
 )
+
+// notifyDue is whether an owner note that fell due at due is shown by a serve that started at start: a due time
+// before the start fell due while serve was down and is stale; a zero start (no serve start known) shows.
+func notifyDue(due, start time.Time) bool {
+	return start.IsZero() || !due.Before(start)
+}
 
 // toast shows the owner a note as the terminal's desktop notification, fire and forget: the lead's line is
 // recorded first, and no answer of the terminal changes that. A toast not shown (busy, rate_limited, disabled, no

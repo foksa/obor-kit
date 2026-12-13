@@ -305,11 +305,20 @@ func idleOwnerRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 }
 
 // idlePingRule is the ping's rule (idlePing decides it): the owner's notification and the idle line again, with its
-// age.
+// age. The note goes only when the lead agent is identified and the ping fell due at or after serve's start
+// (notifyDue, toast.go); otherwise the line alone goes, and its Of records the key done. A terminal that is not
+// connected leaves the lead state unknown: the ping waits for a connected pass.
 func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	n := p.idleNow(cfgOf(fx))
-	ok := n.ok && p.out.Lead() != ""
+	lead := p.out.Lead()
+	ok := n.ok && lead != ""
+	leadRunning, leadUnknown := false, false
+	if lead != "" {
+		where := a.whereIs(p, lead)
+		leadRunning = where.State == Identified
+		leadUnknown = where.State == Unavailable && where.Why == notConnected
+	}
 	acked := p.folded.idleAck.Key == n.end
 	w, waiting := p.ownerWaitAt(now)
 	lined, did := p.folded.did[event.Of{Kind: ruleIdle, Seq: n.end}]
@@ -317,8 +326,8 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 	if !did {
 		lined = time.Time{}
 	}
-	key, since, due := idlePing(ok, n.end, acked, lined, w, waiting, now)
-	if !due {
+	key, since, dueAt, due := idlePing(ok, n.end, acked, lined, w, waiting, now)
+	if !due || leadUnknown {
 		return 0, action{}, false
 	}
 	keyText := fmt.Sprintf("%s/idle/%d", p.name, key)
@@ -332,14 +341,17 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 		Body:   strings.TrimPrefix(idleLine(n.last), "[obor] "),
 		Target: osnotify.Target{Kind: osnotify.TargetProject, Project: p.name},
 	}
-	return key, action{line: idleLine(n.last) + " (again, " + describe.Age(now.Sub(since)) + ")",
-		call: func(ctx context.Context) error { return a.notify(ctx, p, note) }}, true
+	act := action{line: idleLine(n.last) + " (again, " + describe.Age(now.Sub(since)) + ")"}
+	if leadRunning && notifyDue(dueAt, a.since) {
+		act.call = func(ctx context.Context) error { return a.notify(ctx, p, note) }
+	}
+	return key, act, true
 }
 
-// idlePing decides the ping at now: the seq its line is keyed by (the rule's did key, so each goes once) and when its
-// age counts from. idle: nothing in flight and the project has a lead; end: the idle key (0: no end yet); acked: an
-// acknowledgement names it; lined: when its idle line went (zero: none); w: the last owner-wait (seq 0: none, or one
-// an acknowledgement ended), waiting: in force (begun less than ownerWaitMax ago).
+// idlePing decides the ping at now: the seq its line is keyed by (the rule's did key, so each goes once), when its
+// age counts from and when it fell due. idle: nothing in flight and the project has a lead; end: the idle key (0: no
+// end yet); acked: an acknowledgement names it; lined: when its idle line went (zero: none); w: the last owner-wait
+// (seq 0: none, or one an acknowledgement ended), waiting: in force (begun less than ownerWaitMax ago).
 //
 //	| at now                                                   | ping                                          |
 //	|----------------------------------------------------------|-----------------------------------------------|
@@ -359,16 +371,16 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 // never true beside a wait that holds the key. The ping's key and
 // the reminder's never meet: a wait's seq is an idle.ack fact's, never an end record's.
 func idlePing(idle bool, end int64, acked bool, lined time.Time, w ownerWait, waiting bool,
-	now time.Time) (key int64, since time.Time, due bool) {
+	now time.Time) (key int64, since, dueAt time.Time, due bool) {
 	switch {
 	case !idle || end == 0 || waiting:
-		return 0, time.Time{}, false
+		return 0, time.Time{}, time.Time{}, false
 	case w.holds(end):
-		return w.seq, w.at, true
+		return w.seq, w.at, w.at.Add(ownerWaitMax), true
 	case acked || lined.IsZero() || now.Sub(lined) < idlePingAfter:
-		return 0, time.Time{}, false
+		return 0, time.Time{}, time.Time{}, false
 	}
-	return end, lined, true
+	return end, lined, lined.Add(idlePingAfter), true
 }
 
 // idleLine is the lead's line for the idle state that followed last.
