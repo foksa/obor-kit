@@ -20,8 +20,8 @@ touch ~/Library/Logs/obor-probe.log; tail -f ~/Library/Logs/obor-probe.log
 
 ```sh
 cd ~/Work/obor-kit
-post() { open -g -a dist/obor-probe.app "obor-probe://post?id=$1&n=$2"; }
-quitprobe() { open -g -a dist/obor-probe.app 'obor-probe://quit'; }
+post() { open -g -a ~/Work/obor-kit/dist/obor-probe.app "obor-probe://post?id=$1&n=$2"; }
+quitprobe() { open -g -a ~/Work/obor-kit/dist/obor-probe.app 'obor-probe://quit'; }
 ```
 
 `post a 1` posts "probe 1" with id `a`. `quitprobe` quits the app.
