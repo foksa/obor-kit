@@ -419,7 +419,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 - `service`: the launchd agents (darwin only, elsewhere each verb says to run `obor serve` yourself): each project's
   `~/Library/LaunchAgents/obor.serve.<name>.plist` and the machine's `obor.web.plist` (the page), with `launchctl`
   bootstrap / bootout / kickstart / print for `obor serve install|uninstall|restart` and `obor status`' serve and web
-  lines.
+  lines; systemd unit text and the `systemctl show` state mapping (pure parts, no driver calls them yet).
 
 **view** — `view`: the project's read model. `view.Build(view.Input{Status, Err, Lanes, DB, Now, Events})`
 joins serve's status answer (none when serve is down, with its error), the git lane table (`checks.LaneTable`) and the
