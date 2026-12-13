@@ -177,32 +177,22 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 	}
 	a.mu.Lock()
 	leadRuns = a.leadRunning(p)
-	connected := a.connected
 	fs := p.needsYou()
 	sort.Slice(fs, func(i, j int) bool { return fs[i].Seq < fs[j].Seq })
-	notes := make(map[int64]needsWait, len(a.needsNotes))
-	for seq, w := range a.needsNotes {
-		notes[seq] = w
-	}
-	obs := make(map[string]string, len(a.obs))
-	for id, o := range a.obs {
-		obs[id] = o.pane.Status
+	waits := map[int64]dialogWait{}
+	for _, d := range a.dialogWaits(p) {
+		waits[d.r.Seq] = d
 	}
 	dialogs := map[string]quietItem{}
-	if connected {
-		for _, o := range a.obs {
-			pane := o.pane
-			if pane.Agent == "" || pane.Status != "blocked" || a.projectOf(pane) != p {
+	if a.connected {
+		for _, b := range a.blockedWaits(p) {
+			if p.blockedSkipped(b) {
 				continue
 			}
-			agent, ok := p.reg.WhoIs(pane)
-			if !ok || p.trustShown(pane.ID) || p.blockedSkipped(agent, pane.Cwd) {
-				continue
-			}
-			it := quietItem{kind: osnotify.KindDialog, text: agent + " at a dialog", began: o.since, delay: delay,
-				observed: true, eligible: elig(osnotify.KindDialog)}
-			if cur, dup := dialogs[agent]; !dup || it.began.Before(cur.began) {
-				dialogs[agent] = it
+			it := quietItem{kind: osnotify.KindDialog, text: b.agent + " at a dialog", began: b.pane.since,
+				delay: delay, observed: true, eligible: elig(osnotify.KindDialog)}
+			if cur, dup := dialogs[b.agent]; !dup || it.began.Before(cur.began) {
+				dialogs[b.agent] = it
 			}
 		}
 	}
@@ -214,17 +204,14 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 	for _, r := range fs {
 		it := quietItem{kind: osnotify.KindNeedsYou, needs: true, text: needsQuietText(r), began: event.RecordTime(r),
 			message: r.Task == event.MsgTask}
-		if atDialogNeeds(r) {
+		if d, ok := waits[r.Seq]; ok {
 			it.kind = osnotify.KindDialog
 			it.delay = delay
-			if nw, ok := notes[r.Seq]; ok {
-				it.began = nw.began
-			}
-			switch {
-			case r.Task == event.TrustTask:
+			it.began = d.w.began
+			if r.Task == event.TrustTask {
 				it.observed = a.trustObserved(ctx, r)
-			case connected && obs[r.Fact().Pane] == "blocked":
-				it.observed = true
+			} else {
+				it.observed = d.observed && d.blocked
 			}
 		}
 		it.eligible = elig(it.kind)

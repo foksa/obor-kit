@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"obor/internal/agents"
@@ -17,17 +16,46 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/osnotify"
+	"obor/internal/project"
 )
 
 // ruleBlocked is the blocked agent's rule: its key in the rule pass.
 const ruleBlocked = "blocked"
 
-// blockedWait is one agent blocked now: the agent's name, its pane (as its readers take it, evidencePane) and the
-// moment the observation of its blocked status began (seen.since, UnixNano).
+// blockedWait is one agent pane of the project observed blocked now: the agent's name (p.reg.WhoIs), its pane (as
+// its readers take it, evidencePane: sessionPane's, since its observation's) and the moment the observation of its
+// blocked status began (seen.since, UnixNano).
 type blockedWait struct {
 	agent string
 	pane  evidencePane
 	since int64
+}
+
+// blockedWaits is p's agent panes observed blocked now, each resolved to its agent (under mu), by agent then pane id:
+// the one read of the blocked observation the toast (blockedRule), the waiting facts (ownerWaitingRule) and the quiet
+// summary (quietItems) take. The terminal's connection and the toast's skips (blockedSkipped) are the callers'.
+func (a *App) blockedWaits(p *proj) []blockedWait {
+	var waits []blockedWait
+	for _, o := range a.obs {
+		pane := o.pane
+		if pane.Agent == "" || pane.Status != "blocked" || a.projectOf(pane) != p {
+			continue
+		}
+		agent, ok := p.reg.WhoIs(pane)
+		if !ok {
+			continue
+		}
+		ep, kind := p.sessionPane(pane)
+		waits = append(waits, blockedWait{agent: agent, pane: evidencePane{pane: ep, kind: kind, since: o.since},
+			since: o.since.UnixNano()})
+	}
+	sort.Slice(waits, func(i, j int) bool {
+		if waits[i].agent != waits[j].agent {
+			return waits[i].agent < waits[j].agent
+		}
+		return waits[i].pane.pane.ID < waits[j].pane.pane.ID
+	})
+	return waits
 }
 
 // blockedRule toasts the owner for the first agent an observation finds blocked that has not been toasted for this
@@ -51,28 +79,12 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 		return 0, action{}, false
 	}
 	var waits []blockedWait
-	for _, o := range a.obs {
-		pane := o.pane
-		if pane.Agent == "" || pane.Status != "blocked" || a.projectOf(pane) != p {
+	for _, w := range a.blockedWaits(p) {
+		if p.blockedSkipped(w) || a.blocked[w.agent] == w.since { // skipped, or this wait's toast went
 			continue
 		}
-		agent, ok := p.reg.WhoIs(pane)
-		if !ok || p.trustShown(pane.ID) || p.blockedSkipped(agent, pane.Cwd) {
-			continue
-		}
-		since := o.since.UnixNano()
-		if a.blocked[agent] == since { // this wait's toast went
-			continue
-		}
-		ep, kind := p.sessionPane(pane)
-		waits = append(waits, blockedWait{agent: agent, pane: evidencePane{pane: ep, kind: kind, since: o.since}, since: since})
+		waits = append(waits, w)
 	}
-	sort.Slice(waits, func(i, j int) bool {
-		if waits[i].agent != waits[j].agent {
-			return waits[i].agent < waits[j].agent
-		}
-		return waits[i].pane.pane.ID < waits[j].pane.pane.ID
-	})
 	a.mu.Unlock()
 	if len(waits) == 0 {
 		return 0, action{}, false
@@ -95,7 +107,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane, w.since)
 	body := describe.AtQuestion
 	if dialog != agents.DialogQuestion {
-		body = cmp.Or(w.pane.pane.Note, firstLine(lines))
+		body = cmp.Or(w.pane.pane.Note, project.FirstLine(lines))
 	}
 	note := osnotify.Note{
 		Key:    fmt.Sprintf("%s/blocked/%s/%d", p.name, w.agent, w.since),
@@ -113,31 +125,21 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 	}}, true
 }
 
-// blockedSkipped: agent in cwd is the worker of a lane that holds an open task (under mu): the watchdog watches the
-// lane's agent, whose pane runs in the lane's dir, and its needs-you{blocked} is the owner's toast. A lane that names
-// no agent is watched by the one agent its dir proves (the watchdogs' agentOf), so any of its panes is skipped.
-func (p *proj) blockedSkipped(agent, cwd string) bool {
-	for _, l := range p.lanes {
-		if p.tasks[l.Task] == nil || !inDir(cwd, l.Dir) {
-			continue
-		}
-		if l.Agent == "" || l.Agent == agent {
-			return true
-		}
-	}
-	return false
+// blockedSkipped: the toast skips blocked wait w (under mu), and so does the quiet summary's list of agents at a
+// dialog: a trust needs-you is in force for its pane (that needs-you has its own note), or its agent is the worker of
+// a lane that holds an open task (openLaneTask: the watchdog's needs-you{blocked} is the owner's toast).
+func (p *proj) blockedSkipped(w blockedWait) bool {
+	return p.trustShown(w.pane.pane.ID) || p.openLaneTask(w.agent, w.pane.pane) != ""
 }
 
 // ruleOwnerWaiting is the owner-wait facts' rule: its key in the rule pass.
 const ruleOwnerWaiting = "owner.waiting"
 
-// ownerWaitNow is one agent blocked now for the waiting fact: its name, its pane as its readers take it, the
-// moment its blocked observation began (UnixNano) and the open task of its lane, if it is a lane's worker.
+// ownerWaitNow is one agent blocked now for the waiting fact: its blocked wait and the open task of its lane, if it
+// is a lane's worker.
 type ownerWaitNow struct {
-	agent string
-	pane  evidencePane
-	since int64
-	task  string
+	blockedWait
+	task string
 }
 
 // waitSinceText is a wait's since (UnixNano) as a fact carries it.
@@ -152,7 +154,9 @@ func waitSinceNano(s string) int64 {
 	return t.UnixNano()
 }
 
-// openLaneTask is the open task agent's lane holds (under mu): "" when agent is no lane's worker with one.
+// openLaneTask is the open task agent's lane holds (under mu): "" when agent is no lane's worker with one. The
+// watchdog watches the lane's agent, whose pane runs in the lane's dir; a lane that names no agent is watched by the
+// one agent its dir proves (the watchdogs' agentOf), so any of its panes is that lane's worker.
 func (p *proj) openLaneTask(agent string, pane port.Pane) string {
 	for _, l := range p.lanes {
 		if p.tasks[l.Task] == nil || !inDir(pane.Cwd, l.Dir) {
@@ -176,30 +180,14 @@ func (p *proj) openLaneTask(agent string, pane port.Pane) string {
 func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	var now []ownerWaitNow
-	for _, o := range a.obs {
-		pane := o.pane
-		if pane.Agent == "" || pane.Status != "blocked" || a.projectOf(pane) != p {
-			continue
-		}
-		agent, ok := p.reg.WhoIs(pane)
-		if !ok {
-			continue
-		}
-		ep, kind := p.sessionPane(pane)
-		now = append(now, ownerWaitNow{agent: agent, pane: evidencePane{pane: ep, kind: kind, since: o.since},
-			since: o.since.UnixNano(), task: p.openLaneTask(agent, pane)})
+	for _, w := range a.blockedWaits(p) {
+		now = append(now, ownerWaitNow{blockedWait: w, task: p.openLaneTask(w.agent, w.pane.pane)})
 	}
 	open := make(map[string]event.Waiting, len(p.folded.waits))
 	for agent, w := range p.folded.waits {
 		open[agent] = w
 	}
 	a.mu.Unlock()
-	sort.Slice(now, func(i, j int) bool {
-		if now[i].agent != now[j].agent {
-			return now[i].agent < now[j].agent
-		}
-		return now[i].pane.pane.ID < now[j].pane.pane.ID
-	})
 	blocked := map[string]ownerWaitNow{}
 	var waits []ownerWaitNow
 	for _, c := range now {
@@ -233,7 +221,7 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		}
 		dialog, lines := a.blockedRead(ctx, p.kind(c.pane.kind), c.pane.pane, c.since)
 		d := event.Waiting{Agent: c.agent, Task: c.task, Pane: c.pane.pane.ID, Dialog: dialog,
-			Since: waitSinceText(c.since), Note: cmp.Or(c.pane.pane.Note, firstLine(lines))}
+			Since: waitSinceText(c.since), Note: cmp.Or(c.pane.pane.Note, project.FirstLine(lines))}
 		return c.since, action{call: func(context.Context) error {
 			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepAgentWaiting, Kind: event.KindFact}, d) {
 				return fmt.Errorf("the event log refused agent.waiting for %s", c.agent)
@@ -265,10 +253,4 @@ func (p *proj) foldOwnerWaiting(r event.Record) {
 	if cur, ok := p.folded.waits[d.Agent]; ok && cur.Since == d.Since {
 		delete(p.folded.waits, d.Agent)
 	}
-}
-
-// firstLine is s's first line ("" for no text).
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
-	return line
 }
