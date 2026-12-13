@@ -47,7 +47,8 @@ usage() { echo "usage: sign --check | sign sign <file>… | sign notarize <file>
 # sums <file>…: one "<sha256>  <basename>" line per file, in order.
 sums() {
   for f in "$@"; do
-    printf '%s  %s\n' "$(shasum -a 256 "$f" | awk '{ print $1 }')" "$(basename "$f")"
+    s256_d=$(sha256 "$f") || return 1
+    printf '%s  %s\n' "$s256_d" "$(basename "$f")"
   done
 }
 

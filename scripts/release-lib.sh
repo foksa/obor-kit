@@ -18,6 +18,21 @@ release_assets() {
 # asset_count: how many assets a release has.
 asset_count() { release_assets 0 | grep -c .; }
 
+# sha256 <file>: the file's sha256 hex digest alone: shasum -a 256 when present, else sha256sum (the standard tool
+# on Linux, where shasum is often absent); with neither on PATH, one FAIL line naming both and a non-zero return.
+# The digest is the tool output's first field, taken with shell builtins alone, so no awk or cut is needed.
+sha256() {
+  if command -v shasum > /dev/null 2>&1; then
+    s256_out=$(shasum -a 256 "$1") || return 1
+  elif command -v sha256sum > /dev/null 2>&1; then
+    s256_out=$(sha256sum "$1") || return 1
+  else
+    echo "FAIL sha256: neither shasum nor sha256sum on PATH: install one to hash $1" >&2
+    return 1
+  fi
+  printf '%s\n' "${s256_out%% *}"
+}
+
 # version_lines <version>: the lines of the catalog on stdin that name one of the version's files (dist/<asset>), in
 # their order.
 version_lines() {

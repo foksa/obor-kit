@@ -362,10 +362,13 @@ endif
 catalog:
 	mkdir -p dist bin
 	: > dist/checksums.tmp
+	. scripts/release-lib.sh; \
 	for bin in $(RELEASE_BINARIES); do \
 	  for goos in $(GOOS_LIST); do \
 	    for goarch in $(GOARCH_LIST); do \
-	      shasum -a 256 "dist/$$bin-$(VERSION)-$$goos-$$goarch" >> dist/checksums.tmp || exit $$?; \
+	      file="dist/$$bin-$(VERSION)-$$goos-$$goarch"; \
+	      d=$$(sha256 "$$file") || exit $$?; \
+	      printf '%s  %s\n' "$$d" "$$file" >> dist/checksums.tmp || exit $$?; \
 	    done; \
 	  done; \
 	done

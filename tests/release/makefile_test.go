@@ -59,6 +59,7 @@ func writeKit(t *testing.T, dir string) {
 	writeFile(t, filepath.Join(dir, "Makefile"), string(treeFile(t, "Makefile")))
 	writeFile(t, filepath.Join(dir, "VERSION"), "1.2.3\n")
 	writeFile(t, filepath.Join(dir, "scripts", "web-deps"), string(treeFile(t, "scripts/web-deps")))
+	writeFile(t, filepath.Join(dir, "scripts", "release-lib.sh"), string(treeFile(t, "scripts/release-lib.sh")))
 	writeFile(t, filepath.Join(dir, "web", "package.json"), "{}\n")
 	writeFile(t, filepath.Join(dir, "web", "package-lock.json"), "{\"lockfileVersion\": 3}\n")
 	writeExec(t, filepath.Join(dir, "bin", "go"), "#!/bin/bash\necho \"$*\" >> \""+filepath.Join(dir, "go.log")+"\"\n"+

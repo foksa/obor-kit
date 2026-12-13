@@ -287,7 +287,7 @@ check_dist() {
     [ -f "$src" ] ||
       fail "$f is gone (in neither dist/ nor $scratch): a re-run cannot recreate identical bytes; $(never_moves)"
     want=$(printf '%s\n' "$tagcat" | awk -v f="$f" '$2 == f { print $1; exit }')
-    got=$(shasum -a 256 "$src" | awk '{ print $1 }')
+    got=$(sha256 "$src")
     [ "$got" = "$want" ] || fail "$src is sha256 $got, not the $tag catalog's $want: $(never_moves)"
   done
 }
@@ -299,7 +299,7 @@ copyback_done() {
     f="dist/$a"
     [ -f "$f" ] || return 1
     want=$(printf '%s\n' "$tagcat" | awk -v f="$f" '$2 == f { print $1; exit }')
-    [ "$(shasum -a 256 "$f" | awk '{ print $1 }')" = "$want" ] || return 1
+    [ "$(sha256 "$f")" = "$want" ] || return 1
   done
 }
 
