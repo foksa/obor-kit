@@ -47,7 +47,8 @@ Expect `Identifier=dev.foksa.obor.probe`, `flags=0x10000(runtime)`, and no entit
 ### 2. First start: the prompt (questions 1 and 2)
 
 ```sh
-: > ~/Library/Logs/obor-probe.log; open dist/obor-probe.app
+printf '' > ~/Library/Logs/obor-probe.log   # empty the log (terminal 2 keeps following it)
+open dist/obor-probe.app
 ```
 
 A prompt appears. **Before clicking Allow**, take a screenshot of it (or copy its text). Then click **Allow**.
