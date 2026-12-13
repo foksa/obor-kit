@@ -83,8 +83,11 @@ func restart(args []string) int {
 	l := &launch.Launcher{Env: project.OSEnv, H: t.Control, Out: out, Cfg: cfg}
 	if t.Panes != nil {
 		// A scheduled run's failure reaches the owner, as serve's notifications do, decided by the
-		// machine settings read cold here (restartNotifier).
-		l.Notify = restartNotifier(t.Notify, repo.Root, project.OSEnv, out)
+		// machine settings read cold here (restartNotifier), through this command's own chain: a
+		// short-lived command's desktop backend, whose notes offer no click.
+		desk := desktopOf(project.OSEnv, nil)
+		defer func() { _ = desk.Close() }()
+		l.Notify = restartNotifier(notifyChain(desk, cfg.TerminalKind(), t.Panes), repo.Root, project.OSEnv, out)
 	}
 	l.Job = func(ctx context.Context, role, lane string) (string, error) {
 		return serveAgentJob(ctx, cfg, req.Agent, role, lane)

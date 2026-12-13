@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/hc"
 	"obor/internal/herdr"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	terminals "obor/internal/terminal"
 	"obor/internal/testkit"
@@ -141,5 +143,55 @@ func TestWebProcessPicksEachProjectsTerminal(t *testing.T) {
 	}
 	if f := webProcess(env)(testkit.NewDir(t).Root); f != nil {
 		t.Errorf("webProcess of a project with no config reads process info, want none")
+	}
+}
+
+// obor web's desktop backend is the chooser's, with no terminal and no script fallback behind it: its test note
+// is shown by the backend or answered with the backend's reason, named; Info is the backend's name and passive
+// state as they are. A platform with none gives the page no desktop backend.
+func TestWebDesktop(t *testing.T) {
+	t.Parallel()
+	capable := true
+	var showErr error
+	var scripts int
+	desk := osnotify.Desktop{Name: "app",
+		Show: func(context.Context, osnotify.Note) error { return showErr },
+		Script: func(context.Context, osnotify.Note) error {
+			scripts++
+			return nil
+		},
+		State: func() osnotify.DesktopState {
+			return osnotify.DesktopState{Capable: &capable, Authorization: "denied", Updated: 1700000000}
+		},
+		Close: func() error { return nil },
+	}
+	d := webDesktop(desk)
+	if d == nil {
+		t.Fatal("webDesktop of the app backend = nil, want a desktop backend")
+	}
+	info := d.Info()
+	if info.Backend != "app" || info.Capable == nil || !*info.Capable || info.Authorization != "denied" ||
+		info.AuthorizationUpdated != 1700000000 {
+		t.Errorf("Info = %+v, want the app's name, capability and last authorization", info)
+	}
+	if backend, err := d.Show(context.Background(), osnotify.Note{Title: "t"}); backend != "app" || err != nil {
+		t.Errorf("test note = %q, %v; want shown by app", backend, err)
+	}
+	showErr = &osnotify.UnavailableError{Reason: "no installed obor.app can take notifications"}
+	backend, err := d.Show(context.Background(), osnotify.Note{Title: "t"})
+	var ns *port.NotShown
+	if backend != "app" || !errors.As(err, &ns) || ns.Reason != "no installed obor.app can take notifications" {
+		t.Errorf("test note with no capable app = %q, %v; want app's reason as not shown", backend, err)
+	}
+	if scripts != 0 {
+		t.Errorf("the test note reached the script fallback %d times, want never", scripts)
+	}
+	dbus := osnotify.DesktopFor("linux", "", "", nil)
+	defer func() { _ = dbus.Close() }()
+	if info := webDesktop(dbus).Info(); info != (web.NotifyInfo{Backend: "dbus"}) {
+		t.Errorf("D-Bus Info = %+v, want its name only", info)
+	}
+	if d := webDesktop(osnotify.DesktopFor("plan9", "", "", nil)); d != nil {
+		t.Errorf("webDesktop with no platform backend = %v, want none", d)
 	}
 }

@@ -144,16 +144,8 @@ func parseWebOpenArgs(args []string) (alert bool, target webTarget, err error) {
 // this process for a note's target (a target of no page opens the start page). It is the web opener's own work
 // (its service check, its probe, its browser), and a failure is one line in serve's log with the error.
 func openNotificationTarget(ctx context.Context, t osnotify.Target) error {
-	kind := ""
-	switch t.Kind {
-	case osnotify.TargetNone:
-	case osnotify.TargetTask:
-		kind = "t"
-	case osnotify.TargetAgent:
-		kind = "a"
-	case osnotify.TargetProject:
-		kind = "p"
-	default:
+	kind, ok := t.Kind.Route()
+	if !ok {
 		return fmt.Errorf("notification target kind %q", t.Kind)
 	}
 	target := webTarget{set: kind != "", kind: kind, project: t.Project, id: t.ID}

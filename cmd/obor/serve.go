@@ -111,22 +111,23 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	if cfgErr == nil {
 		webAtServeStart(ctx, serviceOf(cfg, env), webOf(cfg, env), os.Getpid(), flushWriter{})
 	}
-	// Serve owns the desktop notifier: its lazy session-bus connection and
+	// Serve owns its desktop backend: D-Bus's lazy session-bus connection and
 	// click listener live with serve, closed at serve's end below and before
 	// the binary follow's exec, where no defer runs.
-	desk := newDesktopNotifier(true)
-	defer closeDesktopNotifier(desk)
-	term, err := terminalOn(cfg, env, kinds.now, desk)
+	desk := desktopOf(env, openNotificationTarget)
+	defer func() { _ = desk.Close() }()
+	term, err := terminalOn(cfg, env, kinds.now)
 	if err != nil {
 		errf("FAIL obor serve: %v", err)
 		return 1
 	}
 	term = serveTerminal(cfg, term)
+	notify := notifyChain(desk, cfg.TerminalKind(), term.Panes)
 	var a *app.App // the merge loop's launchers ask it, in process: set before serve runs
 	a = app.New(app.Options{Root: root, Out: flushWriter{}, Refresh: port.Refreshed,
 		Loop:  mergeLoop(env, term, end, kinds, func() serveApp { return a }),
 		Kinds: kinds.now, Inboxed: inboxed(root), Exit: stop, Binary: serveBinary(binaryWatch(env)), Tick: serveTick, Follow: serveTick,
-		Activity: activity.New(activity.Options{Info: term.Control.ProcessInfo}), Screen: term.Control.Screen, Notify: term.Notify,
+		Activity: activity.New(activity.Options{Info: term.Control.ProcessInfo}), Screen: term.Control.Screen, Notify: notify,
 		Settings: func() (settings.Settings, []string, error) { return settings.Load(env) },
 		Env:      env.Get},
 		term.Panes, checks.Lanes{})
@@ -166,7 +167,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	_ = os.Remove(sock)
 	kit := project.KitRoot(env)
 	fmt.Fprintf(flushWriter{}, "obor serve: restarting in place (exec %s serve)\n", selfexec.Shim(kit))
-	closeDesktopNotifier(desk) // before the exec: the new serve dials its own bus
+	_ = desk.Close() // before the exec: the new serve dials its own bus
 	if err := selfExec(kit, []string{"serve"}); err != nil {
 		errf("FAIL obor serve: the restart's exec of %s: %v", selfexec.Shim(kit), err)
 		return 1

@@ -5,8 +5,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-
-	"obor/internal/osnotify"
 )
 
 // Keys are obor's names for the keys SendKeys takes: these and a digit ("1"); each terminal adapter maps them to its
@@ -604,18 +602,6 @@ func (p Process) Program() string {
 		s = p.Name
 	}
 	return s[strings.LastIndex(s, "/")+1:]
-}
-
-// Toast is a terminal's own toast: p's Notify when the adapter has one (own true), else a function that answers a
-// NotShown naming the terminal (own false). The OS notification is not here: cmd/obor's notification chain puts
-// this toast between the platform's desktop backends and osascript.
-func Toast(name string, p Panes) (func(ctx context.Context, n osnotify.Note) error, bool) {
-	if n, ok := p.(Notifier); ok {
-		return n.Notify, true
-	}
-	return func(context.Context, osnotify.Note) error {
-		return &NotShown{Reason: name + ": no notification of its own"}
-	}, false
 }
 
 // NoteOf is the note a terminal without one of its own gets: one snapshot's Note.

@@ -32,33 +32,32 @@ import (
 // pane, Manual the manual its CLI ships for what obor does not wrap (obor whoami's terminal: line), Env the variables a
 // caller's serve needs to reach it, Group what it calls a pane's group) and how this binary builds it: Build, its
 // adapter for env, a function of the project's agent kinds (config.Config.Kinds), which the adapter calls at each
-// use, and the caller's desktop notifier (nil off Linux: serve's, on a command its own process's); and Serve, what
-// serve asks of the adapter before its first subscribe (nil: nothing). The adapter's Control is
+// use; and Serve, what serve asks of the adapter before its first subscribe (nil: nothing). The adapter's Control is
 // built by port.ControlAt with the kinds' dialog rule (dialogSeen), so every prompt on every kind passes obor's
 // blocked-pane rule, an agent its terminal reads idle or done at its dialog reads blocked, and Named answers.
 type terminalKind struct {
 	terminals.Descriptor
-	Build func(env project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) port.Terminal
+	Build func(env project.Env, kinds func() agents.Kinds) port.Terminal
 	Serve func(t port.Terminal) port.Terminal
 }
 
 // terminalRows are each terminal's build, by its name (terminals.All), and serve's hook where it has one.
 var terminalRows = []terminalKind{{
 	Descriptor: terminals.Herdr,
-	Build: func(env project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) port.Terminal {
+	Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
 		s := &herdr.Socket{Path: herdr.SocketPath(env)}
 		p := herdr.Panes{S: s}
 		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
-			Note: port.NoteOf(p), Notify: notifyFor(terminals.Herdr.Name, p, desk), Stream: s, Size: s}
+			Note: port.NoteOf(p), Stream: s, Size: s}
 	},
 }, {
 	Descriptor: terminals.HC,
-	Build: func(env project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) port.Terminal {
+	Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := hc.New(env)
 		cl.Kinds = kinds
 		p := hc.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
-			Note: port.NoteOf(p), Notify: notifyFor(terminals.HC.Name, p, desk), Stream: cl, Size: cl}
+			Note: port.NoteOf(p), Stream: cl, Size: cl}
 	},
 	// serve's copy holds the core: each subscribe first starts a core that is down from serve's own environment
 	// scrubbed, and refuses a core whose environment holds another terminal's identity (hc.Core).
@@ -70,11 +69,11 @@ var terminalRows = []terminalKind{{
 	},
 }, {
 	Descriptor: terminals.Rex,
-	Build: func(_ project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) port.Terminal {
+	Build: func(_ project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := &rex.Client{Kinds: kinds}
 		p := rex.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
-			Note: p.Note, Notify: notifyFor(terminals.Rex.Name, p, desk), Stream: cl, Size: cl}
+			Note: p.Note, Stream: cl, Size: cl}
 	},
 }}
 
@@ -87,110 +86,33 @@ type notifyBackend struct {
 	skipDenied bool
 }
 
-// desktopBackends are the platform's desktop notification backends, first in every terminal's chain: on Linux
-// the D-Bus backend over desk (its session-bus connection lives as long as its owner does), on macOS the obor
-// app backend over app; an unavailable answer is the chain's NotShown, so the terminal's own toast is next, and
-// a denied app answer passes through as an osnotify.DeniedError, which runNotifyChain ends around osascript.
-// Off its platform, or with no notifier for it, none.
-func desktopBackends(goos string, desk *osnotify.DBusNotifier, app *osnotify.AppNotifier) []notifyBackend {
-	switch goos {
-	case "linux":
-		if desk == nil {
-			return nil
-		}
-		return []notifyBackend{{name: "dbus", show: func(ctx context.Context, n osnotify.Note) error {
-			if err := desk.Show(ctx, n); err != nil {
-				var un *osnotify.UnavailableError
-				if errors.As(err, &un) {
-					return &port.NotShown{Reason: err.Error()}
-				}
-				return err
-			}
-			return nil
-		}}}
-	case "darwin":
-		if app == nil {
-			return nil
-		}
-		return []notifyBackend{{name: "app", show: func(ctx context.Context, n osnotify.Note) error {
-			if err := app.Show(ctx, n); err != nil {
-				var un *osnotify.UnavailableError
-				if errors.As(err, &un) {
-					return &port.NotShown{Reason: err.Error()}
-				}
-				return err
-			}
-			return nil
-		}}}
+// desktopOf is the platform's desktop backend (osnotify.DesktopFor) for the home in env, the one this process's
+// owner of the chain builds once and closes: serve's clicks open their target (open); a short-lived command's
+// and obor web's notes offer no click (open nil), as their click listener would end with them.
+func desktopOf(env project.Env, open func(ctx context.Context, t osnotify.Target) error) osnotify.Desktop {
+	home, app := env.Get("HOME"), ""
+	if home != "" {
+		app = service.AppPath(home)
 	}
-	return nil
+	return osnotify.DesktopFor(runtime.GOOS, home, app, open)
 }
 
-// newDesktopNotifier is this platform's desktop notifier (nil off Linux): its
-// lazy bus connection is dialled at its first post. clickable is a long-lived
-// owner's (serve's), whose connection lives to hear a click: its notes offer
-// the Open action. A short-lived command's notes are text only: its click
-// listener ends with it (the scheduled-failure handoff is deferred:
-// docs/plan/platform.md).
-func newDesktopNotifier(clickable bool) *osnotify.DBusNotifier {
-	if runtime.GOOS != "linux" {
-		return nil
+// notifyChain is the one notification chain, built once per owner (serve, the detached restart) for the terminal
+// named term whose panes are p. It holds only what exists: desk's backend when the platform has one, the
+// terminal's own toast when the adapter has one (port.Notifier), and desk's script fallback when the platform
+// has one and the terminal has no toast (a terminal's own toast answers last: its answer is final). The returned
+// function names the backend that showed the note, or that gave the answer.
+func notifyChain(desk osnotify.Desktop, term string, p port.Panes) func(ctx context.Context, n osnotify.Note) (string, error) {
+	var backends []notifyBackend
+	if desk.Name != "" {
+		backends = append(backends, notifyBackend{name: desk.Name, show: desk.Show})
 	}
-	if !clickable {
-		return osnotify.NewDBusNotifier(nil)
+	toast, own := p.(port.Notifier)
+	if own {
+		backends = append(backends, notifyBackend{name: term, show: toast.Notify})
 	}
-	return osnotify.NewDBusNotifier(openNotificationTarget)
-}
-
-// newAppNotifier is macOS's desktop notifier (nil off macOS, or with no home to find the installed app under):
-// the installed app at service.AppPath(home), its spool under home.
-func newAppNotifier() *osnotify.AppNotifier {
-	if runtime.GOOS != "darwin" {
-		return nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return nil
-	}
-	return &osnotify.AppNotifier{Home: home, App: service.AppPath(home), GOOS: runtime.GOOS}
-}
-
-// closeDesktopNotifier closes desk (nil: nothing).
-func closeDesktopNotifier(desk *osnotify.DBusNotifier) {
-	if desk != nil {
-		_ = desk.Close()
-	}
-}
-
-// notifyFor is the notification chain of this platform for a terminal whose panes are p: notifyChain over the
-// platform's desktop backends over desk and its osascript.
-func notifyFor(name string, p port.Panes, desk *osnotify.DBusNotifier) func(ctx context.Context, n osnotify.Note) (string, error) {
-	return notifyChain(name, p, desktopBackends(runtime.GOOS, desk, newAppNotifier()),
-		(osnotify.Notifier{GOOS: runtime.GOOS}).Show)
-}
-
-// notifyChain is the one notification chain for every terminal: the desktop backends (desktop) first, then the
-// terminal's own toast (port.Toast over p; a terminal with none of its own answers NotShown there), then
-// osascript (script) where the terminal has none of its own. A terminal with its own toast gets no osascript
-// backend: its toast's answer is final. A desktop backend's denied answer still passes to the terminal's own
-// toast, but osascript is then skipped. The returned function names the backend that showed the note.
-func notifyChain(name string, p port.Panes, desktop []notifyBackend,
-	script func(ctx context.Context, n osnotify.Note) error) func(ctx context.Context, n osnotify.Note) (string, error) {
-	own, hasOwn := port.Toast(name, p)
-	backends := make([]notifyBackend, 0, len(desktop)+2)
-	backends = append(backends, desktop...)
-	backends = append(backends, notifyBackend{name: name, show: own})
-	if !hasOwn {
-		backends = append(backends, notifyBackend{name: "osascript", skipDenied: true, show: func(ctx context.Context, n osnotify.Note) error {
-			if err := script(ctx, n); err != nil {
-				var ns *port.NotShown
-				if errors.As(err, &ns) {
-					return err
-				}
-				return &port.NotShown{Reason: err.Error()}
-			}
-			return nil
-		}})
+	if !own && desk.Script != nil {
+		backends = append(backends, notifyBackend{name: "osascript", show: desk.Script, skipDenied: true})
 	}
 	return func(ctx context.Context, n osnotify.Note) (string, error) {
 		return runNotifyChain(backends, ctx, n)
@@ -198,11 +120,11 @@ func notifyChain(name string, p port.Panes, desktop []notifyBackend,
 }
 
 // runNotifyChain posts n through backends in order: the first backend that shows it wins and is named; a backend
-// that answers NotShown showed nothing definitely and passes the note on; any other error ends the chain (a
-// submission may have landed, so no second backend posts it) and is the answer, through its backend. A denied
-// answer is the exception: it passes on like a NotShown, but a skipDenied backend after it is not asked, and
-// when nothing shows the denied answer (not a later NotShown) is the chain's. None showing otherwise: the last
-// NotShown is the answer, through the backend that gave it.
+// that showed nothing definitely (an osnotify.UnavailableError, a port.NotShown) passes the note on; any other
+// error ends the chain (a submission may have landed, so no second backend posts it) and is the answer, through
+// its backend. A denied answer (osnotify.DeniedError) passes on too, but a skipDenied backend after it is not
+// asked, and when nothing shows the denied answer (not a later one) is the chain's. None showing otherwise: the
+// last backend's answer, as a NotShown through the backend that gave it.
 func runNotifyChain(backends []notifyBackend, ctx context.Context, n osnotify.Note) (string, error) {
 	var last, denied *port.NotShown
 	lastName, deniedName := "", ""
@@ -212,12 +134,15 @@ func runNotifyChain(backends []notifyBackend, ctx context.Context, n osnotify.No
 		}
 		err := b.show(ctx, n)
 		var ns *port.NotShown
+		var un *osnotify.UnavailableError
 		var dn *osnotify.DeniedError
 		switch {
 		case err == nil:
 			return b.name, nil
 		case errors.As(err, &dn):
 			denied, deniedName = &port.NotShown{Reason: dn.Reason}, b.name
+		case errors.As(err, &un):
+			last, lastName = &port.NotShown{Reason: un.Reason}, b.name
 		case errors.As(err, &ns):
 			last, lastName = ns, b.name
 		default:
@@ -257,23 +182,21 @@ func unknownTerminal(cfg *config.Config) error {
 
 // terminal is the project's terminal: one value for its panes and events, launch's pane operations with the wakes
 // serve types, and setup's placements. cfg names the kind (config.TerminalKind; nil: the default terminal), env finds its
-// socket. A kind obor does not know is an error naming the ones it does. Its desktop notifier is its own over a
-// bus dialled at the first post and left to the process's end: a command's life is short, so its notes offer no
-// click.
+// socket. A kind obor does not know is an error naming the ones it does. The owner's notifications are not the
+// terminal's: an owner of them builds its chain over the terminal's panes (notifyChain).
 func terminal(cfg *config.Config, env project.Env) (port.Terminal, error) {
 	kinds := cfg.Kinds() // a command's terminal lives as long as the command: the kinds of the config it ran with
-	return terminalOn(cfg, env, func() agents.Kinds { return kinds }, newDesktopNotifier(false))
+	return terminalOn(cfg, env, func() agents.Kinds { return kinds })
 }
 
 // terminalOn is terminal with kinds as the adapter's kinds (serve's, which follow its last pass's config
-// (kindCache)) over desk, serve's own desktop notifier: serve owns it, closes it at its end and before its
-// binary follow's exec.
-func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) (port.Terminal, error) {
+// (kindCache)).
+func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds) (port.Terminal, error) {
 	k, ok := kindOf(cfg)
 	if !ok {
 		return port.Terminal{}, unknownTerminal(cfg)
 	}
-	return k.Build(env, kinds, desk), nil
+	return k.Build(env, kinds), nil
 }
 
 // serveTerminal is t as serve watches it: the row's Serve hook where it has one (hc's core hold), else t.

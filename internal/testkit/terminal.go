@@ -28,8 +28,8 @@ type Terminal struct {
 	Control port.PaneControl
 	Panes   port.Panes
 	Setup   port.TerminalSetup
-	// Notify shows the owner a notification, as the terminal is built with it (port.Terminal.Notify): the adapter's
-	// own toast, or the OS one. A row that calls it needs it set.
+	// Notify is the adapter's own toast (port.Notifier), as the notification chain asks it. A row that calls it
+	// needs it set.
 	Notify func(ctx context.Context, n osnotify.Note) error
 	Group  string
 	Cwd    string
