@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/osnotify"
 	"obor/internal/rex"
 	"obor/internal/testkit"
 )
@@ -471,7 +472,7 @@ func rexContract(l *rexLab, block string) {
 	cl := l.cl
 	panes := rex.Panes{C: cl}
 	t := testkit.Terminal{Control: port.Control(cl), Panes: panes, Setup: cl, Group: "conf", Cwd: filepath.Join(l.root, "work"),
-		Notify: func(context.Context, string, string) error { return nil }}
+		Notify: func(context.Context, osnotify.Note) error { return nil }}
 	for _, row := range testkit.Contract {
 		id := "REX-C " + row.Name
 		if row.Agent {

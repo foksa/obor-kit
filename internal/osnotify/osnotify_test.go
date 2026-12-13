@@ -14,9 +14,9 @@ func TestShow(t *testing.T) {
 	ctx := context.Background()
 	type call struct{ title, body string }
 	var calls []call
-	post := func(err error) func(context.Context, string, string) error {
-		return func(_ context.Context, title, body string) error {
-			calls = append(calls, call{title, body})
+	post := func(err error) func(context.Context, Note) error {
+		return func(_ context.Context, n Note) error {
+			calls = append(calls, call{n.Title, n.Body})
 			return err
 		}
 	}
@@ -24,7 +24,7 @@ func TestShow(t *testing.T) {
 	t.Run("darwin shows it with title and body as given", func(t *testing.T) {
 		calls = nil
 		want := call{`obor: "w1" needs you \ now`, `it said 'hi' \n "quoted" \"`}
-		if err := (Notifier{GOOS: "darwin", Post: post(nil)}).Show(ctx, want.title, want.body); err != nil {
+		if err := (Notifier{GOOS: "darwin", Post: post(nil)}).Show(ctx, Note{Title: want.title, Body: want.body}); err != nil {
 			t.Fatalf("Show = %v, want shown", err)
 		}
 		if len(calls) != 1 || calls[0] != want {
@@ -33,7 +33,7 @@ func TestShow(t *testing.T) {
 	})
 	t.Run("a failure is an error with osascript's message", func(t *testing.T) {
 		calls = nil
-		err := (Notifier{GOOS: "darwin", Post: post(errors.New("execution error: not allowed"))}).Show(ctx, "t", "b")
+		err := (Notifier{GOOS: "darwin", Post: post(errors.New("execution error: not allowed"))}).Show(ctx, Note{Title: "t", Body: "b"})
 		if len(calls) != 1 {
 			t.Fatalf("post calls = %q, want one", calls)
 		}
@@ -43,7 +43,7 @@ func TestShow(t *testing.T) {
 	})
 	t.Run("another platform is an error and shows nothing", func(t *testing.T) {
 		calls = nil
-		err := (Notifier{GOOS: "linux", Post: post(nil)}).Show(ctx, "t", "b")
+		err := (Notifier{GOOS: "linux", Post: post(nil)}).Show(ctx, Note{Title: "t", Body: "b"})
 		if err == nil || !strings.Contains(err.Error(), "outside macOS") {
 			t.Errorf("Show = %v, want the platform as the reason", err)
 		}

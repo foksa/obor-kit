@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 )
 
@@ -197,11 +198,19 @@ func (l *Launcher) scheduledFailed(ctx context.Context, agent string, err error)
 		line += " (log " + log + ")"
 	}
 	if l.Notify != nil {
-		name := "obor"
+		name, project := "obor", ""
 		if l.Cfg != nil {
 			name += ": " + l.Cfg.ProjectName()
+			project = l.Cfg.ProjectName()
 		}
-		if err := l.Notify(ctx, name+": "+agent+" "+op+" failed", line); err != nil {
+		note := osnotify.Note{
+			Key:    fmt.Sprintf("%s/scheduled-failed/%s/%s", project, agent, op),
+			Group:  project,
+			Title:  name + ": " + agent + " " + op + " failed",
+			Body:   line,
+			Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: project, ID: agent},
+		}
+		if err := l.Notify(ctx, note); err != nil {
 			l.say("warning: the failed scheduled %s of %s not shown: %v", op, agent, err)
 		}
 	}

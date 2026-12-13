@@ -3,10 +3,12 @@ package app
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"obor/internal/app/event"
 	"obor/internal/app/outbox"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/osnotify"
 	"sort"
 	"strconv"
 	"strings"
@@ -282,22 +284,29 @@ func stopAlarmRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 		return 0, action{}, false
 	}
 	var s *outbox.RoleStop
-	for agent, b := range p.out.Briefs() {
+	agent := ""
+	for name, b := range p.out.Briefs() {
 		st := b.Stop()
-		if st == nil || agent == p.out.Lead() || st.Alarmed || st.Woke.IsZero() || now.Sub(st.Woke) < wakeAlarm {
+		if st == nil || name == p.out.Lead() || st.Alarmed || st.Woke.IsZero() || now.Sub(st.Woke) < wakeAlarm {
 			continue
 		}
 		if _, done := p.folded.did[event.Of{Kind: ruleStopAlarm, Seq: st.Seq}]; done {
 			continue
 		}
 		if s == nil || st.Seq < s.Seq {
-			s = st
+			s, agent = st, name
 		}
 	}
 	if s == nil {
 		return 0, action{}, false
 	}
-	title, body := "obor: "+p.name+" needs you", strings.TrimPrefix(s.Line, "[obor] ")+stillStopped
+	note := osnotify.Note{
+		Key:    fmt.Sprintf("%s/stopalarm/%s/%d", p.name, agent, s.Seq),
+		Group:  p.name,
+		Title:  "obor: " + p.name + " needs you",
+		Body:   strings.TrimPrefix(s.Line, "[obor] ") + stillStopped,
+		Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: p.name, ID: agent},
+	}
 	return s.Seq, action{line: s.Line + stillStopped,
-		after: func(ctx context.Context) { a.toast(ctx, p, title, body) }}, true
+		after: func(ctx context.Context) { a.toast(ctx, p, note) }}, true
 }

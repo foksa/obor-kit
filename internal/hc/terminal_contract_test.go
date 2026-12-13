@@ -8,6 +8,7 @@ import (
 	"obor/internal/hc"
 	"obor/internal/hc/hctest"
 	"obor/internal/herdrapp/herdrapptest"
+	"obor/internal/osnotify"
 	"obor/internal/testkit"
 )
 
@@ -32,7 +33,7 @@ func contractTerminal() testkit.Terminal {
 	c.App = win.Client()
 	panes := hc.Panes{C: c}
 	return testkit.Terminal{Control: port.Control(c), Setup: c, Panes: panes, Group: "proj", Cwd: "/proj",
-		Notify: func(context.Context, string, string) error { return nil }}
+		Notify: func(context.Context, osnotify.Note) error { return nil }}
 }
 
 // TestTerminalContract runs the terminal contract (testkit.Contract) against hc's adapter over hctest, as

@@ -26,6 +26,7 @@ import (
 	"obor/internal/background"
 	"obor/internal/config"
 	"obor/internal/launch"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/store"
 	"obor/internal/testkit"
@@ -624,7 +625,7 @@ func TestStartRefusalNamesTheUpgradeGuide(t *testing.T) {
 		notes := 0
 		out, ok, _ := x.self("", false, launch.Request{Agent: "pj-l-01"}, false, func(l *launch.Launcher) {
 			l.Kit = kit
-			l.Notify = func(context.Context, string, string) error { notes++; return nil }
+			l.Notify = func(context.Context, osnotify.Note) error { notes++; return nil }
 		})
 		eq(t, failLine(out), "FAIL pj-l-01 is working (--force to restart anyway)", "result")
 		lacks(t, out, "after an obor upgrade:", "no guide for a refusal that is not the build's")
