@@ -301,7 +301,9 @@ func Defaults() Settings {
 }
 
 // KindOn is whether kind shows for project in s: the project's explicit value, else the machine's,
-// else the kind's default. It is Decide's kind rule, for a reader that presents effective values.
+// else the kind's default. It is Decide's kind rule, for a reader that presents effective values
+// and for a caller that decides several kinds each on its own (the quiet hours' morning summary,
+// quiet.go in internal/app).
 func KindOn(s Settings, project string, kind osnotify.Kind) bool { return kindOn(s, project, kind) }
 
 // Muted is project's mute in s at now: muted reports whether it holds now, until its end in Unix

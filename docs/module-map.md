@@ -46,7 +46,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `lead_handles_needs` on (the default) drops a note, quiet hours hold it (except `restart_failed`);
   `QuietAt(s, now)` gives the local quiet
   period's start and end (DST gap and fold defined there); `KindOn` and `Muted` are its effective
-  kind and mute reads, `Defaults` the machine defaults. Read at each decision; `Save(env, base, s)`
+  kind and mute reads (Decide's checks alone, also the quiet hours' morning summary's), `Defaults`
+  the machine defaults. Read at each decision; `Save(env, base, s)`
   is its one writer (obor web's settings save): a bounded `project.NewLock` on the sibling lock file,
   a fresh read's revision compare (`config.Rev`'s form, `absent` for no file), `Validate`,
   `project.WritePrivate` (0600, temp and rename), a final symlink refused.
@@ -243,6 +244,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `prompt.go` | the send of a prompt to an agent and its delivery | `App.send` |
 | `prompts.go` | the `prompts` table's writes and prune | `App.prompt` |
 | `prune.go` | serve's side of the backup, and the nightly prune of ended tasks' records and old sessions, 30 days on (`mtask.ended` is the end both it and the logs' removal read) | `App.backup` |
+| `quiet.go` | the quiet hours' morning summary: at a period's end, one note listing what the night held that is still in force (`quietMember`'s membership, needs first) | `quietRule` |
 | `registry.go` | agent identity: a start's result folded into the `app/identity` table; `reconcile` collects the proofs the table accepts; `whereIs` and the table's `WhoIs` the only lookups, never herdr's name | `App.whereIs` |
 | `report.go` | a worker's report as its readers parse it: its sections, what a missing one refuses, an open question, a `Blocked:` report's ask | `reportRefusal` |
 | `restore.go` | the restore of the project's panes after a lost terminal connection came back, through the `Restorer` port, and at serve's first connect when herdr restarted while serve was down | `App.restoreWhy` |
