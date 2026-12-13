@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -201,24 +202,25 @@ func (a *App) leadRunning(p *proj) bool {
 
 // decideSettings is the settings decision for n, on the settings read now (settingsNow); whether the
 // project's lead agent runs is asked of the identity table under mu (the check the idle ping's note
-// takes). The project is keyed by project.NameAt, the registry's name, never the merged config's
-// name.
+// takes). The project is keyed by project.NameAt and nothing else: with no name at p's root the
+// note is dropped, its reason naming the root (notify logs it).
 func (a *App) decideSettings(p *proj, n osnotify.Note) (settings.Outcome, string) {
+	name, ok := settingsName(p)
+	if !ok {
+		return settings.OutcomeDropped, fmt.Sprintf("no project name at %s", p.root)
+	}
 	s := a.settingsNow()
 	a.mu.Lock()
 	leadRuns := a.leadRunning(p)
 	a.mu.Unlock()
-	return settings.Decide(s, settingsName(p), n.Kind, a.opt.Now(), leadRuns)
+	return settings.Decide(s, name, n.Kind, a.opt.Now(), leadRuns)
 }
 
-// settingsName is the project key settings decisions and per-project settings read by: the registry's
-// name at p's root (project.NameAt), else p's configured name.
-func settingsName(p *proj) string {
-	name := p.name
-	if at, ok := project.NameAt(p.root); ok {
-		name = at
-	}
-	return name
+// settingsName is the project key settings decisions and per-project settings read by: the
+// registry's name at p's root (project.NameAt) and nothing else. ok false is a root with no
+// readable config: callers fail closed on it, never a configured name.
+func settingsName(p *proj) (string, bool) {
+	return project.NameAt(p.root)
 }
 
 // settingsNow is the machine settings read through Options.Settings outside a.mu (set: the caller

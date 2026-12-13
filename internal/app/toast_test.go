@@ -1,8 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,8 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/osnotify"
+	"obor/internal/project"
+	"obor/internal/settings"
 )
 
 // TestNotesCarryTargetAndKey is the one table of the rules' notes: each rule's note carries the page it is about
@@ -135,6 +139,43 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 				t.Error("no shown note recorded as title and body")
 			}
 		})
+	}
+}
+
+// notify with no project name at its root (no readable config there): the settings key is the
+// registry's name and nothing else, so the note is not shown — the project's configured name is
+// no fallback — no error comes back, and the one log line names the root. A dialog kind on by
+// the zero settings would show under any fallback name.
+func TestNotifyWithoutProjectName(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir() // no .obor/config.json
+	if _, ok := project.NameAt(root); ok {
+		t.Fatalf("precondition: %s has a registry name, want none", root)
+	}
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	var log bytes.Buffer
+	calls := 0
+	a := New(Options{
+		Now: func() time.Time { return now },
+		Out: &log,
+		Settings: func() (settings.Settings, []string, error) {
+			return settings.Settings{}, nil, nil
+		},
+		Notify: func(_ context.Context, n osnotify.Note) (string, error) {
+			calls++
+			return "test", nil
+		},
+	}, &fakePanes{}, &fakeLanes{})
+	p := &proj{root: root, name: "proj", terminal: "test"}
+	note := osnotify.Note{Kind: osnotify.KindDialog, Title: "obor: proj waits"}
+	if err := a.notify(context.Background(), p, note); err != nil {
+		t.Fatalf("notify: %v, want nil (a suppressed note is no error)", err)
+	}
+	if calls != 0 {
+		t.Errorf("the notifier called %d times, want none", calls)
+	}
+	if want := "not shown: no project name at " + root; !strings.Contains(log.String(), want) {
+		t.Errorf("log %q, want it to contain %q", log.String(), want)
 	}
 }
 

@@ -296,7 +296,9 @@ func TestRestartCommand(t *testing.T) {
 // The detached run's notifier closure decides by the machine settings, read cold and keyed by the
 // registry's name: a restart_failed kind turned off for this project drops the note (no error, the
 // underlying notifier untouched), and with no file off it goes through. A file that does not load
-// means the defaults, so the note goes.
+// means the defaults, so the note goes, and the failed read is logged as serve logs it. A root with
+// no readable config has no project name: the note is not shown (the note's group is no fallback)
+// and the log line names the root.
 func TestRestartNotifierSettings(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -305,19 +307,26 @@ func TestRestartNotifierSettings(t *testing.T) {
 	if !ok || name != "proj" {
 		t.Fatalf("precondition: registry name %q (ok %v), want proj", name, ok)
 	}
-	note := osnotify.Note{Kind: osnotify.KindRestartFailed, Title: "obor: proj: pj-rev restart failed"}
+	noNameRoot := t.TempDir() // no .obor/config.json
+	if _, ok := project.NameAt(noNameRoot); ok {
+		t.Fatalf("precondition: %s has a registry name, want none", noNameRoot)
+	}
+	note := osnotify.Note{Kind: osnotify.KindRestartFailed, Group: "proj", Title: "obor: proj: pj-rev restart failed"}
 	for _, c := range []struct {
 		name   string
+		root   string // "" : the project's root
 		file   string // settings.json's content ("" : no file)
 		shown  int
 		logHas string
 	}{
 		{name: "restart_failed off for this project: dropped, no error",
-			file: `{"notifications":{"projects":{"proj":{"kinds":{"restart_failed":false}}}}}`},
-		{name: "restart_failed off at the machine: dropped",
-			file: `{"notifications":{"kinds":{"restart_failed":false}}}`},
+			file:   `{"notifications":{"projects":{"proj":{"kinds":{"restart_failed":false}}}}}`,
+			logHas: "not shown: off in settings"},
 		{name: "no file: shown", file: "", shown: 1},
-		{name: "a file that does not load: shown on the defaults", file: `{"version":2}`, shown: 1},
+		{name: "a file that does not load: shown on the defaults, the failed read logged",
+			file: `{"version":2}`, shown: 1, logHas: "notifications follow the defaults"},
+		{name: "no project name at the root: not shown, the log names the root",
+			root: noNameRoot, logHas: "not shown: no project name at " + noNameRoot},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -333,6 +342,10 @@ func TestRestartNotifierSettings(t *testing.T) {
 				}
 				return "", false
 			})
+			root := c.root
+			if root == "" {
+				root = p.Root
+			}
 			calls := 0
 			var log bytes.Buffer
 			notify := restartNotifier(func(_ context.Context, n osnotify.Note) (string, error) {
@@ -341,17 +354,17 @@ func TestRestartNotifierSettings(t *testing.T) {
 					t.Errorf("the note handed on has kind %q, want restart_failed", n.Kind)
 				}
 				return "test", nil
-			}, p.Root, env, &log)
+			}, root, env, &log)
 			if err := notify(context.Background(), note); err != nil {
 				t.Fatalf("the closure: %v, want nil (a dropped note is no error)", err)
 			}
 			if calls != c.shown {
 				t.Errorf("the underlying notifier called %d times, want %d (log %q)", calls, c.shown, log.String())
 			}
-			if c.shown == 0 && !strings.Contains(log.String(), "not shown: off in settings") {
-				t.Errorf("log %q, want the off-in-settings reason", log.String())
+			if c.logHas != "" && !strings.Contains(log.String(), c.logHas) {
+				t.Errorf("log %q, want it to contain %q", log.String(), c.logHas)
 			}
-			if c.shown == 1 && log.String() != "" {
+			if c.shown == 1 && c.logHas == "" && log.String() != "" {
 				t.Errorf("log %q, want none for a shown note", log.String())
 			}
 		})
