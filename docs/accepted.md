@@ -158,3 +158,4 @@ wave (owner 2026-11-11).
 - (RV-412, accepted) RV-412 #2: fact-based waits can note up to <1 s early (whole-second records); fix needs a precise start persisted, 40-100 lines
 - (RV-413, accepted) RV-413 #2: a settings file that is a symlink: the guard does not cover its target; accident guard, owner keeps a plain file; 15-30 lines
 - (RV-413, accepted) RV-413 #3: a serve restart within wait_delay of quiet end sends a held dialog as its own note, not in the summary; 60-120 lines
+- (RV-417, accepted) RV-417 #1: a quiet-hours summary for a project whose .obor/config.json cannot be read at the period's end is dropped (fail closed, T-2211) with no log line naming the root; needs an unreadable config at that moment; 15-30 lines (log the dropped summary through the result logger)
