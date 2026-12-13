@@ -92,7 +92,7 @@ func (n AppNotifier) Show(ctx context.Context, note Note) error {
 		return &UnavailableError{Reason: "the installed obor.app cannot take notifications"}
 	}
 	dir := filepath.Join(home, ".obor", "notify")
-	if statusDenied(dir) {
+	if statusDenied(dir, time.Now()) {
 		return &DeniedError{Reason: deniedReason}
 	}
 	kind, err := spoolKind(note.Target.Kind)
@@ -228,9 +228,15 @@ func spoolName(name string) bool {
 	return true
 }
 
-// statusDenied is whether dir's status file says the app's notifications are denied. A missing or unreadable
-// status file (or one that is not the app's form) is not denied: the app is tried.
-func statusDenied(dir string) bool {
+// deniedFresh is how long a denial in status.json is believed: an older one is handed to the app, which reads the
+// authorization again (the owner may have turned notifications back on in System Settings), writes status.json,
+// and posts only when allowed.
+const deniedFresh = 10 * time.Minute
+
+// statusDenied is whether dir's status file says the app's notifications are denied, as of the last 10 minutes at
+// now. A missing or unreadable status file (or one that is not the app's form), and an older denial, are not
+// denied: the app is tried.
+func statusDenied(dir string, now time.Time) bool {
 	data, err := os.ReadFile(filepath.Join(dir, "status.json"))
 	if err != nil {
 		return false
@@ -239,7 +245,11 @@ func statusDenied(dir string) bool {
 	if json.Unmarshal(data, &st) != nil || st.V != 1 {
 		return false
 	}
-	return st.Authorization == "denied"
+	if st.Authorization != "denied" {
+		return false
+	}
+	age := now.Sub(time.Unix(st.Updated, 0))
+	return age < deniedFresh
 }
 
 // appNotifyCapable is whether the app at app can take notes: its Contents/Info.plist has OborNotify 1 (an
