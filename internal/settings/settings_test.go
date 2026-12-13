@@ -495,6 +495,55 @@ func TestSave(t *testing.T) {
 	}
 }
 
+// Read's rev is the one read's: AbsentRev for no file, and config.Rev of the very bytes the
+// returned settings were parsed from — also when those bytes do not parse or Validate refuses them,
+// so a reader showing values under a rev (obor web's settings answer) can never mix two reads.
+func TestReadRev(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		file *string
+	}{
+		{name: "no file: absent rev, zero settings"},
+		{name: "a good file: its rev, its values",
+			file: strptr(`{"version":1,"notifications":{"wait_delay":42}}` + "\n")},
+		{name: "bad JSON: its rev beside the error",
+			file: strptr(`{"notifications":`)},
+		{name: "an invalid value: its rev beside Validate's error",
+			file: strptr(`{"notifications":{"wait_delay":3601}}`)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			state := t.TempDir()
+			wantRev := settings.AbsentRev
+			if c.file != nil {
+				if err := os.WriteFile(filepath.Join(state, "settings.json"), []byte(*c.file), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				wantRev = config.Rev([]byte(*c.file))
+			}
+			s, _, rev, err := settings.Read(envWith(state))
+			if rev != wantRev {
+				t.Errorf("rev %q, want %q", rev, wantRev)
+			}
+			switch {
+			case c.file == nil:
+				if err != nil || s.Notifications.WaitDelay != nil {
+					t.Errorf("Read of no file = %+v, %v; want the zero settings, no error", s.Notifications, err)
+				}
+			case strings.Contains(*c.file, "42"):
+				if err != nil || s.Notifications.WaitDelay == nil || *s.Notifications.WaitDelay != 42 {
+					t.Errorf("Read = %+v, %v; want wait_delay 42 from the rev'd bytes", s.Notifications, err)
+				}
+			default:
+				if err == nil || s.Notifications.WaitDelay != nil {
+					t.Errorf("Read = %+v, %v; want an error and the zero settings", s.Notifications, err)
+				}
+			}
+		})
+	}
+}
+
 // Two writers racing on the same base: the lock serializes them, the first wins and the second's
 // fresh read names a changed file — exactly one saves.
 func TestSaveTwoWritersOneWins(t *testing.T) {

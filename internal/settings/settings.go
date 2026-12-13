@@ -86,30 +86,42 @@ func Path(env project.Env) (string, error) {
 	return filepath.Join(home, "settings.json"), nil
 }
 
-// Load reads the settings file for env. A missing file is the zero Settings (the defaults Decide
-// applies: idle and lead_asks off, every other kind on, the default delay, no quiet hours, no mute,
-// the lead handling needs-yous) and no error. Unknown v1 keys are returned in warnings
-// (one line each, sorted) and dropped; the known keys apply. Any other failure (bad JSON, a version
-// other than 1, a value of the wrong type, a wait_delay out of 0..3600, a quiet clock that does not
-// parse or two equal clocks, a mute that is neither "on" nor an RFC 3339 time) is an error and the
-// returned Settings is the zero one.
+// Load reads the settings file for env (Read, without its revision). A missing file is the zero
+// Settings (the defaults Decide applies: idle and lead_asks off, every other kind on, the default
+// delay, no quiet hours, no mute, the lead handling needs-yous) and no error. Unknown v1 keys are
+// returned in warnings (one line each, sorted) and dropped; the known keys apply. Any other failure
+// (bad JSON, a value of the wrong type, or a value Validate refuses: another version, a wait_delay
+// out of 0..3600, a quiet clock that does not parse or two equal clocks, a mute that is neither
+// "on" nor an RFC 3339 time) is an error and the returned Settings is the zero one.
 func Load(env project.Env) (Settings, []string, error) {
+	s, warnings, _, err := Read(env)
+	return s, warnings, err
+}
+
+// Read is Load with the revision of the one read it parsed: config.Rev of the file's bytes (also
+// when they do not parse, so a reader can name what it saw), AbsentRev for no file, and "" when the
+// path or the read itself failed. rev and the returned Settings always come from the same bytes —
+// a reader that shows both (obor web's settings answer) never reads the file twice, so the values
+// it shows cannot carry a later revision than the one they were read under.
+func Read(env project.Env) (Settings, []string, string, error) {
 	path, err := Path(env)
 	if err != nil {
-		return Settings{}, nil, err
+		return Settings{}, nil, "", err
 	}
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return Settings{}, nil, nil
+		return Settings{}, nil, AbsentRev, nil
 	case err != nil:
-		return Settings{}, nil, fmt.Errorf("obor: cannot read %s: %v", path, err)
-	case !json.Valid(b):
-		return Settings{}, nil, fmt.Errorf("obor: %s is not valid JSON", path)
+		return Settings{}, nil, "", fmt.Errorf("obor: cannot read %s: %v", path, err)
+	}
+	rev := config.Rev(b)
+	if !json.Valid(b) {
+		return Settings{}, nil, rev, fmt.Errorf("obor: %s is not valid JSON", path)
 	}
 	top, err := members(path, "", json.RawMessage(b))
 	if err != nil {
-		return Settings{}, nil, err
+		return Settings{}, nil, rev, err
 	}
 	var s Settings
 	var warnings []string
@@ -121,27 +133,27 @@ func Load(env project.Env) (Settings, []string, error) {
 			}
 			var v int
 			if err := strict(raw, &v); err != nil {
-				return Settings{}, nil, typeErr(path, key, err)
+				return Settings{}, nil, rev, typeErr(path, key, err)
 			}
 			s.Version = &v
-			if v != 1 {
-				return Settings{}, nil, fmt.Errorf("obor: %s: version %d (only version 1 is supported)", path, v)
-			}
 		case "notifications":
 			if string(bytes.TrimSpace(raw)) == "null" {
 				continue
 			}
 			n, err := parseNotifications(path, raw, &warnings)
 			if err != nil {
-				return Settings{}, nil, err
+				return Settings{}, nil, rev, err
 			}
 			s.Notifications = n
 		default:
 			warnings = append(warnings, unknown(key))
 		}
 	}
+	if err := Validate(s); err != nil {
+		return Settings{}, nil, rev, fmt.Errorf("obor: %s: %v", path, err)
+	}
 	sort.Strings(warnings)
-	return s, warnings, nil
+	return s, warnings, rev, nil
 }
 
 // AbsentRev is the revision of no file: the base a save names when the read it builds on found no
@@ -269,19 +281,19 @@ func validateKinds(at string, kinds map[osnotify.Kind]bool) error {
 
 // Defaults is the machine policy Decide applies when the file sets nothing: every kind on except
 // idle and lead_asks, the lead handling needs-yous, a 60 second wait delay. As a sparse document it
-// can stand beside a file's own values.
+// can stand beside a file's own values. The kinds and the lead rule are read through kindOn and
+// leadHandlesNeeds over the zero settings, so the defaults cannot drift from the decision.
 func Defaults() Settings {
-	version, handles, delay := 1, true, 60
+	version, delay := 1, 60
+	handles := leadHandlesNeeds(Settings{})
+	kinds := make(map[osnotify.Kind]bool, len(osnotify.Kinds()))
+	for _, kind := range osnotify.Kinds() {
+		kinds[kind] = kindOn(Settings{}, "", kind)
+	}
 	return Settings{
 		Version: &version,
 		Notifications: Notifications{
-			Kinds: map[osnotify.Kind]bool{
-				osnotify.KindNeedsYou:      true,
-				osnotify.KindDialog:        true,
-				osnotify.KindLeadAsks:      false,
-				osnotify.KindIdle:          false,
-				osnotify.KindRestartFailed: true,
-			},
+			Kinds:            kinds,
 			LeadHandlesNeeds: &handles,
 			WaitDelay:        &delay,
 		},
@@ -338,9 +350,6 @@ func parseNotifications(path string, raw json.RawMessage, warnings *[]string) (N
 			if err := strict(v, &delay); err != nil {
 				return Notifications{}, typeErr(path, "notifications.wait_delay", err)
 			}
-			if delay != nil && (*delay < 0 || *delay > 3600) {
-				return Notifications{}, fmt.Errorf("obor: %s: notifications.wait_delay %d out of range 0..3600", path, *delay)
-			}
 			n.WaitDelay = delay
 		case "quiet":
 			if string(bytes.TrimSpace(v)) == "null" {
@@ -364,7 +373,7 @@ func parseNotifications(path string, raw json.RawMessage, warnings *[]string) (N
 	return n, nil
 }
 
-// parseQuiet decodes one quiet object and checks its clocks.
+// parseQuiet decodes one quiet object (its clocks' values are Validate's check).
 func parseQuiet(path string, raw json.RawMessage, warnings *[]string) (*Quiet, error) {
 	q := &Quiet{}
 	ms, err := members(path, "notifications.quiet", raw)
@@ -391,15 +400,6 @@ func parseQuiet(path string, raw json.RawMessage, warnings *[]string) (*Quiet, e
 			*warnings = append(*warnings, unknown("notifications.quiet."+key))
 		}
 	}
-	if _, _, ok := config.ParseClock(q.From); !ok {
-		return nil, fmt.Errorf("obor: %s: notifications.quiet.from %q is not a HH:MM time", path, q.From)
-	}
-	if _, _, ok := config.ParseClock(q.To); !ok {
-		return nil, fmt.Errorf("obor: %s: notifications.quiet.to %q is not a HH:MM time", path, q.To)
-	}
-	if q.From == q.To {
-		return nil, fmt.Errorf("obor: %s: notifications.quiet.from and notifications.quiet.to must differ (both %q)", path, q.From)
-	}
 	return q, nil
 }
 
@@ -424,7 +424,7 @@ func parseProjects(path string, raw json.RawMessage, warnings *[]string) (map[st
 	return out, nil
 }
 
-// parseProject decodes one project's object and checks its mute.
+// parseProject decodes one project's object (its mute's value is Validate's check).
 func parseProject(path, at string, raw json.RawMessage, warnings *[]string) (Project, error) {
 	var p Project
 	ms, err := members(path, at, raw)
@@ -445,11 +445,6 @@ func parseProject(path, at string, raw json.RawMessage, warnings *[]string) (Pro
 			p.Kinds = kinds
 		default:
 			*warnings = append(*warnings, unknown(at+"."+key))
-		}
-	}
-	if p.Mute != "" && p.Mute != "on" {
-		if _, err := time.Parse(time.RFC3339, p.Mute); err != nil {
-			return Project{}, fmt.Errorf("obor: %s: %s.mute %q is neither \"on\" nor an RFC 3339 time", path, at, p.Mute)
 		}
 	}
 	return p, nil
@@ -569,17 +564,10 @@ func kindOn(s Settings, project string, kind osnotify.Kind) bool {
 	return kind != osnotify.KindIdle && kind != osnotify.KindLeadAsks
 }
 
-// mutedAt is whether project is muted at now: its mute is "on", or an RFC 3339 time still ahead.
+// mutedAt is whether project is muted at now, through Muted (its end is not needed here).
 func mutedAt(s Settings, project string, now time.Time) bool {
-	p, ok := s.Notifications.Projects[project]
-	if !ok {
-		return false
-	}
-	if p.Mute == "on" {
-		return true
-	}
-	until, err := time.Parse(time.RFC3339, p.Mute)
-	return err == nil && now.Before(until)
+	muted, _ := Muted(s, project, now)
+	return muted
 }
 
 // QuietAt is the quiet period at now, in now's location: on reports whether now is in [start, end),

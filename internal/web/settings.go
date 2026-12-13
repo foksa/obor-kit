@@ -13,11 +13,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"os"
 	"sort"
 	"time"
 
-	"obor/internal/config"
 	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/settings"
@@ -99,11 +97,6 @@ type MuteChoice struct {
 	Mute  string `json:"mute"`
 }
 
-// settingsKinds are the note kinds, the closed set the effective kinds are read over.
-var settingsKinds = []osnotify.Kind{
-	osnotify.KindNeedsYou, osnotify.KindDialog, osnotify.KindLeadAsks, osnotify.KindIdle, osnotify.KindRestartFailed,
-}
-
 // envOf is the machine environment the settings file lives in (the real one unless a test injects).
 func (s *Server) envOf() project.Env {
 	if s.Env != nil {
@@ -117,30 +110,18 @@ func (s *Server) settingsAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.settingsAnswer())
 }
 
-// settingsAnswer is the settings file and the machine around it now, under the server's clock.
+// settingsAnswer is the settings file and the machine around it now, under the server's clock. The
+// file's values and its rev come from settings.Read's one read, so the answer never shows one
+// read's values under a later read's rev (a save from it would then miss the conflict Save promises
+// to detect).
 func (s *Server) settingsAnswer() SettingsAnswer {
 	env := s.envOf()
 	now := s.feedTime()
-	path, perr := settings.Path(env)
-	file, warns, lerr := settings.Load(env)
-	rev := ""
+	path, _ := settings.Path(env)
+	file, warns, rev, lerr := settings.Read(env)
 	errText := ""
-	switch {
-	case lerr != nil:
+	if lerr != nil {
 		errText = lerr.Error()
-	case perr != nil:
-		errText = perr.Error()
-	}
-	if perr == nil {
-		b, rerr := os.ReadFile(path)
-		switch {
-		case rerr == nil:
-			rev = config.Rev(b)
-		case errors.Is(rerr, os.ErrNotExist):
-			rev = settings.AbsentRev
-		case errText == "":
-			errText = "obor: cannot read " + path + ": " + rerr.Error()
-		}
 	}
 	if warns == nil {
 		warns = []string{}
@@ -196,10 +177,11 @@ func (s *Server) settingsAnswer() SettingsAnswer {
 	}
 }
 
-// effectiveKinds is project's effective kinds in file: every kind, decided by settings.KindOn.
+// effectiveKinds is project's effective kinds in file: every kind (osnotify.Kinds, the one list),
+// decided by settings.KindOn.
 func effectiveKinds(file settings.Settings, project string) map[osnotify.Kind]bool {
-	kinds := make(map[osnotify.Kind]bool, len(settingsKinds))
-	for _, kind := range settingsKinds {
+	kinds := make(map[osnotify.Kind]bool, len(osnotify.Kinds()))
+	for _, kind := range osnotify.Kinds() {
 		kinds[kind] = settings.KindOn(file, project, kind)
 	}
 	return kinds
