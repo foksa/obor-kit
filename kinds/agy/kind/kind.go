@@ -13,7 +13,6 @@ package kind
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -22,13 +21,11 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"obor/internal/agents"
@@ -503,48 +500,17 @@ func modelsCache(home string) string {
 }
 
 // agyModels is `agy models` on the agent's PATH, in its own process group: its list, or an error naming the failure (a
-// non-zero exit with its stderr's last line, ErrModelsTimeout, no `agy` on PATH). The group is killed with it: the CLI
+// non-zero exit with its output's last line, ErrModelsTimeout, no `agy` on PATH). The group is killed with it: the CLI
 // leaves a child waiting on the network, which would answer no later start either.
 func agyModels() ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), modelsLimit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, Name, "models")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return signalGroup(cmd, syscall.SIGTERM, groupGrace) }
-	cmd.WaitDelay = groupGrace + 100*time.Millisecond // a group that held the pipes: gone well within the start's 5 s
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	signalGroup(cmd, syscall.SIGKILL, 0) // a timed-out group's children: the group goes whether or not cmd waited
-	var ee *exec.ExitError
+	stdout, _, err := agents.RunGroup(modelsLimit, groupGrace, "", nil, Name, "models")
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(err, agents.ErrNoReply):
 		return nil, ErrModelsTimeout
-	case errors.As(err, &ee):
-		why := agents.LastLine(stderr.String())
-		if why == "" {
-			why = "no stderr"
-		}
-		return nil, fmt.Errorf("exit %d: %s", ee.ExitCode(), why)
 	case err != nil:
 		return nil, err
 	}
-	return stdout.Bytes(), nil
-}
-
-// signalGroup signals cmd's process group (nothing: cmd did not start) and, after grace, its SIGKILL.
-func signalGroup(cmd *exec.Cmd, sig syscall.Signal, grace time.Duration) error {
-	if cmd.Process == nil {
-		return nil
-	}
-	pgid := cmd.Process.Pid
-	if err := syscall.Kill(-pgid, sig); err != nil {
-		return err
-	}
-	if grace > 0 {
-		time.AfterFunc(grace, func() { syscall.Kill(-pgid, syscall.SIGKILL) })
-	}
-	return nil
+	return stdout, nil
 }
 
 // parseModels is `agy models`'s output as the models it lists: one slug, a tab and its label per line. Any other line

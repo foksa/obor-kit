@@ -128,8 +128,8 @@ GO_CACHE = c=$$($(GO) env GOCACHE 2>/dev/null); \
 # WINDOWS_PKGS: the packages that pass `GOOS=windows go vet` today (over cmd/, internal/ and kinds/); the list
 # only grows as packages become Windows-clean (docs/plan/windows-backlog.md).
 WINDOWS_PKGS := ./internal/app/event ./internal/app/identity ./internal/app/layout ./internal/app/port \
-	./internal/linestream ./internal/osnotify ./internal/progstatus ./internal/selfexec ./internal/service \
-	./internal/spec ./internal/store ./internal/sysproc ./internal/terminal
+	./internal/help ./internal/linestream ./internal/osnotify ./internal/progstatus ./internal/roles ./internal/selfexec \
+	./internal/service ./internal/spec ./internal/store ./internal/sysproc ./internal/terminal
 GO_GATE = $(GO_CACHE); \
 	$(MAKE) -s build || { echo "FAIL make build"; exit 1; }; \
 	f=$$(gofmt -l cmd internal tools kinds); test -z "$$f" || { echo "FAIL gofmt: $$(printf '%s\n' "$$f" | tr '\n' ' ')"; exit 1; }; \
@@ -302,9 +302,9 @@ check-budget:
 linux-image:
 	@sh scripts/check-linux image
 
-# check-linux runs CGO_ENABLED=0 make check in a fresh container from that image (scripts/check-linux check):
-# as the image's non-root user, on a copy of the current commit copied in (git archive, never a mount of the
-# repo), in a private HOME with no host sockets, no ~/.obor, no credentials and no network. It ends in one
+# check-linux runs CGO_ENABLED=0 make check in a fresh container from that image (scripts/check-linux check)
+# with an init that reaps orphans (--init), as the image's non-root user, on a copy of the current commit
+# copied in (git archive, never a mount of the repo), in a private HOME with no host sockets, no ~/.obor, no credentials and no network. It ends in one
 # summary line (check-linux: ...) or a FAIL check-linux line, and removes its container either way. With no
 # image it is the one SKIP check-linux line, never a red.
 check-linux:

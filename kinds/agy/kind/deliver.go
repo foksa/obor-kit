@@ -1,17 +1,12 @@
 package kind
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"obor/internal/agents"
@@ -129,31 +124,10 @@ func sendMessage(rec map[string]string, text string) error {
 
 // sendWithin is sendMessage with limit in place of SendLimit.
 func sendWithin(rec map[string]string, text string, limit time.Duration) error {
-	exe, err := exec.LookPath(Name)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "agentapi", "send-message", rec[VarConversation], text)
-	cmd.Env = append(os.Environ(), VarAddress+"="+rec[VarAddress], VarToken+"="+rec[VarToken])
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return signalGroup(cmd, syscall.SIGTERM, groupGrace) }
-	cmd.WaitDelay = groupGrace + 100*time.Millisecond
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err = cmd.Run()
-	signalGroup(cmd, syscall.SIGKILL, 0) // a timed-out group's children: the group goes whether or not cmd waited
-	var ee *exec.ExitError
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	env := []string{VarAddress + "=" + rec[VarAddress], VarToken + "=" + rec[VarToken]}
+	_, _, err := agents.RunGroup(limit, groupGrace, "", env, Name, "agentapi", "send-message", rec[VarConversation], text)
+	if errors.Is(err, agents.ErrNoReply) {
 		return fmt.Errorf("no answer within %s", limit)
-	case errors.As(err, &ee):
-		why := agents.LastLine(out.String())
-		if why == "" {
-			why = "no output"
-		}
-		return fmt.Errorf("exit %d: %s", ee.ExitCode(), why)
 	}
 	return err
 }

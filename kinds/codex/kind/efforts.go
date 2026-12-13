@@ -1,8 +1,6 @@
 package kind
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"obor/internal/agents"
@@ -146,46 +143,17 @@ func codexBinary() (binary, error) {
 
 // runCatalog is `codex debug models` at path (`--bundled` for the catalog of the installed package), in its own
 // process group (a wrapper that leaves a child behind is killed with it), under catalogLimit: its answer, or an error
-// naming the failure (a timeout, a non-zero exit with its stderr's last line, no binary).
+// naming the failure (a timeout, a non-zero exit with its output's last line, no binary).
 func runCatalog(path string, bundled bool) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), catalogLimit)
-	defer cancel()
-	args := []string{"debug", "models"}
+	argv := []string{path, "debug", "models"}
 	if bundled {
-		args = append(args, "--bundled")
+		argv = append(argv, "--bundled")
 	}
-	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-			if errors.Is(err, syscall.ESRCH) {
-				return os.ErrProcessDone
-			}
-			return err
-		}
-		return nil
-	}
-	cmd.WaitDelay = time.Second // a group that held the pipes: gone well within the efforts call's 10 s
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	var ee *exec.ExitError
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, errors.New("no reply within " + catalogLimit.String())
-	case errors.As(err, &ee):
-		why := agents.LastLine(stderr.String())
-		if why == "" {
-			why = "no stderr"
-		}
-		return nil, fmt.Errorf("exit %d: %s", ee.ExitCode(), why)
-	case err != nil:
+	stdout, _, err := agents.RunGroup(catalogLimit, 0, "", nil, argv...)
+	if err != nil {
 		return nil, err
 	}
-	return stdout.Bytes(), nil
+	return stdout, nil
 }
 
 // efforts is the efforts call: the efforts codex's catalog lists for the start's model (in.Model, else the one its

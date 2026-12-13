@@ -59,7 +59,7 @@ func (h HelpEfforts) read(bin string) ([]string, string, error) {
 // failure (a non-zero exit with its stderr's last line, a timeout, no Program). The group is killed with it, so a
 // wrapper's child that held the pipes does not outlive the read.
 func (h HelpEfforts) help(bin string) ([]byte, error) {
-	stdout, stderr, err := RunGroup(effortsLimit, h.Dir, nil, bin, "--help")
+	stdout, stderr, err := RunGroup(effortsLimit, 0, h.Dir, nil, bin, "--help")
 	if err != nil {
 		return nil, err
 	}
@@ -69,12 +69,16 @@ func (h HelpEfforts) help(bin string) ([]byte, error) {
 	return stdout, nil
 }
 
+// ErrNoReply is RunGroup's run cut off at its limit: its error reads "no reply within <limit>".
+var ErrNoReply = errors.New("no reply")
+
 // RunGroup runs argv (its program looked up on PATH as exec does) in dir ("": the caller's), its env the process's
 // own with env's entries ("NAME=value") over it and no stdin, as its own process group under limit: its stdout and
-// stderr, or an error naming the failure (a timeout, a non-zero exit with its stderr's last line, else its stdout's,
-// no program). The group is killed once it returns, so a wrapper's child that held the pipes does not outlive it: the
-// kinds' one runner of their CLI's own commands (a --help read, a session's delete).
-func RunGroup(limit time.Duration, dir string, env []string, argv ...string) (stdout, stderr []byte, err error) {
+// stderr, or an error naming the failure (ErrNoReply at the limit, a non-zero exit with its stderr's last line, else
+// its stdout's, no program). At the limit the group gets TERM and, after grace, KILL (grace 0: KILL at once). The
+// group is killed once it returns, so a wrapper's child that held the pipes does not outlive it: the kinds' one runner
+// of their CLI's own commands (a --help read, a model list, a session's delete, a message send).
+func RunGroup(limit, grace time.Duration, dir string, env []string, argv ...string) (stdout, stderr []byte, err error) {
 	if len(argv) == 0 {
 		return nil, nil, errors.New("no program to run")
 	}
@@ -85,8 +89,11 @@ func RunGroup(limit time.Duration, dir string, env []string, argv ...string) (st
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	cmd.WaitDelay = time.Second
-	cleanup := sysproc.Group(cmd, 0) // a probe cut off at its limit: the group is KILLed at once
+	cmd.WaitDelay = time.Second // a group KILLed at the limit: a second for its pipes to close
+	if grace > 0 {
+		cmd.WaitDelay = grace + 100*time.Millisecond // a group KILLed after its grace: its pipes close just past it
+	}
+	cleanup := sysproc.Group(cmd, grace)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err = cmd.Run()
@@ -94,7 +101,7 @@ func RunGroup(limit time.Duration, dir string, env []string, argv ...string) (st
 	var ee *exec.ExitError
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return out.Bytes(), errOut.Bytes(), errors.New("no reply within " + limit.String())
+		return out.Bytes(), errOut.Bytes(), fmt.Errorf("%w within %s", ErrNoReply, limit)
 	case errors.As(err, &ee):
 		why := LastLine(errOut.String())
 		if why == "" {

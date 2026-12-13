@@ -54,11 +54,12 @@ func SignalGroup(pgid int, sig syscall.Signal) error {
 	return nil
 }
 
-// Alive: the process exists (signal 0 delivered, or refused for permission).
+// Alive: the process runs (signal 0 delivered, or refused for permission) and, on Linux, is no zombie: a killed
+// process its parent has not reaped yet has ended.
 func Alive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
 	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
+	return (err == nil || errors.Is(err, syscall.EPERM)) && !zombie(pid)
 }
