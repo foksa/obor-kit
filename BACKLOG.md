@@ -24,8 +24,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   release prep: notes and UPGRADE guide must state the **notification default changes** (60 s delay before "waits on
   you", idle and "lead waits on you" off, needs-you only while no lead runs; axis-alies' lead was told it lands in
   v0.60), Codex smoke, `make release`; the owner checks the iPad Home Screen app (web changed) before `make ship`.
-- **Ask the owner:** three deep dives every release, or only this one (owner asked for three on 12-13;
-  `docs/agents/lead.md` says two). Agents and their credentials in the Linux guest (live agent tiers): not without
+- **Ask the owner:** Agents and their credentials in the Linux guest (live agent tiers): not without
   the owner's word. Rex's server licence: none found online.
 - **Disk is tight:** ~15 GiB free after trimming the Go cache (9 GiB) and stale guest images; ~170 GiB is used outside
   obor. `scripts/check-linux` now deletes superseded images after a build. Another `needs-you disk` → trim the Go
@@ -50,8 +49,7 @@ with the owner; nothing is removed until he says so.
 - B5 `obor answer` (no CLI use; ~1.1k lines). Fable: remove.
 - B7 the History tab's prompt box (7 uses, none since the Terminal; ~300). B8 `/attention` (no caller;
   `/api/v1/meta` has one since T-2142, `obor web open`; ~200). Fable: remove, one page-and-routes task.
-- B11 the nightly's `check_budget` time caps (flagged in half the nightlies, never acted on). Fable: keep the
-  `git_procs` gate, reset or drop the `full_s` caps.
+- B11 the nightly's `check_budget` time caps: **owner 12-13: reset** (T-2212), not dropped.
 - A4 (held with them): the installer's legacy `~/.obor/kit` directory branch and the shim's `obor-kind-*` skips; first
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 

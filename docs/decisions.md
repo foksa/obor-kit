@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-13 (owner): **v0.60 quality wave** from three deep dives (`docs/plan/v0.60-quality.md`, the advisor's plan
+  verified against the code): delete the scratch notification probe (`macos/probe/`, T-2214); **reset** the suite's
+  `full_s` time caps from one measurement (T-2212; cleanup item B11's "drop" is not taken); **three deep dives only
+  for this release**, later releases go back to two (`docs/agents/lead.md`). Trial default (lead's call in the plan):
+  with no readable project name, an owner note is not shown and a log line names the root (T-2211).
 - 2026-12-13 (owner asked for it; the route is a trial default): **a Settings page in obor web, notifications first**,
   with machine-wide settings (obor had none). Route: designer → both advisors on the full feature → tasks, nothing
   shipped before the owner sees the design (`docs/ui/settings-page.md`). Plan: `docs/plan/settings.md`.
