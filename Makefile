@@ -405,7 +405,7 @@ web-deps:
 web-test:
 	cd web && npm run check && npm test
 
-# web-e2e is the page's browser tests (web/e2e, Playwright in the installed Chrome, after the page is built): the built
+# web-e2e is the page's browser tests (web/e2e, Playwright's Chromium, after the page is built): the built
 # page (internal/web/dist) and obor web's handlers with serve and the terminal scripted (internal/web/e2e_test.go, built
 # behind the e2e tag by web/e2e/setup.ts). web/node_modules comes from scripts/web-deps link; a lockfile with no
 # prepared copy is that script's SKIP line, not a red. The nightly runs it (commands.web_e2e, a non-gating

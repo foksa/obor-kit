@@ -1,7 +1,7 @@
 // The browser tests (make web-e2e): e2e/*.spec.ts drive the built page (internal/web/dist, embedded in obor web)
-// in the installed Chrome against obor web's own handlers with serve and the terminal scripted (internal/web's
-// e2e_test.go, which e2e/setup.ts builds and starts), and e2e/phone.spec.ts on two phones: an Android one (the
-// installed Chrome with the Galaxy S9+ profile, which also runs e2e/android.spec.ts: a composing keyboard's input) and
+// in Playwright's Chromium against obor web's own handlers with serve and the terminal scripted (internal/web's
+// e2e_test.go, which e2e/setup.ts builds and starts), and e2e/phone.spec.ts on two phones: an Android one (Playwright's
+// Chromium with the Galaxy S9+ profile, which also runs e2e/android.spec.ts: a composing keyboard's input) and
 // an iPhone (Playwright's WebKit with the iPhone profile). One worker: the tests share the backend's stream count, and
 // the machine is shared with the lanes. The results go to the system's temp dir, never under web/ (its files are the
 // page's source stamp).
@@ -37,12 +37,12 @@ export default defineConfig({
     {
       name: "chrome",
       testIgnore: ["phone.spec.ts", "android.spec.ts"],
-      use: { channel: "chrome", headless: true, viewport: { width: 1280, height: 800 } },
+      use: { channel: "chromium", headless: true, viewport: { width: 1280, height: 800 } },
     },
     {
       name: "android",
       testMatch: ["phone.spec.ts", "android.spec.ts"],
-      use: { ...devices["Galaxy S9+"], channel: "chrome", headless: true },
+      use: { ...devices["Galaxy S9+"], channel: "chromium", headless: true },
     },
     {
       name: "iphone",
