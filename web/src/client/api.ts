@@ -1,7 +1,7 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
   AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, Machine, Prompt,
-  ProjectsEntry, ProjectView, Setup, TaskDetail, TaskRow,
+  ProjectsEntry, ProjectView, Settings, SettingsAnswer, SettingsTestAnswer, Setup, TaskDetail, TaskRow,
 } from "./types";
 
 export interface ClientOptions {
@@ -157,6 +157,12 @@ export function createClient(opts: ClientOptions = {}) {
     // config sends the owner's staged setup edits; pause pauses or clears the project (model "") or a model.
     config: (p: string, body: unknown) => post<{ reply: string }>(`/api/config?project=${enc(p)}`, body),
     pause: (p: string, body: unknown) => post<unknown>(`/api/pause?project=${enc(p)}`, body),
+    // The machine settings: the file and the machine around it, a save of the whole sparse document on the revision the
+    // page read (409: the file changed since; 400: a document the file does not take), and a test note through the
+    // desktop backend.
+    settings: (s?: AbortSignal) => get<SettingsAnswer>("/api/settings", s),
+    settingsSave: (b: { base: string; settings: Settings }) => post<SettingsAnswer>("/api/settings/save", b),
+    settingsTest: () => post<SettingsTestAnswer>("/api/settings/test", {}),
     // The agent-session API (v1): the agents (one project's, or the machine's when p is empty), what needs the owner,
     // the two streams (the agent stream asked for its status alone), and the writes, each with the client's call id (a
     // retry with the same id gets serve's first answer).

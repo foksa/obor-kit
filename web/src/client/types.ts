@@ -759,3 +759,100 @@ export interface MouseMsg {
 
 // EndCode is an end message's code: why the terminal view's socket closed ("" is the stream's own end, or the page's).
 export type EndCode = "" | "no_agent" | "no_project" | "not_identified" | "unreadable" | "disabled";
+
+// The machine settings (~/.obor/settings.json, internal/settings): the file's sparse shape, as GET /api/settings sends
+// it and POST /api/settings/save takes it whole. A key left out is the default (SettingsAnswer.defaults).
+// NoteKind is a kind of owner note (osnotify.Kind; lib/settings.ts KINDS lists them in Go's order).
+export type NoteKind = "needs_you" | "dialog" | "lead_asks" | "idle" | "restart_failed";
+export type NoteKinds = Partial<Record<NoteKind, boolean>>;
+
+export interface Settings {
+  version?: number;
+  notifications?: Notifications;
+}
+
+export interface Notifications {
+  kinds?: NoteKinds;
+  lead_handles_needs?: boolean;
+  wait_delay?: number; // seconds, 0..3600
+  quiet?: Quiet;
+  projects?: Record<string, ProjectNotes>; // by the registry's project name
+}
+
+// Quiet is the daily quiet hours, local "HH:MM" (to exclusive; to before from crosses midnight).
+export interface Quiet {
+  enabled?: boolean; // absent: on
+  from?: string;
+  to?: string;
+}
+
+// ProjectNotes is one project's entry (settings.Project): its mute ("on", or an RFC 3339 end) and its explicit kinds.
+export interface ProjectNotes {
+  mute?: string;
+  kinds?: NoteKinds;
+}
+
+// SettingsAnswer is GET /api/settings (and a save's answer): the file, its revision, why it is not to be written
+// (error, warnings: unknown keys), the defaults, every listed project's row, what is left behind, the quiet hours now,
+// the host's zone, the mute menu's host-resolved ends and the desktop backend.
+export interface SettingsAnswer {
+  path: string;
+  rev: string; // "absent" for no file
+  error?: string;
+  warnings: string[];
+  settings: Settings;
+  defaults: Settings;
+  projects: SettingsProject[];
+  left_behind: LeftBehindProject[];
+  quiet: QuietStatus;
+  zone: string;
+  mute_choices: MuteChoice[];
+  notify: NotifyInfo;
+}
+
+// SettingsProject is a listed project's row: muted now and until when (Unix seconds, 0: no expiry), its effective kinds.
+export interface SettingsProject {
+  name: string;
+  stopped: boolean;
+  muted: boolean;
+  mute_until: number;
+  kinds: NoteKinds;
+}
+
+// LeftBehindProject is an entry for a name no listed project has: what it holds.
+export interface LeftBehindProject {
+  name: string;
+  mute?: string;
+  kinds?: NoteKinds;
+}
+
+// QuietStatus is whether quiet hours hold now, and until when (Unix seconds).
+export interface QuietStatus {
+  now: boolean;
+  end?: number;
+}
+
+// MuteChoice is one end the mute menu offers (id 1h, 3h, quiet, indefinite): its end (Unix seconds, 0: none) and the
+// exact value the file takes for it.
+export interface MuteChoice {
+  id: string;
+  until: number;
+  mute: string;
+}
+
+// NotifyInfo is the machine's desktop backend ("app", "dbus", "": none): on macOS whether the obor app takes notes and
+// the authorization it last reported (authorized, denied, provisional, notDetermined) with its age in seconds.
+export interface NotifyInfo {
+  backend: string;
+  capable?: boolean;
+  authorization?: string;
+  authorization_updated?: number;
+  authorization_age?: number;
+}
+
+// SettingsTestAnswer is POST /api/settings/test's answer: the backend that took the fixed note, and the note.
+export interface SettingsTestAnswer {
+  backend: string;
+  title: string;
+  body: string;
+}
