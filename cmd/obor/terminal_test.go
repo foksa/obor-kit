@@ -2,15 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/hc"
 	"obor/internal/herdr"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/rex"
 	"obor/internal/setup"
@@ -269,5 +272,114 @@ func TestInitTerminalKind(t *testing.T) {
 	}
 	if probed != 0 {
 		t.Errorf("detection ran (%d probes) for a project with a config", probed)
+	}
+}
+
+// chainBarePanes are Panes with no toast of their own.
+type chainBarePanes struct{}
+
+func (chainBarePanes) Subscribe(context.Context) (*port.Stream, error) { return nil, nil }
+func (chainBarePanes) Snapshot(context.Context) (port.Snapshot, error) { return port.Snapshot{}, nil }
+
+// chainOwnPanes are Panes with a toast of their own answering err, recording each call by name.
+type chainOwnPanes struct {
+	name  string
+	err   error
+	calls *[]string
+}
+
+func (p chainOwnPanes) Subscribe(context.Context) (*port.Stream, error) { return nil, nil }
+func (p chainOwnPanes) Snapshot(context.Context) (port.Snapshot, error) { return port.Snapshot{}, nil }
+func (p chainOwnPanes) Notify(context.Context, osnotify.Note) error {
+	*p.calls = append(*p.calls, p.name)
+	return p.err
+}
+
+// TestNotifyChain is the one table of the notification chain: each backend's answer (shown, not shown, error)
+// decides which backend showed the note, the backend the chain names for the serve log, and which backends were
+// asked at all. A desktop backend stands first where the row says so; with none, the chain is today's (the
+// terminal's own where it has one, else osascript). A NotShown passes the note on; any error ends the chain with
+// no second backend asked.
+func TestNotifyChain(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	busy := &port.NotShown{Reason: "busy"}
+	all := []string{terminals.Herdr.Name, terminals.HC.Name, terminals.Rex.Name}
+	bare := []string{terminals.HC.Name, terminals.Rex.Name}
+	herdrOnly := []string{terminals.Herdr.Name}
+	for _, c := range []struct {
+		name      string
+		terms     []string
+		desk      bool // a desktop backend stands first
+		deskErr   error
+		ownErr    error
+		scriptErr error
+		backend   string // the backend the chain names (the serve log's "through")
+		wantErr   string // "" when shown; else a substring of the answer
+		notShown  bool   // wantErr is a NotShown's reason, not a plain error
+		calls     []string
+	}{
+		{name: "desktop shown wins", terms: all, desk: true, backend: "desktop", calls: []string{"desktop"}},
+		{name: "desktop not shown, the terminal's own shows", terms: herdrOnly, desk: true, deskErr: busy,
+			backend: "herdr", calls: []string{"desktop", "herdr"}},
+		{name: "desktop not shown, no own: osascript shows", terms: bare, desk: true, deskErr: busy,
+			backend: "osascript", calls: []string{"desktop", "osascript"}},
+		{name: "desktop error stops the chain", terms: all, desk: true, deskErr: boom,
+			backend: "desktop", wantErr: "boom", calls: []string{"desktop"}},
+		{name: "no desktop, herdr shows", terms: herdrOnly, backend: "herdr", calls: []string{"herdr"}},
+		{name: "no desktop, herdr not shown is final", terms: herdrOnly, ownErr: busy,
+			backend: "herdr", wantErr: "busy", notShown: true, calls: []string{"herdr"}},
+		{name: "no desktop, herdr error is final", terms: herdrOnly, ownErr: boom,
+			backend: "herdr", wantErr: "boom", calls: []string{"herdr"}},
+		{name: "no desktop, no own: osascript fails is final", terms: bare, scriptErr: errors.New("no route to the desktop"),
+			backend: "osascript", wantErr: "no route to the desktop", notShown: true, calls: []string{"osascript"}},
+	} {
+		for _, term := range c.terms {
+			t.Run(c.name+"/"+term, func(t *testing.T) {
+				t.Parallel()
+				calls := []string{}
+				var p port.Panes
+				if term == terminals.Herdr.Name {
+					p = chainOwnPanes{name: term, err: c.ownErr, calls: &calls}
+				} else {
+					p = chainBarePanes{}
+				}
+				var desktop []notifyBackend
+				if c.desk {
+					desktop = []notifyBackend{{name: "desktop", show: func(context.Context, osnotify.Note) error {
+						calls = append(calls, "desktop")
+						return c.deskErr
+					}}}
+				}
+				script := func(context.Context, osnotify.Note) error {
+					calls = append(calls, "osascript")
+					return c.scriptErr
+				}
+				backend, err := notifyChain(term, p, desktop, script)(context.Background(),
+					osnotify.Note{Title: "t", Body: "b"})
+				if backend != c.backend {
+					t.Errorf("chain backend = %q, want %q (the logged backend)", backend, c.backend)
+				}
+				switch {
+				case c.wantErr == "" && err != nil:
+					t.Errorf("chain error = %v, want shown", err)
+				case c.wantErr != "" && err == nil:
+					t.Errorf("chain shown, want the answer %q", c.wantErr)
+				case c.notShown:
+					var ns *port.NotShown
+					if !errors.As(err, &ns) || !strings.Contains(ns.Reason, c.wantErr) {
+						t.Errorf("chain error = %v, want a NotShown with reason containing %q", err, c.wantErr)
+					}
+				case c.wantErr != "":
+					var ns *port.NotShown
+					if errors.As(err, &ns) || !strings.Contains(err.Error(), c.wantErr) {
+						t.Errorf("chain error = %v, want a plain error containing %q", err, c.wantErr)
+					}
+				}
+				if !slices.Equal(calls, c.calls) {
+					t.Errorf("backends asked = %q, want %q", calls, c.calls)
+				}
+			})
+		}
 	}
 }
