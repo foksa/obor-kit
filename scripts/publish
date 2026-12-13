@@ -57,7 +57,7 @@ for a in $(release_assets "$v"); do
   [ -f "$f" ] || fail "missing $f: run make release first"
   want=$(printf '%s\n' "$catalog" | awk -v f="$f" '$2 == f { print $1; exit }')
   [ -n "$want" ] || fail "no line for $f in bin/checksums.txt at $tag"
-  got=$(shasum -a 256 "$f" | awk '{ print $1 }')
+  got=$(sha256 "$f")
   [ "$got" = "$want" ] || fail "$f sha256 $got differs from the $tag catalog's $want: rebuild at $tag (a pushed tag never moves: a changed release is a new version)"
   files="$files $f"
 done

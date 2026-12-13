@@ -41,7 +41,9 @@ if [ -z "${XDG_CACHE_HOME:-}" ]; then
     *) XDG_CACHE_HOME=$HOME/.cache ;;
   esac
 fi
-hash=$(shasum -a 256 "$lock" | cut -d ' ' -f 1) || exit 1
+# shellcheck source=scripts/release-lib.sh
+. "$(dirname "$0")/release-lib.sh"
+hash=$(sha256 "$lock") || exit 1
 root=$XDG_CACHE_HOME/obor/web-node_modules
 copy=$root/$hash/node_modules
 link=web/node_modules

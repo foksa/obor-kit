@@ -358,14 +358,20 @@ endif
 # catalog writes bin/checksums.txt from the release files as they are now: the shipped catalog's lines (origin/main's;
 # HEAD's when there is no origin/main) but this version's, plus the sums of dist/<binary>-$(VERSION)-<os>-<arch>.
 # make release (no V) runs it after the build; scripts/release <v> --finish runs it again in the scratch worktree
-# once make ship has signed the darwin binaries (a signature changes their bytes).
+# once make ship has signed the darwin binaries (a signature changes their bytes). The sums are
+# scripts/release-lib.sh's sha256 helper carried inline: a lone Makefile copy runs this target too, with no
+# scripts/ beside it.
 catalog:
 	mkdir -p dist bin
 	: > dist/checksums.tmp
 	for bin in $(RELEASE_BINARIES); do \
 	  for goos in $(GOOS_LIST); do \
 	    for goarch in $(GOARCH_LIST); do \
-	      shasum -a 256 "dist/$$bin-$(VERSION)-$$goos-$$goarch" >> dist/checksums.tmp || exit $$?; \
+	      file="dist/$$bin-$(VERSION)-$$goos-$$goarch"; \
+	      if command -v shasum > /dev/null 2>&1; then s256=$$(shasum -a 256 "$$file"); \
+	      elif command -v sha256sum > /dev/null 2>&1; then s256=$$(sha256sum "$$file"); \
+	      else echo "FAIL sha256: neither shasum nor sha256sum on PATH: install one to hash $$file" >&2; exit 1; fi || exit $$?; \
+	      printf '%s  %s\n' "$${s256%% *}" "$$file" >> dist/checksums.tmp || exit $$?; \
 	    done; \
 	  done; \
 	done
