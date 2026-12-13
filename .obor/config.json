@@ -292,6 +292,7 @@
       "race",
       "web_e2e",
       "check_linux",
+      "check_linux_machine",
       "trim_go_cache"
     ]
   },
@@ -350,6 +351,10 @@
     "check_linux": {
       "cmd": "make -s check-linux",
       "timeout": 900
+    },
+    "check_linux_machine": {
+      "cmd": "make -s check-linux-machine",
+      "timeout": 300
     }
   },
   "checks": {

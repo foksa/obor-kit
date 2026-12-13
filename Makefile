@@ -7,6 +7,8 @@
 # `make check-budget` → the nightly test budget (tests/budget),
 # `make linux-image` → the local Linux guest image check-linux runs the suite in (scripts/check-linux),
 # `make check-linux` → `make check` in a Linux container on this Mac (scripts/check-linux),
+# `make linux-machine-image` → the local Linux machine image check-linux-machine runs a Container Machine in (scripts/check-linux),
+# `make check-linux-machine` → the tests needing a user manager or a session bus in a Container Machine on this Mac (scripts/check-linux),
 # `make check-race` → the nightly's non-gating race line (commands.race),
 # `make conformance-live` → the nightly's live agy and pi tiers when their versions changed (commands.conformance_live),
 # `make trim-go-cache` → every entry of the Go build cache (commands.trim_go_cache, nightly),
@@ -53,7 +55,7 @@ RELEASE_BINARIES := obor
 # SIGN=0 is the unsigned release, straight through to the tag.
 SIGN ?= 1
 
-.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget check-linux linux-image vulncheck deadcode deps upgrade-check release catalog ship publish clean web web-dev web-deps web-test web-e2e web-skill
+.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget check-linux linux-image check-linux-machine linux-machine-image vulncheck deadcode deps upgrade-check release catalog ship publish clean web web-dev web-deps web-test web-e2e web-skill
 
 # build writes OUT (obor; the kit's kinds are linked into it).
 build:
@@ -310,6 +312,26 @@ linux-image:
 # image for the current fingerprint it is the one SKIP check-linux line, never a red.
 check-linux:
 	@sh scripts/check-linux check
+
+# linux-machine-image builds the local machine image check-linux-machine runs in (scripts/check-linux
+# machine-image, scripts/Containerfile.linux-machine: the linux-image base plus systemd,
+# libpam-systemd and dbus-user-session, the /sbin/init link, the machine masks, multi-user.target and
+# an empty /etc/machine-id, the same non-root user and module cache). It is the one command here that
+# uses the network, once per fingerprint: the image name carries the toolchain and a fingerprint of
+# go.mod, go.sum, the deadcode pin and its Containerfile, so a change to any of them builds a new one.
+linux-machine-image:
+	@sh scripts/check-linux machine-image
+
+# check-linux-machine runs CGO_ENABLED=0 go test -tags integration in a fresh Container Machine from
+# that image (scripts/check-linux machine, --home-mount none: no host mount, no host sockets, no
+# credentials), with linger enabled for the image's user, as that user with XDG_RUNTIME_DIR set for
+# its session, on a copy of the current commit copied in (git archive, never a mount of the repo), on
+# the packages whose tests need a user manager or a session bus. A skipped test there fails the run
+# and is named in its FAIL line. It ends in one summary line (check-linux-machine: ...) or a FAIL
+# check-linux-machine line, and deletes its machine either way. With no image for the current
+# fingerprint it is the one SKIP check-linux-machine line, never a red.
+check-linux-machine:
+	@sh scripts/check-linux machine
 
 # vulncheck (commands.check_milestone): the nightly's pinned govulncheck, through make so it carries GOFLAGS=-trimpath.
 vulncheck:

@@ -1,0 +1,56 @@
+# The machine image `make linux-machine-image` builds (scripts/check-linux machine-image): Debian
+# bookworm at the repo's Go toolchain with systemd as PID 1, the tools the tests need, a non-root user
+# and a prefilled module cache, so `make check-linux-machine` runs the tests that need a user manager
+# or a session bus in a Container Machine from it with no network. GO_VERSION and DEADCODE_VERSION are
+# build arguments the script fills from go.mod and the Makefile's pinned deadcode; the defaults are
+# the versions it reads today.
+ARG GO_VERSION=1.27.5
+ARG DEADCODE_VERSION=v0.52.0
+FROM golang:${GO_VERSION}-bookworm
+ARG DEADCODE_VERSION
+
+# systemd with libpam-systemd and dbus-user-session (a user manager needs both), the /sbin/init link
+# Debian's systemd package does not ship, the masks a machine in Apple's container needs, the
+# multi-user default target and an empty machine-id (systemd fills it on first boot).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git jq make procps dbus systemd libpam-systemd dbus-user-session \
+  && rm -rf /var/lib/apt/lists/* \
+  && ln -sf /lib/systemd/systemd /sbin/init \
+  && systemctl mask \
+       dev-hugepages.mount \
+       sys-fs-fuse-connections.mount \
+       systemd-update-utmp.service \
+       systemd-tmpfiles-setup.service \
+       console-getty.service \
+  && systemctl set-default multi-user.target \
+  && : > /etc/machine-id
+
+RUN useradd --create-home --uid 1000 obor \
+  && mkdir -p /home/obor/work /home/obor/prefill \
+  && chown -R obor:obor /home/obor/work /home/obor/prefill
+
+COPY --chown=obor:obor go.mod go.sum /home/obor/prefill/
+
+USER obor
+ENV HOME=/home/obor \
+    GOPATH=/home/obor/go \
+    GOCACHE=/home/obor/.cache/go-build
+# A fixed test identity in the guest's HOME, like a developer machine's global gitconfig, and the same
+# identity in the environment: suite tests that commit with the ambient identity run as they run on a
+# developer machine, including under the test harness's empty global gitconfig (testkit.Isolate).
+RUN git config --global user.name 'obor test' \
+  && git config --global user.email 'obor-test@example.invalid'
+ENV GIT_AUTHOR_NAME="obor test" \
+    GIT_AUTHOR_EMAIL=obor-test@example.invalid \
+    GIT_COMMITTER_NAME="obor test" \
+    GIT_COMMITTER_EMAIL=obor-test@example.invalid
+WORKDIR /home/obor/prefill
+# The module cache prefilled from go.mod, and the pinned deadcode the check runs (its module and dependencies
+# land in the same cache, which the Makefile's deadcode step then reads through its file:// proxy offline).
+RUN go mod download
+RUN cd /home/obor && go install golang.org/x/tools/cmd/deadcode@${DEADCODE_VERSION}
+RUN rm -rf /home/obor/prefill
+
+ENV GOTOOLCHAIN=local \
+    GOPROXY=off
+WORKDIR /home/obor/work
