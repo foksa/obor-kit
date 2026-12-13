@@ -79,28 +79,51 @@ var terminalRows = []terminalKind{{
 }}
 
 // notifyBackend is one way a note reaches the owner: its name, as the serve log names it, and how it shows one.
+// skipDenied marks the backend a denied desktop answer ends the chain before (osascript, which would show the
+// note under Script Editor instead of the obor the owner turned off).
 type notifyBackend struct {
-	name string
-	show func(ctx context.Context, n osnotify.Note) error
+	name       string
+	show       func(ctx context.Context, n osnotify.Note) error
+	skipDenied bool
 }
 
 // desktopBackends are the platform's desktop notification backends, first in every terminal's chain: on Linux
-// the D-Bus backend over desk (its session-bus connection lives as long as its owner does), whose unavailable
-// answers the chain's NotShown, so the terminal's own toast is next; off Linux, or with no desk, none.
-func desktopBackends(goos string, desk *osnotify.DBusNotifier) []notifyBackend {
-	if goos != "linux" || desk == nil {
-		return nil
-	}
-	return []notifyBackend{{name: "dbus", show: func(ctx context.Context, n osnotify.Note) error {
-		if err := desk.Show(ctx, n); err != nil {
-			var un *osnotify.UnavailableError
-			if errors.As(err, &un) {
-				return &port.NotShown{Reason: err.Error()}
-			}
-			return err
+// the D-Bus backend over desk (its session-bus connection lives as long as its owner does), on macOS the obor
+// app backend over app; an unavailable answer is the chain's NotShown, so the terminal's own toast is next, and
+// a denied app answer passes through as an osnotify.DeniedError, which runNotifyChain ends around osascript.
+// Off its platform, or with no notifier for it, none.
+func desktopBackends(goos string, desk *osnotify.DBusNotifier, app *osnotify.AppNotifier) []notifyBackend {
+	switch goos {
+	case "linux":
+		if desk == nil {
+			return nil
 		}
-		return nil
-	}}}
+		return []notifyBackend{{name: "dbus", show: func(ctx context.Context, n osnotify.Note) error {
+			if err := desk.Show(ctx, n); err != nil {
+				var un *osnotify.UnavailableError
+				if errors.As(err, &un) {
+					return &port.NotShown{Reason: err.Error()}
+				}
+				return err
+			}
+			return nil
+		}}}
+	case "darwin":
+		if app == nil {
+			return nil
+		}
+		return []notifyBackend{{name: "app", show: func(ctx context.Context, n osnotify.Note) error {
+			if err := app.Show(ctx, n); err != nil {
+				var un *osnotify.UnavailableError
+				if errors.As(err, &un) {
+					return &port.NotShown{Reason: err.Error()}
+				}
+				return err
+			}
+			return nil
+		}}}
+	}
+	return nil
 }
 
 // newDesktopNotifier is this platform's desktop notifier (nil off Linux): its
@@ -110,6 +133,19 @@ func newDesktopNotifier() *osnotify.DBusNotifier {
 		return nil
 	}
 	return osnotify.NewDBusNotifier(openNotificationTarget)
+}
+
+// newAppNotifier is macOS's desktop notifier (nil off macOS, or with no home to find the installed app under):
+// the installed app at service.AppPath(home), its spool under home.
+func newAppNotifier() *osnotify.AppNotifier {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	return &osnotify.AppNotifier{Home: home, App: service.AppPath(home), GOOS: runtime.GOOS}
 }
 
 // closeDesktopNotifier closes desk (nil: nothing).
@@ -122,22 +158,23 @@ func closeDesktopNotifier(desk *osnotify.DBusNotifier) {
 // notifyFor is the notification chain of this platform for a terminal whose panes are p: notifyChain over the
 // platform's desktop backends over desk and its osascript.
 func notifyFor(name string, p port.Panes, desk *osnotify.DBusNotifier) func(ctx context.Context, n osnotify.Note) (string, error) {
-	return notifyChain(name, p, desktopBackends(runtime.GOOS, desk),
+	return notifyChain(name, p, desktopBackends(runtime.GOOS, desk, newAppNotifier()),
 		(osnotify.Notifier{GOOS: runtime.GOOS}).Show)
 }
 
 // notifyChain is the one notification chain for every terminal: the desktop backends (desktop) first, then the
 // terminal's own toast (port.Toast over p; a terminal with none of its own answers NotShown there), then
 // osascript (script) where the terminal has none of its own. A terminal with its own toast gets no osascript
-// backend: its toast's answer is final. The returned function names the backend that showed the note.
+// backend: its toast's answer is final. A desktop backend's denied answer still passes to the terminal's own
+// toast, but osascript is then skipped. The returned function names the backend that showed the note.
 func notifyChain(name string, p port.Panes, desktop []notifyBackend,
 	script func(ctx context.Context, n osnotify.Note) error) func(ctx context.Context, n osnotify.Note) (string, error) {
 	own, hasOwn := port.Toast(name, p)
 	backends := make([]notifyBackend, 0, len(desktop)+2)
 	backends = append(backends, desktop...)
-	backends = append(backends, notifyBackend{name, own})
+	backends = append(backends, notifyBackend{name: name, show: own})
 	if !hasOwn {
-		backends = append(backends, notifyBackend{"osascript", func(ctx context.Context, n osnotify.Note) error {
+		backends = append(backends, notifyBackend{name: "osascript", skipDenied: true, show: func(ctx context.Context, n osnotify.Note) error {
 			if err := script(ctx, n); err != nil {
 				var ns *port.NotShown
 				if errors.As(err, &ns) {
@@ -155,22 +192,33 @@ func notifyChain(name string, p port.Panes, desktop []notifyBackend,
 
 // runNotifyChain posts n through backends in order: the first backend that shows it wins and is named; a backend
 // that answers NotShown showed nothing definitely and passes the note on; any other error ends the chain (a
-// submission may have landed, so no second backend posts it) and is the answer, through its backend. None
-// showing: the last NotShown is the answer, through the backend that gave it.
+// submission may have landed, so no second backend posts it) and is the answer, through its backend. A denied
+// answer is the exception: it passes on like a NotShown, but a skipDenied backend after it is not asked, and
+// when nothing shows the denied answer (not a later NotShown) is the chain's. None showing otherwise: the last
+// NotShown is the answer, through the backend that gave it.
 func runNotifyChain(backends []notifyBackend, ctx context.Context, n osnotify.Note) (string, error) {
-	var last *port.NotShown
-	lastName := ""
+	var last, denied *port.NotShown
+	lastName, deniedName := "", ""
 	for _, b := range backends {
+		if denied != nil && b.skipDenied {
+			continue
+		}
 		err := b.show(ctx, n)
 		var ns *port.NotShown
+		var dn *osnotify.DeniedError
 		switch {
 		case err == nil:
 			return b.name, nil
+		case errors.As(err, &dn):
+			denied, deniedName = &port.NotShown{Reason: dn.Reason}, b.name
 		case errors.As(err, &ns):
 			last, lastName = ns, b.name
 		default:
 			return b.name, err
 		}
+	}
+	if denied != nil {
+		return deniedName, denied
 	}
 	if last != nil {
 		return lastName, last
