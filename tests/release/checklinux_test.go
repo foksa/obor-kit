@@ -231,11 +231,11 @@ func TestCheckLinuxSkipAndSummary(t *testing.T) {
 	}
 }
 
-// scripts/check-linux terminal (make check-linux-terminal TERMINAL=hc): a TERMINAL other than hc (or none)
-// fails before any container call or fetch, naming the supported one; with none, TERMINAL=hc and no image
-// for the current fingerprint it prints the one SKIP line and stays green, fetching nothing and creating
-// nothing. The fetch, install and tier runs need a real machine image and the pinned tarball, so they are
-// proven by a real run on a Mac, not against the stub container here.
+// scripts/check-linux terminal (make check-linux-terminal TERMINAL=hc|rex): a TERMINAL naming neither (or
+// none) fails before any container call or fetch, naming the supported ones; with TERMINAL=hc or rex and
+// no image for the current fingerprint it prints the one SKIP line and stays green, fetching nothing and
+// creating nothing. The fetch, install and tier runs need a real machine image and the pinned tarball, so
+// they are proven by a real run on a Mac, not against the stub container here.
 func TestCheckLinuxTerminalWiring(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -244,8 +244,9 @@ func TestCheckLinuxTerminalWiring(t *testing.T) {
 		fail bool
 	}{
 		{"no TERMINAL: the FAIL line, red, nothing fetched or created", "", true},
-		{"TERMINAL=rex: only hc is supported, red, nothing fetched or created", "rex", true},
+		{"TERMINAL=bogus: neither supported terminal, red, nothing fetched or created", "bogus", true},
 		{"TERMINAL=hc with no image: the SKIP line, green, nothing fetched or created", "hc", false},
+		{"TERMINAL=rex with no image: the SKIP line, green, nothing fetched or created", "rex", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -276,7 +277,7 @@ func TestCheckLinuxTerminalWiring(t *testing.T) {
 				if !failed {
 					t.Fatalf("check-linux-terminal TERMINAL=%q is green:\n%s", c.term, out)
 				}
-				if want := "FAIL check-linux-terminal: TERMINAL must be hc (make check-linux-terminal TERMINAL=hc)\n"; !strings.HasPrefix(out, want) {
+				if want := "FAIL check-linux-terminal: TERMINAL must be hc or rex (make check-linux-terminal TERMINAL=hc|rex)\n"; !strings.HasPrefix(out, want) {
 					t.Errorf("the output %q, want the FAIL line %q first (make's error trailer follows)", out, want)
 				}
 				if calls != "" {

@@ -9,7 +9,7 @@
 # `make check-linux` → `make check` in a Linux container on this Mac (scripts/check-linux),
 # `make linux-machine-image` → the local Linux machine image check-linux-machine runs a Container Machine in (scripts/check-linux),
 # `make check-linux-machine` → the tests needing a user manager or a session bus in a Container Machine on this Mac (scripts/check-linux),
-# `make check-linux-terminal TERMINAL=hc` → the agent-free hc tiers in a Container Machine on this Mac (scripts/check-linux),
+# `make check-linux-terminal TERMINAL=hc|rex` → the agent-free hc or rex tiers in a Container Machine on this Mac (scripts/check-linux),
 # `make check-race` → the nightly's non-gating race line (commands.race),
 # `make conformance-live` → the nightly's live agy and pi tiers when their versions changed (commands.conformance_live),
 # `make trim-go-cache` → every entry of the Go build cache (commands.trim_go_cache, nightly),
@@ -334,16 +334,16 @@ linux-machine-image:
 check-linux-machine:
 	@sh scripts/check-linux machine
 
-# check-linux-terminal runs the agent-free hc tiers in a fresh Container Machine from the machine image
-# (scripts/check-linux terminal, TERMINAL=hc only, --home-mount none: no host mount, no host sockets, no
-# credentials), with linger enabled for the image's user, as that user with XDG_RUNTIME_DIR set for its
-# session. hc 0.1.23 is fetched on this Mac once (checked against its manifest's pinned sha256), copied in
-# and installed to the user's ~/.local/bin; then make conformance TIER=live KIND=hc, make conformance
-# TIER=live KIND=keys TERMINAL=hc and the internal/hc integration tests run in the guest on a copy of the
-# current commit (git archive, never a mount of the repo). It ends in one summary line
-# (check-linux-terminal: hc <pass/fail/skip/warn counts>) or a FAIL check-linux-terminal line, and deletes
-# its machine either way. With no image for the current fingerprint it is the one SKIP
-# check-linux-terminal line, never a red.
+# check-linux-terminal runs the agent-free hc or rex tiers in a fresh Container Machine from the machine
+# image (scripts/check-linux terminal, TERMINAL=hc or rex, --home-mount none: no host mount, no host
+# sockets, no credentials), with linger enabled for the image's user, as that user with XDG_RUNTIME_DIR set
+# for its session. The terminal's pinned release (hc 0.1.23 or Rex 1.0.1) is fetched on this Mac once
+# (checked against its manifest's pinned sha256), copied in and installed to the user's ~/.local/bin; then
+# make conformance TIER=live KIND=<terminal>, make conformance TIER=live KIND=keys TERMINAL=<terminal> and,
+# for hc, the internal/hc integration tests run in the guest on a copy of the current commit (git archive,
+# never a mount of the repo). It ends in one summary line (check-linux-terminal: <terminal>
+# <pass/fail/skip/warn counts>) or a FAIL check-linux-terminal line, and deletes its machine either way.
+# With no image for the current fingerprint it is the one SKIP check-linux-terminal line, never a red.
 check-linux-terminal:
 	@TERMINAL="$(TERMINAL)" sh scripts/check-linux terminal
 
