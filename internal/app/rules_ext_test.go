@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +42,52 @@ func TestNeedsYouLineQueuedWithoutAnInbox(t *testing.T) {
 		r.waitFor("the line posted", func() bool { return r.inbox.count("pj-lead", w.Line) == 1 })
 		if n := len(r.notifications()); n != 1 {
 			t.Errorf("notifications %d, want 1", n)
+		}
+	})
+}
+
+// A needs-you repeat that fell due while serve was down: the repeat line goes across the restart (its Of records
+// it done) and no owner note goes with a repeat, then or later. Its first line rode the one toast.
+func TestNeedsRepeatAcrossRestart(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r, _ := reviewed(t)
+		if reply, err := r.ask(&wire.VerdictReq{Envelope: wire.Envelope{Root: r.p.Root,
+			Agent: "pj-int", Role: "integrator", CallID: "h1"}, Verb: wire.MethodHold, Task: "T-1",
+			Note: "spec deviation: the owner decides"}); err != nil || reply != "HOLD T-1 (job T-1/1/review): the owner is told" {
+			t.Fatalf("hold: %q, %v", reply, err)
+		}
+		var seq int64
+		for _, rec := range r.records() {
+			if rec.Task == "T-1" && rec.Step == event.StepNeedsYou {
+				seq = rec.Seq
+			}
+		}
+		if seq == 0 {
+			t.Fatal("precondition: no needs-you fact for T-1")
+		}
+		r.waitFor("the first line's toast", func() bool { return len(r.notifications()) == 1 })
+		r.waitFor("the first line delivered", func() bool {
+			if len(r.needsLineFacts()) != 1 {
+				return false
+			}
+			_, ok := r.record(event.MsgTask, event.KindResult, "deliver."+strconv.FormatInt(r.needsLineFacts()[0].Seq, 10))
+			return ok
+		})
+		r.stop()
+		r.clock.Add(31 * time.Minute) // past the repeat's 30 min from its delivery, while serve is down
+		r.start()
+		r.passes()
+		r.waitFor("the repeat line", func() bool { return len(r.againLines(seq)) == 1 })
+		if n := len(r.notifications()); n != 1 {
+			t.Errorf("%d notifications after the restart, want the first line's one alone", n)
+		}
+		r.later(5 * time.Minute)
+		if n := len(r.againLines(seq)); n != 1 {
+			t.Errorf("%d repeat lines later, want the one recorded done", n)
+		}
+		if n := len(r.notifications()); n != 1 {
+			t.Errorf("%d notifications later, want still one", n)
 		}
 	})
 }

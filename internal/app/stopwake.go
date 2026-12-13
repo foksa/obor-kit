@@ -274,9 +274,9 @@ func (a *App) roleWakes(ctx context.Context, p *proj, fx *Loop) {
 const ruleStopAlarm = "stopalarm"
 
 // stopAlarmRule is the alarm's rule: the stop of a briefed role agent, woken, still stopped wakeAlarm later; key its
-// stop's fact seq. The lead's line records first; the toast is its best-effort after. A stop whose alarm is
-// already recorded is skipped, so the next stopped agent gets its turn (the rule's did is not enough: the condition
-// would keep keying the first one).
+// stop's fact seq. The lead's line records first; the toast is its best-effort after, only when the alarm fell due
+// at or after serve's start (notifyDue, toast.go). A stop whose alarm is already recorded is skipped, so the next
+// stopped agent gets its turn (the rule's did is not enough: the condition would keep keying the first one).
 func stopAlarmRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -307,6 +307,9 @@ func stopAlarmRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 		Body:   strings.TrimPrefix(s.Line, "[obor] ") + stillStopped,
 		Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: p.name, ID: agent},
 	}
-	return s.Seq, action{line: s.Line + stillStopped,
-		after: func(ctx context.Context) { a.toast(ctx, p, note) }}, true
+	act := action{line: s.Line + stillStopped}
+	if notifyDue(s.Woke.Add(wakeAlarm), a.since) {
+		act.after = func(ctx context.Context) { a.toast(ctx, p, note) }
+	}
+	return s.Seq, act, true
 }

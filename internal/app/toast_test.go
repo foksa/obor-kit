@@ -66,12 +66,13 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 			return fmt.Sprintf("pj/blocked/pj-lead/%d", since)
 		}, want: osnotify.Target{Kind: osnotify.TargetAgent, Project: "pj", ID: "pj-lead"}},
 		{name: "a stopped role agent's alarm", run: func(t *testing.T, h *harness) string {
-			stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now.Add(-time.Hour))
+			stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now)
 			h.now = h.now.Add(30 * time.Minute)
 			pass(h, []rule{{name: ruleStopAlarm, when: stopAlarmRule}})
 			return "pj/stopalarm/pj-rev/9"
 		}, want: osnotify.Target{Kind: osnotify.TargetAgent, Project: "pj", ID: "pj-rev"}},
 		{name: "the idle ping", run: func(t *testing.T, h *harness) string {
+			leadPaneRunning(t, h)
 			merged(t, h)
 			passAfter(0)(h, rules)
 			passAfter(idleSettle)(h, rules)
@@ -80,6 +81,7 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 			return fmt.Sprintf("pj/idle/%d", end)
 		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}},
 		{name: "the owner-wait's reminder", run: func(t *testing.T, h *harness) string {
+			leadPaneRunning(t, h)
 			merged(t, h)
 			passAfter(0)(h, rules)
 			passAfter(idleSettle)(h, rules)
@@ -120,6 +122,32 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 			}
 			if len(h.panes.notes) == 0 {
 				t.Error("no shown note recorded as title and body")
+			}
+		})
+	}
+}
+
+// notifyDue: a note that fell due before serve's start is stale and skipped; due at or after the start, and any
+// due with no start known, is shown.
+func TestNotifyDue(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 13, 12, 23, 17, 0, time.UTC)
+	for _, c := range []struct {
+		name  string
+		due   time.Time
+		start time.Time
+		want  bool
+	}{
+		{name: "due before the start: skip", due: start.Add(-time.Hour), start: start},
+		{name: "due after the start: show", due: start.Add(time.Hour), start: start, want: true},
+		{name: "due at the start: show", due: start, start: start, want: true},
+		{name: "zero start: show", due: start.Add(-time.Hour), want: true},
+		{name: "zero due, known start: skip", start: start},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := notifyDue(c.due, c.start); got != c.want {
+				t.Errorf("notifyDue(%v, %v) = %v, want %v", c.due, c.start, got, c.want)
 			}
 		})
 	}

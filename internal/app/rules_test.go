@@ -162,6 +162,7 @@ func TestIdleRules(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			h := ruleHarness(t)
+			leadPaneRunning(t, h)
 			for _, s := range c.steps {
 				s(t, h)
 			}
@@ -282,6 +283,7 @@ func TestOwnerWaitReminder(t *testing.T) {
 			t.Run(c.name+"/reload "+strconv.FormatBool(reload), func(t *testing.T) {
 				t.Parallel()
 				h := ruleHarness(t)
+				leadPaneRunning(t, h)
 				for _, s := range c.before {
 					s(t, h)
 				}
@@ -447,7 +449,7 @@ func TestStopAlarmRule(t *testing.T) {
 		h.a.rulePass(context.Background(), []rule{alarm}, withAppCfg(h.a, &Loop{}))
 	}
 	stopped := func(h *harness) {
-		stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now.Add(-time.Hour))
+		stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now)
 	}
 	t.Run("one toast and the lead's line", func(t *testing.T) {
 		t.Parallel()
@@ -464,6 +466,22 @@ func TestStopAlarmRule(t *testing.T) {
 		pass(h, time.Hour)
 		if len(h.panes.notes) != 1 {
 			t.Errorf("notes on a later pass: %q, want still one", h.panes.notes)
+		}
+	})
+	t.Run("alarm due before serve started: the line, no toast, none later", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now.Add(-time.Hour)) // woken before this serve started
+		pass(h, 30*time.Minute)
+		if len(h.panes.notes) != 0 {
+			t.Fatalf("notes %q, want none for an alarm due before the start", h.panes.notes)
+		}
+		if ofs, lines := ruleLines(t, h); len(ofs) != 1 || ofs[0].Kind != ruleStopAlarm {
+			t.Fatalf("lines %v %q, want the alarm's one recorded done", ofs, lines)
+		}
+		pass(h, time.Hour)
+		if len(h.panes.notes) != 0 {
+			t.Errorf("notes on a later pass: %q, want still none", h.panes.notes)
 		}
 	})
 	t.Run("rate_limited: the line still records, no retry, no rule failure", func(t *testing.T) {
@@ -492,8 +510,8 @@ func TestStopAlarmRule(t *testing.T) {
 		t.Parallel()
 		h := ruleHarness(t)
 		p := h.proj()
-		stoppedBrief(p, "pj-rev", 1, 9, h.now.Add(-time.Hour))
-		stoppedBrief(p, "pj-deep", 2, 10, h.now.Add(-time.Hour))
+		stoppedBrief(p, "pj-rev", 1, 9, h.now)
+		stoppedBrief(p, "pj-deep", 2, 10, h.now)
 		pass(h, 30*time.Minute)
 		pass(h, 0)
 		pass(h, 0)

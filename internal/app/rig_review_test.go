@@ -108,6 +108,7 @@ func reloadRig(t *testing.T, h *harness) {
 	}
 	h.a.mu.Lock()
 	h.a.p = p
+	h.a.reconcile(p) // as loadProject does: the kept observation proves the lead again
 	h.a.mu.Unlock()
 	if !p.merging || p.out.Lead() != "pj-lead" {
 		t.Fatalf("precondition: after the reload merging %v, lead %q", p.merging, p.out.Lead())
@@ -550,6 +551,20 @@ func ruleHarness(t *testing.T) *harness {
 		t.Fatalf("precondition: merging %v, lead %q", p.merging, p.out.Lead())
 	}
 	return h
+}
+
+// leadPaneRunning puts the lead's pane (w1:lead, claude, idle) in h's snapshot and connects again, so the lead
+// agent is identified, not only configured. The ping's note needs it (idle.go).
+func leadPaneRunning(t *testing.T, h *harness) {
+	t.Helper()
+	h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:lead", Group: "pj", Cwd: h.root, Label: "pj-lead",
+		Agent: "claude", Status: "idle"})
+	h.connect()
+	h.a.mu.Lock()
+	defer h.a.mu.Unlock()
+	if w := h.a.whereIs(h.proj(), "pj-lead"); w.State != Identified {
+		t.Fatalf("precondition: pj-lead %+v, want identified", w)
+	}
 }
 
 // ruleLines is the rules' lines the log recorded, in order: their Of and line.
