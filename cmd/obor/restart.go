@@ -103,19 +103,22 @@ func restart(args []string) int {
 }
 
 // restartNotifier is the detached run's notifier: it decides each note by the machine settings read
-// cold for it (a file that does not load means the defaults), keyed by project.NameAt(root), never the
-// merged config's name. It only ever sends restart_failed notes, so the lead check passes false.
+// cold for it, keyed by project.NameAt(root) and nothing else. A failed read is logged as serve logs
+// it and the defaults decide; with no project name at root the note is not shown and the log line
+// names the root. It only ever sends restart_failed notes, so the lead check passes false.
 // A note the settings drop or hold is not shown and is no error: the run's failure line is what the
 // log, and the pane's owner, already have.
 func restartNotifier(notify func(ctx context.Context, n osnotify.Note) (string, error), root string, env project.Env, log io.Writer) func(ctx context.Context, n osnotify.Note) error {
 	return func(ctx context.Context, n osnotify.Note) error {
 		s, _, err := settings.Load(env)
 		if err != nil {
+			fmt.Fprintf(log, "settings: %v; notifications follow the defaults\n", err)
 			s = settings.Settings{}
 		}
-		name := n.Group
-		if at, ok := project.NameAt(root); ok {
-			name = at
+		name, ok := project.NameAt(root)
+		if !ok {
+			fmt.Fprintf(log, "notification %q: not shown: no project name at %s\n", n.Title, root)
+			return nil
 		}
 		if outcome, reason := settings.Decide(s, name, n.Kind, time.Now(), false); outcome != settings.OutcomeShown {
 			fmt.Fprintf(log, "notification %q: not shown: %s\n", n.Title, reason)

@@ -160,14 +160,18 @@ func (a *App) showQuiet(ctx context.Context, p *proj, n osnotify.Note) {
 // blockedRule would toast (a lane worker of an open task and a trust pane are their needs-you's, not
 // a second item), and the lead's wait on the owner in force. Idle is no candidate. Each candidate's
 // eligibility is settings.Eligible read now, with the lead running taken as decideSettings takes
-// it (leadRunning); a message task's needs-you carries its mark for quietMember to refuse. A trust
+// it (leadRunning) and no candidate eligible when the root has no project name; a message task's
+// needs-you carries its mark for quietMember to refuse. A trust
 // needs-you's dialog is its pane's screen, read here outside mu; none available is not observed.
 func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now time.Time) []quietItem {
 	delay := settings.Delay(s)
-	name := settingsName(p)
+	name, named := settingsName(p)
 	kinds := map[osnotify.Kind]bool{}
 	leadRuns := false
 	elig := func(kind osnotify.Kind) bool {
+		if !named { // no project name at the root: nothing is eligible (decideSettings fails closed alike)
+			return false
+		}
 		if got, ok := kinds[kind]; ok {
 			return got
 		}

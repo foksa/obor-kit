@@ -281,10 +281,12 @@ func validateKinds(at string, kinds map[osnotify.Kind]bool) error {
 
 // Defaults is the machine policy Decide applies when the file sets nothing: every kind on except
 // idle and lead_asks, the lead handling needs-yous, a 60 second wait delay. As a sparse document it
-// can stand beside a file's own values. The kinds and the lead rule are read through kindOn and
-// leadHandlesNeeds over the zero settings, so the defaults cannot drift from the decision.
+// can stand beside a file's own values. The kinds, the lead rule and the delay are read through
+// kindOn, leadHandlesNeeds and Delay over the zero settings, so the defaults cannot drift from
+// the decision.
 func Defaults() Settings {
-	version, delay := 1, 60
+	version := 1
+	delay := int(Delay(Settings{}) / time.Second)
 	handles := leadHandlesNeeds(Settings{})
 	kinds := make(map[osnotify.Kind]bool, len(osnotify.Kinds()))
 	for _, kind := range osnotify.Kinds() {
@@ -513,7 +515,7 @@ func strict(b []byte, v any) error {
 type Outcome string
 
 // The outcomes: shown, or not shown — dropped (the kind is off, or the project is muted) or held
-// (quiet hours; the quiet summary of a later task reports what is still in force then).
+// (quiet hours; at a period's end the morning summary lists what is still in force then).
 const (
 	OutcomeShown   Outcome = "shown"
 	OutcomeDropped Outcome = "dropped"
