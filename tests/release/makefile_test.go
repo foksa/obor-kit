@@ -201,6 +201,111 @@ func TestMakeCheckFailsOnBrokenBuild(t *testing.T) {
 	}
 }
 
+// makeGate runs `make -s check-compile` on a kit copy whose fake go logs its argv with the GOOS, GOARCH and
+// CGO_ENABLED it got, passes except where env says (FAIL_LINUX_BUILD=1 fails the amd64 Linux build,
+// FAIL_LINUX_VET=1 the Linux vet), and whose gofmt passes; it returns the output, whether make failed and the
+// logged calls. check-compile starts with GO_GATE, so no go test or deadcode run masks the gate's own steps.
+func makeGate(t *testing.T, env ...string) (string, bool, []string) {
+	t.Helper()
+	dir := testkit.Dir(t)
+	writeFile(t, filepath.Join(dir, "Makefile"), string(treeFile(t, "Makefile")))
+	writeFile(t, filepath.Join(dir, "VERSION"), "1.2.3\n")
+	log := filepath.Join(dir, "go.log")
+	writeExec(t, filepath.Join(dir, "fake-go"), `#!/bin/bash
+echo "$* GOOS=$GOOS GOARCH=$GOARCH CGO_ENABLED=$CGO_ENABLED" >> "`+log+`"
+case "$1" in
+  env) echo "`+filepath.Join(dir, "cache")+`" ;;
+  build) if [ "$FAIL_LINUX_BUILD" = 1 ] && [ "$GOOS" = linux ] && [ "$GOARCH" = amd64 ]; then echo "broken linux build" >&2; exit 1; fi ;;
+  vet) if [ "$FAIL_LINUX_VET" = 1 ] && [ "$GOOS" = linux ]; then echo "broken linux vet" >&2; exit 1; fi ;;
+esac
+`)
+	writeExec(t, filepath.Join(dir, "stub", "gofmt"), "#!/bin/bash\nexit 0\n")
+	var makeEnv []string
+	for _, kv := range plainMakeEnv() {
+		switch name, _, _ := strings.Cut(kv, "="); name {
+		case "GOOS", "GOARCH", "CGO_ENABLED", "FAIL_LINUX_BUILD", "FAIL_LINUX_VET":
+			continue
+		}
+		makeEnv = append(makeEnv, kv)
+	}
+	cmd := exec.Command("make", "-s", "-C", dir, "check-compile", "GO="+filepath.Join(dir, "fake-go"))
+	cmd.Env = append(makeEnv, "PATH="+filepath.Join(dir, "stub")+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
+	data, _ := os.ReadFile(log)
+	return string(out), err != nil, strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+// GO_GATE builds ./cmd/obor for Linux amd64 and arm64 (to a temp dir), vets for Linux, then vets WINDOWS_PKGS
+// for Windows: a broken Linux build or vet fails the gate with its FAIL linux line, and the Windows list is
+// vetted. The Windows packages below are the list that passes GOOS=windows go vet today; it only grows.
+func TestMakeGateLinuxBuildVetWindows(t *testing.T) {
+	t.Parallel()
+	windowsPkgs := []string{"./internal/app/event", "./internal/app/identity", "./internal/app/layout",
+		"./internal/app/port", "./internal/linestream", "./internal/osnotify", "./internal/progstatus",
+		"./internal/selfexec", "./internal/service", "./internal/spec", "./internal/store", "./internal/terminal"}
+	t.Run("a broken Linux build fails with FAIL linux/amd64 build", func(t *testing.T) {
+		t.Parallel()
+		out, failed, calls := makeGate(t, "FAIL_LINUX_BUILD=1")
+		joined := strings.Join(calls, "\n")
+		if !strings.Contains(joined, "vet -tags integration ./... GOOS= ") {
+			t.Fatalf("precondition: the darwin vet ran before the Linux build: %q", calls)
+		}
+		if !failed || !strings.Contains(out, "FAIL linux/amd64 build:") {
+			t.Errorf("a broken amd64 Linux build fails the gate with FAIL linux/amd64 build (failed %v):\n%s", failed, out)
+		}
+		if strings.Contains(joined, "GOARCH=arm64") || strings.Contains(joined, "GOOS=windows") {
+			t.Errorf("the gate went on after the broken Linux build: %q", calls)
+		}
+	})
+	t.Run("a broken Linux vet fails with FAIL linux vet", func(t *testing.T) {
+		t.Parallel()
+		out, failed, calls := makeGate(t, "FAIL_LINUX_VET=1")
+		joined := strings.Join(calls, "\n")
+		for _, arch := range []string{"amd64", "arm64"} {
+			if !strings.Contains(joined, "GOOS=linux GOARCH="+arch+" ") {
+				t.Fatalf("precondition: the Linux %s build ran: %q", arch, calls)
+			}
+		}
+		if !failed || !strings.Contains(out, "FAIL linux vet:") {
+			t.Errorf("a broken Linux vet fails the gate with FAIL linux vet (failed %v):\n%s", failed, out)
+		}
+		if strings.Contains(joined, "GOOS=windows") {
+			t.Errorf("the Windows vet ran after the broken Linux vet: %q", calls)
+		}
+	})
+	t.Run("the gate builds Linux both arches, vets Linux and the Windows list", func(t *testing.T) {
+		t.Parallel()
+		out, failed, calls := makeGate(t)
+		if failed || !strings.Contains(out, "compile: build, gofmt, vet, deadcode OK") {
+			t.Fatalf("a passing fake go passes the gate (failed %v):\n%s", failed, out)
+		}
+		joined := strings.Join(calls, "\n")
+		for _, arch := range []string{"amd64", "arm64"} {
+			want := "obor-linux-" + arch + " ./cmd/obor GOOS=linux GOARCH=" + arch + " CGO_ENABLED=0"
+			if !strings.Contains(joined, want) {
+				t.Errorf("no Linux %s build to a temp dir (%q): %q", arch, want, calls)
+			}
+		}
+		if !strings.Contains(joined, "vet -tags integration ./... GOOS=linux") {
+			t.Errorf("no Linux vet: %q", calls)
+		}
+		win := goCall(calls, "vet ")
+		// goCall returns the last vet, the Windows one: the GOOS it got is in the log suffix.
+		if !strings.Contains(win, "GOOS=windows") {
+			t.Fatalf("precondition: the last vet is the Windows vet: %q", calls)
+		}
+		if !tagged(win, "integration") {
+			t.Errorf("the Windows vet passes no -tags integration: %q", win)
+		}
+		for _, pkg := range windowsPkgs {
+			if !strings.Contains(win, pkg) {
+				t.Errorf("the Windows vet lacks %s: %q", pkg, win)
+			}
+		}
+	})
+}
+
 // checkDeadcode runs `make -s check` on a kit copy whose fake go marks deadcode's run in dir/deadcode.ran (a
 // precondition: the marker is absent before the run), logs its calls, answers deadcode with deadcodeRC and go test with
 // testOut (its stdout) and testRC. It returns the output, whether make failed, whether deadcode ran and the go calls.
@@ -490,7 +595,8 @@ func TestMakeChecksPassIntegrationTag(t *testing.T) {
 // the tag's point — a test behind `//go:build integration` runs in check and check-affected and is left out by a
 // plain go test. The fixture is a tiny module whose scratch package has a unit test and a tagged test that fails, so a
 // run of the tagged one is visible in the output; its go is the real go except build (it writes the affected-list
-// stub), the affected list (it prints the fixture's package) and deadcode.
+// stub), the affected list (it prints the fixture's package), deadcode and the Windows vet (the fixture has none
+// of WINDOWS_PKGS' packages).
 func TestIntegrationTagRunsInChecksNotInPlainGoTest(t *testing.T) {
 	t.Parallel()
 	goBin, err := exec.LookPath("go")
@@ -521,6 +627,7 @@ case "$1" in
   run)
     [ "$2" != ./tools/affected ] || { echo example.com/fx/scratch; exit 0; }
     exit 0 ;; # make deadcode
+  vet) [ "$GOOS" != windows ] || exit 0 ;; # the Windows vet: the fixture has no WINDOWS_PKGS package
 esac
 exec `+goBin+` "$@"
 `)
