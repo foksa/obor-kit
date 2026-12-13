@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -174,6 +175,111 @@ func TestDelayedWorkerDialogNeedsYou(t *testing.T) {
 				t.Errorf("note %+v, want the needs-you's", got)
 			}
 		})
+	})
+}
+
+// A worker blocked again after a restart that found its pane ready: the pane's ready observation is tracked in the
+// new serve, so the new dialog is a live wait counted from its own blocked observation (due at that plus the delay),
+// not from the old fact's time (whose due time fell before the restart and would consume the new wait unshown).
+func TestDelayedWorkerDialogNeedsYouAfterRestart(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := delayRig(t, noteDelay)
+		r.start()
+		r.statusEvent("w1:p1", "blocked", "")
+		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
+		r.clock.Add(noteDelay / 2)
+		r.statusEvent("w1:p1", "idle", "")
+		r.waitFor("the worker's wait ended", func() bool {
+			return r.waitFacts("pj-l-01", event.StepAgentWaitingEnded) == 1
+		})
+		r.clock.Add(noteDelay) // past the first wait's due time, its pane ready
+		r.stop()
+		r.start()
+		r.kickPass() // a pass in the new serve while the pane is ready
+		noNotes(t, r, "the first dialog left before its delay and serve restarted after its due time")
+		r.statusEvent("w1:p1", "blocked", "")
+		r.waitFor("the worker's second wait seen", func() bool {
+			return r.waitFacts("pj-l-01", event.StepAgentWaiting) == 2
+		})
+		r.clock.Add(noteDelay - time.Second)
+		r.kickPass()
+		noNotes(t, r, "a second before the second dialog's delay")
+		r.clock.Add(time.Second)
+		r.waitFor("the note for the second dialog", func() bool { return len(r.notifications()) == 1 })
+		if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
+			t.Errorf("note %+v, want the needs-you's", got)
+		}
+	})
+}
+
+// A worker's dialog needs-you whose first line is delayed past its pane's ready period: the first serve does not
+// merge (no integrator role configured), so no line goes out while the pane is blocked, then ready; an older
+// needs-you of the same task (stalled, written before the start) heads the queue in the restarted serve, so its
+// first pass tracks the ready pane before the worker's line is recorded. Blocked again after that, the dialog is
+// a live wait counted from its own blocked observation, not from the (replayed) fact's time. (The older fact's
+// line toasts at once: the blocked dialog's notes are counted by their body.)
+func TestDelayedWorkerDialogNeedsYouLineDelayed(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := delayRig(t, noteDelay)
+		blockedNotes := func() []notification {
+			var out []notification
+			for _, n := range r.notifications() {
+				if strings.Contains(n.Body, ": blocked") {
+					out = append(out, n)
+				}
+			}
+			return out
+		}
+		r.p.Config(testkit.Set("merge.check", "echo 1 pass")) // no integrator role: this serve does not merge
+		if err := app.WriteLog(r.p.Root, r.clock.Now(), event.Record{Task: "T-1", Attempt: 1,
+			Step: event.StepNeedsYou, Kind: event.KindFact,
+			Data: raw(event.FactData{Lane: "L-01", Reason: "stalled", Pane: "w1:p1"})}); err != nil {
+			t.Fatal(err)
+		}
+		r.start()
+		r.statusEvent("w1:p1", "blocked", "")
+		r.waitFor("the worker's blocked needs-you fact", func() bool {
+			n := 0
+			for _, rec := range r.records() {
+				if rec.Task == "T-1" && rec.Step == event.StepNeedsYou {
+					n++
+				}
+			}
+			return n == 2 // the stalled fact written before the start, and the blocked fact judged now
+		})
+		if n := len(r.needsLineFacts()); n != 0 {
+			t.Fatalf("precondition: %d needs lines recorded in the non-merging serve, want none (the first line is delayed)", n)
+		}
+		r.clock.Add(3 * time.Second)
+		r.statusEvent("w1:p1", "idle", "")
+		r.waitFor("the worker's wait ended", func() bool {
+			return r.waitFacts("pj-l-01", event.StepAgentWaitingEnded) == 1
+		})
+		r.clock.Add(noteDelay + 2*time.Second) // past the fact's due time, its pane ready
+		r.stop()
+		r.p.Config(testkit.Set("agents.roles.integrator", ""), testkit.Set("merge.check", "echo 1 pass"))
+		r.start()
+		r.waitFor("both needs lines recorded", func() bool { return len(r.needsLineFacts()) == 2 })
+		if got := blockedNotes(); len(got) != 0 {
+			t.Errorf("blocked-dialog notes %+v while the pane is ready in the restarted serve, want none", got)
+		}
+		r.clock.Add(time.Second)
+		r.statusEvent("w1:p1", "blocked", "")
+		r.waitFor("the worker's second wait seen", func() bool {
+			return r.waitFacts("pj-l-01", event.StepAgentWaiting) == 2
+		})
+		r.clock.Add(noteDelay - time.Second)
+		r.kickPass()
+		if got := blockedNotes(); len(got) != 0 {
+			t.Errorf("blocked-dialog notes %+v a second before the second dialog's delay, want none", got)
+		}
+		r.clock.Add(time.Second)
+		r.waitFor("the note for the second dialog", func() bool { return len(blockedNotes()) == 1 })
+		if got := blockedNotes()[0]; got.Title != "obor: proj needs you" {
+			t.Errorf("note %+v, want the needs-you's", got)
+		}
 	})
 }
 
