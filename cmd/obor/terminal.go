@@ -7,9 +7,11 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -18,6 +20,7 @@ import (
 	"obor/internal/config"
 	"obor/internal/hc"
 	"obor/internal/herdr"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/rex"
 	"obor/internal/service"
@@ -45,7 +48,7 @@ var terminalRows = []terminalKind{{
 		s := &herdr.Socket{Path: herdr.SocketPath(env)}
 		p := herdr.Panes{S: s}
 		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
-			Note: port.NoteOf(p), Notify: port.Toast(terminals.Herdr.Name, p), Stream: s, Size: s}
+			Note: port.NoteOf(p), Notify: notifyFor(terminals.Herdr.Name, p), Stream: s, Size: s}
 	},
 }, {
 	Descriptor: terminals.HC,
@@ -54,7 +57,7 @@ var terminalRows = []terminalKind{{
 		cl.Kinds = kinds
 		p := hc.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
-			Note: port.NoteOf(p), Notify: port.Toast(terminals.HC.Name, p), Stream: cl, Size: cl}
+			Note: port.NoteOf(p), Notify: notifyFor(terminals.HC.Name, p), Stream: cl, Size: cl}
 	},
 	// serve's copy holds the core: each subscribe first starts a core that is down from serve's own environment
 	// scrubbed, and refuses a core whose environment holds another terminal's identity (hc.Core).
@@ -70,9 +73,78 @@ var terminalRows = []terminalKind{{
 		cl := &rex.Client{Kinds: kinds}
 		p := rex.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
-			Note: p.Note, Notify: port.Toast(terminals.Rex.Name, p), Stream: cl, Size: cl}
+			Note: p.Note, Notify: notifyFor(terminals.Rex.Name, p), Stream: cl, Size: cl}
 	},
 }}
+
+// notifyBackend is one way a note reaches the owner: its name, as the serve log names it, and how it shows one.
+type notifyBackend struct {
+	name string
+	show func(ctx context.Context, n osnotify.Note) error
+}
+
+// desktopBackends are the platform's desktop notification backends, first in every terminal's chain. None exists
+// yet; goos is the platform they are for.
+func desktopBackends(goos string) []notifyBackend { return nil }
+
+// notifyFor is the notification chain of this platform for a terminal whose panes are p: notifyChain over the
+// platform's desktop backends and its osascript.
+func notifyFor(name string, p port.Panes) func(ctx context.Context, n osnotify.Note) (string, error) {
+	return notifyChain(name, p, desktopBackends(runtime.GOOS),
+		(osnotify.Notifier{GOOS: runtime.GOOS}).Show)
+}
+
+// notifyChain is the one notification chain for every terminal: the desktop backends (desktop) first, then the
+// terminal's own toast (port.Toast over p; a terminal with none of its own answers NotShown there), then
+// osascript (script) where the terminal has none of its own. A terminal with its own toast gets no osascript
+// backend: its toast's answer is final. The returned function names the backend that showed the note.
+func notifyChain(name string, p port.Panes, desktop []notifyBackend,
+	script func(ctx context.Context, n osnotify.Note) error) func(ctx context.Context, n osnotify.Note) (string, error) {
+	own, hasOwn := port.Toast(name, p)
+	backends := make([]notifyBackend, 0, len(desktop)+2)
+	backends = append(backends, desktop...)
+	backends = append(backends, notifyBackend{name, own})
+	if !hasOwn {
+		backends = append(backends, notifyBackend{"osascript", func(ctx context.Context, n osnotify.Note) error {
+			if err := script(ctx, n); err != nil {
+				var ns *port.NotShown
+				if errors.As(err, &ns) {
+					return err
+				}
+				return &port.NotShown{Reason: err.Error()}
+			}
+			return nil
+		}})
+	}
+	return func(ctx context.Context, n osnotify.Note) (string, error) {
+		return runNotifyChain(backends, ctx, n)
+	}
+}
+
+// runNotifyChain posts n through backends in order: the first backend that shows it wins and is named; a backend
+// that answers NotShown showed nothing definitely and passes the note on; any other error ends the chain (a
+// submission may have landed, so no second backend posts it) and is the answer, through its backend. None
+// showing: the last NotShown is the answer, through the backend that gave it.
+func runNotifyChain(backends []notifyBackend, ctx context.Context, n osnotify.Note) (string, error) {
+	var last *port.NotShown
+	lastName := ""
+	for _, b := range backends {
+		err := b.show(ctx, n)
+		var ns *port.NotShown
+		switch {
+		case err == nil:
+			return b.name, nil
+		case errors.As(err, &ns):
+			last, lastName = ns, b.name
+		default:
+			return b.name, err
+		}
+	}
+	if last != nil {
+		return lastName, last
+	}
+	return "", &port.NotShown{Reason: "no notification backend"}
+}
 
 // dialogSeen is the dialog rule of kinds (read at each use) as the port's screen correction reads it (port.AtDialog):
 // the named kind's own rule on the screen (agents.DialogShown).

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"obor/internal/app/port"
+	"obor/internal/osnotify"
 	"path/filepath"
 	"sync"
 	"time"
@@ -49,7 +50,9 @@ func New(opt Options, panes port.Panes, lanes port.Lanes) *App {
 	}
 	if opt.Notify == nil {
 		if n, ok := panes.(port.Notifier); ok {
-			opt.Notify = n.Notify
+			opt.Notify = func(ctx context.Context, note osnotify.Note) (string, error) {
+				return "", n.Notify(ctx, note)
+			}
 		}
 	}
 	a := &App{opt: opt, panes: panes, lanes: lanes, activity: activityOf(opt.Activity),

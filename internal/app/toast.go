@@ -18,19 +18,24 @@ func (a *App) toast(ctx context.Context, p *proj, n osnotify.Note) {
 }
 
 // notify is the one owner notification path, and logs its delivery result once per title and outcome in this serve's
-// log: a toast that was shown says so, and through which terminal (or the OS notification it has none of its own),
-// so a silent or in-app-only toast is visible in serve.log and not only a failure
-// (docs/research/owner-notifications.md "Concern"). The result is the action's: a caller that holds a toast's failure
-// as a rule failure (the idle ping's call) gets the error.
+// log: a toast that was shown says so, and through the backend Notify names (the project's terminal when it names
+// none: the panes' own notifier of the default), so a silent or in-app-only toast is visible in serve.log and not
+// only a failure (docs/research/owner-notifications.md "Concern"). The result is the action's: a caller that holds a
+// toast's failure as a rule failure (the idle ping's call) gets the error.
 func (a *App) notify(ctx context.Context, p *proj, n osnotify.Note) error {
 	var err error
 	var ns *port.NotShown
 	result := "shown"
+	backend := p.terminal
 	switch {
 	case a.opt.Notify == nil:
 		result = "not shown: no notification path"
 	default:
-		err = a.opt.Notify(ctx, n)
+		var shownBy string
+		shownBy, err = a.opt.Notify(ctx, n)
+		if shownBy != "" {
+			backend = shownBy
+		}
 		switch {
 		case errors.As(err, &ns):
 			result = "not shown: " + ns.Reason
@@ -39,22 +44,13 @@ func (a *App) notify(ctx context.Context, p *proj, n osnotify.Note) error {
 		}
 	}
 	a.mu.Lock()
-	key := [2]string{n.Title, result}
+	key := [2]string{n.Title, result + " through " + backend}
 	if a.toasts[key] {
 		a.mu.Unlock()
 		return err
 	}
 	a.toasts[key] = true
 	a.mu.Unlock()
-	a.logf("notification %q: %s through %s", n.Title, result, notifyVia(a.panes, p.terminal))
+	a.logf("notification %q: %s through %s", n.Title, result, backend)
 	return err
-}
-
-// notifyVia is what showed a toast: the terminal's own notification when its panes have one (port.Notifier), else
-// the OS notification osnotify shows for a terminal that has none.
-func notifyVia(panes port.Panes, terminal string) string {
-	if _, ok := panes.(port.Notifier); ok {
-		return terminal
-	}
-	return "the OS notification"
 }
