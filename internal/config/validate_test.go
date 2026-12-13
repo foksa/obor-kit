@@ -511,7 +511,7 @@ func TestValidateTrunkRef(t *testing.T) {
 // .obor/config.json is not a product invariant: the kit's guard runs `bin/obor config validate` on it.
 func TestValidateTemplates(t *testing.T) {
 	kit, _ := filepath.Abs("../..")
-	p := testkit.New(t)
+	p := testkit.NewDir(t)
 	b, err := os.ReadFile(filepath.Join(kit, "templates/config.example.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -1064,7 +1064,7 @@ func TestValidateFlakeRegex(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			p := testkit.New(t)
+			p := testkit.NewDir(t)
 			p.Write(".obor/config.json", `{"version":2,"project":{"agent_prefix":"pj"},"checks":{"output":`+c.output+`}}`)
 			cfg, err := config.Load(p.Root)
 			if err != nil {
@@ -1098,7 +1098,7 @@ func TestRetestJoin(t *testing.T) {
 		{`{"version":2,"project":{"agent_prefix":"pj"},"merge":{"retest":{"cmd":"make retest","join":","}}}`, ","},
 		{`{"version":2,"project":{"agent_prefix":"pj"},"merge":{"retest":{"cmd":"x","join":" "}}}`, " "},
 	} {
-		p := testkit.New(t)
+		p := testkit.NewDir(t)
 		p.Write(".obor/config.json", c.cfg)
 		cfg, err := config.Load(p.Root)
 		if err != nil {
