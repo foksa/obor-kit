@@ -108,13 +108,38 @@ func TestFitOwnerScriptResizesAndReleases(t *testing.T) {
 		}
 		return out
 	}
+	// An owner ends on its own goroutine when its context is cancelled, so the ends come in any order relative to
+	// each other: wait compares the do lines in order, an end in each end's place, and the same set of ends.
 	wait := func(want []string) {
 		t.Helper()
+		shape := func(in []string) []string {
+			out := slices.Clone(in)
+			for i, c := range out {
+				if strings.HasPrefix(c, "end ") {
+					out[i] = "end"
+				}
+			}
+			return out
+		}
+		ends := func(in []string) []string {
+			var out []string
+			for _, c := range in {
+				if strings.HasPrefix(c, "end ") {
+					out = append(out, c)
+				}
+			}
+			sort.Strings(out)
+			return out
+		}
+		matches := func() bool {
+			got := owners()
+			return slices.Equal(shape(got), shape(want)) && slices.Equal(ends(got), ends(want))
+		}
 		deadline := time.Now().Add(10 * time.Second)
-		for !slices.Equal(owners(), want) && time.Now().Before(deadline) {
+		for !matches() && time.Now().Before(deadline) {
 			time.Sleep(20 * time.Millisecond)
 		}
-		if got := owners(); !slices.Equal(got, want) {
+		if got := owners(); !matches() {
 			t.Fatalf("owners %q, want %q", got, want)
 		}
 	}

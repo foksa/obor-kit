@@ -65,7 +65,7 @@ type ownerFit struct {
 	cl             *Client
 	session, block string
 	mu             sync.Mutex
-	stop           func()
+	stop           context.CancelFunc
 }
 
 // take starts an owner script of cols×rows, waits within ctx until the block's size is that, then ends the owner it
@@ -75,27 +75,23 @@ func (f *ownerFit) take(ctx context.Context, cols, rows int) error {
 	defer f.mu.Unlock()
 	const op = "do " + Terminal + ".resize"
 	args, _ := json.Marshal(ownerArgs{Session: f.session, Block: f.block, Cols: cols, Rows: rows})
-	cmd, err := f.cl.command(context.Background(), op, "do", "-s", f.session, "--for", OwnerFor, "-e", ownerLua,
+	octx, stop := context.WithCancel(context.Background())
+	cmd, err := f.cl.command(octx, op, "do", "-s", f.session, "--for", OwnerFor, "-e", ownerLua,
 		"--args", string(args))
 	if err != nil {
+		stop()
 		return err
 	}
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 3 * time.Second
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
+		stop()
 		return &Error{Op: op, Msg: "rex did not start: " + err.Error()}
 	}
 	done := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(done) }()
-	stop := func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-			_ = cmd.Process.Kill()
-			<-done
-		}
-	}
 	t := time.NewTicker(FitPoll)
 	defer t.Stop()
 	for {
@@ -112,6 +108,7 @@ func (f *ownerFit) take(ctx context.Context, cols, rows int) error {
 		}
 		select {
 		case <-done:
+			stop()
 			msg := "the owner script ended"
 			if l := project.FirstLine(strings.TrimSpace(stderr.String())); l != "" {
 				msg += ": " + l

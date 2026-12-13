@@ -85,8 +85,8 @@ func (cl *Client) args(rest ...string) []string {
 	return append(a, rest...)
 }
 
-// BundleDir is the directory Rex's app keeps its CLI in: the hint of the refusal when no rex is on PATH. obor never
-// runs the CLI from there itself.
+// BundleDir is the directory Rex's app keeps its CLI in on macOS: the refusal names it as where macOS keeps the
+// CLI. obor never runs the CLI from there itself.
 const BundleDir = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"
 
 // bin is the CLI the client runs: Bin, else rex on the PATH of the CLI's environment (Env's, else obor's own); none
@@ -106,7 +106,7 @@ func (cl *Client) bin(op string) (string, error) {
 	}
 	p, err := project.LookPath(path, "rex")
 	if err != nil {
-		return "", &Error{Op: op, Msg: "no rex on PATH: Rex's CLI ships in its app bundle, put " + BundleDir + " on PATH"}
+		return "", &Error{Op: op, Msg: "no rex on PATH: put rex on PATH (on macOS Rex's CLI ships in its app bundle, " + BundleDir + ")"}
 	}
 	return p, nil
 }
