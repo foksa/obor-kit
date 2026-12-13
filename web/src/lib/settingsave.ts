@@ -1,8 +1,9 @@
 // The Settings page's saves: each change posts the whole sparse document with the revision the page last read, one
 // save at a time (a change made while one runs waits for its answer and is made on the document it saved). A read the
 // page's poll started before or during a save shows the save's answer instead, so a poll never undoes a change. A
-// conflict (409: the file changed since the page read it) reads the file again and drops the changes still waiting;
-// an answer that may or may not have saved reads the file again before the next save.
+// conflict (409: the file changed since the page read it) reads the file again and drops the changes still waiting,
+// including any made while it reads; an answer that may or may not have saved reads the file again before the next
+// save and drops any made while it reads.
 import { ApiError } from "../client/api";
 import type { Settings } from "../client/types";
 import type { Edit } from "./settings";
@@ -16,7 +17,7 @@ export type SaveState =
   | { kind: "" } // nothing saved yet
   | { kind: "saving" }
   | { kind: "saved"; at: number } // ms
-  | { kind: "conflict" }
+  | { kind: "conflict"; text: string }
   | { kind: "error"; text: string };
 
 export interface SaverHost<A extends Answer> {
@@ -34,6 +35,13 @@ export interface SaverHost<A extends Answer> {
 // CONFLICT is the line a conflict shows.
 export const CONFLICT =
   "settings.json changed since this page read it (a hand edit or another tab). Your change was not saved; the page shows the file as it is now.";
+
+// withDropped adds the changes dropped while a failed save was reconciled to text's line.
+function withDropped(text: string, dropped: number): string {
+  if (!dropped) return text;
+  const later = `${dropped} later change${dropped === 1 ? "" : "s"} ${dropped === 1 ? "was" : "were"} not saved.`;
+  return text.endsWith(".") ? `${text} ${later}` : `${text}. ${later}`;
+}
 
 export class Saver<A extends Answer> {
   private edits: Edit[] = [];
@@ -105,25 +113,30 @@ export class Saver<A extends Answer> {
 
   private async failed(e: unknown) {
     const err = e instanceof ApiError ? e : null;
+    let conflict = false;
+    let text: string;
     if (err?.status === 409) {
       try {
         this.host.show(await this.host.read());
       } catch {
         this.stale = true;
       }
-      this.report({ kind: "conflict" });
-      return;
+      conflict = true;
+      text = CONFLICT;
+    } else if (err?.status === 400) {
+      text = `not saved: ${err.message}`;
+    } else {
+      // no answer, an unreadable one or a server error: the file may or may not have changed
+      this.stale = true;
+      try {
+        this.host.show(await this.host.read());
+        this.stale = false;
+      } catch { /* read again before the next save */ }
+      text = `maybe not saved: ${(e as Error).message}; the page shows the file as it is now`;
     }
-    if (err?.status === 400) {
-      this.report({ kind: "error", text: `not saved: ${err.message}` });
-      return;
-    }
-    // no answer, an unreadable one or a server error: the file may or may not have changed
-    this.stale = true;
-    try {
-      this.host.show(await this.host.read());
-      this.stale = false;
-    } catch { /* read again before the next save */ }
-    this.report({ kind: "error", text: `maybe not saved: ${(e as Error).message}; the page shows the file as it is now` });
+    const dropped = this.edits.length;
+    this.edits = [];
+    text = withDropped(text, dropped);
+    this.report(conflict ? { kind: "conflict", text } : { kind: "error", text });
   }
 }
