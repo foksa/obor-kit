@@ -171,7 +171,7 @@
         "message": "make ship signs, pushes and publishes a release: it is the owner's"
       },
       {
-        "match": "^(?:(?:sh|bash|zsh|dash)(?: -[^ ]+)* (?:[^ ]+/)?)?(?:ship|sign (?:sign|notarize|app))(?: |$)",
+        "match": "^(?:(?:sh|bash|zsh|dash)(?: -[^ ]+)* (?:[^ ]+/)?)?(?:ship|sign (?:sign|notarize|app|probe))(?: |$)",
         "alone": true,
         "message": "scripts/ship and scripts/sign sign|notarize|app use the owner's Developer ID: they are the owner's (sh scripts/sign --check is open)"
       }
