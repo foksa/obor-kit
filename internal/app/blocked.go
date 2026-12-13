@@ -33,16 +33,23 @@ type blockedWait struct {
 // blockedRule toasts the owner for the first agent an observation finds blocked that has not been toasted for this
 // wait: keyed by the agent and the moment its status became blocked (App.blocked), so a pass after the first sends
 // nothing while the status stays blocked, and a status that leaves blocked and comes back is a new wait with its own
-// toast. An agent whose lane holds an open task is skipped: the watchdog's needs-you{blocked} line toasts it already,
-// and so is a pane with a trust needs-you in force: the needs rule toasts that one.
+// toast. An agent whose lane holds an open task is skipped: the watchdog's needs-you{blocked} has its own delayed
+// note (needsNoteRule), and so is a pane with a trust needs-you in force, which has one too.
 // The toast's body is worded from the dialog the pane waits at (blockedRead, the watchdog's read): at a question
 // describe.AtQuestion, at any other the pane's note, else the first line its screen shows.
-// The rule has no line, so another blocked agent waits a pass: each is its own key, and the next tick or a pane event
-// picks it up. The wait's moment and the toast's record are the process's live state (App.blocked, like the
-// observation in App.obs): a replay that keeps the observation keeps the wait, so an agent still blocked is no second
-// toast.
-func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int64, action, bool) {
+// A wait counts once it has lasted the settings' wait_delay (waitDue from its observation's since; not the rule's
+// settle, which would count from the first agent's key and make a second agent wait again after the first one's toast):
+// younger waits are dropped before the first agent is picked, each noting its due time for the wake timer.
+// The rule has no line, so another agent due waits a pass: each is its own key, and its due time wakes the loop at
+// once. The wait's moment and the toast's record are the process's live state (App.blocked, like the observation in
+// App.obs): a replay that keeps the observation keeps the wait, so an agent still blocked is no second toast. A
+// terminal that is not connected is no evidence: no toast and no due time.
+func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
+	if !a.connected {
+		a.mu.Unlock()
+		return 0, action{}, false
+	}
 	var waits []blockedWait
 	for _, o := range a.obs {
 		pane := o.pane
@@ -70,7 +77,21 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (in
 	if len(waits) == 0 {
 		return 0, action{}, false
 	}
-	w := waits[0]
+	delay := a.waitDelay()
+	var due []blockedWait
+	for _, w := range waits {
+		at, st := waitDue(time.Unix(0, w.since), delay, false, a.since, now)
+		if st != noteGoes || len(due) > 0 { // a younger wait, or one due after this pass's
+			a.noteDue(at)
+		}
+		if st == noteGoes {
+			due = append(due, w)
+		}
+	}
+	if len(due) == 0 {
+		return 0, action{}, false
+	}
+	w := due[0]
 	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane, w.since)
 	body := describe.AtQuestion
 	if dialog != agents.DialogQuestion {

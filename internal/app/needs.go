@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
 	"obor/internal/app/outbox"
@@ -79,7 +80,8 @@ func (p *proj) needsLined(seq int64) int {
 }
 
 // needsRule lines p's lead about each needs-you fact in force, naming the commands that answer it (the lead is
-// the one who acts), and toasts the owner as the first line's best-effort after (a repeat does not toast again),
+// the one who acts), and toasts the owner as the first line's best-effort after (a repeat does not toast again; a
+// needs-you at a dialog has its delayed note instead, needsNoteRule),
 // and lines it again while it stays in force:
 // 30 min after the first line's delivery, then 60 after each repeat's (the delivery's result, folded; never
 // while its last line waits undelivered), the line ending in " (again, <its age>)". The needs-you of the project's
@@ -117,13 +119,140 @@ func needsRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int6
 			}
 		}
 		act := action{line: p.needsLine(r, n, now)}
-		if n == 0 && !p.workerAlarmStale(r, a.since) { // the owner's toast rides the key's first line; a repeat does not toast again
+		// the owner's toast rides the key's first line (a repeat does not toast again), but for a needs-you at a
+		// dialog, whose note is delayed (needsNoteRule)
+		if n == 0 && !atDialogNeeds(r) && !p.workerAlarmStale(r, a.since) {
 			note := needsNote(p, r)
 			act.after = func(ctx context.Context) { a.toast(ctx, p, note) }
 		}
 		return needsKey(r.Seq, n), act, true
 	}
 	return 0, action{}, false
+}
+
+// ruleNeedsNote is the delayed owner note of a needs-you at a dialog: its key in the rule pass (rules.go).
+const ruleNeedsNote = "needs.note"
+
+// atDialogNeeds: r is a needs-you at a dialog, the watchdog's reason blocked or a trust task's: its owner note is
+// delayed (needsNoteRule), not its first line's after.
+func atDialogNeeds(r event.Record) bool {
+	return r.Task == event.TrustTask || r.Fact().Reason == "blocked"
+}
+
+// needsWait is the delayed owner note of one needs-you at a dialog (App.needsNotes): when the wait it counts from
+// began, whether that is the fact's replayed time (waitDue), the pane observation it belongs to (seen.since, UnixNano;
+// 0 for a trust needs-you, whose wait is its fact) and whether the note was consumed.
+type needsWait struct {
+	began    time.Time
+	replayed bool
+	obs      int64
+	done     bool
+}
+
+// needsNoteRule is the owner's note of a needs-you at a dialog (atDialogNeeds), delayed: it goes once the wait has
+// lasted the settings' wait_delay and still holds, not with the first line. Condition, per such fact in force (the
+// oldest first): its first line is recorded (the needs rule's key), and its pane is observed at the dialog now: the
+// watchdog's fact its pane blocked in the last observation of a connected terminal (a fact can outlive its dialog: a
+// pane that went ready keeps it in force until it works), a trust fact its pane's screen at the trust dialog, read once
+// it is due (after the trust rule, which ends an answered one; a screen that cannot be read defers it). The wait counts
+// from the fact's time, and from the observation's since when the pane left the dialog and came back (a new wait with
+// its own delay). Its memory is App.needsNotes, consumed once whether the note shows, is suppressed or fails, pruned
+// once the fact is no longer in force: no fact and no line of its own. A replayed fact whose due time fell before
+// serve's start is consumed unshown (waitDue). A wait not due yet notes its due time for the wake timer; one due
+// beside this pass's note wakes the loop at once. Key: the fact's seq.
+func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
+	type cand struct {
+		r event.Record
+		w needsWait
+	}
+	a.mu.Lock()
+	if a.needsNotes == nil {
+		a.needsNotes = map[int64]needsWait{}
+	}
+	fs := p.needsYou()
+	sort.Slice(fs, func(i, j int) bool { return fs[i].Seq < fs[j].Seq })
+	live := map[int64]bool{}
+	var cands []cand
+	for _, r := range fs {
+		if !atDialogNeeds(r) {
+			continue
+		}
+		live[r.Seq] = true
+		if _, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(r.Seq, 0)}]; !lined {
+			continue
+		}
+		w, seen := a.needsNotes[r.Seq]
+		switch {
+		case r.Task != event.TrustTask:
+			o := a.obs[r.Fact().Pane]
+			if !a.connected || o == nil || o.pane.Status != "blocked" {
+				continue // not at its dialog now, or no evidence of it
+			}
+			since := o.since.UnixNano()
+			switch {
+			case !seen:
+				w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq, obs: since}
+			case w.obs != since: // the pane left the dialog and came back: a new wait
+				w = needsWait{began: o.since, obs: since}
+			}
+		case !seen:
+			w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq}
+		}
+		a.needsNotes[r.Seq] = w
+		if !w.done {
+			cands = append(cands, cand{r, w})
+		}
+	}
+	for seq := range a.needsNotes {
+		if !live[seq] {
+			delete(a.needsNotes, seq)
+		}
+	}
+	a.mu.Unlock()
+	if len(cands) == 0 {
+		return 0, action{}, false
+	}
+	delay := a.waitDelay()
+	var pick *cand
+	for i, c := range cands {
+		due, st := waitDue(c.w.began, delay, c.w.replayed, a.since, now)
+		switch {
+		case st == noteStale:
+			a.needsNoted(c.r.Seq)
+			continue
+		case st == noteWaits, pick != nil:
+			a.noteDue(due)
+			continue
+		}
+		if c.r.Task == event.TrustTask {
+			if a.opt.Screen == nil {
+				continue
+			}
+			screen, err := a.opt.Screen(ctx, c.r.Fact().Pane, trustScreen)
+			if err != nil || !agents.TrustDialog(screen) {
+				continue // unknown: deferred; answered: the trust rule ends the fact
+			}
+		}
+		pick = &cands[i]
+	}
+	if pick == nil {
+		return 0, action{}, false
+	}
+	seq, note := pick.r.Seq, needsNote(p, pick.r)
+	return seq, action{after: func(ctx context.Context) {
+		a.toast(ctx, p, note)
+		a.needsNoted(seq)
+	}}, true
+}
+
+// needsNoted consumes the delayed note of needs-you fact seq.
+func (a *App) needsNoted(seq int64) {
+	a.mu.Lock()
+	if w, ok := a.needsNotes[seq]; ok {
+		w.done = true
+		a.needsNotes[seq] = w
+	}
+	a.mu.Unlock()
 }
 
 // needsNote is the owner's note for needs-you fact r: its target is the task, or the project for a project fact
@@ -140,7 +269,7 @@ func needsNote(p *proj, r event.Record) osnotify.Note {
 		body = fmt.Sprintf("%s in %s: %s", r.Task, d.Lane, body)
 	}
 	kind := osnotify.KindNeedsYou
-	if r.Task == event.TrustTask || d.Reason == "blocked" {
+	if atDialogNeeds(r) {
 		kind = osnotify.KindDialog
 	}
 	return osnotify.Note{

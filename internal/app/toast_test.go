@@ -49,7 +49,12 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 		kind osnotify.Kind
 		note int // which shown note is this rule's (the owner-wait's own note precedes its reminder's)
 	}{
-		{name: "a needs-you of a task, blocked at a dialog", run: needs("T-1", "blocked"),
+		{name: "a needs-you of a task, blocked at a dialog", run: func(t *testing.T, h *harness) string {
+			h.status("w1:p1", func(p *port.Pane) { p.Status = "blocked" }) // the watchdog's needs-you{blocked}
+			pass(h, []rule{{name: ruleNeeds, when: needsRule}, {name: ruleNeedsNote, when: needsNoteRule}})
+			seq, _ := lastFact(t, h.root, "T-1", event.StepNeedsYou)
+			return fmt.Sprintf("pj/needs/T-1/%d", seq)
+		},
 			want: osnotify.Target{Kind: osnotify.TargetTask, Project: "pj", ID: "T-1"}, kind: osnotify.KindDialog},
 		{name: "a needs-you of the nightly pseudo-task", run: needs(event.NightlyTask, "nightly check failed"),
 			want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindNeedsYou},
@@ -94,6 +99,7 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 				got != "WAITING ON OWNER: the API key" {
 				t.Fatalf("obor idle --owner: %q, %v", got, err)
 			}
+			passAfter(0)(h, rules) // the pass the wait's kick runs: its own note
 			passAfter(12*time.Hour)(h, rules)
 			waits := ownerWaitSeqs(t, h.root)
 			if len(waits) != 1 {
@@ -102,12 +108,16 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 			return fmt.Sprintf("pj/idle-owner-wait/%d", waits[0])
 		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindIdle, note: 1},
 		{name: "the owner-wait", run: func(t *testing.T, h *harness) string {
-			at := h.now
 			if got, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, "o1"), Owner: true, Why: "the API key"}); err != nil ||
 				got != "WAITING ON OWNER: the API key" {
 				t.Fatalf("obor idle --owner: %q, %v", got, err)
 			}
-			return fmt.Sprintf("pj/owner-wait/%d", at.UnixNano())
+			pass(h, []rule{{name: ruleOwnerNote, when: ownerNoteRule}})
+			waits := ownerWaitSeqs(t, h.root)
+			if len(waits) != 1 {
+				t.Fatalf("precondition: owner-waits %v, want one", waits)
+			}
+			return fmt.Sprintf("pj/owner-wait/%d", waits[0])
 		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindLeadAsks},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -149,6 +159,55 @@ func TestNotifyDue(t *testing.T) {
 			t.Parallel()
 			if got := notifyDue(c.due, c.start); got != c.want {
 				t.Errorf("notifyDue(%v, %v) = %v, want %v", c.due, c.start, got, c.want)
+			}
+		})
+	}
+}
+
+// waitDue: a delayed note's due time is its wait's start plus the delay; it waits before that time and goes at and
+// after it; a replayed wait (its record's whole-second time from before serve's start) whose due time fell before the
+// start is stale, one due at or after the start goes; a live wait is never stale, so a delay of 0 at serve's first
+// second still goes though its whole-second time is before the start.
+func TestWaitDue(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 12, 13, 12, 23, 17, 400_000_000, time.UTC) // serve's start, sub-second
+	sec := start.Truncate(time.Second)                                  // a record appended in that second
+	const delay = time.Minute
+	for _, c := range []struct {
+		name     string
+		began    time.Time
+		delay    time.Duration
+		replayed bool
+		noStart  bool // no serve start known
+		now      time.Time
+		want     noteState
+	}{
+		{name: "delay 0, live, in serve's first second: goes", began: sec, now: start, want: noteGoes},
+		{name: "delay 0, replayed, before the start: stale", began: sec, replayed: true, now: start, want: noteStale},
+		{name: "live, before its due time: waits", began: start, delay: delay, now: start.Add(delay - time.Second),
+			want: noteWaits},
+		{name: "live, at its due time: goes", began: start, delay: delay, now: start.Add(delay), want: noteGoes},
+		{name: "live, after its due time: goes", began: start, delay: delay, now: start.Add(time.Hour), want: noteGoes},
+		{name: "replayed, due before the start: stale", began: sec.Add(-2 * delay), delay: delay, replayed: true,
+			now: start, want: noteStale},
+		{name: "replayed, due at the start: goes", began: start.Add(-delay), delay: delay, replayed: true, now: start,
+			want: noteGoes},
+		{name: "replayed, due after the start, not yet: waits", began: sec.Add(-delay / 2), delay: delay, replayed: true,
+			now: start, want: noteWaits},
+		{name: "replayed, due after the start, reached: goes", began: sec.Add(-delay / 2), delay: delay, replayed: true,
+			now: start.Add(delay), want: noteGoes},
+		{name: "replayed, no start known: goes", began: sec.Add(-time.Hour), delay: delay, replayed: true,
+			noStart: true, now: start, want: noteGoes},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := start
+			if c.noStart {
+				s = time.Time{}
+			}
+			due, got := waitDue(c.began, c.delay, c.replayed, s, c.now)
+			if got != c.want || !due.Equal(c.began.Add(c.delay)) {
+				t.Errorf("waitDue = %v, %d; want %v, %d", due, got, c.began.Add(c.delay), c.want)
 			}
 		})
 	}

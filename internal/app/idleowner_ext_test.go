@@ -77,8 +77,17 @@ func (r *loopRig) pingLines(seq int64) []string {
 	return out
 }
 
-// ownerWait records the owner-wait for why as the lead.
+// ownerWait records the owner-wait for why as the lead, then waits for its note: the rig sets no settings, so no
+// delay, and the pass the wait's kick runs shows it.
 func (r *loopRig) ownerWait(callID, why string) {
+	r.t.Helper()
+	n := len(r.notifications())
+	r.ownerWaitCall(callID, why)
+	r.waitFor("the wait's note", func() bool { return len(r.notifications()) == n+1 })
+}
+
+// ownerWaitCall records the owner-wait for why as the lead (obor idle --owner): its reply alone, no note.
+func (r *loopRig) ownerWaitCall(callID, why string) {
 	r.t.Helper()
 	if reply, err := r.line(callID, &wire.IdleReq{Owner: true, Why: why}); err != nil || reply != "WAITING ON OWNER: "+why {
 		r.t.Fatalf("obor idle --owner: %q, %v", reply, err)

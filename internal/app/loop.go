@@ -264,12 +264,29 @@ func (a *App) wake() {
 	}
 }
 
+// armWake sets the one wake timer to kick the merge loop at due, the earliest delayed owner note the last rule pass
+// left waiting (noteDue), so that note goes at its due time with no tick or other kick; a due time already reached
+// kicks at once, and zero (none waiting) stops it. The merge loop's goroutine only, outside a.mu. A pass arms only for
+// a note that waits on time: one whose evidence is unknown (a disconnected terminal, a screen that cannot be read)
+// notes no due time, so the timer never spins on it; the next tick or kick looks again.
+func (a *App) armWake(due time.Time) {
+	if a.wakeTimer != nil {
+		a.wakeTimer.Stop()
+		a.wakeTimer = nil
+	}
+	if due.IsZero() {
+		return
+	}
+	a.wakeTimer = time.AfterFunc(max(due.Sub(a.opt.Now()), 0), a.wake)
+}
+
 // mergeLoop runs a pass (advance) at each kick until ctx ends; at its end it waits for the scratch effects still running (ctx cut them: their intents stay pending).
 // Every pass counts in a.passes; one that ran connected to one herdr stream from its start to its end also counts in
 // a.onStream: a pass in a resubscribe's gap (a refresh, herdr gone) skipped the project or read its agents as
 // "not connected", so it saw nothing a test set before it.
 func (a *App) mergeLoop(ctx context.Context) {
 	defer a.effects.Wait()
+	defer a.armWake(time.Time{}) // the timer stops with the loop
 	for {
 		select {
 		case <-ctx.Done():
@@ -278,9 +295,14 @@ func (a *App) mergeLoop(ctx context.Context) {
 		}
 		a.mu.Lock()
 		up, stream := a.connected, a.streams
+		a.wakeDue = time.Time{}
 		a.mu.Unlock()
 		fx := a.advance(ctx)
 		a.rulePass(ctx, rules, fx)
+		a.mu.Lock()
+		due := a.wakeDue
+		a.mu.Unlock()
+		a.armWake(due)
 		a.mu.Lock()
 		a.passes++
 		if up && a.connected && a.streams == stream {

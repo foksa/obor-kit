@@ -50,6 +50,7 @@ const ruleFails = 3
 var rules = []rule{
 	{name: ruleTrust, when: trustRule}, // before needs: an answered dialog's needs-you is not lined again
 	{name: ruleNeeds, when: needsRule},
+	{name: ruleNeedsNote, when: needsNoteRule}, // after needs: a dialog's delayed note waits for its first line
 	{name: ruleStopAlarm, when: stopAlarmRule},
 	{name: ruleBlocked, when: blockedRule},           // every other blocked agent: one toast per wait
 	{name: ruleOwnerWaiting, when: ownerWaitingRule}, // every blocked agent: one waiting fact per wait, one ended at its end
@@ -59,6 +60,7 @@ var rules = []rule{
 	{name: ruleIdle, settle: idleSettle, when: idleRule},
 	{name: ruleIdleOwner, settle: idleSettle, when: idleOwnerRule}, // the idle line's twin while an owner-wait is in force
 	{name: ruleIdlePing, when: idlePingRule},                       // its line went after the idle line's settle
+	{name: ruleOwnerNote, when: ownerNoteRule},                     // the owner-wait's delayed note
 	{name: ruleIntegratorStop, when: integratorStopRule},
 	{name: ruleReviewerStop, when: reviewerStopRule},
 	{name: ruleSessionDelete, when: sessionDeleteRule}, // after the stops: a session whose agent they stopped goes

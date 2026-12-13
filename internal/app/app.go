@@ -137,6 +137,16 @@ type App struct {
 	// start. Both are the process's, like obs.
 	blocked map[string]int64
 	toasts  map[[2]string]bool
+	// needsNotes: by needs-you fact seq, the delayed owner note of a needs-you at a dialog (needsNoteRule): the wait
+	// it counts from and whether its note was consumed; pruned once the fact is no longer in force. ownerNoted: the
+	// owner-wait (its seq) whose delayed note was consumed (ownerNoteRule). Both are the process's, like blocked.
+	needsNotes map[int64]needsWait
+	ownerNoted int64
+	// wakeDue: the earliest due time of a delayed owner note the current rule pass left waiting (zero: none), which
+	// the wake timer is armed for after the pass (armWake). Under mu. wakeTimer: that timer (nil: disarmed; the
+	// merge loop's goroutine only).
+	wakeDue   time.Time
+	wakeTimer *time.Timer
 	// settings: the last good read of the machine settings in this serve (toast.go: a read that fails
 	// keeps it, and logs its error once per changed error; settingsErr and settingsWarn are the last
 	// error and warnings so logged). Under mu.
@@ -215,6 +225,9 @@ type proj struct {
 	// lastBefore: the newest record's time when the replay ended, before this serve's start-up appended any (zero: no
 	// record, or its time unreadable): serve's first connect compares the terminal's start with it (restore.go).
 	lastBefore time.Time
+	// replaySeq: the last record's seq when the replay ended (0: none): a record at or below it is replayed (its time
+	// whole seconds, from before this serve's start), one above it a live append (waitDue).
+	replaySeq int64
 	// replies: the stored replies of the calls no fact records (job_next, spec set), by <method>.<call id>; a restart
 	// forgets them (folded.calls holds the recorded calls').
 	replies map[string]string

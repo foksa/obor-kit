@@ -200,12 +200,13 @@ func TestOwnerWaitReminder(t *testing.T) {
 	env := func(h *harness, call string) wire.Envelope {
 		return wire.Envelope{Root: h.root, Role: "lead", Agent: "pj-lead", CallID: call}
 	}
-	wait := func(call string) lineStep {
+	wait := func(call string) lineStep { // the call, then the pass its kick runs (the wait's note, no delay)
 		return func(t *testing.T, h *harness) {
 			if got, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, call), Owner: true, Why: why}); err != nil ||
 				got != "WAITING ON OWNER: "+why {
 				t.Fatalf("obor idle --owner: %q, %v", got, err)
 			}
+			pass(0)(t, h)
 		}
 	}
 	ack := func(call string) lineStep {
@@ -687,8 +688,8 @@ func TestNeedsRuleToast(t *testing.T) {
 		h.now = h.now.Add(d)
 		h.a.rulePass(context.Background(), []rule{needs}, withAppCfg(h.a, &Loop{}))
 	}
-	fact := func(t *testing.T, h *harness) {
-		addRecord(t, h, "T-1", event.StepNeedsYou, event.KindFact, event.FactData{Lane: "L-01", Reason: "blocked"})
+	fact := func(t *testing.T, h *harness) { // an ordinary needs-you: one at a dialog has its delayed note instead
+		addRecord(t, h, "T-1", event.StepNeedsYou, event.KindFact, event.FactData{Lane: "L-01", Reason: reasonStalled})
 	}
 	t.Run("one toast for the fact, none for its repeat", func(t *testing.T) {
 		t.Parallel()

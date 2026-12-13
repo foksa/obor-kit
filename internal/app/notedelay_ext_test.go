@@ -1,0 +1,266 @@
+package app_test
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"obor/internal/app"
+	"obor/internal/app/event"
+	"obor/internal/app/port"
+	"obor/internal/app/wire"
+	"obor/internal/osnotify"
+	"obor/internal/settings"
+	"obor/internal/testkit"
+)
+
+// The delayed owner notes (settings' wait_delay), one flow each: a lead at a dialog, two agents waiting, a worker's
+// dialog needs-you, obor idle --owner, a restart on either side of the due time, and a delay of 0 in serve's first
+// second. Each rig runs a tick of an hour and nothing else kicks the loop: the wake timer runs the pass at a due time.
+
+// noteDelay is the flows' wait_delay.
+const noteDelay = 10 * time.Second
+
+// delayRig is newLoopRig with the lead pj-lead running identified in w1:p5, the settings' wait_delay set to delay and
+// lead_asks on (off by default), and a tick of an hour; not started.
+func delayRig(t *testing.T, delay time.Duration, opts ...rigOpt) *loopRig {
+	t.Helper()
+	r := newLoopRig(t, opts...)
+	leadRunningPane(r)
+	r.tick = time.Hour // no tick runs: the wake timer is what wakes the loop at a due time
+	secs := int(delay / time.Second)
+	r.settings = func() (settings.Settings, []string, error) {
+		return settings.Settings{Notifications: settings.Notifications{WaitDelay: &secs,
+			Kinds: map[osnotify.Kind]bool{osnotify.KindLeadAsks: true}}}, nil, nil
+	}
+	return r
+}
+
+// waitFacts is how many agent.waiting (step StepAgentWaiting) or agent.waiting.ended facts agent has in the log: the
+// rule pass records them from the observation, so each is a pass that saw the agent's wait begin or end.
+func (r *loopRig) waitFacts(agent, step string) int {
+	n := 0
+	for _, rec := range r.records() {
+		var d event.Waiting
+		if rec.Task == event.MsgTask && rec.Step == step && json.Unmarshal(rec.Data, &d) == nil && d.Agent == agent {
+			n++
+		}
+	}
+	return n
+}
+
+// kickPass refreshes the terminal and waits for a pass on the new stream: a pass after the time a test moved the
+// clock to, where no timer is armed.
+func (r *loopRig) kickPass() {
+	r.t.Helper()
+	n := app.StreamPasses(r.app)
+	r.push()
+	r.waitFor("a pass after the refresh", func() bool { return app.StreamPasses(r.app) > n })
+}
+
+// noNotes fails t when any note was shown.
+func noNotes(t *testing.T, r *loopRig, why string) {
+	t.Helper()
+	if got := r.notifications(); len(got) != 0 {
+		t.Errorf("notifications %+v, want none (%s)", got, why)
+	}
+}
+
+// The owner's 12-13 case: the lead at a dialog answered within the delay sends nothing; still at it when the delay
+// has passed sends one note, at the delay and not a second before.
+func TestDelayedLeadDialogNote(t *testing.T) {
+	t.Parallel()
+	t.Run("answered within the delay: no note", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, noteDelay)
+			r.start()
+			r.statusEvent("w1:p5", "blocked", "")
+			r.waitFor("the lead's wait seen", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaiting) == 1 })
+			r.clock.Add(noteDelay / 2)
+			r.statusEvent("w1:p5", "idle", "")
+			r.waitFor("the lead's wait ended", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaitingEnded) == 1 })
+			r.clock.Add(noteDelay)
+			r.kickPass()
+			noNotes(t, r, "the dialog was answered within the delay")
+		})
+	})
+	t.Run("still waiting at the delay: one note, exactly then", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, noteDelay)
+			r.start()
+			r.statusEvent("w1:p5", "blocked", "")
+			r.waitFor("the lead's wait seen", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaiting) == 1 })
+			r.clock.Add(noteDelay - time.Second)
+			r.passes() // the wake timer's: no tick runs
+			noNotes(t, r, "a second before the delay")
+			r.clock.Add(time.Second)
+			r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
+			if got := r.notifications()[0]; got.Title != "obor: proj: pj-lead waits on you" {
+				t.Errorf("note %+v, want the lead's wait", got)
+			}
+		})
+	})
+}
+
+// Two agents waiting: the second's note waits for its own delay, counted from its own wait, not the first's note.
+func TestDelayedDialogNoteTwoAgents(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := delayRig(t, noteDelay, withConfig(testkit.Set("agents.roles.researcher", "sonnet")))
+		r.addPane(port.Pane{ID: "w1:p7", Label: "pj-researcher", Agent: "claude", Status: "idle", Cwd: r.p.Root})
+		r.start()
+		r.statusEvent("w1:p5", "blocked", "")
+		r.waitFor("the lead's wait seen", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaiting) == 1 })
+		r.clock.Add(noteDelay / 2)
+		r.statusEvent("w1:p7", "blocked", "")
+		r.waitFor("the researcher's wait seen", func() bool {
+			return r.waitFacts("pj-researcher", event.StepAgentWaiting) == 1
+		})
+		r.clock.Add(noteDelay / 2) // the lead's due time
+		r.waitFor("the lead's note", func() bool { return len(r.notifications()) == 1 })
+		if got := r.notifications()[0]; got.Title != "obor: proj: pj-lead waits on you" {
+			t.Fatalf("note %+v, want the lead's first", got)
+		}
+		r.passes() // the wake timer's, armed for the researcher's due time
+		if got := r.notifications(); len(got) != 1 {
+			t.Errorf("notifications %+v before the researcher's own delay, want the lead's alone", got)
+		}
+		r.clock.Add(noteDelay / 2) // the researcher's due time
+		r.waitFor("the researcher's note", func() bool { return len(r.notifications()) == 2 })
+		if got := r.notifications()[1]; got.Title != "obor: proj: pj-researcher waits on you" {
+			t.Errorf("note %+v, want the researcher's", got)
+		}
+	})
+}
+
+// A worker's dialog needs-you: its line to the lead goes at once; its note waits for the delay and goes only while
+// the worker's pane is still at the dialog (a pane gone ready keeps the fact in force, not the note).
+func TestDelayedWorkerDialogNeedsYou(t *testing.T) {
+	t.Parallel()
+	blocked := func(t *testing.T, r *loopRig) {
+		t.Helper()
+		r.start()
+		r.statusEvent("w1:p1", "blocked", "")
+		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
+	}
+	t.Run("the pane goes ready before the delay: no note", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, noteDelay)
+			blocked(t, r)
+			r.clock.Add(noteDelay / 2)
+			r.statusEvent("w1:p1", "idle", "")
+			r.waitFor("the worker's wait ended", func() bool {
+				return r.waitFacts("pj-l-01", event.StepAgentWaitingEnded) == 1
+			})
+			r.clock.Add(noteDelay)
+			r.kickPass()
+			noNotes(t, r, "the pane left the dialog before the delay")
+		})
+	})
+	t.Run("still at the dialog at the delay: one note then", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, noteDelay)
+			blocked(t, r)
+			r.clock.Add(noteDelay - time.Second)
+			r.passes() // the wake timer's: no tick runs
+			noNotes(t, r, "a second before the delay")
+			r.clock.Add(time.Second)
+			r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
+			if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
+				t.Errorf("note %+v, want the needs-you's", got)
+			}
+		})
+	})
+}
+
+// obor idle --owner: the reply sends no note; the owner's typed prompt within the delay cancels it, and a wait still
+// in force at the delay sends one then.
+func TestDelayedOwnerWaitNote(t *testing.T) {
+	t.Parallel()
+	t.Run("answered by a typed prompt within the delay: no note", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, noteDelay)
+			r.start()
+			r.ownerWaitCall("o1", ownerWhy)
+			noNotes(t, r, "the reply sends none")
+			r.clock.Add(noteDelay / 2)
+			if reply, err := r.line("t1", &wire.OwnerTypedReq{}); err != nil || reply != "ENDED wait on owner: "+ownerWhy {
+				t.Fatalf("owner_typed: %q, %v", reply, err)
+			}
+			r.clock.Add(noteDelay)
+			r.kickPass()
+			noNotes(t, r, "the owner's prompt ended the wait within the delay")
+		})
+	})
+	t.Run("unanswered: one note at the delay", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, noteDelay)
+			r.start()
+			r.ownerWaitCall("o1", ownerWhy)
+			r.clock.Add(noteDelay - time.Second)
+			r.passes() // the wake timer's: no tick runs
+			noNotes(t, r, "a second before the delay")
+			r.clock.Add(time.Second)
+			r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
+			if got := r.notifications()[0]; got != (notification{"obor: proj waits on you", ownerWhy}) {
+				t.Errorf("note %+v, want the owner-wait's", got)
+			}
+		})
+	})
+}
+
+// A restart on either side of an owner-wait's due time: before it, the replayed wait's note goes at its due time;
+// after it (the note shown by the serve before), the replayed wait is stale and shows no second note.
+func TestDelayedNoteRestart(t *testing.T) {
+	t.Parallel()
+	t.Run("restarted before the due time: the note goes at it", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, noteDelay)
+			r.start()
+			r.ownerWaitCall("o1", ownerWhy)
+			r.clock.Add(noteDelay / 2)
+			r.stop()
+			r.start()
+			noNotes(t, r, "before the due time")
+			r.clock.Add(noteDelay / 2)
+			r.waitFor("the replayed wait's note at its due time", func() bool { return len(r.notifications()) == 1 })
+		})
+	})
+	t.Run("restarted after the due time: no second note", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, noteDelay)
+			r.start()
+			r.ownerWaitCall("o1", ownerWhy)
+			r.clock.Add(noteDelay)
+			r.waitFor("the note at the due time", func() bool { return len(r.notifications()) == 1 })
+			r.clock.Add(noteDelay / 2)
+			r.stop()
+			r.start()
+			r.kickPass()
+			if got := r.notifications(); len(got) != 1 {
+				t.Errorf("notifications %+v after the restart, want the one shown before it", got)
+			}
+		})
+	})
+}
+
+// A delay of 0 in serve's first second: the wait's record carries a whole-second time before serve's sub-second
+// start, and its note still goes (a live append, not a replayed one).
+func TestDelayZeroFirstSecond(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := delayRig(t, 0)
+		r.clock.Add(400 * time.Millisecond) // serve starts inside a second
+		r.start()
+		r.ownerWaitCall("o1", ownerWhy)
+		r.waitFor("the note", func() bool { return len(r.notifications()) == 1 })
+	})
+}

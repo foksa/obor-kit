@@ -386,6 +386,18 @@ func leadHandlesNeeds(s Settings) bool {
 	return s.Notifications.LeadHandlesNeeds == nil || *s.Notifications.LeadHandlesNeeds
 }
 
+// defaultWaitDelay is wait_delay when the file does not set it.
+const defaultWaitDelay = 60 * time.Second
+
+// Delay is notifications.wait_delay as a duration: how long a dialog or lead-asks wait lasts before
+// its note goes (absent: 60 seconds).
+func Delay(s Settings) time.Duration {
+	if s.Notifications.WaitDelay == nil {
+		return defaultWaitDelay
+	}
+	return time.Duration(*s.Notifications.WaitDelay) * time.Second
+}
+
 // kindOn is whether kind shows for project: the project's explicit value, else the machine's, else
 // the kind's default (on, except idle and lead_asks, which are off unless set).
 func kindOn(s Settings, project string, kind osnotify.Kind) bool {

@@ -50,6 +50,7 @@ func (a *App) load(root string) (*proj, error) {
 	}
 	if len(recs) > 0 { // the replay's last activity, before the settlements below or the first connect append
 		p.lastBefore, _ = time.Parse(time.RFC3339, recs[len(recs)-1].TS)
+		p.replaySeq = recs[len(recs)-1].Seq
 	}
 	// A task the log folds as ended keeps no step logs: the ones an upgrade or a serve down at its end left. A task
 	// it does not know is not guessed at: its logs stay. One read of the logs dir for all of them.
