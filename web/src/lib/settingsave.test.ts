@@ -147,6 +147,37 @@ describe("Saver", () => {
     expect(r.pending()).toBe(0);
   });
 
+  it("a conflict whose refetch fails drops a later change, names the failed read and stale values, and reads again before the next save", async () => {
+    const r = rig();
+    r.saver.change(setKind("idle", true));
+    r.saves[0].d.reject(new ApiError("the settings file changed since it was read", 409));
+    await flush();
+    expect(r.reads.length).toBe(1);
+    r.saver.change(setDelay(0));
+    expect(r.saves.length).toBe(1);
+    r.reads[0].reject(new ApiError("could not reach obor web: Failed to fetch", 0, "", true));
+    await flush();
+    expect(r.shown()?.rev).toBe("r1");
+    expect(r.states.at(-1)).toEqual({
+      kind: "conflict",
+      text: "settings.json changed since this page read it (a hand edit or another tab). Your change was not saved; the file could not be read again and the values shown may be out of date. 1 later change was not saved.",
+    });
+    expect(r.pending()).toBe(0);
+    expect(r.saves.length).toBe(1);
+    r.saver.change(setDelay(0));
+    expect(r.saves.length).toBe(1); // the read comes first
+    expect(r.reads.length).toBe(2);
+    r.reads[1].resolve({ rev: "hand", settings: { notifications: { wait_delay: 300 } } });
+    await flush();
+    expect(r.saves.length).toBe(2);
+    expect(r.saves[1].base).toBe("hand");
+    expect(r.saves[1].doc).toEqual({ notifications: { wait_delay: 0 } });
+    r.saves[1].d.resolve({ rev: "r-after", settings: r.saves[1].doc });
+    await flush();
+    expect(r.states.at(-1)).toEqual({ kind: "saved", at: 1000 });
+    expect(r.pending()).toBe(0);
+  });
+
   it("a refused document shows the server's error and reads nothing", async () => {
     const r = rig();
     r.saver.change(setDelay(9999));
@@ -164,8 +195,9 @@ describe("Saver", () => {
     expect(r.reads.length).toBe(1);
     r.reads[0].reject(new ApiError("could not reach obor web: Failed to fetch", 0, "", true));
     await flush();
+    expect(r.shown()?.rev).toBe("r1");
     expect(r.states.at(-1)).toEqual({
-      kind: "error", text: "maybe not saved: could not reach obor web: Failed to fetch; the page shows the file as it is now",
+      kind: "error", text: "maybe not saved: could not reach obor web: Failed to fetch; the file could not be read again and the values shown may be out of date",
     });
     r.saver.change(setDelay(0));
     expect(r.saves.length).toBe(1); // the read comes first
