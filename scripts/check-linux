@@ -14,7 +14,8 @@
 #          (--network none: loopback only). It prints the run's output and ends in one line,
 #          "check-linux: <make check's go test summary>", or "FAIL check-linux: ..." with exit 1 when the
 #          run fails, and removes its container either way. With no image for the current fingerprint (or
-#          no container command) it prints the one SKIP line and exits 0, never a red, as scripts/web-deps does.
+#          no container command) it prints the one SKIP line and exits 0, as scripts/web-deps does; a
+#          container system that does not answer is a FAIL line (exit 1), never that SKIP.
 #   machine-image builds obor-check-linux-machine:<go.mod toolchain>-<fingerprint> from
 #          scripts/Containerfile.linux-machine, the image mode's twin with systemd, libpam-systemd and
 #          dbus-user-session added, /sbin/init linked, the machine masks and multi-user.target set, and
@@ -28,7 +29,7 @@
 #          prints the run's output and ends in "check-linux-machine: <go test summary>", or
 #          "FAIL check-linux-machine: ..." with exit 1, and deletes its machine either way. With no
 #          image for the current fingerprint (or no container command) it prints the one SKIP line and
-#          exits 0, never a red.
+#          exits 0; a container system that does not answer is a FAIL line (exit 1), never that SKIP.
 #   terminal runs the agent-free hc or rex tiers in a Container Machine from the machine image (the machine
 #          mode's create/linger/copy/delete steps, TERMINAL=hc or rex): it fetches the terminal's pinned
 #          release on this Mac from its manifest (the one network step besides an image build), checks the
@@ -39,7 +40,7 @@
 #          the runs' output and ends in "check-linux-terminal: <terminal> <pass/fail/skip/warn counts>", or a
 #          "FAIL check-linux-terminal: ..." line with exit 1, and deletes its machine either way. With no
 #          image for the current fingerprint (or no container command) it prints the one SKIP line and
-#          exits 0, never a red.
+#          exits 0; a container system that does not answer is a FAIL line (exit 1), never that SKIP.
 # POSIX sh, run from the worktree root.
 set -u
 
@@ -120,6 +121,33 @@ sha256_file() {
   sha256_stream < "$1"
 }
 
+# container_image_present <image>: reports whether the image is there. No container command, or the
+# running system answering that the image is not found (or listing images without the tag), is "not
+# present" (return 1: the caller's SKIP line). Any other inspect failure is checked against
+# `container image list`: if that also fails, or it lists the tag inspect could not show, the
+# container system is unavailable: print the FAIL line and exit 1.
+container_image_present() {
+  if ! command -v container > /dev/null 2>&1; then
+    return 1
+  fi
+  image_err=$(container image inspect "$1" 2>&1 > /dev/null) && return 0
+  case "$image_err" in
+    *"not found"*) return 1 ;;
+  esac
+  image_list=$(container image list 2>&1) || {
+    if [ -z "$image_list" ]; then image_list=$image_err; fi
+    if [ -z "$image_list" ]; then image_list="container image list failed"; fi
+    echo "FAIL $prog: container system unavailable: $image_list" >&2
+    exit 1
+  }
+  if printf '%s\n' "$image_list" | awk -v image="$1" '$1":"$2 == image { found = 1 } END { exit(found ? 0 : 1) }'; then
+    if [ -z "$image_err" ]; then image_err="container image inspect failed"; fi
+    echo "FAIL $prog: container system unavailable: $image_err" >&2
+    exit 1
+  fi
+  return 1
+}
+
 # The fingerprint (the first 32 hex digits of the digest) of everything the image captures besides the Go
 # version: go.mod, go.sum, the deadcode pin and the Containerfile itself. The image's tag carries it, so
 # `check` and `machine` find an image only for the current inputs and `image` and `machine-image` build
@@ -184,8 +212,9 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
 
   # machine. No image for the current fingerprint is a SKIP line, not a red: the nightly and a gate
   # worktree with no prepared image stay green, and `make linux-machine-image` (with the network) is
-  # the one command that prepares it for the current fingerprint.
-  if ! command -v container > /dev/null 2>&1 || ! container image inspect "$image" > /dev/null 2>&1; then
+  # the one command that prepares it for the current fingerprint. A container system that does not
+  # answer fails in the helper instead (never this SKIP).
+  if ! container_image_present "$image"; then
     echo "SKIP $label: no image (run make linux-machine-image once, with the network)"
     exit 0
   fi
@@ -480,8 +509,9 @@ fi
 
 # check. No image for the current fingerprint is a SKIP line, not a red: the nightly and a gate worktree
 # with no prepared image stay green, and `make linux-image` (with the network) is the one command that
-# prepares it for the current fingerprint.
-if ! command -v container > /dev/null 2>&1 || ! container image inspect "$image" > /dev/null 2>&1; then
+# prepares it for the current fingerprint. A container system that does not answer fails in the helper
+# instead (never this SKIP).
+if ! container_image_present "$image"; then
   echo "SKIP check-linux: no image (run make linux-image once, with the network)"
   exit 0
 fi

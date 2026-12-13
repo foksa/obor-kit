@@ -15,9 +15,11 @@ import (
 // CGO_ENABLED=0 make check in a fresh container (the current commit copied in, a non-root user, no network,
 // no mount of the repo), prints the run's output and ends in the one check-linux summary line, and removes
 // its container. No real container runs here: a stub container logs its argv, records the image
-// `make linux-image` builds (its -t tag) and answers image inspect only for that image, and answers exec
-// with a passing inner run's output, on a fixture repo (the tree's Makefile and scripts) whose go.mod pins
-// the toolchain the image name carries and whose go.sum the fingerprint covers.
+// `make linux-image` builds (its -t tag) and answers image inspect only for that image (a missing tag
+// gets the real CLI's "image not found" error, and the container-down marker file makes inspect and
+// list answer "container system is not running"), and answers exec with a passing inner run's output,
+// on a fixture repo (the tree's Makefile and scripts) whose go.mod pins the toolchain the image name
+// carries and whose go.sum the fingerprint covers.
 
 // checkLinuxFixture is a kit repo for `make check-linux`: repo (the tree's Makefile and VERSION, committed)
 // plus the tree's scripts/check-linux and Containerfile, a go.mod pinning toolchain go1.27.5 and a go.sum,
@@ -36,6 +38,7 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 	p.Git(root, "commit", "-q", "-m", "check-linux fixture")
 	log := filepath.Join(root, "container.log")
 	state := filepath.Join(root, "image.name")
+	down := filepath.Join(root, "container-down")
 	writeExec(t, filepath.Join(root, "stub", "container"), "#!/bin/sh\n"+
 		"printf '%s\\n' \"$*\" >> \""+log+"\"\n"+
 		"case \"$1 $2\" in\n"+
@@ -46,9 +49,11 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 		"      prev=$a\n"+
 		"    done ;;\n"+
 		"  \"image inspect\")\n"+
+		"    if [ -f \""+down+"\" ]; then printf '%s\\n' 'Error: container system is not running' >&2; exit 1; fi\n"+
 		"    if [ \"$3\" = \"$(cat \""+state+"\" 2>/dev/null)\" ]; then exit 0; fi\n"+
-		"    exit 1 ;;\n"+
+		"    printf 'Error: image not found: %s\\n' \"$3\" >&2; exit 1 ;;\n"+
 		"  \"image list\")\n"+
+		"    if [ -f \""+down+"\" ]; then printf '%s\\n' 'Error: container system is not running' >&2; exit 1; fi\n"+
 		"    img=$(cat \""+state+"\" 2>/dev/null)\n"+
 		"    if [ -n \"$img\" ]; then printf 'NAME TAG DIGEST\\n%s %s d1\\n%s 1.27.5-oldtag d2\\n' \"${img%%:*}\" \"${img##*:}\" \"${img%%:*}\"; fi ;;\n"+
 		"  exec*) printf '%s\\n' 'ok example.com/fx 0.01s' 'go test: 1 pass, 0 fail' ;;\n"+
@@ -293,6 +298,95 @@ func TestCheckLinuxTerminalWiring(t *testing.T) {
 			}
 			if !strings.HasPrefix(calls, "image inspect obor-check-linux-machine:1.27.5-") || strings.Count(calls, "\n") != 1 {
 				t.Errorf("the container calls %q, want only the one image inspect (nothing created)", calls)
+			}
+		})
+	}
+}
+
+// scripts/check-linux's image lookup (check, machine, terminal hc and rex): a container system that
+// does not answer inspect and list ("container system is not running") is the FAIL line, red, in every
+// branch, creating and fetching nothing; with the system up and no image for the current fingerprint it
+// stays the one SKIP line, green.
+func TestCheckLinuxImageLookup(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		target string
+		vars   []string
+		prog   string
+		down   bool
+	}{
+		{"check with the container system down: the FAIL line, red, nothing created", "check-linux", nil, "check-linux", true},
+		{"machine with the container system down: the FAIL line, red, nothing created", "check-linux-machine", nil, "check-linux-machine", true},
+		{"terminal hc with the container system down: the FAIL line, red, nothing fetched or created", "check-linux-terminal", []string{"TERMINAL=hc"}, "check-linux-terminal", true},
+		{"terminal rex with the container system down: the FAIL line, red, nothing fetched or created", "check-linux-terminal", []string{"TERMINAL=rex"}, "check-linux-terminal", true},
+		{"machine with no image and the system up: the SKIP line, green, nothing created", "check-linux-machine", nil, "check-linux-machine", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			root, log, _ := checkLinuxFixture(t)
+			// Preconditions: the fixture's Makefile has the target, the stub container has not run
+			// yet, and the down marker is in place exactly in the down rows.
+			if got := readFile(t, filepath.Join(root, "Makefile")); !strings.Contains(got, c.target+":") {
+				t.Fatalf("precondition: the fixture's Makefile lacks the %s target:\n%s", c.target, got)
+			}
+			if _, err := os.Stat(log); !os.IsNotExist(err) {
+				t.Fatalf("precondition: the stub container already ran: %v", err)
+			}
+			down := filepath.Join(root, "container-down")
+			if c.down {
+				writeFile(t, down, "down\n")
+				if _, err := os.Stat(down); err != nil {
+					t.Fatalf("precondition: the container-down marker is not in place: %v", err)
+				}
+			} else if _, err := os.Stat(down); !os.IsNotExist(err) {
+				t.Fatalf("precondition: the container-down marker is present though the system is up: %v", err)
+			}
+
+			out, failed := checkLinuxMakeArgs(t, root, c.target, c.vars...)
+			calls, curlCalls := readFileOr(log), readFileOr(filepath.Join(root, "curl.log"))
+			inspected := ""
+			for _, line := range strings.Split(calls, "\n") {
+				if strings.HasPrefix(line, "image inspect ") {
+					inspected = strings.TrimSpace(strings.TrimPrefix(line, "image inspect "))
+				}
+			}
+			if inspected == "" {
+				t.Fatalf("the container calls %q never inspected an image", calls)
+			}
+			if !strings.HasPrefix(inspected, "obor-check-linux") || !strings.Contains(inspected, ":1.27.5-") {
+				t.Fatalf("precondition: the inspected image %q names no toolchain and fingerprint", inspected)
+			}
+			if curlCalls != "" {
+				t.Errorf("the stub curl ran (%q): the image lookup fetches nothing", curlCalls)
+			}
+			if strings.Contains(calls, "create") {
+				t.Errorf("the container calls %q created something though the run never started", calls)
+			}
+
+			if !c.down {
+				if failed {
+					t.Fatalf("%s with no image for its fingerprint is red:\n%s", c.target, out)
+				}
+				if want := "SKIP check-linux-machine: no image (run make linux-machine-image once, with the network)\n"; out != want {
+					t.Errorf("the output %q, want the one skip line %q", out, want)
+				}
+				if strings.Count(calls, "\n") != 1 {
+					t.Errorf("the container calls %q, want only the one image inspect (nothing created)", calls)
+				}
+				return
+			}
+			if !failed {
+				t.Fatalf("%s with the container system down is green:\n%s", c.target, out)
+			}
+			if want := "FAIL " + c.prog + ": container system unavailable: Error: container system is not running\n"; !strings.HasPrefix(out, want) {
+				t.Errorf("the output %q, want the FAIL line %q first (make's error trailer follows)", out, want)
+			}
+			if strings.Contains(out, "SKIP") {
+				t.Errorf("the output %q carries a SKIP though the container system is down", out)
+			}
+			if !strings.Contains(calls, "image list\n") || strings.Count(calls, "\n") != 2 {
+				t.Errorf("the container calls %q, want the inspect and the list that confirms the system is down", calls)
 			}
 		})
 	}
