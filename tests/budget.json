@@ -1,27 +1,27 @@
 {
   "packages": {
     "obor/cmd/obor": {
-      "full_s": 29.7,
+      "full_s": 48.4,
       "git_procs": 645
     },
     "obor/internal/activity": {
-      "full_s": 0.2,
-      "git_procs": 0
-    },
-    "obor/internal/agents": {
       "full_s": 0.4,
       "git_procs": 0
     },
+    "obor/internal/agents": {
+      "full_s": 1.3,
+      "git_procs": 0
+    },
     "obor/internal/agents/plugin": {
-      "full_s": 2.7,
+      "full_s": 5.1,
       "git_procs": 0
     },
     "obor/internal/app": {
-      "full_s": 34.2,
+      "full_s": 19.2,
       "git_procs": 0
     },
     "obor/internal/app/describe": {
-      "full_s": 0.5,
+      "full_s": 0.2,
       "git_procs": 0
     },
     "obor/internal/app/event": {
@@ -33,7 +33,7 @@
       "git_procs": 0
     },
     "obor/internal/app/layout": {
-      "full_s": 0.4,
+      "full_s": 0.2,
       "git_procs": 0
     },
     "obor/internal/app/outbox": {
@@ -41,19 +41,19 @@
       "git_procs": 0
     },
     "obor/internal/app/port": {
-      "full_s": 0.4,
+      "full_s": 0.2,
       "git_procs": 0
     },
     "obor/internal/app/review": {
-      "full_s": 0.8,
+      "full_s": 0.2,
       "git_procs": 0
     },
     "obor/internal/app/shellpane": {
-      "full_s": 0.6,
+      "full_s": 0.3,
       "git_procs": 0
     },
     "obor/internal/app/wire": {
-      "full_s": 1.3,
+      "full_s": 1.2,
       "git_procs": 0
     },
     "obor/internal/background": {
@@ -61,31 +61,31 @@
       "git_procs": 0
     },
     "obor/internal/checks": {
-      "full_s": 38.8,
+      "full_s": 43,
       "git_procs": 2190
     },
     "obor/internal/checks/treescan": {
-      "full_s": 1.8,
+      "full_s": 2.2,
       "git_procs": 0
     },
     "obor/internal/config": {
-      "full_s": 3.9,
+      "full_s": 4.7,
       "git_procs": 34
     },
     "obor/internal/guard": {
-      "full_s": 1.9,
+      "full_s": 4.3,
       "git_procs": 32
     },
     "obor/internal/hc": {
-      "full_s": 0.6,
+      "full_s": 2.1,
       "git_procs": 0
     },
     "obor/internal/help": {
-      "full_s": 0.2,
+      "full_s": 0.4,
       "git_procs": 0
     },
     "obor/internal/herdr": {
-      "full_s": 1.1,
+      "full_s": 2.1,
       "git_procs": 0
     },
     "obor/internal/herdr/herdrtest": {
@@ -93,15 +93,15 @@
       "git_procs": 0
     },
     "obor/internal/herdrapp": {
-      "full_s": 0.4,
+      "full_s": 1.7,
       "git_procs": 0
     },
     "obor/internal/inbox": {
-      "full_s": 1.1,
+      "full_s": 1.5,
       "git_procs": 0
     },
     "obor/internal/launch": {
-      "full_s": 8.3,
+      "full_s": 18.4,
       "git_procs": 36
     },
     "obor/internal/mcp": {
@@ -113,15 +113,15 @@
       "git_procs": 0
     },
     "obor/internal/progstatus": {
-      "full_s": 0.4,
+      "full_s": 0.3,
       "git_procs": 0
     },
     "obor/internal/project": {
-      "full_s": 2.2,
+      "full_s": 2.3,
       "git_procs": 23
     },
     "obor/internal/rex": {
-      "full_s": 0.5,
+      "full_s": 2.9,
       "git_procs": 0
     },
     "obor/internal/roles": {
@@ -129,19 +129,19 @@
       "git_procs": 0
     },
     "obor/internal/run": {
-      "full_s": 8.6,
-      "git_procs": 47
+      "full_s": 8.3,
+      "git_procs": 45
     },
     "obor/internal/selfexec": {
       "full_s": 0.4,
       "git_procs": 0
     },
     "obor/internal/service": {
-      "full_s": 0.7,
+      "full_s": 1.6,
       "git_procs": 0
     },
     "obor/internal/sessions": {
-      "full_s": 1.1,
+      "full_s": 1.3,
       "git_procs": 0
     },
     "obor/internal/settings": {
@@ -149,7 +149,7 @@
       "git_procs": 0
     },
     "obor/internal/setup": {
-      "full_s": 16.4,
+      "full_s": 36.3,
       "git_procs": 709
     },
     "obor/internal/spec": {
@@ -157,15 +157,15 @@
       "git_procs": 0
     },
     "obor/internal/store": {
-      "full_s": 0.7,
+      "full_s": 2.6,
       "git_procs": 0
     },
     "obor/internal/sysproc": {
-      "full_s": 0.2,
+      "full_s": 0.4,
       "git_procs": 0
     },
     "obor/internal/testkit": {
-      "full_s": 0.5,
+      "full_s": 2.1,
       "git_procs": 45
     },
     "obor/internal/version": {
@@ -173,39 +173,39 @@
       "git_procs": 0
     },
     "obor/internal/view": {
-      "full_s": 3.6,
+      "full_s": 0.8,
       "git_procs": 0
     },
     "obor/internal/web": {
-      "full_s": 5.5,
+      "full_s": 12.2,
       "git_procs": 0
     },
     "obor/kinds/agy/kind": {
-      "full_s": 0.6,
+      "full_s": 9,
       "git_procs": 0
     },
     "obor/kinds/claude/kind": {
-      "full_s": 0.5,
+      "full_s": 1.2,
       "git_procs": 0
     },
     "obor/kinds/codex/kind": {
-      "full_s": 0.4,
+      "full_s": 0.8,
       "git_procs": 0
     },
     "obor/kinds/opencode/kind": {
-      "full_s": 0.4,
+      "full_s": 1,
       "git_procs": 0
     },
     "obor/kinds/pi/kind": {
-      "full_s": 0.3,
+      "full_s": 3.7,
       "git_procs": 0
     },
     "obor/tests/budget": {
-      "full_s": 3,
+      "full_s": 2.9,
       "git_procs": 0
     },
     "obor/tests/conformance": {
-      "full_s": 0.7,
+      "full_s": 0.8,
       "git_procs": 0
     },
     "obor/tests/conformance/stubmcp": {
@@ -213,11 +213,11 @@
       "git_procs": 0
     },
     "obor/tests/upgrade": {
-      "full_s": 0.4,
+      "full_s": 0.7,
       "git_procs": 0
     },
     "obor/tools/affected": {
-      "full_s": 0.8,
+      "full_s": 1.5,
       "git_procs": 0
     }
   }

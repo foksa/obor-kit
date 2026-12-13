@@ -542,7 +542,7 @@ func (s *Server) projectsAPI(w http.ResponseWriter, r *http.Request) {
 			e.Up, e.NeedsYou, e.Queue = v.Serve.Up, len(v.NeedsYou), len(v.Queue.Merge)+len(v.Queue.Waiting)
 			e.Running = append(e.Running, v.Running...)
 			e.Background = v.BackgroundCount()
-			e.Waiting = waitingOf(v, now.Unix())
+			e.Waiting = waitingOf(v, s.feedTime().Unix())
 			e.FullCheck, e.Paused, e.ReviewOpen = v.FullCheck, v.Paused, v.ReviewOpen
 			e.OwnerWait = v.OwnerWait
 			e.Events = append(e.Events, v.Events[:min(fleetEvents, len(v.Events))]...)
