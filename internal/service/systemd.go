@@ -141,28 +141,39 @@ var bakedUnitEnv = map[string]bool{
 // bytes is the unit text: [Unit] Description, [Service] Type=exec with the job's program, working directory,
 // environment (PATH, then the terminal's variables in their order, an entry with no name left out), restart
 // with its delay, and stdout and stderr appended to the same log file, and [Install]
-// WantedBy. Every value is quoted (quoteUnit) so spaces and systemd's own characters (% specifiers, $
-// variables, backslashes) cannot change what a directive means; a value holding a newline is refused.
+// WantedBy. Each directive carries its own escaping, because systemd reads them differently: ExecStart is a
+// quoted, C-escaped, $-expanding command line; Environment is quoted and C-escaped (%% for specifiers, a $
+// is a literal dollar there); WorkingDirectory and the append: paths are the rest of their line, unquoted,
+// with only %% escaped. A value holding a newline is refused.
 func (u unitDef) bytes() ([]byte, error) {
-	quote := func(what, v string) (string, error) {
+	quoted := func(what, v string) (string, error) {
 		if strings.ContainsAny(v, "\n\r") {
 			return "", fmt.Errorf("%s holds a newline: %q", what, v)
 		}
 		return quoteUnit(v), nil
 	}
-	prog, err := quote("the program path", u.prog)
+	envQuoted := func(what, v string) (string, error) {
+		if strings.ContainsAny(v, "\n\r") {
+			return "", fmt.Errorf("%s holds a newline: %q", what, v)
+		}
+		return quoteUnitEnv(v), nil
+	}
+	prog, err := quoted("the program path", u.prog)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := quote("the working directory", u.dir)
+	if strings.HasPrefix(u.dir, "-") || strings.HasPrefix(u.dir, "~") {
+		return nil, fmt.Errorf("the working directory %q begins with '-' or '~', which systemd reads specially", u.dir)
+	}
+	dir, err := unitPathValue("the working directory", u.dir)
 	if err != nil {
 		return nil, err
 	}
-	log, err := quote("the log path", u.log)
+	log, err := unitPathValue("the log path", u.log)
 	if err != nil {
 		return nil, err
 	}
-	path, err := quote("PATH", "PATH="+u.path)
+	path, err := envQuoted("PATH", "PATH="+u.path)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +194,7 @@ func (u unitDef) bytes() ([]byte, error) {
 		if bakedUnitEnv[v.Name] {
 			return nil, fmt.Errorf("%s comes from the user manager's session, never baked into a unit", v.Name)
 		}
-		assign, err := quote("the value of "+v.Name, v.Name+"="+v.Value)
+		assign, err := envQuoted("the value of "+v.Name, v.Name+"="+v.Value)
 		if err != nil {
 			return nil, err
 		}
@@ -195,12 +206,36 @@ func (u unitDef) bytes() ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// unitEscaper escapes a value for a quoted systemd directive: a backslash or quote is escaped, a % doubled
-// (a specifier), a $ doubled (a variable).
+// unitEscaper escapes a value for a quoted, $-expanding directive (ExecStart): a backslash or quote is
+// escaped, a % doubled (a specifier), a $ doubled (a variable).
 var unitEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`, `$`, `$$`)
 
-// quoteUnit is v as a quoted directive value.
+// quoteUnit is v as a quoted ExecStart value.
 func quoteUnit(v string) string { return `"` + unitEscaper.Replace(v) + `"` }
+
+// unitEnvEscaper escapes a value for an Environment directive: quoted and C-escaped like quoteUnit, but a $
+// is a literal dollar there, so it is not doubled.
+var unitEnvEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`)
+
+// quoteUnitEnv is v as a quoted Environment value.
+func quoteUnitEnv(v string) string { return `"` + unitEnvEscaper.Replace(v) + `"` }
+
+// unitPathValue is v as a WorkingDirectory or append: path value: the rest of its line, unquoted — spaces
+// and backslashes stand literal, only a % is doubled (a specifier). A leading or trailing space is refused
+// (systemd strips it, changing the path), as is a trailing backslash (systemd joins the next line onto it)
+// and any newline.
+func unitPathValue(what, v string) (string, error) {
+	if strings.ContainsAny(v, "\n\r") {
+		return "", fmt.Errorf("%s holds a newline: %q", what, v)
+	}
+	if v != strings.Trim(v, " \t") {
+		return "", fmt.Errorf("%s %q has a leading or trailing space", what, v)
+	}
+	if strings.HasSuffix(v, `\`) {
+		return "", fmt.Errorf("%s %q ends in a backslash", what, v)
+	}
+	return strings.ReplaceAll(v, "%", "%%"), nil
+}
 
 // systemdShowProps are the properties a unit's state is read from (systemctl --user show -p …).
 var systemdShowProps = []string{

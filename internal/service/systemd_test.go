@@ -9,8 +9,9 @@ import (
 // The systemd unit text and file: the kit shim with serve or web, the project root (home for web) as working
 // directory, the job's PATH and the terminal's variables, Type=exec, Restart=always with its delay, append
 // logs, WantedBy=default.target, in the user unit directory. Hostile values (spaces, %, $, backslash,
-// Unicode) are quoted per directive; a newline, a baked session variable, a bad variable name, a relative
-// kit or XDG base, and a name past systemd's limit are refused.
+// Unicode) carry each directive's own escaping; a newline, a baked session variable, a bad variable name,
+// a relative kit or XDG base, a path systemd would strip or read specially, and a name past systemd's
+// limit are refused.
 func TestSystemdUnit(t *testing.T) {
 	serveGolden := `[Unit]
 Description=obor serve
@@ -18,13 +19,13 @@ Description=obor serve
 [Service]
 Type=exec
 ExecStart="/kit/bin/obor" serve
-WorkingDirectory="/work/pj"
+WorkingDirectory=/work/pj
 Environment="PATH=/opt/bin:/usr/bin"
 Environment="HERDR_SOCKET_PATH=/tmp/herdr.sock"
 Restart=always
 RestartSec=2
-StandardOutput=append:"/work/pj/.obor/state/logs/serve.log"
-StandardError=append:"/work/pj/.obor/state/logs/serve.log"
+StandardOutput=append:/work/pj/.obor/state/logs/serve.log
+StandardError=append:/work/pj/.obor/state/logs/serve.log
 
 [Install]
 WantedBy=default.target
@@ -35,13 +36,13 @@ Description=obor web
 [Service]
 Type=exec
 ExecStart="/kit/bin/obor" web
-WorkingDirectory="/home/pj"
+WorkingDirectory=/home/pj
 Environment="PATH=/opt/bin:/usr/bin"
 Environment="HERDR_SOCKET_PATH=/tmp/herdr.sock"
 Restart=always
 RestartSec=2
-StandardOutput=append:"/home/pj/.obor/web.log"
-StandardError=append:"/home/pj/.obor/web.log"
+StandardOutput=append:/home/pj/.obor/web.log
+StandardError=append:/home/pj/.obor/web.log
 
 [Install]
 WantedBy=default.target
@@ -52,13 +53,13 @@ Description=obor serve
 [Service]
 Type=exec
 ExecStart="/opt/kit 100%% $$x/bin/obor" serve
-WorkingDirectory="/work/p j%%/$$\\ünïcodé"
-Environment="PATH=/opt/a b/bin:/opt/100%%/bin:/opt/$$v/bin:/opt/back\\slash/bin"
-Environment="HERDR_SOCKET_PATH=va l%%ue$$\\x"
+WorkingDirectory=/work/p j%%/$\ünïcodé
+Environment="PATH=/opt/a b/bin:/opt/100%%/bin:/opt/$v/bin:/opt/back\\slash/bin"
+Environment="HERDR_SOCKET_PATH=va l%%ue$\\x"
 Restart=always
 RestartSec=2
-StandardOutput=append:"/work/p j%%/$$\\ünïcodé/.obor/state/logs/serve.log"
-StandardError=append:"/work/p j%%/$$\\ünïcodé/.obor/state/logs/serve.log"
+StandardOutput=append:/work/p j%%/$\ünïcodé/.obor/state/logs/serve.log
+StandardError=append:/work/p j%%/$\ünïcodé/.obor/state/logs/serve.log
 
 [Install]
 WantedBy=default.target
@@ -106,6 +107,24 @@ WantedBy=default.target
 		{"a relative XDG_CONFIG_HOME", nil, func() (string, error) {
 			return plain.SystemdFile("relative")
 		}, "is not absolute"},
+		{"a trailing space in the working directory", func() ([]byte, error) {
+			s := plain
+			s.Root = "/work/pj "
+			return s.Unit()
+		}, nil, "leading or trailing space"},
+		{"a working directory ending in a backslash", func() ([]byte, error) {
+			s := plain
+			s.Root = "/work/pj\\"
+			return s.Unit()
+		}, nil, "ends in a backslash"},
+		{"a '-' working directory", func() ([]byte, error) {
+			return unitDef{description: "obor serve", prog: "/kit/bin/obor", verb: "serve",
+				dir: "-relative", log: "/work/pj/x.log", path: "/usr/bin"}.bytes()
+		}, nil, "reads specially"},
+		{"a '~' working directory", func() ([]byte, error) {
+			return unitDef{description: "obor serve", prog: "/kit/bin/obor", verb: "serve",
+				dir: "~/pj", log: "/work/pj/x.log", path: "/usr/bin"}.bytes()
+		}, nil, "reads specially"},
 	}
 
 	for _, c := range []struct {
