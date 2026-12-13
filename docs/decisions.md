@@ -13,6 +13,7 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   changes for both platforms where it can. Windows-only work may be left out when it makes sense, but every such
   item goes into a backlog document. Desktop integration starts with notifications from the signed app (trial
   default: a click opens obor web on the page the notification is about); a menu bar icon and a GUI app come later.
+  Linux terminal: hc first and Rex's server tested; not herdr (its CLI looks abandoned, no release in two months).
   Plans go through two advisors: the advisor (Fable) and `astra_advisor` (astra:high, added 12-13 on the owner's ask).
 - 2026-12-12 (owner asked for a less common port; the number is a trial default): **obor web listens on 6267**, not 8787
   (the default of wrangler and RStudio Server). The obor app asks obor to open the page, so no port is

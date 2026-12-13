@@ -18,7 +18,8 @@ section's merged order is this plan's order) and `docs/research/platform-plan-as
   `obor://notify?v=1&id=<nonce>`; a web page can open the link but cannot supply the text or the target. A click
   runs `obor web open --alert --target <t|a|p> <project> <id>` (plain arguments, closed kind set). Linux: D-Bus
   through godbus, the listener owned by serve.
-- Linux terminal: herdr's Linux build first, hc only if that fails.
+- Linux terminal (owner 12-13): **hc first**, and Rex's server tested too. herdr is not the Linux target (its CLI
+  looks abandoned: no release in two months).
 - Tests: the gate adds Linux build and vet (amd64, arm64) and a `WINDOWS_PKGS` vet list that only grows. Nightly:
   `make check` in an Apple `container` (copy-in, non-root, private HOME). systemd: a Container Machine if it boots
   systemd (`home-mount=none`), else a VM. A graphical Linux login is a per-release hand check.
@@ -43,7 +44,8 @@ section's merged order is this plan's order) and `docs/research/platform-plan-as
 15. systemd: unit text and state on captured output (`internal/service`).
 16. systemd: driver, activation, Linux integration test (`internal/service`, `cmd/obor`).
 17. Linux install: launcher entry, icon, README steps.
-18. Terminal and agent probe in the guest: herdr, then hc; core lifetime under a unit; live conformance.
+18. Terminal and agent probe in the guest: hc (a Linux build, the terminal contract, core lifetime under a unit),
+    then Rex's server; live conformance per kind.
 19. `sysproc`: the leaf, treescan exception, `project` and `agents` moved.
 20. The kinds' copies through the agents runner; `WINDOWS_PKGS` grows.
 21. `sha256sum` where `shasum` is absent.
