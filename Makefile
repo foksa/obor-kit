@@ -298,7 +298,8 @@ check-budget:
 # linux-image builds the local guest image check-linux runs in (scripts/check-linux image,
 # scripts/Containerfile.linux: golang at go.mod's toolchain plus git, jq, make, procps and dbus, a non-root
 # user and the module cache prefilled from go.mod, the pinned deadcode included). It is the one command here
-# that uses the network, once per Go version: the image name carries the toolchain, so a bump builds a new one.
+# that uses the network, once per fingerprint: the image name carries the toolchain and a fingerprint of
+# go.mod, go.sum, the deadcode pin and the Containerfile, so a change to any of them builds a new one.
 linux-image:
 	@sh scripts/check-linux image
 
@@ -306,7 +307,7 @@ linux-image:
 # with an init that reaps orphans (--init), as the image's non-root user, on a copy of the current commit
 # copied in (git archive, never a mount of the repo), in a private HOME with no host sockets, no ~/.obor, no credentials and no network. It ends in one
 # summary line (check-linux: ...) or a FAIL check-linux line, and removes its container either way. With no
-# image it is the one SKIP check-linux line, never a red.
+# image for the current fingerprint it is the one SKIP check-linux line, never a red.
 check-linux:
 	@sh scripts/check-linux check
 

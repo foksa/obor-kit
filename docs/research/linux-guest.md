@@ -6,19 +6,23 @@ The harness is `scripts/check-linux` with `scripts/Containerfile.linux` and the 
 
 ## The suite in a container
 
-- `make linux-image` (the network, once per Go version) builds `obor-check-linux:1.27.5` from
-  `golang:1.27.5-bookworm` — the version is go.mod's toolchain, so a bump names a new image — plus git
+- `make linux-image` (the network, once per fingerprint) builds
+  `obor-check-linux:1.27.5-<fingerprint>` from `golang:1.27.5-bookworm` — the version is go.mod's toolchain
+  and the fingerprint is a hash of go.mod, go.sum, the Makefile's pinned deadcode and
+  `scripts/Containerfile.linux`, so a change to any of them names a new image — plus git
   2.39.5, jq 1.6, make 4.3, procps 4.0.2 and dbus 1.14.10, a non-root user `obor` (uid 1000), and the module
   cache prefilled from go.mod (`go mod download`, plus the Makefile's pinned deadcode v0.52.0 installed into
   the same cache, which `make check`'s deadcode step reads through its file proxy offline).
-  `container build` starts the builder itself when it is not running.
+  `container build` starts the builder itself when it is not running. Old images are left in place; delete
+  them by hand with `container image delete <image>` (`container image list` names them).
 - `make check-linux` runs `CGO_ENABLED=0 make check` in a fresh container from that image: `--network none`
   (only the loopback interface is present), as `obor` with the private HOME `/home/obor` (no `.obor` in it),
   no mounts, no published ports, no SSH agent — a copy of the current commit (`git archive HEAD`, copied in
   with `container cp` and unpacked as `obor`), never a mount of the repo. It prints the run and ends in
   `check-linux: <summary>` or `FAIL check-linux: <summary>`, and removes its container either way. With no
-  image it prints the one `SKIP check-linux: no image (run make linux-image once, with the network)` line
-  and exits 0, as `scripts/web-deps` does. The suite's own tests stub the container command; no real
+  image for the current fingerprint it prints the one
+  `SKIP check-linux: no image (run make linux-image once, with the network)` line and exits 0, as
+  `scripts/web-deps` does. The suite's own tests stub the container command; no real
   container runs there.
 
 Run here (the image above, arm64): red, in 108 s —
