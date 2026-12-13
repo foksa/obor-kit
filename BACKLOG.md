@@ -7,37 +7,24 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-13 evening (lead; previous Handoff: `git show 61e6b79ae:BACKLOG.md`). v0.59.0 is the installed release.
-  Since: **platform task 18 done** (Linux Container Machine: `make check-linux-machine` systemd + real D-Bus green;
-  `make check-linux-terminal TERMINAL=hc|rex`: hc 21 pass, Rex 17 pass; T-2183..T-2185, RV-410 fixes T-2191/T-2192,
-  T-2193 copies the working tree). **Settings wave merged** (`docs/plan/settings.md` wins over
-  `docs/ui/settings-page.md`; owner answers in `docs/decisions.md` 12-13): S1 T-2187, S2 T-2188, S3 T-2190,
-  S4 T-2189, S5 T-2194 (the page), fixes T-2195 (RV-411), T-2196 (RV-412). Also T-2186 (no catch-up notes).
-- **In flight:** T-2197 (RV-413 #1: the quiet summary shares `Decide`'s eligibility). Its watch closes RV-413 with #2
-  and #3 accepted (texts in the watch), then starts the review of T-2194 (the page). **Deep dive 1 of 3** (ob-deep-dive,
-  gemini:high) is running on `.obor/drafts/DD-v0.60-brief.md` (architecture and code quality; owner 12-13).
-- **Next steps:** (1) when deep dive 1's file is in `docs/reviews/DD-v0.60-*.md`: move it out of the project (the
-  lead's scratchpad), set `agents.roles.deep_dive` to `opus:high`, `obor brief ob-deep-dive --fresh "<same brief>"`,
-  `git checkout -- .obor/config.json` once it started; move its file out; (2) the same with `astra:high`; (3) the
-  advisor (fable) gets all three: verify against the code, plan the fixes; a fix wave split by files; (4) before the
-  owner tries Settings: the lead runs the page end to end in Chrome (memory: test UI before owner trial); (5) v0.60
-  release prep: notes and UPGRADE guide must state the **notification default changes** (60 s delay before "waits on
-  you", idle and "lead waits on you" off, needs-you only while no lead runs; axis-alies' lead was told it lands in
-  v0.60), Codex smoke, `make release`; the owner checks the iPad Home Screen app (web changed) before `make ship`.
-- **Ask the owner:** Agents and their credentials in the Linux guest (live agent tiers): not without
-  the owner's word. Rex's server licence: none found online.
-- **Disk is tight:** ~15 GiB free after trimming the Go cache (9 GiB) and stale guest images; ~170 GiB is used outside
-  obor. `scripts/check-linux` now deletes superseded images after a build. Another `needs-you disk` → trim the Go
-  cache (`make -s trim-go-cache`) and stale `container image list` tags, and tell the owner.
-- Unchanged from before (see `git show 61e6b79ae:BACKLOG.md` for detail): the phone mod pane, `obor web --listen
-  100.67.51.2:8788` by hand, ember first for medium/simple until **12-15** then bring the owner the choice, never probe
-  launchd/sfltool, the owner signs only when `macos/` changes, cleanup list B open, foksa.dev post with foksa-dev's
-  lead, trial defaults to keep or drop some day.
+- 2026-12-13 late (lead; previous Handoff: `git show 54a9e015b:BACKLOG.md`). **v0.60.0 shipped and installed**
+  (Settings page + notification defaults; the v0.60 quality wave from three deep dives, `docs/plan/v0.60-quality.md`:
+  T-2202..T-2214, fixes T-2215; RV-414..RV-417 closed, RV-417 #1 accepted). The owner re-signed obor.app (T-2214
+  touched a comment in `macos/main.m`: any `macos/` change needs `sh scripts/sign app --force` before `make release`).
+  The Settings page was run end to end in Chrome by the lead before release (mute, bell, broken file, kind switch).
+- **In flight:** nothing. All lanes free; advisor, reviewer, deep dive stopped.
+- **Next steps:** (1) the owner tries Settings in v0.60 (trial defaults it rests on: 60 s delay, quiet hours in v1,
+  per-project kinds editor, a mute ends in silence; T-2211's fail-closed name); (2) the plan's "Later" list
+  (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave; (3) **12-15: ember's
+  free tier ends** (see Later candidates), bring the owner the choice.
+- **Ask the owner:** agents and their credentials in the Linux guest (live agent tiers): not without the owner's
+  word. Rex's server licence: none found online.
+- **Disk is tight:** ~15 GiB free last measured; another `needs-you disk` → `make -s trim-go-cache` and stale
+  `container image list` tags, and tell the owner.
+- Unchanged (see `git show 61e6b79ae:BACKLOG.md`): the phone mod pane, `obor web --listen 100.67.51.2:8788` by hand,
+  never probe launchd/sfltool, cleanup list B open (B11 decided: reset), foksa.dev post with foksa-dev's lead.
 
 ## Owner decisions pending
-- (12-13, owner) **Before v0.60: three deep dives on architecture and code quality** (agy, opus:high, astra:high; brief
-  `.obor/drafts/DD-v0.60-brief.md`), then the advisor plans fixes; starts when the Settings wave (T-2190, T-2194)
-  merged: an `obor watch` carries the steps.
 ## Cleanup candidates (owner 12-08: "keep all for now")
 From `docs/research/cleanup-verdict.md` section 2 (who uses each, what removing deletes, fable's recommendation). Revisit
 with the owner; nothing is removed until he says so.
