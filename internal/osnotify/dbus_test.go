@@ -344,6 +344,9 @@ func TestDBusNotifier(t *testing.T) {
 				if call.AppName != "obor" || call.ReplacesID != 0 || call.Icon != "" || call.ExpireTimeout != 600000 {
 					t.Errorf("call = %+v, want app obor, replacing nothing, no icon, expiring after 10 minutes", call)
 				}
+				if len(call.Hints) != 1 || call.Hints["desktop-entry"] != "dev.foksa.obor" {
+					t.Errorf("hints = %v, want only the desktop-entry hint naming obor's launcher entry", call.Hints)
+				}
 				if call.Summary != `a <b> & "c"` || call.Body != "x < y & z" {
 					t.Errorf("summary/body = %q/%q, want the plain text as given", call.Summary, call.Body)
 				}

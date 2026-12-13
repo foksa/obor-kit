@@ -5,8 +5,10 @@ package release
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +30,7 @@ type installFixture struct {
 	*testkit.Project
 	src, bare, download, home, script string
 	lsregister, lslog                 string
+	xdgData                           string // the XDG_DATA_HOME the install runs with ("" : unset)
 }
 
 func newInstallFixture(t *testing.T) *installFixture {
@@ -122,17 +125,28 @@ func (f *installFixture) commitVersionFake(t *testing.T, v, reported string, kno
 // identifier), its stub executable and a marker file holding marker, and its sealed mark when sealed.
 func (f *installFixture) commitVersionApp(t *testing.T, v, reported string, knowsFrom, withApp, sealed bool, marker string) {
 	t.Helper()
-	asset := shimAsset(v)
-	bin := filepath.Join(f.download, asset)
 	fromLine := "from) echo \"obor: unknown subcommand: from\" >&2; exit 2 ;;\n"
 	if knowsFrom {
 		fromLine = "from) echo \"usage: obor from <kit> <args...>\" >&2; exit 2 ;;\n"
 	}
-	writeExec(t, bin, "#!/bin/bash\ncase \"$1\" in\n"+
-		"version) echo \"obor v"+reported+" (/releases/"+asset+")\" ;;\n"+
-		fromLine+
-		"*) echo \"release binary $*\" ;;\nesac\n")
-	sum := sha256.Sum256([]byte(readFile(t, bin)))
+	// Every platform's asset, so a test that stubs the installer's uname onto another platform (the linux
+	// launcher tests) fetches the same fake release there: the runtime platform's asset plus the four
+	// release platforms, one checksum line each below.
+	var catalogLines string
+	seen := map[string]bool{}
+	for _, asset := range []string{shimAsset(v), "obor-" + v + "-darwin-amd64", "obor-" + v + "-darwin-arm64", "obor-" + v + "-linux-amd64", "obor-" + v + "-linux-arm64"} {
+		if seen[asset] {
+			continue
+		}
+		seen[asset] = true
+		bin := filepath.Join(f.download, asset)
+		writeExec(t, bin, "#!/bin/bash\ncase \"$1\" in\n"+
+			"version) echo \"obor v"+reported+" (/releases/"+asset+")\" ;;\n"+
+			fromLine+
+			"*) echo \"release binary $*\" ;;\nesac\n")
+		sum := sha256.Sum256([]byte(readFile(t, bin)))
+		catalogLines += fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), asset)
+	}
 	writeExec(t, filepath.Join(f.src, "bin", "obor"), string(treeFile(t, "bin/obor")))
 	writeFile(t, filepath.Join(f.src, "VERSION"), v+"\n")
 	writeFile(t, filepath.Join(f.src, "bin", "release-url"), "file://"+f.download+"/obor-%VERSION%-%OS%-%ARCH%\n")
@@ -141,8 +155,7 @@ func (f *installFixture) commitVersionApp(t *testing.T, v, reported string, know
 	if b, err := os.ReadFile(filepath.Join(f.src, "bin", "checksums.txt")); err == nil {
 		catalog = string(b)
 	}
-	writeFile(t, filepath.Join(f.src, "bin", "checksums.txt"),
-		catalog+fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), asset))
+	writeFile(t, filepath.Join(f.src, "bin", "checksums.txt"), catalog+catalogLines)
 	if withApp {
 		app := filepath.Join(f.src, "macos", "obor.app")
 		writeFile(t, filepath.Join(app, "Contents", "Info.plist"), appInfoPlist("dev.foksa.obor.app"))
@@ -165,11 +178,14 @@ func (f *installFixture) installCommand(t *testing.T, path string, stdout, stder
 	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Dir(f.bare), stdout, stderr
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if k != "HOME" && k != "OBOR_KIT_REPO" && k != "OBOR_LSREGISTER" && k != "PATH" {
+		if k != "HOME" && k != "OBOR_KIT_REPO" && k != "OBOR_LSREGISTER" && k != "PATH" && k != "XDG_DATA_HOME" {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
 	cmd.Env = append(cmd.Env, "HOME="+f.home, "OBOR_KIT_REPO="+f.bare, "OBOR_LSREGISTER="+f.lsregister, "PATH="+path)
+	if f.xdgData != "" {
+		cmd.Env = append(cmd.Env, "XDG_DATA_HOME="+f.xdgData)
+	}
 	return cmd
 }
 
@@ -613,15 +629,15 @@ func TestInstallDirectoryAtLink(t *testing.T) {
 }
 
 // assertFixedBinary checks ~/.obor/bin/obor for version v: the checked release itself (byte-equal to the
-// fetched binary, executable, no link) on darwin, absent elsewhere. This harness has no platform override
-// (no uname fake beside these tests), so the branch is the test binary's own platform: a darwin run asserts
-// present, a non-darwin run asserts absent.
+// fetched binary, executable, no link) on darwin (launchd's relay) and on linux (the launcher entry's
+// program), absent elsewhere. The branch is the test binary's own platform (these runs use the real uname):
+// a darwin or linux run asserts present, another platform run asserts absent.
 func assertFixedBinary(t *testing.T, f *installFixture, v string) {
 	t.Helper()
 	fixed := filepath.Join(f.home, ".obor", "bin", "obor")
-	if runtime.GOOS != "darwin" {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		if f.Exists(fixed) {
-			t.Errorf("%s exists off darwin; the fixed path is darwin only", fixed)
+			t.Errorf("%s exists off darwin and linux; the fixed path is darwin and linux only", fixed)
 		}
 		return
 	}
@@ -677,9 +693,10 @@ func TestInstallUpgradeReplacesTheFixedBinaryOnDarwin(t *testing.T) {
 	assertFixedBinary(t, f, "0.3.0")
 }
 
-// Darwin: a copy to the fixed binary's temp name that fails stops the install before the kit link moves:
-// the installer exits 1, ~/.obor/kit still names the old tree, and no temp file is left. Off darwin the
-// fixed path is never written, so the same wrapper is inert and the install succeeds onto the new tree.
+// Darwin and linux: a copy to the fixed binary's temp name that fails stops the install before the kit link
+// moves: the installer exits 1, ~/.obor/kit still names the old tree, and no temp file is left. Off darwin
+// and linux the fixed path is never written, so the same wrapper is inert and the install succeeds onto the
+// new tree.
 func TestInstallFailedCopyLeavesTheOldKitLinkedOnDarwin(t *testing.T) {
 	t.Parallel()
 	f := newInstallFixture(t)
@@ -702,13 +719,13 @@ func TestInstallFailedCopyLeavesTheOldKitLinkedOnDarwin(t *testing.T) {
 		"case \"$last\" in\n*/.obor/bin/.obor.*) printf 'partial\\n' > \"$last\"; exit 1 ;;\nesac\n"+
 		"exec \""+real+"\" \"$@\"\n")
 	rc, stdout, stderr := f.install(t, wrap+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if runtime.GOOS != "darwin" {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		if rc != 0 {
-			t.Fatalf("install off darwin: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+			t.Fatalf("install off darwin and linux: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
 		}
 		if target, err := os.Readlink(f.kitDir()); err != nil ||
 			target != filepath.Join(f.home, ".obor", "kits", "v0.3.0") {
-			t.Errorf("~/.obor/kit -> %q (%v) after the install off darwin, want the v0.3.0 tree", target, err)
+			t.Errorf("~/.obor/kit -> %q (%v) after the install off darwin and linux, want the v0.3.0 tree", target, err)
 		}
 		return
 	}
@@ -725,7 +742,8 @@ func TestInstallFailedCopyLeavesTheOldKitLinkedOnDarwin(t *testing.T) {
 }
 
 // Darwin: a release without `from` is not put at ~/.obor/bin/obor; the install goes on and says launchd keeps
-// the shim form. Off darwin the fixed path is never written, so only the install's success is asserted there.
+// the shim form. Off darwin the absence is not asserted (on linux the launcher's copy is made whatever
+// `from` says, as a click runs the binary directly), so only the install's success is asserted there.
 func TestInstallReleaseWithoutFromLeavesNoFixedBinary(t *testing.T) {
 	t.Parallel()
 	f := newInstallFixtureVersions(t)
@@ -742,7 +760,7 @@ func TestInstallReleaseWithoutFromLeavesNoFixedBinary(t *testing.T) {
 	if tag := f.Git(f.kitDir(), "describe", "--tags", "--exact-match"); tag != "v0.1.0" {
 		t.Errorf("kit checkout at %q, want the no-from release v0.1.0", tag)
 	}
-	if f.Exists(fixed) {
+	if runtime.GOOS == "darwin" && f.Exists(fixed) {
 		t.Errorf("%s exists after installing a release without `from`", fixed)
 	}
 	if runtime.GOOS == "darwin" && !strings.Contains(stdout, "launchd keeps the shim form") {
@@ -752,14 +770,14 @@ func TestInstallReleaseWithoutFromLeavesNoFixedBinary(t *testing.T) {
 
 // Darwin: installing a release without `from` over one with it removes the fixed binary a newer install left
 // there, so a plist never starts `~/.obor/bin/obor from <kit>` on a release that exits on `from`; off darwin
-// the fixed path stays absent throughout.
+// the removal is not asserted (on linux the fixed path holds the launcher's binary throughout).
 func TestInstallReleaseWithoutFromRemovesAnExistingFixedBinary(t *testing.T) {
 	t.Parallel()
 	f := newInstallFixture(t)
 	if rc, _, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
 		t.Fatalf("first install: exit %d\n%s", rc, stderr)
 	}
-	assertFixedBinary(t, f, "0.2.0") // precondition: the fixed binary is in place (absent off darwin)
+	assertFixedBinary(t, f, "0.2.0") // precondition: the fixed binary is in place (absent off darwin and linux)
 	fixed := filepath.Join(f.home, ".obor", "bin", "obor")
 	if runtime.GOOS == "darwin" && !f.Exists(fixed) {
 		t.Fatal("precondition: the fixed binary from the first install is missing")
@@ -773,7 +791,7 @@ func TestInstallReleaseWithoutFromRemovesAnExistingFixedBinary(t *testing.T) {
 	if tag := f.Git(f.kitDir(), "describe", "--tags", "--exact-match"); tag != "v0.3.0" {
 		t.Errorf("kit checkout at %q, want the no-from release v0.3.0", tag)
 	}
-	if f.Exists(fixed) {
+	if runtime.GOOS == "darwin" && f.Exists(fixed) {
 		t.Errorf("%s still exists after installing a release without `from` over one with it", fixed)
 	}
 	if runtime.GOOS == "darwin" && !strings.Contains(stdout, "launchd keeps the shim form") {
@@ -980,5 +998,172 @@ func TestInstallRefusesAForeignAppOnDarwin(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".obor.app.*")); len(left) != 0 {
 		t.Errorf("the refused install left app temp copies behind: %q", left)
+	}
+}
+
+// unameStub is a PATH whose uname answers sys for -s and mach for -m (the real uname otherwise): the
+// installer and the kit shim it runs branch on uname, so a test on any host runs the install as that
+// platform. The returned PATH has the stub dir first.
+func unameStub(t *testing.T, sys, mach string) string {
+	t.Helper()
+	real, err := exec.LookPath("uname")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := testkit.Dir(t)
+	writeExec(t, filepath.Join(dir, "uname"),
+		"#!/bin/sh\ncase \"${1:-}\" in\n"+
+			"-s) echo "+sys+" ;;\n"+
+			"-m) echo "+mach+" ;;\n"+
+			"*) exec \""+real+"\" \"$@\" ;;\n"+
+			"esac\n")
+	return dir + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
+// addLinuxIcons copies the tree's linux icons (linux/icons) into the fixture source, so the version
+// committed next carries them as a release tree does.
+func addLinuxIcons(t *testing.T, f *installFixture) {
+	t.Helper()
+	root := treePath(t, "linux/icons")
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		writeFile(t, filepath.Join(f.src, "linux", "icons", rel), string(b))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// pngSize is path's PNG dimensions, from its IHDR.
+func pngSize(t *testing.T, path string) (int, int) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) < 24 || string(b[:4]) != "\x89PNG" {
+		t.Fatalf("%s does not start with the PNG magic", path)
+	}
+	return int(binary.BigEndian.Uint32(b[16:20])), int(binary.BigEndian.Uint32(b[20:24]))
+}
+
+// Linux: a fresh install writes the launcher entry and the icons under the XDG data home (a custom one
+// here), puts the checked release at the fixed path the entry runs, and re-running the install writes the
+// same entry again.
+func TestInstallWritesTheLinuxLauncherEntryAndIcons(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t)
+	addLinuxIcons(t, f)
+	f.commitVersion(t, "0.1.0")
+	f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+	f.xdgData = filepath.Join(f.home, "xdg-data")
+	path := unameStub(t, "Linux", "x86_64")
+	dest := filepath.Join(f.xdgData, "applications", "dev.foksa.obor.desktop")
+	if f.Exists(dest) {
+		t.Fatal("precondition: no desktop entry yet")
+	}
+	rc, stdout, stderr := f.install(t, path)
+	if rc != 0 {
+		t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	wantDesktop := "# Written by obor: its install rewrites this file.\n[Desktop Entry]\nName=obor\n" +
+		"Exec=" + filepath.Join(f.home, ".obor", "bin", "obor") + " web open\n" +
+		"Icon=dev.foksa.obor\nType=Application\nCategories=Development;\nStartupNotify=false\n"
+	if got := readFile(t, dest); got != wantDesktop {
+		t.Errorf("desktop entry = %q, want %q", got, wantDesktop)
+	}
+	for _, size := range []int{48, 128, 256, 512} {
+		icon := filepath.Join(f.xdgData, "icons", "hicolor", fmt.Sprint(size), "apps", "dev.foksa.obor.png")
+		if w, h := pngSize(t, icon); w != size || h != size {
+			t.Errorf("%s is %dx%d, want %dx%d", icon, w, h, size, size)
+		}
+		want := string(treeFile(t, filepath.Join("linux", "icons", "hicolor", fmt.Sprint(size), "apps", "dev.foksa.obor.png")))
+		if got := readFile(t, icon); got != want {
+			t.Errorf("%s differs from the tree's icon of that size", icon)
+		}
+	}
+	fixed := filepath.Join(f.home, ".obor", "bin", "obor")
+	srcbin := filepath.Join(f.home, ".obor", "bin", "obor-0.1.0-linux-amd64")
+	if !f.Exists(srcbin) {
+		t.Fatalf("precondition: the fetched linux release %s is missing", srcbin)
+	}
+	if got, want := readFile(t, fixed), readFile(t, srcbin); got != want {
+		t.Errorf("%s is not byte-equal to the fetched %s the launcher entry runs", fixed, srcbin)
+	}
+	if fi, err := os.Stat(fixed); err != nil || fi.Mode().Perm()&0o111 == 0 {
+		t.Errorf("%s is not executable (mode %v, %v)", fixed, fi.Mode().Perm(), err)
+	}
+	if f.Exists(filepath.Join(f.home, ".local", "share", "applications", "dev.foksa.obor.desktop")) {
+		t.Errorf("a desktop entry was written under the default data home despite XDG_DATA_HOME")
+	}
+	rc, stdout, stderr = f.install(t, path)
+	if rc != 0 {
+		t.Fatalf("second install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if got := readFile(t, dest); got != wantDesktop {
+		t.Errorf("desktop entry after re-running the install = %q, want %q", got, wantDesktop)
+	}
+}
+
+// Linux: a desktop entry that is not obor's at the launcher's path (under the default data home here) is
+// left alone with one line naming it, the install goes on, and the icons still install.
+func TestInstallLeavesAForeignDesktopEntryAloneOnLinux(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t)
+	addLinuxIcons(t, f)
+	f.commitVersion(t, "0.1.0")
+	f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+	dest := filepath.Join(f.home, ".local", "share", "applications", "dev.foksa.obor.desktop")
+	foreign := "[Desktop Entry]\nName=other\nExec=/bin/true\nIcon=other\nType=Application\n"
+	writeFile(t, dest, foreign)
+	rc, stdout, stderr := f.install(t, unameStub(t, "Linux", "x86_64"))
+	if rc != 0 {
+		t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	if got := readFile(t, dest); got != foreign {
+		t.Errorf("the foreign desktop entry = %q, want it untouched %q", got, foreign)
+	}
+	if n := strings.Count(stdout+stderr, dest); n != 1 {
+		t.Errorf("the install named %s %d times, want one line:\nstdout: %s\nstderr: %s", dest, n, stdout, stderr)
+	}
+	icon := filepath.Join(f.home, ".local", "share", "icons", "hicolor", "512", "apps", "dev.foksa.obor.png")
+	if !f.Exists(icon) {
+		t.Errorf("icon %s was not installed beside the foreign entry", icon)
+	}
+}
+
+// Darwin (the uname stubbed, on any host): an install writes no desktop entry and no icons, though the
+// tree it installs holds the linux icons.
+func TestInstallWritesNoDesktopEntryOnDarwin(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t)
+	addLinuxIcons(t, f)
+	f.commitVersion(t, "0.1.0")
+	f.Git(f.src, "push", "-q", f.bare, "v0.1.0")
+	rc, stdout, stderr := f.install(t, unameStub(t, "Darwin", "x86_64"))
+	if rc != 0 {
+		t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	for _, p := range []string{
+		filepath.Join(f.home, ".local", "share", "applications", "dev.foksa.obor.desktop"),
+		filepath.Join(f.home, ".local", "share", "icons", "hicolor", "512", "apps", "dev.foksa.obor.png"),
+	} {
+		if f.Exists(p) {
+			t.Errorf("%s was written on darwin", p)
+		}
 	}
 }

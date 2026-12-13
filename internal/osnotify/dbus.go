@@ -54,6 +54,7 @@ type notificationCall struct {
 	Summary       string
 	Body          string
 	Actions       []string
+	Hints         map[string]string
 	ExpireTimeout int32
 }
 
@@ -169,6 +170,7 @@ func (d *DBusNotifier) Show(ctx context.Context, n Note) error {
 		Summary:       summary,
 		Body:          body,
 		Actions:       actions,
+		Hints:         map[string]string{"desktop-entry": "dev.foksa.obor"},
 		ExpireTimeout: int32(noteExpiry / time.Millisecond),
 	}
 	// The lock is held across the call and its registration, so a click the

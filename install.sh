@@ -101,7 +101,8 @@ fi
 # place under a running signed file, and executable. The copy runs before anything moves ~/.obor/kit, so a
 # failure leaves the old kit linked and `obor version` still reports the old version; a new relay with the old
 # kit is safe, as `obor from <kit>` only execs that kit's shim. A release without `from` is kept off that path
-# after the link moves (below).
+# after the link moves (below). On linux the checked release goes to the same fixed path as the launcher
+# entry's program (the linux arm below), with no relay: a click runs it directly with `web open`.
 case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
   darwin)
     binarch=$(uname -m)
@@ -157,6 +158,56 @@ case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
           echo "obor: lsregister not found at $lsregister: $destapp is not registered"
         fi
       fi
+    fi
+    ;;
+  linux)
+    # The checked release at the fixed path is the launcher entry's program: a click runs it directly with
+    # `web open`. The desktop entry and the icons (linux/icons, made from macos/icon.svg) go under the XDG
+    # data home; a desktop entry that is not obor's is left alone with one line, and a tree without the icons
+    # (an older release) installs none. The desktop database and icon cache refresh best effort, for a
+    # desktop that has the tools.
+    binarch=$(uname -m)
+    case "$binarch" in
+      x86_64|amd64) binarch=amd64 ;;
+      arm64|aarch64) binarch=arm64 ;;
+    esac
+    srcbin="$home/.obor/bin/obor-${tag#v}-linux-$binarch"
+    tmpbin="$home/.obor/bin/.obor.$$"
+    [ -x "$srcbin" ] || fail "cannot copy $srcbin to $tmpbin"
+    rm -f "$tmpbin"
+    cp "$srcbin" "$tmpbin" || fail "cannot copy $srcbin to $tmpbin"
+    chmod 755 "$tmpbin" || fail "cannot make $tmpbin executable"
+    mv -f "$tmpbin" "$home/.obor/bin/obor" || fail "cannot move $tmpbin to $home/.obor/bin/obor"
+    tmpbin=
+    datahome=${XDG_DATA_HOME:-$home/.local/share}
+    appsdir="$datahome/applications"
+    dest="$appsdir/dev.foksa.obor.desktop"
+    mkdir -p "$appsdir" || fail "cannot create $appsdir"
+    write_desktop=
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      if sed -n '1p' "$dest" 2> /dev/null | grep -qF '# Written by obor'; then
+        write_desktop=1
+      else
+        echo "obor: $dest is not obor's: left alone"
+      fi
+    else
+      write_desktop=1
+    fi
+    if [ -n "$write_desktop" ]; then
+      printf '%s\n' '# Written by obor: its install rewrites this file.' '[Desktop Entry]' 'Name=obor' "Exec=$home/.obor/bin/obor web open" 'Icon=dev.foksa.obor' 'Type=Application' 'Categories=Development;' 'StartupNotify=false' > "$dest" || fail "cannot write $dest"
+    fi
+    for size in 48 128 256 512; do
+      srcicon="$new/linux/icons/hicolor/$size/apps/dev.foksa.obor.png"
+      [ -f "$srcicon" ] || continue
+      icondir="$datahome/icons/hicolor/$size/apps"
+      mkdir -p "$icondir" || fail "cannot create $icondir"
+      cp "$srcicon" "$icondir/dev.foksa.obor.png" || fail "cannot copy $srcicon to $icondir/dev.foksa.obor.png"
+    done
+    if command -v update-desktop-database > /dev/null 2>&1; then
+      update-desktop-database "$appsdir" > /dev/null 2>&1 || true
+    fi
+    if command -v gtk-update-icon-cache > /dev/null 2>&1; then
+      gtk-update-icon-cache -q "$datahome/icons/hicolor" > /dev/null 2>&1 || true
     fi
     ;;
 esac
