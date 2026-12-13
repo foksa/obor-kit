@@ -140,12 +140,14 @@ func atDialogNeeds(r event.Record) bool {
 }
 
 // needsWait is the delayed owner note of one needs-you at a dialog (App.needsNotes): when the wait it counts from
-// began, whether that is the fact's replayed time (waitDue), the pane observation it belongs to (seen.since, UnixNano;
-// 0 for a trust needs-you, whose wait is its fact) and whether the note was consumed.
+// began, whether that is the fact's replayed time (waitDue), the last pane observation tracked for the fact
+// (seen.since, UnixNano, and whether it was blocked; 0 and false for a trust needs-you, whose wait is its fact)
+// and whether the note was consumed.
 type needsWait struct {
 	began    time.Time
 	replayed bool
 	obs      int64
+	blocked  bool
 	done     bool
 }
 
@@ -156,7 +158,11 @@ type needsWait struct {
 // pane that went ready keeps it in force until it works), a trust fact its pane's screen at the trust dialog, read once
 // it is due (after the trust rule, which ends an answered one; a screen that cannot be read defers it). The wait counts
 // from the fact's time, and from the observation's since when the pane left the dialog and came back (a new wait with
-// its own delay). Its memory is App.needsNotes, consumed once whether the note shows, is suppressed or fails, pruned
+// its own delay). The pane observation is tracked while the fact is in force, also while the pane is not blocked and
+// before the first line is recorded: a blocked observation after a tracked non-blocked one is a live occurrence
+// counted from its since, whatever the fact's replay status; a blocked occurrence first seen blocked counts from the
+// fact's time (its replay status decides stale, waitDue: an occurrence already in progress at startup keeps that
+// handling). Its memory is App.needsNotes, consumed once whether the note shows, is suppressed or fails, pruned
 // once the fact is no longer in force: no fact and no line of its own. A replayed fact whose due time fell before
 // serve's start is consumed unshown (waitDue). A wait not due yet notes its due time for the wake timer; one due
 // beside this pass's note wakes the loop at once. Key: the fact's seq.
@@ -178,28 +184,41 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 			continue
 		}
 		live[r.Seq] = true
-		if _, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(r.Seq, 0)}]; !lined {
-			continue
-		}
+		_, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(r.Seq, 0)}]
 		w, seen := a.needsNotes[r.Seq]
-		switch {
-		case r.Task != event.TrustTask:
+		if r.Task != event.TrustTask {
 			o := a.obs[r.Fact().Pane]
-			if !a.connected || o == nil || o.pane.Status != "blocked" {
-				continue // not at its dialog now, or no evidence of it
+			if !a.connected || o == nil {
+				continue // no evidence of its pane
 			}
 			since := o.since.UnixNano()
+			if o.pane.Status != "blocked" {
+				// Track the observation while the fact is in force (also before its first line): a later
+				// blocked observation is a new occurrence counted from its own since.
+				if !seen {
+					w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq, obs: since}
+				} else {
+					w.obs, w.blocked = since, false
+				}
+				a.needsNotes[r.Seq] = w
+				continue // not at its dialog now
+			}
 			switch {
 			case !seen:
-				w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq, obs: since}
-			case w.obs != since: // the pane left the dialog and came back: a new wait
-				w = needsWait{began: o.since, obs: since}
+				w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq, obs: since, blocked: true}
+			case !w.blocked || w.obs != since: // the pane left the dialog and came back: a new wait
+				w = needsWait{began: o.since, obs: since, blocked: true}
 			}
-		case !seen:
-			w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq}
+		} else {
+			if !lined {
+				continue
+			}
+			if !seen {
+				w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq}
+			}
 		}
 		a.needsNotes[r.Seq] = w
-		if !w.done {
+		if lined && !w.done {
 			cands = append(cands, cand{r, w})
 		}
 	}
