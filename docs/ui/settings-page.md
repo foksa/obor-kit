@@ -63,7 +63,8 @@ lead acts on it.
 1. **Head:** "Settings", "this machine, for every project · saved at once to `~/.obor/settings.json`", and the save
    state on the right ("Saved 12:41", "Saving…", or the error).
 2. **Notifications card:** whether notes reach the owner through this machine's desktop backend (the obor app on macOS,
-   D-Bus on Linux), and "Send a test note". Its states replace it.
+   D-Bus on Linux), and "Send a test note". Its states replace it, except a test's result, which shows as its own card under it so the
+   head card's state (a denial, say) stays visible.
 3. **What notifies you:** five rows, one per kind: a switch, its name, what raises it, and its title (mono, muted).
    With no file, "The lead asks you" and "A project is idle" show off. "Something needs you" has a checkbox under its
    text, "only when no lead is running · while the lead runs, it acts on these", checked by default
@@ -97,7 +98,7 @@ never per keystroke; an invalid time, or one equal to the other, stays in the fi
 | head card | quiet now | amber moon, "Quiet hours · until 08:00", "Notes wait until 08:00; then one note per project for what fell due and is still open. A failed restart shows at once." No count |
 | head card | the desktop denies obor | red, "macOS shows no obor notes", where to turn them on; "this page cannot" |
 | head card | file does not load, or has an unknown key | red, the path and the error or key; the page is read only, every control disabled |
-| head card | after a test | blue, "Test note sent · handed to the obor app at 12:44". It proves this machine's desktop backend only, not a terminal's toast |
+| test result card | after a test | its own blue card under the head card, "Test note sent · handed to the obor app at 12:44". It proves this machine's desktop backend only, not a terminal's toast |
 | save | conflict | amber line: the file changed since the page read it; "your change was not saved; the page shows the file as it is now" |
 | save | error | red line under the head with the server's error |
 | projects | none | "No project on this machine yet." The notification sections stay |
