@@ -301,9 +301,7 @@ func Defaults() Settings {
 }
 
 // KindOn is whether kind shows for project in s: the project's explicit value, else the machine's,
-// else the kind's default. It is Decide's kind rule, for a reader that presents effective values
-// and for a caller that decides several kinds each on its own (the quiet hours' morning summary,
-// quiet.go in internal/app).
+// else the kind's default. It is Decide's kind rule, for a reader that presents effective values.
 func KindOn(s Settings, project string, kind osnotify.Kind) bool { return kindOn(s, project, kind) }
 
 // Muted is project's mute in s at now: muted reports whether it holds now, until its end in Unix
@@ -522,24 +520,40 @@ const (
 	OutcomeHeld    Outcome = "held"
 )
 
-// Decide is the one decision at the moment a note would go: the kind off for this project (the
-// project's explicit value, else the machine's, else the kind's default) drops it; the project
-// muted now drops it; a needs_you note while the project's lead runs (leadRuns, the lead agent
-// identified) is dropped when lead_handles_needs is on — he is lined about it already, and at his
-// pane; quiet hours now hold it, except a restart_failed note, which goes through quiet hours (it
-// has no morning recap); otherwise it shows. The returned reason is the log line for a note that
-// does not show ("off in settings", "muted", "the lead handles it", "quiet hours"; "" when shown).
-// A project with no entry uses the machine's kinds only. dialog, lead_asks and restart_failed are
-// unaffected by the lead check.
-func Decide(s Settings, project string, kind osnotify.Kind, now time.Time, leadRuns bool) (Outcome, string) {
+// Eligible is whether a note of kind for project may show apart from quiet hours: its kind on
+// for this project, the project not muted now, and not a needs_you the lead handles (the lead
+// running, leadRuns, while lead_handles_needs is on). It is Decide's first step, and the one
+// eligibility the quiet hours' morning summary applies to each of its items (the summary is
+// what quiet hours end in, so the quiet step is the only one it does not apply).
+func Eligible(s Settings, project string, kind osnotify.Kind, now time.Time, leadRuns bool) bool {
+	ok, _ := eligible(s, project, kind, now, leadRuns)
+	return ok
+}
+
+// eligible is Eligible with Decide's reason for a note that may not show ("off in settings",
+// "muted", "the lead handles it"; "" when eligible).
+func eligible(s Settings, project string, kind osnotify.Kind, now time.Time, leadRuns bool) (bool, string) {
 	if !kindOn(s, project, kind) {
-		return OutcomeDropped, "off in settings"
+		return false, "off in settings"
 	}
 	if mutedAt(s, project, now) {
-		return OutcomeDropped, "muted"
+		return false, "muted"
 	}
 	if kind == osnotify.KindNeedsYou && leadRuns && leadHandlesNeeds(s) {
-		return OutcomeDropped, "the lead handles it"
+		return false, "the lead handles it"
+	}
+	return true, ""
+}
+
+// Decide is the one decision at the moment a note would go: ineligible (Eligible) drops it;
+// quiet hours now hold an eligible note, except a restart_failed note, which goes through quiet
+// hours (it has no morning recap); otherwise it shows. The returned reason is the log line for
+// a note that does not show ("off in settings", "muted", "the lead handles it", "quiet hours";
+// "" when shown). A project with no entry uses the machine's kinds only. dialog, lead_asks and
+// restart_failed are unaffected by the lead check.
+func Decide(s Settings, project string, kind osnotify.Kind, now time.Time, leadRuns bool) (Outcome, string) {
+	if ok, reason := eligible(s, project, kind, now, leadRuns); !ok {
+		return OutcomeDropped, reason
 	}
 	if on, _, _ := QuietAt(s, now); on && kind != osnotify.KindRestartFailed {
 		return OutcomeHeld, "quiet hours"

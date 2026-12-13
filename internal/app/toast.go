@@ -92,7 +92,8 @@ func (a *App) notify(ctx context.Context, p *proj, n osnotify.Note) error {
 
 // showNote delivers n through the notification path and logs its result once per title and outcome,
 // with no settings decision of its own: notify's delivery half, and the one path of a note whose kind
-// is none of the settings kinds (the quiet hours' morning summary, quiet.go).
+// is none of the settings kinds (the quiet hours' morning summary, quiet.go, whose items already
+// passed settings.Eligible in quietItems).
 func (a *App) showNote(ctx context.Context, p *proj, n osnotify.Note) error {
 	var err error
 	var ns *port.NotShown
@@ -134,6 +135,14 @@ func (a *App) logResult(title, result, backend string) {
 	a.logf("notification %q: %s through %s", title, result, backend)
 }
 
+// leadRunning is whether p's lead agent runs, identified in its pane (under mu): the leadRuns
+// every settings decision takes, for notify (decideSettings) and for the quiet hours' summary
+// alike (quietItems).
+func (a *App) leadRunning(p *proj) bool {
+	lead := p.out.Lead()
+	return lead != "" && a.whereIs(p, lead).State == Identified
+}
+
 // decideSettings is the settings decision for n, on the settings read now (settingsNow); whether the
 // project's lead agent runs is asked of the identity table under mu (the check the idle ping's note
 // takes). The project is keyed by project.NameAt, the registry's name, never the merged config's
@@ -141,10 +150,7 @@ func (a *App) logResult(title, result, backend string) {
 func (a *App) decideSettings(p *proj, n osnotify.Note) (settings.Outcome, string) {
 	s := a.settingsNow()
 	a.mu.Lock()
-	leadRuns := false
-	if lead := p.out.Lead(); lead != "" {
-		leadRuns = a.whereIs(p, lead).State == Identified
-	}
+	leadRuns := a.leadRunning(p)
 	a.mu.Unlock()
 	return settings.Decide(s, settingsName(p), n.Kind, a.opt.Now(), leadRuns)
 }
