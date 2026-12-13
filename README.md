@@ -76,6 +76,18 @@ Items.
 To remove obor from the machine, run `obor uninstall` in each project, then delete `~/.obor`, `~/.local/bin/obor` and
 `~/Applications/obor.app`.
 
+## Linux
+
+The install above works on Linux: it writes a launcher entry, `dev.foksa.obor.desktop`, with obor's icon under
+your XDG data home (`~/.local/share` by default), and a click on it opens obor web through the fixed binary's
+`from <kit>` relay, as the macOS app does.
+`obor init` sets up what it sets up on macOS, with systemd user units in place of launchd agents: one
+`obor-serve-<project>.service` per project and `obor-web.service` for the page, kept alive by your user
+manager. Notifications carry obor's name and icon through the desktop entry.
+
+Not supported yet: Windows has no installer and no support. The terminal is hc first on Linux
+(`docs/plan/platform.md`): herdr is not the Linux target, and Rex's server is tested too.
+
 ## First steps
 
 ### Install what obor needs

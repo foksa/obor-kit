@@ -108,11 +108,15 @@ func (b *godbusBus) owner(ctx context.Context) (string, uint64, error) {
 func (b *godbusBus) notify(ctx context.Context, call notificationCall) (uint32, uint64, error) {
 	actions := make([]string, len(call.Actions))
 	copy(actions, call.Actions)
+	hints := make(map[string]dbus.Variant, len(call.Hints))
+	for k, v := range call.Hints {
+		hints[k] = dbus.MakeVariant(v)
+	}
 	var id uint32
 	obj := b.conn.Object(notificationsDest, notificationsPath)
 	c := obj.CallWithContext(ctx, notificationsIface+".Notify", 0,
 		call.AppName, call.ReplacesID, call.Icon, call.Summary, call.Body,
-		actions, map[string]dbus.Variant{}, call.ExpireTimeout)
+		actions, hints, call.ExpireTimeout)
 	err := c.Store(&id)
 	return id, uint64(c.ResponseSequence), err
 }
