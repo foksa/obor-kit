@@ -160,6 +160,41 @@ func TestProjectsWaitingUsesFeedClock(t *testing.T) {
 	}
 }
 
+// TestProjectsWaitingSinceAfterBuild: /api/projects reads the feed clock anew for each project's waiting list,
+// right after that project's build, so a slow earlier project's build does not age a later project's blocked
+// agent by the gap: the later project's since is the clock after its build less its age.
+func TestProjectsWaitingSinceAfterBuild(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	cur := start
+	blocked := view.Project{Serve: view.Serve{Up: true},
+		Lead: &view.Role{Role: "lead", Agent: "pj2-lead", Status: "blocked", Age: 10, Note: "permission: approve Bash: ls"}}
+	s := &Server{Projects: func() []project.Project {
+		return []project.Project{{Name: "pj1", Root: "/work/pj1"}, {Name: "pj2", Root: "/work/pj2"}}
+	},
+		Env: func(string) (string, bool) { return "", false }, // no settings file: its muted fields stay unset
+		Build: func(_ context.Context, root string) (view.Project, error) {
+			if root == "/work/pj1" {
+				cur = cur.Add(5 * time.Second) // an earlier project's slow build
+				return view.Project{Serve: view.Serve{Up: true}}, nil
+			}
+			return blocked, nil
+		},
+		clock: func() time.Time { return cur }}
+	var got []ProjectsEntry
+	decode(t, get(t, s.Handler(), "/api/projects"), &got)
+	if len(got) != 2 || got[0].Name != "pj1" || got[1].Name != "pj2" || got[0].Error != "" || got[1].Error != "" {
+		t.Fatalf("/api/projects: %+v, want pj1 then pj2 without errors", got)
+	}
+	if len(got[1].Waiting) != 1 || got[1].Waiting[0].Agent != "pj2-lead" {
+		t.Fatalf("precondition: pj2's waiting %+v, want its blocked lead alone", got[1].Waiting)
+	}
+	want := start.Add(5*time.Second).Unix() - 10 // the clock after pj2's build (pj1's 5s included) less the lead's age
+	if w := got[1].Waiting[0]; w.Since != want {
+		t.Errorf("pj2's waiting since %d, want the clock after its build less its age 10s (%d)", w.Since, want)
+	}
+}
+
 // TestRowsListTheOwnerWait: an agent row copies serve's wait on the owner (why, since, why line) and the waiting list
 // lists an agent that waits without a dialog once, an agent that is both blocked and waiting once with both on its
 // entry, and a blocked one once; /api/projects' waiting list counts each agent once.
