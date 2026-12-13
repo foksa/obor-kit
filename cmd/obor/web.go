@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -69,10 +68,10 @@ func webCmd(args []string) int {
 		errf("obor web: %v%s", err, heldBy(project.OSEnv, addr))
 		return 1
 	}
-	desk := newDesktopNotifier(false)
-	defer closeDesktopNotifier(desk)
+	desk := desktopOf(project.OSEnv, nil)
+	defer func() { _ = desk.Close() }()
 	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Term: webTerm(project.OSEnv),
-		Env: project.OSEnv, Desktop: webDesktop(desk, newAppNotifier()), Listen: ln.Addr().String()}
+		Env: project.OSEnv, Desktop: webDesktop(desk), Listen: ln.Addr().String()}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if !tailscaleAtStart(ctx, ws, tailscaleName, flushWriter{}) {
@@ -206,46 +205,34 @@ func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web
 	}
 }
 
-// webDesktop is obor web's desktop backend for the Settings page's test note: the platform's
-// desktop backends (desktopBackends over desk, obor web's own non-clicking D-Bus notifier whose lazy
-// connection lives to this process's end, and its obor app notifier) with no terminal behind them,
-// so a test note proves this machine's desktop backend only. Info waits passively: on macOS the
-// app's capability and last reported authorization (internal/web reads its age), on Linux D-Bus's
-// name only (its capability is known only when a note posts).
-func webDesktop(desk *osnotify.DBusNotifier, app *osnotify.AppNotifier) web.DesktopNotifier {
-	return desktopBackend{backends: desktopBackends(runtime.GOOS, desk, app), app: app}
-}
-
-// desktopBackend is webDesktop's DesktopNotifier over the platform's desktop backends.
-type desktopBackend struct {
-	backends []notifyBackend
-	app      *osnotify.AppNotifier
-}
-
-// Show submits n through the desktop backends and names the one that took it (runNotifyChain's
-// answer: a backend that showed nothing definite passes the note on, none showing is the last
-// backend's NotShown).
-func (d desktopBackend) Show(ctx context.Context, n osnotify.Note) (string, error) {
-	return runNotifyChain(d.backends, ctx, n)
-}
-
-// Info is the passive desktop state GET /api/settings reports.
-func (d desktopBackend) Info() web.NotifyInfo {
-	switch runtime.GOOS {
-	case "darwin":
-		info := web.NotifyInfo{Backend: "app"}
-		if d.app != nil {
-			capable := d.app.Capable()
-			info.Capable = &capable
-			if auth, updated, ok := d.app.Authorization(); ok {
-				info.Authorization, info.AuthorizationUpdated = auth, updated
-			}
-		}
-		return info
-	case "linux":
-		return web.NotifyInfo{Backend: "dbus"}
+// webDesktop is obor web's desktop backend for the Settings page: desk (obor web's own, built once, whose
+// notes offer no click) with no terminal and no script fallback behind it, so a test note proves this
+// machine's desktop backend only. nil when the platform has none (the page then says so).
+func webDesktop(desk osnotify.Desktop) web.DesktopNotifier {
+	if desk.Name == "" {
+		return nil
 	}
-	return web.NotifyInfo{}
+	return desktopBackend{desk: desk}
+}
+
+// desktopBackend is webDesktop's DesktopNotifier over the platform's desktop backend.
+type desktopBackend struct {
+	desk osnotify.Desktop
+}
+
+// Show submits n through the desktop backend and names it (runNotifyChain's answer: nothing shown
+// is a NotShown with the backend's reason).
+func (d desktopBackend) Show(ctx context.Context, n osnotify.Note) (string, error) {
+	return runNotifyChain([]notifyBackend{{name: d.desk.Name, show: d.desk.Show}}, ctx, n)
+}
+
+// Info is the passive desktop state GET /api/settings reports: the backend's name and its state (on
+// macOS the app's capability and last reported authorization, whose age internal/web reads; D-Bus
+// knows nothing until a note posts).
+func (d desktopBackend) Info() web.NotifyInfo {
+	st := d.desk.State()
+	return web.NotifyInfo{Backend: d.desk.Name, Capable: st.Capable, Authorization: st.Authorization,
+		AuthorizationUpdated: st.Updated}
 }
 
 // webFollowEvery is how often obor web asks whether a new obor binary is there; a test shortens it.

@@ -42,9 +42,9 @@ func TestTerminalSelectsHC(t *testing.T) {
 	}
 	p, ok := term.Panes.(hc.Panes)
 	cl, cok := term.Setup.(*hc.Client) // the client its Control prompts through, behind port.Control
-	if !ok || !cok || p.C != cl || cl.Path != "/tmp/hc.sock" || term.Check == nil || term.Note == nil || term.Notify == nil {
-		t.Fatalf("hc's terminal: panes %T, setup %T, check set %v, note set %v, notify set %v; want hc's over one client of /tmp/hc.sock",
-			term.Panes, term.Setup, term.Check != nil, term.Note != nil, term.Notify != nil)
+	if !ok || !cok || p.C != cl || cl.Path != "/tmp/hc.sock" || term.Check == nil || term.Note == nil {
+		t.Fatalf("hc's terminal: panes %T, setup %T, check set %v, note set %v; want hc's over one client of /tmp/hc.sock",
+			term.Panes, term.Setup, term.Check != nil, term.Note != nil)
 	}
 	if p.Core != nil {
 		t.Errorf("the commands' terminal holds the core: only serve's starts one")
@@ -56,9 +56,9 @@ func TestTerminalSelectsHC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := h.Panes.(herdr.Panes); !ok || h.Check != nil || h.Note == nil || h.Notify == nil {
-		t.Errorf("the default terminal: panes %T, check set %v, note set %v, notify set %v; want herdr's, no check, its note and "+
-			"its notification", h.Panes, h.Check != nil, h.Note != nil, h.Notify != nil)
+	if _, ok := h.Panes.(herdr.Panes); !ok || h.Check != nil || h.Note == nil {
+		t.Errorf("the default terminal: panes %T, check set %v, note set %v; want herdr's, no check and its note",
+			h.Panes, h.Check != nil, h.Note != nil)
 	}
 	if _, ok := serveTerminal(nil, h).Panes.(herdr.Panes); !ok {
 		t.Errorf("serve's herdr terminal changed")
@@ -77,9 +77,9 @@ func TestTerminalSelectsRex(t *testing.T) {
 	p, ok := term.Panes.(rex.Panes)
 	cl, cok := term.Setup.(*rex.Client)
 	if !ok || !cok || p.C != cl || cl.Bin != "" || cl.Server != "" || term.Check == nil || term.Note == nil ||
-		term.Notify == nil || term.Control == nil {
-		t.Fatalf("Rex's terminal: panes %T, setup %T, check set %v, note set %v, notify set %v; want Rex's over one client of rex on PATH",
-			term.Panes, term.Setup, term.Check != nil, term.Note != nil, term.Notify != nil)
+		term.Control == nil {
+		t.Fatalf("Rex's terminal: panes %T, setup %T, check set %v, note set %v; want Rex's over one client of rex on PATH",
+			term.Panes, term.Setup, term.Check != nil, term.Note != nil)
 	}
 	if sp, ok := serveTerminal(rexCfg, term).Panes.(rex.Panes); !ok || sp.C != cl {
 		t.Errorf("serve's Rex terminal changed: %T", serveTerminal(rexCfg, term).Panes)
@@ -295,22 +295,54 @@ func (p chainOwnPanes) Notify(context.Context, osnotify.Note) error {
 	return p.err
 }
 
-// TestNotifyChain is the one table of the notification chain: each backend's answer (shown, not shown, error)
-// decides which backend showed the note, the backend the chain names for the serve log, and which backends were
-// asked at all. A desktop backend stands first where the row says so; with none, the chain is today's (the
-// terminal's own where it has one, else osascript). A NotShown passes the note on; any error ends the chain with
-// no second backend asked.
+// chainDesktop is a desktop backend as osnotify.DesktopFor shapes it for goos, its show and script fallback
+// answering deskErr and scriptErr and recording each call by name: D-Bus on linux, the obor app with osascript
+// on darwin, none elsewhere.
+func chainDesktop(goos string, deskErr, scriptErr error, calls *[]string) osnotify.Desktop {
+	d := osnotify.Desktop{
+		Show:  func(context.Context, osnotify.Note) error { return &osnotify.UnavailableError{Reason: "none"} },
+		State: func() osnotify.DesktopState { return osnotify.DesktopState{} },
+		Close: func() error { return nil },
+	}
+	switch goos {
+	case "linux":
+		d.Name = "dbus"
+	case "darwin":
+		d.Name = "app"
+		d.Script = func(context.Context, osnotify.Note) error {
+			*calls = append(*calls, "osascript")
+			return scriptErr
+		}
+	}
+	if name := d.Name; name != "" {
+		d.Show = func(context.Context, osnotify.Note) error {
+			*calls = append(*calls, name)
+			return deskErr
+		}
+	}
+	return d
+}
+
+// TestNotifyChain is the one table of the assembled notification chain, per platform and terminal: each
+// backend's answer (shown, unavailable, denied, not shown, error) decides which backend showed the note, the
+// backend the chain names for the serve log, and which backends were asked at all. The chain holds only what
+// exists: the platform's desktop backend, the terminal's own toast (herdr), the script fallback (macOS, a
+// terminal with no toast). A backend that showed nothing passes the note on; any other error ends the chain; a
+// denied app skips osascript; herdr's own answer is final.
 func TestNotifyChain(t *testing.T) {
 	t.Parallel()
 	boom := errors.New("boom")
 	busy := &port.NotShown{Reason: "busy"}
+	noBus := &osnotify.UnavailableError{Reason: "no session bus"}
+	noApp := &osnotify.UnavailableError{Reason: "no installed obor.app can take notifications"}
+	denied := &osnotify.DeniedError{Reason: "notifications are off for obor in System Settings"}
 	all := []string{terminals.Herdr.Name, terminals.HC.Name, terminals.Rex.Name}
 	bare := []string{terminals.HC.Name, terminals.Rex.Name}
 	herdrOnly := []string{terminals.Herdr.Name}
 	for _, c := range []struct {
 		name      string
+		goos      string
 		terms     []string
-		desk      bool // a desktop backend stands first
 		deskErr   error
 		ownErr    error
 		scriptErr error
@@ -319,27 +351,34 @@ func TestNotifyChain(t *testing.T) {
 		notShown  bool   // wantErr is a NotShown's reason, not a plain error
 		calls     []string
 	}{
-		{name: "desktop shown wins", terms: all, desk: true, backend: "desktop", calls: []string{"desktop"}},
-		{name: "desktop not shown, the terminal's own shows", terms: herdrOnly, desk: true, deskErr: busy,
-			backend: "herdr", calls: []string{"desktop", "herdr"}},
-		{name: "desktop not shown, no own: osascript shows", terms: bare, desk: true, deskErr: busy,
-			backend: "osascript", calls: []string{"desktop", "osascript"}},
-		{name: "desktop error stops the chain", terms: all, desk: true, deskErr: boom,
-			backend: "desktop", wantErr: "boom", calls: []string{"desktop"}},
-		{name: "no desktop, herdr shows", terms: herdrOnly, backend: "herdr", calls: []string{"herdr"}},
-		{name: "no desktop, herdr not shown is final", terms: herdrOnly, ownErr: busy,
-			backend: "herdr", wantErr: "busy", notShown: true, calls: []string{"herdr"}},
-		{name: "no desktop, herdr error is final", terms: herdrOnly, ownErr: boom,
-			backend: "herdr", wantErr: "boom", calls: []string{"herdr"}},
-		{name: "no desktop, no own: osascript fails is final", terms: bare, scriptErr: errors.New("no route to the desktop"),
-			backend: "osascript", wantErr: "no route to the desktop", notShown: true, calls: []string{"osascript"}},
-		{name: "desktop denied, the terminal's own shows", terms: herdrOnly, desk: true,
-			deskErr: &osnotify.DeniedError{Reason: "notifications are off for obor in System Settings"},
-			backend: "herdr", calls: []string{"desktop", "herdr"}},
-		{name: "desktop denied, no own shows: osascript is skipped", terms: bare, desk: true,
-			deskErr: &osnotify.DeniedError{Reason: "notifications are off for obor in System Settings"},
-			backend: "desktop", wantErr: "notifications are off for obor in System Settings", notShown: true,
-			calls: []string{"desktop"}},
+		{name: "linux: dbus shows", goos: "linux", terms: all, backend: "dbus", calls: []string{"dbus"}},
+		{name: "linux with herdr, no bus: herdr's toast shows", goos: "linux", terms: herdrOnly, deskErr: noBus,
+			backend: "herdr", calls: []string{"dbus", "herdr"}},
+		{name: "linux with no toast and no bus: the answer is D-Bus's reason", goos: "linux", terms: bare,
+			deskErr: noBus, backend: "dbus", wantErr: "no session bus", notShown: true, calls: []string{"dbus"}},
+		{name: "linux with herdr: herdr's error is final", goos: "linux", terms: herdrOnly, deskErr: noBus,
+			ownErr: boom, backend: "herdr", wantErr: "boom", calls: []string{"dbus", "herdr"}},
+		{name: "macOS: the app shows", goos: "darwin", terms: all, backend: "app", calls: []string{"app"}},
+		{name: "macOS with herdr, no app: herdr's not shown is final", goos: "darwin", terms: herdrOnly,
+			deskErr: noApp, ownErr: busy, backend: "herdr", wantErr: "busy", notShown: true,
+			calls: []string{"app", "herdr"}},
+		{name: "macOS with herdr, a denied app: herdr's toast shows", goos: "darwin", terms: herdrOnly,
+			deskErr: denied, backend: "herdr", calls: []string{"app", "herdr"}},
+		{name: "macOS with no toast, no app: osascript shows", goos: "darwin", terms: bare, deskErr: noApp,
+			backend: "osascript", calls: []string{"app", "osascript"}},
+		{name: "macOS with no toast, a denied app: osascript is skipped", goos: "darwin", terms: bare,
+			deskErr: denied, backend: "app", wantErr: "notifications are off for obor in System Settings",
+			notShown: true, calls: []string{"app"}},
+		{name: "macOS with no toast: osascript's failure is the answer", goos: "darwin", terms: bare,
+			deskErr: noApp, scriptErr: &osnotify.UnavailableError{Reason: "osascript: no route to the desktop"},
+			backend: "osascript", wantErr: "osascript: no route to the desktop", notShown: true,
+			calls: []string{"app", "osascript"}},
+		{name: "a desktop error ends the chain", goos: "darwin", terms: all, deskErr: boom,
+			backend: "app", wantErr: "boom", calls: []string{"app"}},
+		{name: "no desktop backend: herdr's toast shows", goos: "plan9", terms: herdrOnly,
+			backend: "herdr", calls: []string{"herdr"}},
+		{name: "no desktop backend and no toast: nothing to show through", goos: "plan9", terms: bare,
+			backend: "", wantErr: "no notification backend", notShown: true, calls: []string{}},
 	} {
 		for _, term := range c.terms {
 			t.Run(c.name+"/"+term, func(t *testing.T) {
@@ -351,19 +390,8 @@ func TestNotifyChain(t *testing.T) {
 				} else {
 					p = chainBarePanes{}
 				}
-				var desktop []notifyBackend
-				if c.desk {
-					desktop = []notifyBackend{{name: "desktop", show: func(context.Context, osnotify.Note) error {
-						calls = append(calls, "desktop")
-						return c.deskErr
-					}}}
-				}
-				script := func(context.Context, osnotify.Note) error {
-					calls = append(calls, "osascript")
-					return c.scriptErr
-				}
-				backend, err := notifyChain(term, p, desktop, script)(context.Background(),
-					osnotify.Note{Title: "t", Body: "b"})
+				desk := chainDesktop(c.goos, c.deskErr, c.scriptErr, &calls)
+				backend, err := notifyChain(desk, term, p)(context.Background(), osnotify.Note{Title: "t", Body: "b"})
 				if backend != c.backend {
 					t.Errorf("chain backend = %q, want %q (the logged backend)", backend, c.backend)
 				}
@@ -388,24 +416,5 @@ func TestNotifyChain(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-// The desktop list is the platform's one backend over the caller's notifier,
-// named for serve's log: D-Bus on Linux, the obor app on macOS; off its
-// platform, or with none for it, there is none.
-func TestDesktopBackends(t *testing.T) {
-	t.Parallel()
-	desk := osnotify.NewDBusNotifier(nil)
-	defer func() { _ = desk.Close() }()
-	app := &osnotify.AppNotifier{GOOS: "darwin"}
-	if got := desktopBackends("linux", desk, nil); len(got) != 1 || got[0].name != "dbus" {
-		t.Errorf("desktopBackends(linux, desk, nil) = %v, want one backend named dbus", got)
-	}
-	if got := desktopBackends("darwin", desk, app); len(got) != 1 || got[0].name != "app" {
-		t.Errorf("desktopBackends(darwin, desk, app) = %v, want one backend named app", got)
-	}
-	if got := desktopBackends("darwin", desk, nil); got != nil {
-		t.Errorf("desktopBackends(darwin, desk, nil) = %v, want none", got)
 	}
 }

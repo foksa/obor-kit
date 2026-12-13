@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"obor/internal/osnotify"
 )
 
 // ctx is the port's tests' context.
@@ -392,48 +390,5 @@ func TestNoteOf(t *testing.T) {
 		if !errors.Is(err, bad) {
 			t.Errorf("NoteOf over a failed snapshot = %v, want its error", err)
 		}
-	}
-}
-
-// notifier is an adapter's own toast: it records each call.
-type notifier struct{ calls int }
-
-func (n *notifier) Notify(context.Context, osnotify.Note) error { n.calls++; return nil }
-
-// pagePanes is a Panes that notifies through notifier.
-type pagePanes struct {
-	fakePanes
-	n *notifier
-}
-
-func (p pagePanes) Notify(ctx context.Context, n osnotify.Note) error {
-	return p.n.Notify(ctx, n)
-}
-
-// fakePanes is a Panes with no toast of its own.
-type fakePanes struct{}
-
-func (fakePanes) Subscribe(context.Context) (*Stream, error) { return nil, nil }
-func (fakePanes) Snapshot(context.Context) (Snapshot, error) { return Snapshot{}, nil }
-
-// Toast is the adapter's own toast when it has one (own true, its calls through); a terminal without one gets a
-// function that answers a NotShown naming the terminal (own false) and shows nothing itself.
-func TestToast(t *testing.T) {
-	t.Parallel()
-	p := pagePanes{n: &notifier{}}
-	show, own := Toast("herdr", p)
-	if !own {
-		t.Fatal("Toast over an adapter with its own Notify: own false, want true")
-	}
-	if err := show(ctx, osnotify.Note{Title: "t", Body: "b"}); err != nil || p.n.calls != 1 {
-		t.Errorf("Toast over an adapter with its own Notify = %v, calls %d; want the adapter's", err, p.n.calls)
-	}
-	show, own = Toast("hc", fakePanes{})
-	if own {
-		t.Fatal("Toast over an adapter without one: own true, want false")
-	}
-	var ns *NotShown
-	if err := show(ctx, osnotify.Note{Title: "t", Body: "b"}); !errors.As(err, &ns) || ns.Reason != "hc: no notification of its own" {
-		t.Errorf("Toast over an adapter without one = %v, want a NotShown naming the terminal", err)
 	}
 }

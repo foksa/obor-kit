@@ -38,7 +38,8 @@ const (
 
 // UnavailableError is why a desktop notifier showed nothing definite enough
 // that the notification chain falls through to its next backend: no session
-// bus or notification server on it, no capable obor.app, or a closed notifier.
+// bus or notification server on it, no capable obor.app, a closed notifier,
+// osascript's refusal, or a platform with no desktop backend.
 type UnavailableError struct {
 	Reason string
 }

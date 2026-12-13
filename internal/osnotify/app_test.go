@@ -162,7 +162,7 @@ func TestAppNotifier(t *testing.T) {
 				return c.openErr
 			}
 			before := time.Now().Unix()
-			err := (AppNotifier{Home: home, App: app, GOOS: "darwin", Open: runner}).Show(ctx, c.note)
+			err := (AppNotifier{Home: home, App: app, Open: runner}).Show(ctx, c.note)
 			after := time.Now().Unix()
 
 			spoolFiles := func() []string {
@@ -302,10 +302,10 @@ func TestAppNotifier(t *testing.T) {
 	}
 }
 
-// Capable and Authorization are the passive reads behind the Settings page's head card: the plist
-// capability and the status file's last reported authorization with its time, and neither when there
-// is no capable app or no status file.
-func TestAppCapableAndAuthorization(t *testing.T) {
+// The app's passive state behind the Settings page's head card: the plist capability and the status file's last
+// reported authorization with its time (the same decoder Show's denial check reads), neither when there is no
+// capable app or no status file. With no home there is no spool to read and nothing to show through.
+func TestAppState(t *testing.T) {
 	home := t.TempDir()
 	app := filepath.Join(home, "Applications", "obor.app")
 	contents := filepath.Join(app, "Contents")
@@ -315,12 +315,9 @@ func TestAppCapableAndAuthorization(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(capablePlist), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	n := AppNotifier{Home: home, App: app, GOOS: "darwin"}
-	if !n.Capable() {
-		t.Error("Capable = false, want true for the capable plist")
-	}
-	if auth, updated, ok := n.Authorization(); ok || auth != "" || updated != 0 {
-		t.Errorf("Authorization with no status file = %q, %d, %v; want none", auth, updated, ok)
+	n := AppNotifier{Home: home, App: app}
+	if st := n.state(); st.Capable == nil || !*st.Capable || st.Authorization != "" || st.Updated != 0 {
+		t.Errorf("state with no status file = %+v, want capable and no authorization", st)
 	}
 	updated := time.Now().Add(-2 * time.Minute).Unix()
 	dir := filepath.Join(home, ".obor", "notify")
@@ -331,17 +328,21 @@ func TestAppCapableAndAuthorization(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(status), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if auth, got, ok := n.Authorization(); !ok || auth != "denied" || got != updated {
-		t.Errorf("Authorization = %q, %d, %v; want denied, %d, true", auth, got, ok, updated)
+	if st := n.state(); st.Authorization != "denied" || st.Updated != updated {
+		t.Errorf("state = %+v, want denied as of %d", st, updated)
 	}
-	if (AppNotifier{Home: home, App: app, GOOS: "linux"}).Capable() {
-		t.Error("Capable off macOS = true, want false")
+	if st := (AppNotifier{Home: home}).state(); st.Capable == nil || *st.Capable {
+		t.Errorf("state with no app = %+v, want not capable", st)
 	}
-	if (AppNotifier{Home: home, GOOS: "darwin"}).Capable() {
-		t.Error("Capable with no app = true, want false")
+	if st := (AppNotifier{Home: home, App: filepath.Join(home, "nope.app")}).state(); st.Capable == nil || *st.Capable {
+		t.Errorf("state with no plist = %+v, want not capable", st)
 	}
-	bad := AppNotifier{Home: home, App: filepath.Join(home, "nope.app"), GOOS: "darwin"}
-	if bad.Capable() {
-		t.Error("Capable with no plist = true, want false")
+	homeless := AppNotifier{App: app}
+	if st := homeless.state(); st.Authorization != "" {
+		t.Errorf("state with no home = %+v, want no authorization", st)
+	}
+	var un *UnavailableError
+	if err := homeless.Show(context.Background(), Note{Title: "t", Body: "b"}); !errors.As(err, &un) {
+		t.Errorf("Show with no home = %v, want unavailable", err)
 	}
 }

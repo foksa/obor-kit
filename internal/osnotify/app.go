@@ -2,7 +2,6 @@ package osnotify
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -14,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -37,12 +35,11 @@ func (e *DeniedError) Error() string { return e.Reason }
 // obor://notify?v=1&id=<nonce> at the app, which posts it under obor's own name. The URL carries only the
 // nonce, so a web page can open the link but cannot supply the text or the target. It is used only when the
 // installed app can take notes (its Info.plist declares OborNotify 1 and the obor URL scheme); otherwise Show
-// answers UnavailableError and the chain falls through. A status file saying denied answers DeniedError. GOOS
-// names the platform it acts for ("": this one); Open is the open runner (nil: /usr/bin/open -g -a).
+// answers UnavailableError and the chain falls through. A status file saying denied answers DeniedError. Home
+// and App are the caller's (DesktopFor's, on macOS only); Open is the open runner (nil: /usr/bin/open -g -a).
 type AppNotifier struct {
 	Home string
 	App  string
-	GOOS string
 	Open func(ctx context.Context, app, link string) error
 }
 
@@ -74,30 +71,19 @@ type notifyStatus struct {
 // Show hands n to the obor app. No capable app is UnavailableError; off notifications is DeniedError; a spool
 // write or open failure is a plain error (the hand-off may have landed, so a chain must not post it again).
 func (n AppNotifier) Show(ctx context.Context, note Note) error {
-	if cmp.Or(n.GOOS, runtime.GOOS) != "darwin" {
-		return &UnavailableError{Reason: "the obor app runs only on macOS"}
+	if n.Home == "" {
+		return &UnavailableError{Reason: "no home directory to find the obor app's spool under"}
 	}
-	home := n.Home
-	if home == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			return fmt.Errorf("obor app: no home directory: %w", err)
-		}
-		home = h
+	if !n.capable() {
+		return &UnavailableError{Reason: "no installed obor.app can take notifications"}
 	}
-	if n.App == "" {
-		return &UnavailableError{Reason: "no obor.app is installed"}
-	}
-	if !appNotifyCapable(n.App) {
-		return &UnavailableError{Reason: "the installed obor.app cannot take notifications"}
-	}
-	dir := filepath.Join(home, ".obor", "notify")
+	dir := n.spoolDir()
 	if statusDenied(dir, time.Now()) {
 		return &DeniedError{Reason: deniedReason}
 	}
-	kind, err := spoolKind(note.Target.Kind)
-	if err != nil {
-		return err
+	kind, ok := note.Target.Kind.Route()
+	if !ok {
+		return fmt.Errorf("obor app: unknown target kind %q", note.Target.Kind)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("obor app: spool directory: %w", err)
@@ -132,54 +118,29 @@ func (n AppNotifier) Show(ctx context.Context, note Note) error {
 	return nil
 }
 
-// Capable is whether the installed app at App can take notes (its Info.plist declares OborNotify 1
-// and the obor URL scheme), as Show checks it: false off macOS, with no app, or a plist that does
-// not parse to capable.
-func (n AppNotifier) Capable() bool {
-	if cmp.Or(n.GOOS, runtime.GOOS) != "darwin" || n.App == "" {
-		return false
-	}
-	return appNotifyCapable(n.App)
+// capable is whether the installed app at App can take notes (its Info.plist declares OborNotify 1 and the
+// obor URL scheme): false with no app, or a plist that does not parse to capable.
+func (n AppNotifier) capable() bool {
+	return n.App != "" && appNotifyCapable(n.App)
 }
 
-// Authorization is the last authorization the app reported in its status file under Home: its name
-// (authorized, denied, provisional, notDetermined) and when it reported it (Unix seconds). ok false
-// when there is none: no status file, an unreadable or foreign one. It reads the file only; nothing
-// is asked of the app.
-func (n AppNotifier) Authorization() (string, int64, bool) {
-	home := n.Home
-	if home == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			return "", 0, false
-		}
-		home = h
-	}
-	data, err := os.ReadFile(filepath.Join(home, ".obor", "notify", "status.json"))
-	if err != nil {
-		return "", 0, false
-	}
-	var st notifyStatus
-	if json.Unmarshal(data, &st) != nil || st.V != 1 || st.Authorization == "" {
-		return "", 0, false
-	}
-	return st.Authorization, st.Updated, true
-}
+// spoolDir is the spool directory under Home, where the app's status file is too.
+func (n AppNotifier) spoolDir() string { return filepath.Join(n.Home, ".obor", "notify") }
 
-// spoolKind is a note target's kind in the spool file's closed set ("" is obor web's start page): any other
-// kind is refused before anything is written.
-func spoolKind(k TargetKind) (string, error) {
-	switch k {
-	case TargetNone:
-		return "", nil
-	case TargetTask:
-		return "t", nil
-	case TargetAgent:
-		return "a", nil
-	case TargetProject:
-		return "p", nil
+// state is the passive state behind the Settings page's head card: whether the app can take notes, and the
+// last authorization the app reported in its status file (authorized, denied, provisional, notDetermined)
+// with when it reported it (Unix seconds); none with no home, no status file, or an unreadable or foreign one.
+// It reads files only; nothing is asked of the app.
+func (n AppNotifier) state() DesktopState {
+	capable := n.capable()
+	st := DesktopState{Capable: &capable}
+	if n.Home == "" {
+		return st
 	}
-	return "", fmt.Errorf("obor app: unknown target kind %q", k)
+	if s, ok := readStatus(n.spoolDir()); ok {
+		st.Authorization, st.Updated = s.Authorization, s.Updated
+	}
+	return st
 }
 
 // newNonce is a spool file's nonce: 16 random bytes as 32 lowercase hex characters.
@@ -268,22 +229,24 @@ func spoolName(name string) bool {
 const deniedFresh = 10 * time.Minute
 
 // statusDenied is whether dir's status file says the app's notifications are denied, as of the last 10 minutes at
-// now. A missing or unreadable status file (or one that is not the app's form), and an older denial, are not
-// denied: the app is tried.
+// now. No status the app wrote (readStatus), and an older denial, are not denied: the app is tried.
 func statusDenied(dir string, now time.Time) bool {
+	st, ok := readStatus(dir)
+	return ok && st.Authorization == "denied" && now.Sub(time.Unix(st.Updated, 0)) < deniedFresh
+}
+
+// readStatus is the app's status file in dir, the one decoder of it: ok false when it is missing or unreadable,
+// not the app's form (v 1), or names no authorization.
+func readStatus(dir string) (notifyStatus, bool) {
 	data, err := os.ReadFile(filepath.Join(dir, "status.json"))
 	if err != nil {
-		return false
+		return notifyStatus{}, false
 	}
 	var st notifyStatus
-	if json.Unmarshal(data, &st) != nil || st.V != 1 {
-		return false
+	if json.Unmarshal(data, &st) != nil || st.V != 1 || st.Authorization == "" {
+		return notifyStatus{}, false
 	}
-	if st.Authorization != "denied" {
-		return false
-	}
-	age := now.Sub(time.Unix(st.Updated, 0))
-	return age < deniedFresh
+	return st, true
 }
 
 // appNotifyCapable is whether the app at app can take notes: its Contents/Info.plist has OborNotify 1 (an

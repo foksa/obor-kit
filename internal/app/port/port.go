@@ -114,9 +114,6 @@ type Terminal struct {
 	// Note is the terminal's own line on a version it runs that obor knows less than ("": none, or a known one): obor
 	// setup show and obor init's summary print it.
 	Note func(ctx context.Context) (string, error)
-	// Notify shows the owner a notification and names the backend that showed it: cmd/obor's chain (the
-	// platform's desktop backends, then Toast, then osascript where the terminal has none of its own).
-	Notify func(ctx context.Context, n osnotify.Note) (backend string, err error)
 	// Stream is a pane's raw stream, obor web's terminal view (nil: the terminal offers none).
 	Stream PaneStreamer
 	// Size sets one pane's size, obor web's Fit (nil: the terminal cannot size one pane alone).
@@ -133,8 +130,8 @@ type Panes interface {
 }
 
 // Notifier is an optional capability of a terminal's Panes: Notify shows the owner a toast (herdr's
-// notification.show). A terminal whose adapter has none answers NotShown from Toast, and cmd/obor's chain
-// falls through to osascript.
+// notification.show), a NotShown when it did not. cmd/obor's notification chain puts it after the platform's
+// desktop backend; a terminal whose adapter has none gets the platform's script fallback there instead.
 type Notifier interface {
 	Notify(ctx context.Context, n osnotify.Note) error
 }

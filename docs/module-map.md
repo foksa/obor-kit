@@ -86,8 +86,13 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `OwnerPromptTimeout`). It imports no obor package; every per-terminal table outside the adapters reads it (config's
   kinds, project's pane variables and identity names, the guard's CLI rules and banner, the usage lines, testkit's
   isolation, cmd/obor's terminal rows).
-- `osnotify`: the notification chain's osascript backend (`Notifier.Show`: osascript on macOS, a reason elsewhere);
-  the chain itself (desktop backends, then the terminal's own toast, then osascript) is built in `cmd/obor`.
+- `osnotify`: the desktop notification backends and their one chooser, `DesktopFor(goos, home, app, open)`: a
+  `Desktop` value named `dbus` (Linux: `DBusNotifier`, whose click opens the note's target), `app` (macOS: the
+  obor app's spool, `AppNotifier`, with osascript as its script fallback) or `""` (none, which answers why), with
+  its show, its script fallback, its passive state for the Settings page and its close. The chain (the desktop
+  backend, then the terminal's own toast, then the script fallback where the terminal has none) is assembled in
+  `cmd/obor` once per owner (serve, the detached restart; obor web uses the backend alone).
+  `TargetKind.Route` is a target's route letter, read by the spool and by the click opener.
   `Note.Kind` is the closed set of note kinds the settings file keys on (`KindNeedsYou`, `KindDialog`,
   `KindLeadAsks`, `KindIdle`, `KindRestartFailed`); the spool and platform backends ignore it.
   `Alert`: a macOS alert, for `obor web open --alert`.
@@ -352,7 +357,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
 - Scheduler rules: readiness (`--after`), dispatch, accept/reject/sendback, moved target, the integrator slot (no cap
   yet).
 - Watchdogs: idle with a task, working without activity, blocked, pane exited.
-- Interfaces it drives adapters through: `Panes` (subscribe, snapshot, notify), `Lanes` (a project's lanes), and,
+- Interfaces it drives adapters through: `Panes` (subscribe, snapshot), `Options.Notify` (the owner's notification
+  chain, which cmd/obor builds over the platform's desktop backend and the terminal's toast), `Lanes` (a project's lanes), and,
   on its `Loop`, `Scratch` (submit/gate/resolved/publish/after_merge/landed/unpin), `Agents` (launch/stop/interrupt), `Prompter`
   (a job's wake, a line typed to the agent in a pane), `Poster` (posted to a session's inbox), `Specs`, `Nightly` and `Restart` (serve's own restart after a code merge).
   API: `app.New(Options, Panes, Lanes)`, `(*App).Serve(ctx)`. Its rig tests (`*_ext_test.go`) run in a
