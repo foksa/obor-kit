@@ -14,20 +14,51 @@
 #          "check-linux: <make check's go test summary>", or "FAIL check-linux: ..." with exit 1 when the
 #          run fails, and removes its container either way. With no image for the current fingerprint (or
 #          no container command) it prints the one SKIP line and exits 0, never a red, as scripts/web-deps does.
+#   machine-image builds obor-check-linux-machine:<go.mod toolchain>-<fingerprint> from
+#          scripts/Containerfile.linux-machine, the image mode's twin with systemd, libpam-systemd and
+#          dbus-user-session added, /sbin/init linked, the machine masks and multi-user.target set, and
+#          an empty /etc/machine-id. Its fingerprint covers the same inputs with its own Containerfile.
+#   machine creates a Container Machine from that image (--home-mount none: no host mount, no host
+#          sockets, no credentials), enables linger for the image's user, copies the current commit in
+#          (git archive, never a mount of the repo) and runs, as that user with
+#          XDG_RUNTIME_DIR=/run/user/<uid> for its session,
+#          CGO_ENABLED=0 go test -tags integration on the packages whose tests need a user manager or a
+#          session bus. A skipped test in the machine fails the run and is named in its FAIL line. It
+#          prints the run's output and ends in "check-linux-machine: <go test summary>", or
+#          "FAIL check-linux-machine: ..." with exit 1, and deletes its machine either way. With no
+#          image for the current fingerprint (or no container command) it prints the one SKIP line and
+#          exits 0, never a red.
 # POSIX sh, run from the worktree root.
 set -u
 
 case ${1:-} in
-  image | check) mode=$1 ;;
+  image | check | machine-image | machine) mode=$1 ;;
   *)
-    echo "usage: sh scripts/check-linux image|check" >&2
+    echo "usage: sh scripts/check-linux image|check|machine-image|machine" >&2
     exit 2
     ;;
 esac
 
 user=obor
+uid=1000
 home=/home/$user
 work=$home/work
+
+case "$mode" in
+  image) prog=linux-image ;;
+  machine-image) prog=linux-machine-image ;;
+  check) prog=check-linux ;;
+  machine) prog=check-linux-machine ;;
+esac
+# The Containerfile and image name the mode builds from or runs in.
+containerfile=scripts/Containerfile.linux
+imagename=obor-check-linux
+case "$mode" in
+  machine-image | machine)
+    containerfile=scripts/Containerfile.linux-machine
+    imagename=obor-check-linux-machine
+    ;;
+esac
 
 # The Go version an image is named for: go.mod's toolchain (go1.27.5), else its go line (1.27).
 version=$(sed -n 's/^toolchain[[:space:]][[:space:]]*go//p' go.mod | head -n 1)
@@ -35,10 +66,9 @@ if [ -z "$version" ]; then
   version=$(sed -n 's/^go[[:space:]][[:space:]]*//p' go.mod | head -n 1)
 fi
 if [ -z "$version" ]; then
-  echo "FAIL check-linux: go.mod names no Go toolchain or go version" >&2
+  echo "FAIL $prog: go.mod names no Go toolchain or go version" >&2
   exit 1
 fi
-if [ "$mode" = image ]; then prog=linux-image; else prog=check-linux; fi
 
 # The pinned deadcode `make check` runs: its version is the Makefile's, so the prefilled cache holds it and
 # the fingerprint names it.
@@ -47,7 +77,7 @@ if [ -z "$deadcode" ]; then
   echo "FAIL $prog: the Makefile names no pinned deadcode version" >&2
   exit 1
 fi
-for f in go.mod go.sum scripts/Containerfile.linux; do
+for f in go.mod go.sum "$containerfile"; do
   if [ ! -f "$f" ]; then
     echo "FAIL $prog: no $f to fingerprint the image by" >&2
     exit 1
@@ -69,37 +99,148 @@ sha256_stream() {
 
 # The fingerprint (the first 32 hex digits of the digest) of everything the image captures besides the Go
 # version: go.mod, go.sum, the deadcode pin and the Containerfile itself. The image's tag carries it, so
-# `check` finds an image only for the current inputs and `image` builds for them.
+# `check` and `machine` find an image only for the current inputs and `image` and `machine-image` build
+# for them.
 fingerprint=$({ printf 'deadcode %s\n' "$deadcode"; \
   printf 'go.mod\n'; cat go.mod; printf '\ngo.sum\n'; cat go.sum; \
-  printf '\nContainerfile.linux\n'; cat scripts/Containerfile.linux; printf '\n'; } \
+  printf '\n%s\n' "${containerfile##*/}"; cat "$containerfile"; printf '\n'; } \
   | sha256_stream | cut -c 1-32) || exit 1
 if [ -z "$fingerprint" ]; then
-  echo "FAIL $prog: could not fingerprint go.mod, go.sum, the deadcode pin and scripts/Containerfile.linux" >&2
+  echo "FAIL $prog: could not fingerprint go.mod, go.sum, the deadcode pin and $containerfile" >&2
   exit 1
 fi
-image=obor-check-linux:$version-$fingerprint
+image=$imagename:$version-$fingerprint
 
-if [ "$mode" = image ]; then
+if [ "$mode" = image ] || [ "$mode" = machine-image ]; then
   if ! command -v container > /dev/null 2>&1; then
-    echo "FAIL linux-image: no container command on PATH: building the image needs Apple's container once" >&2
+    echo "FAIL $prog: no container command on PATH: building the image needs Apple's container once" >&2
     exit 1
   fi
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/obor-linux-image.XXXXXX") || exit 1
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  if ! cp go.mod go.sum scripts/Containerfile.linux "$tmp"/; then
-    echo "FAIL linux-image: could not stage the build context in $tmp" >&2
+  if ! cp go.mod go.sum "$containerfile" "$tmp"/; then
+    echo "FAIL $prog: could not stage the build context in $tmp" >&2
     exit 1
   fi
   if ! container build --progress plain \
         --build-arg GO_VERSION="$version" --build-arg DEADCODE_VERSION="$deadcode" \
-        -f "$tmp/Containerfile.linux" -t "$image" "$tmp"; then
-    echo "FAIL linux-image: container build of $image failed" >&2
+        -f "$tmp/${containerfile##*/}" -t "$image" "$tmp"; then
+    echo "FAIL $prog: container build of $image failed" >&2
     exit 1
   fi
-  echo "linux-image: built $image (golang:$version-bookworm, the module cache prefilled from go.mod)"
+  if [ "$mode" = machine-image ]; then
+    echo "$prog: built $image (golang:$version-bookworm with systemd, the module cache prefilled from go.mod)"
+  else
+    echo "$prog: built $image (golang:$version-bookworm, the module cache prefilled from go.mod)"
+  fi
+  exit 0
+fi
+
+if [ "$mode" = machine ]; then
+  # The packages whose tests need a user manager or a session bus: the systemd driver's live test
+  # (internal/service), the D-Bus notifier (internal/osnotify) and the process-group tests that need
+  # a real init to reap them (internal/sysproc).
+  machine_pkgs="./internal/service ./internal/osnotify ./internal/sysproc"
+
+  # machine. No image for the current fingerprint is a SKIP line, not a red: the nightly and a gate
+  # worktree with no prepared image stay green, and `make linux-machine-image` (with the network) is
+  # the one command that prepares it for the current fingerprint.
+  if ! command -v container > /dev/null 2>&1 || ! container image inspect "$image" > /dev/null 2>&1; then
+    echo "SKIP check-linux-machine: no image (run make linux-machine-image once, with the network)"
+    exit 0
+  fi
+
+  name=obor-check-linux-machine-$$
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/obor-check-linux-machine.XXXXXX") || exit 1
+  cleanup() {
+    container machine delete "$name" > /dev/null 2>&1 || true
+    rm -rf "$tmp"
+  }
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  fail() { # $1 short reason, $2 the failed command's captured output
+    echo "FAIL check-linux-machine: $1" >&2
+    if [ -n "$2" ]; then printf '%s\n' "$2" >&2; fi
+    exit 1
+  }
+
+  # The copy of the current commit: never a mount of the repo, so the run cannot write the host tree
+  # (and no host socket, credential or ~/.obor reaches it).
+  if ! git archive HEAD > "$tmp/tree.tar" 2> "$tmp/git.err"; then
+    fail "git archive HEAD failed (check-linux-machine runs on a copy of the current commit)" "$(cat "$tmp/git.err")"
+  fi
+  # --home-mount none: no host home (or anything on it) is mounted into the machine. --user with the
+  # image user's uid and gid makes that user the machine account, so a run session is that user in
+  # its /home/obor.
+  out=$(container machine create --home-mount none --name "$name" --user "$user" --uid "$uid" --gid "$uid" \
+    --cpus 4 --memory 8G "$image" 2>&1) || fail "container machine create of $image failed" "$out"
+
+  # Linger starts the user's manager (user@$uid.service) and keeps it after the session that enabled
+  # it ends: an exec session starts no PAM login session, so nothing else would. Create returns
+  # while systemd is still coming up, so logind can refuse the bus at first: retry until it answers.
+  waited=0
+  out=
+  until out=$(container machine run -n "$name" --root -- loginctl enable-linger "$user" 2>&1); do
+    waited=$((waited + 1))
+    if [ "$waited" -ge 30 ]; then
+      fail "enabling linger for $user in $name failed" "$out"
+    fi
+    sleep 1
+  done
+  # It starts asynchronously: wait until the manager answers before spending the test run on it.
+  waited=0
+  until container machine run -n "$name" --user "$user" -e XDG_RUNTIME_DIR="/run/user/$uid" \
+      -- systemctl --user is-system-running > /dev/null 2>&1; do
+    waited=$((waited + 1))
+    if [ "$waited" -ge 30 ]; then
+      fail "the user manager for $user in $name is not running (systemctl --user with XDG_RUNTIME_DIR=/run/user/$uid)" ""
+    fi
+    sleep 1
+  done
+
+  # The archive is streamed over the run session's stdin and unpacked as the image's user in its
+  # work directory: -i keeps that stdin open (without it the session reads EOF at once). Commands
+  # run as plain argv here: a machine run joins its arguments into the guest shell's command line.
+  out=$(container machine run -n "$name" --user "$user" -i -w "$work" -- tar -xf - < "$tmp/tree.tar" 2>&1) \
+    || fail "copying the commit archive into $name failed" "$out"
+
+  # One run, its output captured. A machine session does not carry the image's ENV (its PATH has
+  # no Go toolchain), so the run passes HOME, the caches, the offline Go settings, the Go
+  # toolchain's PATH and XDG_RUNTIME_DIR=/run/user/$uid (an exec session has no PAM environment
+  # to set it) itself, and drops the host-services SSH socket the session inherits. -v names a
+  # skipped test (a skip is a failure here) and -count=1 runs the tests as `make check` does.
+  out=$(container machine run -n "$name" --user "$user" -w "$work" \
+    -e HOME="$home" -e GOPATH="$home/go" -e GOCACHE="$home/.cache/go-build" -e GOPROXY=off -e GOTOOLCHAIN=local \
+    -e XDG_RUNTIME_DIR="/run/user/$uid" -e PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    -- env -u SSH_AUTH_SOCK CGO_ENABLED=0 go test -tags integration -count=1 -v $machine_pkgs 2>&1) && rc=0 || rc=$?
+  if [ -n "$out" ]; then printf '%s\n' "$out"; fi
+  # The summary counts the packages' ok and FAIL lines, as the Makefile's check counts them.
+  pass_count=$(printf '%s\n' "$out" | grep -c '^ok' || true)
+  fail_count=$(printf '%s\n' "$out" | grep -c '^FAIL[[:space:]]' || true)
+  summary="go test: $pass_count pass, $fail_count fail"
+  skipped=$(printf '%s\n' "$out" | sed -n 's/^ *--- SKIP: \([^ ]*\).*/\1/p' | tr '\n' ' ')
+  skipped=${skipped% }
+  if [ -n "$skipped" ]; then
+    echo "FAIL check-linux-machine: $summary; skipped: $skipped"
+    exit 1
+  fi
+  if [ "$rc" -ne 0 ]; then
+    if [ "$pass_count" -eq 0 ] && [ "$fail_count" -eq 0 ]; then
+      echo "FAIL check-linux-machine: go test exited $rc"
+    else
+      echo "FAIL check-linux-machine: $summary"
+    fi
+    exit 1
+  fi
+  if [ "$pass_count" -eq 0 ]; then
+    echo "FAIL check-linux-machine: go test exited 0 with no go test summary"
+    exit 1
+  fi
+  echo "check-linux-machine: $summary"
   exit 0
 fi
 
