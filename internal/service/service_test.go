@@ -578,7 +578,8 @@ func TestVerbsRefuseUnownedLabel(t *testing.T) {
 	}
 }
 
-// Off darwin every verb prints the one line and does nothing (no launchctl, no plist).
+// On linux with no user manager answering (TestMain's systemctl) every verb prints the one line and does nothing
+// (no launchctl, no definition).
 func TestElsewhere(t *testing.T) {
 	f := fakeLaunchctl(t)
 	s := darwin(t)
@@ -601,7 +602,8 @@ func TestElsewhere(t *testing.T) {
 	}
 }
 
-// Off darwin the web agent's verbs print the one line and do nothing (no launchctl, no plist).
+// On linux with no user manager answering the web agent's verbs print the one line and do nothing (no launchctl,
+// no definition).
 func TestWebElsewhere(t *testing.T) {
 	f := fakeLaunchctl(t)
 	w := webAgent(t)

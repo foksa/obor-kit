@@ -13,7 +13,8 @@ import (
 // a relative kit or XDG base, a path systemd would strip or read specially, and a name past systemd's
 // limit are refused.
 func TestSystemdUnit(t *testing.T) {
-	serveGolden := `[Unit]
+	serveGolden := `# Written by obor: its install rewrites this file and its uninstall removes it.
+[Unit]
 Description=obor serve
 
 [Service]
@@ -30,7 +31,8 @@ StandardError=append:/work/pj/.obor/state/logs/serve.log
 [Install]
 WantedBy=default.target
 `
-	webGolden := `[Unit]
+	webGolden := `# Written by obor: its install rewrites this file and its uninstall removes it.
+[Unit]
 Description=obor web
 
 [Service]
@@ -47,7 +49,8 @@ StandardError=append:/home/pj/.obor/web.log
 [Install]
 WantedBy=default.target
 `
-	hostileGolden := `[Unit]
+	hostileGolden := `# Written by obor: its install rewrites this file and its uninstall removes it.
+[Unit]
 Description=obor serve
 
 [Service]

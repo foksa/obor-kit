@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -26,6 +27,7 @@ import (
 	"obor/internal/help"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
+	"obor/internal/service"
 	"obor/internal/testkit"
 )
 
@@ -38,6 +40,12 @@ var afterRun []func()
 
 func TestMain(m *testing.M) {
 	testkit.Isolate()
+	// No test in this process asks a real user manager: a linux job here meets no systemd (the no-manager
+	// backend), as a host with none would. The binary the tests run is another process: on linux it asks the
+	// host's user manager itself.
+	service.ExecSystemctl = func(context.Context, ...string) ([]byte, error) {
+		return nil, errors.New("systemctl: no user manager in cmd/obor's tests")
+	}
 	dir, err := os.MkdirTemp("", "obor-bin")
 	if err != nil {
 		panic(err)

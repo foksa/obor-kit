@@ -24,7 +24,8 @@ import (
 func serviceOf(cfg *config.Config, env project.Env) service.Service {
 	name := cfg.ProjectName()
 	return service.Service{Name: name, Root: cfg.Root, Kit: project.KitRoot(env), Home: env.Get("HOME"),
-		GOOS: runtime.GOOS, Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
+		GOOS: runtime.GOOS, Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), XDG: env.Get("XDG_CONFIG_HOME"),
+		Env: terminalEnv(cfg, env)}
 }
 
 // webOf is the machine's obor web job: one per user, labelled obor.web, running the kit's web through
@@ -32,7 +33,7 @@ func serviceOf(cfg *config.Config, env project.Env) service.Service {
 // caller's PATH and the terminal's variables.
 func webOf(cfg *config.Config, env project.Env) service.Web {
 	return service.Web{Kit: project.KitRoot(env), Home: env.Get("HOME"), GOOS: runtime.GOOS,
-		Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
+		Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), XDG: env.Get("XDG_CONFIG_HOME"), Env: terminalEnv(cfg, env)}
 }
 
 // jobState is a service job this binary asks about: serve's Service and the machine's Web both report a State.
@@ -100,9 +101,9 @@ func webAtServeStart(ctx context.Context, s service.Service, w service.Web, pid 
 
 // missingAppLine is the one line `obor serve install` prints when the obor app is not installed in s's home:
 // the job definitions then carry no AssociatedBundleIdentifiers, so Login Items names no app. "" when the app
-// is there or the host has no service manager. (The line itself names the definitions as plists: launchd's.)
+// is there or the host is no darwin (launchd's plists alone name an app).
 func missingAppLine(s service.Service) string {
-	if !s.Supported() || service.AppInstalled(s.Home) {
+	if s.GOOS != "darwin" || service.AppInstalled(s.Home) {
 		return ""
 	}
 	return fmt.Sprintf("warning: no obor.app at %s: the plists name no app in Login Items: run the installer (install.sh) again, then run obor serve install again",
