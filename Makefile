@@ -110,7 +110,8 @@ trim-go-cache:
 # Serve's lane step runs the class's tier in the task's lane. check-compile (commands.compile) is
 # what serve's merge slot runs on each merge: build, gofmt, vet and deadcode, no go test. CHECK_CPUS (obor run and the
 # gates export it: cores / checks.heavy_at_once) is go test -p. check and check-release start with GO_GATE: GOCACHE falls back to
-# $TMPDIR when the default is not writable (a Codex sandbox), then build, gofmt and vet; every failure prints a
+# $TMPDIR when the default is not writable (a Codex sandbox), then build, gofmt, vet, the Linux builds and vet
+# and the Windows vet (WINDOWS_PKGS below); every failure prints a
 # line checks.output.failure matches (^FAIL). GO_CACHE is that GOCACHE selection alone (shared with check-retest and check-affected);
 # check-web starts with GO_CACHE only; neither it nor check-affected runs gofmt, go vet or deadcode: the
 # slot compiled the commit.
@@ -122,10 +123,19 @@ trim-go-cache:
 GO_CACHE = c=$$($(GO) env GOCACHE 2>/dev/null); \
 	{ mkdir -p "$$c" && : > "$$c/.obor-probe" && rm -f "$$c/.obor-probe"; } 2>/dev/null || \
 	  { GOCACHE="$${TMPDIR:-/tmp}/obor-go-build"; export GOCACHE; }
+# WINDOWS_PKGS: the packages that pass `GOOS=windows go vet` today (over cmd/, internal/ and kinds/); the list
+# only grows as packages become Windows-clean (docs/plan/windows-backlog.md).
+WINDOWS_PKGS := ./internal/app/event ./internal/app/identity ./internal/app/layout ./internal/app/port \
+	./internal/linestream ./internal/osnotify ./internal/progstatus ./internal/selfexec ./internal/service \
+	./internal/spec ./internal/store ./internal/terminal
 GO_GATE = $(GO_CACHE); \
 	$(MAKE) -s build || { echo "FAIL make build"; exit 1; }; \
 	f=$$(gofmt -l cmd internal tools kinds); test -z "$$f" || { echo "FAIL gofmt: $$(printf '%s\n' "$$f" | tr '\n' ' ')"; exit 1; }; \
-	$(GO) vet -tags integration ./... || { echo "FAIL go vet"; exit 1; }
+	$(GO) vet -tags integration ./... || { echo "FAIL go vet"; exit 1; }; \
+	tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	for arch in amd64 arm64; do CGO_ENABLED=0 GOOS=linux GOARCH=$$arch $(GO) build -o "$$tmp/obor-linux-$$arch" ./cmd/obor || { echo "FAIL linux/$$arch build: GOOS=linux GOARCH=$$arch go build ./cmd/obor failed"; exit 1; }; done; \
+	CGO_ENABLED=0 GOOS=linux $(GO) vet -tags integration ./... || { echo "FAIL linux vet: GOOS=linux go vet -tags integration ./... failed"; exit 1; }; \
+	CGO_ENABLED=0 GOOS=windows $(GO) vet -tags integration $(WINDOWS_PKGS) || { echo "FAIL windows vet: GOOS=windows go vet failed"; exit 1; }
 # check runs deadcode before its go test: a suite the nightly's retest turns green still runs the
 # dead-code check at its commit, and the tests' summary stays the target's last line (the nightly reads it).
 check:
