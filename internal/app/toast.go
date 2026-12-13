@@ -44,6 +44,27 @@ func waitDue(began time.Time, delay time.Duration, replayed bool, start, now tim
 	return due, noteGoes
 }
 
+// needsOccurrence is the tracked wait of a watchdog's needs-you at a dialog after one observation of its pane, the
+// occurrence step of its delayed note (needsNoteRule): w is the wait tracked so far (seen false: none yet), fact and
+// replayed the fact's time and whether its record was replayed at serve's start, since the observation's since and
+// blocked whether its status is blocked. A first observation counts from the fact's time with its replay status,
+// blocked or not (an occurrence already in progress at startup keeps waitDue's stale handling). A tracked wait's
+// non-blocked observation is remembered; a blocked one after a non-blocked one, or with another since (the pane left
+// the dialog and came back unseen), is a new live wait counted from its own since, its note not consumed. A blocked
+// observation with the same since keeps w as it is.
+func needsOccurrence(w needsWait, seen bool, fact time.Time, replayed bool, since time.Time, blocked bool) needsWait {
+	obs := since.UnixNano()
+	switch {
+	case !seen:
+		return needsWait{began: fact, replayed: replayed, obs: obs, blocked: blocked}
+	case !blocked:
+		w.obs, w.blocked = obs, false
+	case !w.blocked || w.obs != obs:
+		w = needsWait{began: since, obs: obs, blocked: true}
+	}
+	return w
+}
+
 // noteDue notes due as a delayed owner note's due time the rule pass leaves waiting: the wake timer is armed for the
 // earliest (armWake). A due time not after now (a note due but not this pass's: one action a pass) wakes the loop at
 // once.

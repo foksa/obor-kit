@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
 	"obor/internal/app/outbox"
@@ -151,6 +150,46 @@ type needsWait struct {
 	done     bool
 }
 
+// dialogWait is one needs-you fact at a dialog in force with its wait now (dialogWaits): w is its tracked wait
+// (App.needsNotes) stepped by its pane's observation now (needsOccurrence), or a new one counted from the fact's time;
+// observed is a watchdog fact's pane in the last observation of a connected terminal (none is no evidence: w is the
+// tracked wait as it stands), blocked that observation's status blocked. A trust fact's wait is its fact's: its
+// dialog is its pane's screen, which its readers read outside mu.
+type dialogWait struct {
+	r        event.Record
+	w        needsWait
+	observed bool
+	blocked  bool
+}
+
+// dialogWaits is p's needs-you facts at a dialog in force (atDialogNeeds), the oldest first, each with its wait now
+// (under mu): the one read of their waits the delayed note (needsNoteRule, the one writer of App.needsNotes) and the
+// quiet summary (quietItems) take. It writes nothing.
+func (a *App) dialogWaits(p *proj) []dialogWait {
+	fs := p.needsYou()
+	sort.Slice(fs, func(i, j int) bool { return fs[i].Seq < fs[j].Seq })
+	var out []dialogWait
+	for _, r := range fs {
+		if !atDialogNeeds(r) {
+			continue
+		}
+		fact, replayed := event.RecordTime(r), r.Seq <= p.replaySeq
+		w, seen := a.needsNotes[r.Seq]
+		d := dialogWait{r: r, w: w}
+		if !seen {
+			d.w = needsWait{began: fact, replayed: replayed}
+		}
+		if r.Task != event.TrustTask {
+			if o := a.obs[r.Fact().Pane]; a.connected && o != nil {
+				d.observed, d.blocked = true, o.pane.Status == "blocked"
+				d.w = needsOccurrence(w, seen, fact, replayed, o.since, d.blocked)
+			}
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
 // needsNoteRule is the owner's note of a needs-you at a dialog (atDialogNeeds), delayed: it goes once the wait has
 // lasted the settings' wait_delay and still holds, not with the first line. Condition, per such fact in force (the
 // oldest first): its first line is recorded (the needs rule's key), and its pane is observed at the dialog now: the
@@ -167,59 +206,30 @@ type needsWait struct {
 // serve's start is consumed unshown (waitDue). A wait not due yet notes its due time for the wake timer; one due
 // beside this pass's note wakes the loop at once. Key: the fact's seq.
 func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
-	type cand struct {
-		r event.Record
-		w needsWait
-	}
 	a.mu.Lock()
 	if a.needsNotes == nil {
 		a.needsNotes = map[int64]needsWait{}
 	}
-	fs := p.needsYou()
-	sort.Slice(fs, func(i, j int) bool { return fs[i].Seq < fs[j].Seq })
 	live := map[int64]bool{}
-	var cands []cand
-	for _, r := range fs {
-		if !atDialogNeeds(r) {
+	var cands []dialogWait
+	for _, d := range a.dialogWaits(p) {
+		live[d.r.Seq] = true
+		_, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(d.r.Seq, 0)}]
+		trust := d.r.Task == event.TrustTask
+		switch {
+		case trust && !lined: // tracked from its first line
 			continue
+		case !trust && !d.observed:
+			continue // no evidence of its pane
 		}
-		live[r.Seq] = true
-		_, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(r.Seq, 0)}]
-		w, seen := a.needsNotes[r.Seq]
-		if r.Task != event.TrustTask {
-			o := a.obs[r.Fact().Pane]
-			if !a.connected || o == nil {
-				continue // no evidence of its pane
-			}
-			since := o.since.UnixNano()
-			if o.pane.Status != "blocked" {
-				// Track the observation while the fact is in force (also before its first line): a later
-				// blocked observation is a new occurrence counted from its own since.
-				if !seen {
-					w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq, obs: since}
-				} else {
-					w.obs, w.blocked = since, false
-				}
-				a.needsNotes[r.Seq] = w
-				continue // not at its dialog now
-			}
-			switch {
-			case !seen:
-				w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq, obs: since, blocked: true}
-			case !w.blocked || w.obs != since: // the pane left the dialog and came back: a new wait
-				w = needsWait{began: o.since, obs: since, blocked: true}
-			}
-		} else {
-			if !lined {
-				continue
-			}
-			if !seen {
-				w = needsWait{began: event.RecordTime(r), replayed: r.Seq <= p.replaySeq}
-			}
+		// A watchdog fact's observation is tracked while the fact is in force, also while its pane is not
+		// blocked and before its first line: a later blocked observation is a new occurrence (needsOccurrence).
+		a.needsNotes[d.r.Seq] = d.w
+		if !trust && !d.blocked {
+			continue // not at its dialog now
 		}
-		a.needsNotes[r.Seq] = w
-		if lined && !w.done {
-			cands = append(cands, cand{r, w})
+		if lined && !d.w.done {
+			cands = append(cands, d)
 		}
 	}
 	for seq := range a.needsNotes {
@@ -232,7 +242,7 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 		return 0, action{}, false
 	}
 	delay := a.waitDelay()
-	var pick *cand
+	var pick *dialogWait
 	for i, c := range cands {
 		due, st := waitDue(c.w.began, delay, c.w.replayed, a.since, now)
 		switch {
@@ -243,14 +253,8 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 			a.noteDue(due)
 			continue
 		}
-		if c.r.Task == event.TrustTask {
-			if a.opt.Screen == nil {
-				continue
-			}
-			screen, err := a.opt.Screen(ctx, c.r.Fact().Pane, trustScreen)
-			if err != nil || !agents.TrustDialog(screen) {
-				continue // unknown: deferred; answered: the trust rule ends the fact
-			}
+		if c.r.Task == event.TrustTask && !a.trustObserved(ctx, c.r) {
+			continue // unknown: deferred; answered: the trust rule ends the fact
 		}
 		pick = &cands[i]
 	}
