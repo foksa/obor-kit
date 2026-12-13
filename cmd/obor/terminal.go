@@ -31,33 +31,34 @@ import (
 // terminalKind is one terminal kind: its data (terminals.Descriptor: PaneVar the variable its terminal sets in every
 // pane, Manual the manual its CLI ships for what obor does not wrap (obor whoami's terminal: line), Env the variables a
 // caller's serve needs to reach it, Group what it calls a pane's group) and how this binary builds it: Build, its
-// adapter for env and a function of the project's agent kinds (config.Config.Kinds), which the adapter calls at each
-// use; and Serve, what serve asks of the adapter before its first subscribe (nil: nothing). The adapter's Control is
+// adapter for env, a function of the project's agent kinds (config.Config.Kinds), which the adapter calls at each
+// use, and the caller's desktop notifier (nil off Linux: serve's, on a command its own process's); and Serve, what
+// serve asks of the adapter before its first subscribe (nil: nothing). The adapter's Control is
 // built by port.ControlAt with the kinds' dialog rule (dialogSeen), so every prompt on every kind passes obor's
 // blocked-pane rule, an agent its terminal reads idle or done at its dialog reads blocked, and Named answers.
 type terminalKind struct {
 	terminals.Descriptor
-	Build func(env project.Env, kinds func() agents.Kinds) port.Terminal
+	Build func(env project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) port.Terminal
 	Serve func(t port.Terminal) port.Terminal
 }
 
 // terminalRows are each terminal's build, by its name (terminals.All), and serve's hook where it has one.
 var terminalRows = []terminalKind{{
 	Descriptor: terminals.Herdr,
-	Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
+	Build: func(env project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) port.Terminal {
 		s := &herdr.Socket{Path: herdr.SocketPath(env)}
 		p := herdr.Panes{S: s}
 		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
-			Note: port.NoteOf(p), Notify: notifyFor(terminals.Herdr.Name, p), Stream: s, Size: s}
+			Note: port.NoteOf(p), Notify: notifyFor(terminals.Herdr.Name, p, desk), Stream: s, Size: s}
 	},
 }, {
 	Descriptor: terminals.HC,
-	Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
+	Build: func(env project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) port.Terminal {
 		cl := hc.New(env)
 		cl.Kinds = kinds
 		p := hc.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
-			Note: port.NoteOf(p), Notify: notifyFor(terminals.HC.Name, p), Stream: cl, Size: cl}
+			Note: port.NoteOf(p), Notify: notifyFor(terminals.HC.Name, p, desk), Stream: cl, Size: cl}
 	},
 	// serve's copy holds the core: each subscribe first starts a core that is down from serve's own environment
 	// scrubbed, and refuses a core whose environment holds another terminal's identity (hc.Core).
@@ -69,11 +70,11 @@ var terminalRows = []terminalKind{{
 	},
 }, {
 	Descriptor: terminals.Rex,
-	Build: func(_ project.Env, kinds func() agents.Kinds) port.Terminal {
+	Build: func(_ project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) port.Terminal {
 		cl := &rex.Client{Kinds: kinds}
 		p := rex.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
-			Note: p.Note, Notify: notifyFor(terminals.Rex.Name, p), Stream: cl, Size: cl}
+			Note: p.Note, Notify: notifyFor(terminals.Rex.Name, p, desk), Stream: cl, Size: cl}
 	},
 }}
 
@@ -83,14 +84,45 @@ type notifyBackend struct {
 	show func(ctx context.Context, n osnotify.Note) error
 }
 
-// desktopBackends are the platform's desktop notification backends, first in every terminal's chain. None exists
-// yet; goos is the platform they are for.
-func desktopBackends(goos string) []notifyBackend { return nil }
+// desktopBackends are the platform's desktop notification backends, first in every terminal's chain: on Linux
+// the D-Bus backend over desk (its session-bus connection lives as long as its owner does), whose unavailable
+// answers the chain's NotShown, so the terminal's own toast is next; off Linux, or with no desk, none.
+func desktopBackends(goos string, desk *osnotify.DBusNotifier) []notifyBackend {
+	if goos != "linux" || desk == nil {
+		return nil
+	}
+	return []notifyBackend{{name: "dbus", show: func(ctx context.Context, n osnotify.Note) error {
+		if err := desk.Show(ctx, n); err != nil {
+			var un *osnotify.UnavailableError
+			if errors.As(err, &un) {
+				return &port.NotShown{Reason: err.Error()}
+			}
+			return err
+		}
+		return nil
+	}}}
+}
+
+// newDesktopNotifier is this platform's desktop notifier (nil off Linux): its
+// lazy bus connection is dialled at its first post.
+func newDesktopNotifier() *osnotify.DBusNotifier {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	return osnotify.NewDBusNotifier(openNotificationTarget)
+}
+
+// closeDesktopNotifier closes desk (nil: nothing).
+func closeDesktopNotifier(desk *osnotify.DBusNotifier) {
+	if desk != nil {
+		_ = desk.Close()
+	}
+}
 
 // notifyFor is the notification chain of this platform for a terminal whose panes are p: notifyChain over the
-// platform's desktop backends and its osascript.
-func notifyFor(name string, p port.Panes) func(ctx context.Context, n osnotify.Note) (string, error) {
-	return notifyChain(name, p, desktopBackends(runtime.GOOS),
+// platform's desktop backends over desk and its osascript.
+func notifyFor(name string, p port.Panes, desk *osnotify.DBusNotifier) func(ctx context.Context, n osnotify.Note) (string, error) {
+	return notifyChain(name, p, desktopBackends(runtime.GOOS, desk),
 		(osnotify.Notifier{GOOS: runtime.GOOS}).Show)
 }
 
@@ -170,19 +202,22 @@ func unknownTerminal(cfg *config.Config) error {
 
 // terminal is the project's terminal: one value for its panes and events, launch's pane operations with the wakes
 // serve types, and setup's placements. cfg names the kind (config.TerminalKind; nil: the default terminal), env finds its
-// socket. A kind obor does not know is an error naming the ones it does.
+// socket. A kind obor does not know is an error naming the ones it does. Its desktop notifier is its own over a
+// bus dialled at the first post and left to the process's end: a command's life is short.
 func terminal(cfg *config.Config, env project.Env) (port.Terminal, error) {
 	kinds := cfg.Kinds() // a command's terminal lives as long as the command: the kinds of the config it ran with
-	return terminalOn(cfg, env, func() agents.Kinds { return kinds })
+	return terminalOn(cfg, env, func() agents.Kinds { return kinds }, newDesktopNotifier())
 }
 
-// terminalOn is terminal with kinds as the adapter's kinds: serve's, which follow its last pass's config (kindCache).
-func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds) (port.Terminal, error) {
+// terminalOn is terminal with kinds as the adapter's kinds (serve's, which follow its last pass's config
+// (kindCache)) over desk, serve's own desktop notifier: serve owns it, closes it at its end and before its
+// binary follow's exec.
+func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds, desk *osnotify.DBusNotifier) (port.Terminal, error) {
 	k, ok := kindOf(cfg)
 	if !ok {
 		return port.Terminal{}, unknownTerminal(cfg)
 	}
-	return k.Build(env, kinds), nil
+	return k.Build(env, kinds, desk), nil
 }
 
 // serveTerminal is t as serve watches it: the row's Serve hook where it has one (hc's core hold), else t.

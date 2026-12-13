@@ -110,7 +110,12 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	if cfgErr == nil {
 		webAtServeStart(ctx, serviceOf(cfg, env), webOf(cfg, env), os.Getpid(), flushWriter{})
 	}
-	term, err := terminalOn(cfg, env, kinds.now)
+	// Serve owns the desktop notifier: its lazy session-bus connection and
+	// click listener live with serve, closed at serve's end below and before
+	// the binary follow's exec, where no defer runs.
+	desk := newDesktopNotifier()
+	defer closeDesktopNotifier(desk)
+	term, err := terminalOn(cfg, env, kinds.now, desk)
 	if err != nil {
 		errf("FAIL obor serve: %v", err)
 		return 1
@@ -159,6 +164,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	_ = os.Remove(sock)
 	kit := project.KitRoot(env)
 	fmt.Fprintf(flushWriter{}, "obor serve: restarting in place (exec %s serve)\n", selfexec.Shim(kit))
+	closeDesktopNotifier(desk) // before the exec: the new serve dials its own bus
 	if err := selfExec(kit, []string{"serve"}); err != nil {
 		errf("FAIL obor serve: the restart's exec of %s: %v", selfexec.Shim(kit), err)
 		return 1

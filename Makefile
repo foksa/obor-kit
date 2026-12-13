@@ -127,7 +127,7 @@ GO_CACHE = c=$$($(GO) env GOCACHE 2>/dev/null); \
 # only grows as packages become Windows-clean (docs/plan/windows-backlog.md).
 WINDOWS_PKGS := ./internal/app/event ./internal/app/identity ./internal/app/layout ./internal/app/port \
 	./internal/linestream ./internal/osnotify ./internal/progstatus ./internal/selfexec ./internal/service \
-	./internal/spec ./internal/store ./internal/terminal
+	./internal/spec ./internal/store ./internal/sysproc ./internal/terminal
 GO_GATE = $(GO_CACHE); \
 	$(MAKE) -s build || { echo "FAIL make build"; exit 1; }; \
 	f=$$(gofmt -l cmd internal tools kinds); test -z "$$f" || { echo "FAIL gofmt: $$(printf '%s\n' "$$f" | tr '\n' ' ')"; exit 1; }; \

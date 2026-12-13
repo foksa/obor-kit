@@ -148,3 +148,19 @@ quitprobe; sleep 1; rm -rf dist/obor-probe.app; rm -f ~/Library/Logs/obor-probe.
 
 Clear obor probe's notifications in Notification Center. Its row in System Settings → Notifications goes with the
 app (if it is still listed, quit and reopen System Settings).
+
+## Results (owner's run, 2026-12-13, macOS 27.2.1; log read from the owner's panes)
+
+| # | Question | Answer | Evidence |
+|---|---|---|---|
+| 1 | No entitlement needed | yes | hardened runtime, no entitlements: `requestAuthorization: granted=1 error=(null)` |
+| 2 | Prompt and Settings row | the prompt: "“obor probe” Notifications — Notifications may include alerts, sounds, and icon badges. [Options ▾]" (Allow is under Options), with the app's icon; the row allows `authorization=2 alert=2 sound=2 style=1` (banners) | owner's screenshot; `settings:` line after Allow |
+| 3 | A click after quit relaunches and reaches the delegate | yes | new pid: `launch:`, `notification click: id=b action=com.apple.UNNotificationDefaultActionIdentifier`, `launched by: notification click`; the click arrives before `requestAuthorization`'s answer, so the delegate must be set at launch |
+| 4 | Same id replaces | yes | owner: after `post a 2` one row "probe 2", "probe 1" gone; `post b 3` gave two rows |
+| 5 | `open -g -a <app> obor-probe://…` reaches the app running and not running | yes, both | running: `url:` then `post: … error=(null)`; not running: `url:`, `launch:`, `post: id=c … error=(null)`, `launched by: url`; the app did not come to the front |
+| 6 | Three launches told apart | yes | `launched by: notification click` / `url` / `icon click`, and `reopen:` for an icon click on the running app |
+| 9 | A re-sign keeps the permission and the row | yes | after `sh scripts/sign probe` again: `granted=1` with no prompt, the same `settings:` line; owner: still one row in System Settings |
+
+Also seen: with a Focus mode on, notes are delivered to Notification Center without a banner (`post:` accepted, no
+`present:` line). Breaking through Focus would need the Time Sensitive interruption level, a later decision.
+The first `settings:` line of the first run is from before the owner's answer (RV-405 #1, accepted).

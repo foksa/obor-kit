@@ -11,11 +11,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"obor/internal/config"
 	"obor/internal/roles"
+	"obor/internal/sysproc"
 )
 
 // StopFailureLog is the project's StopFailure hook log under StateDir.
@@ -197,25 +197,15 @@ func gitRun(ctx context.Context, dir string, env []string, args ...string) (stri
 // Grace is how long a process group has between TERM and KILL.
 const Grace = 2 * time.Second
 
-// Group makes cmd (from exec.CommandContext, not started) the leader of its own process group: when its context ends
-// the group gets TERM, then KILL after Grace; Wait gives up on pipes a descendant still holds a second later. Call the
-// returned cleanup after Wait (Run, Output) returns: it KILLs what is left of the group, so a TERM-ignoring child or
-// a descendant of a parent that exited normally doesn't outlive the command. One owner for every process
-// group obor starts (internal/run's twin moved here, so GitCtx and obor run's commands share it).
+// Group makes cmd (from exec.CommandContext, not started) the leader of its own process group (sysproc.Group with
+// Grace): when its context ends the group gets TERM, then KILL after Grace; Wait gives up on pipes a descendant
+// still holds a second later, WaitDelay Grace+1s here. Call the returned cleanup after Wait (Run, Output) returns:
+// it KILLs what is left of the group, so a TERM-ignoring child or a descendant of a parent that exited normally
+// doesn't outlive the command.
 func Group(cmd *exec.Cmd) (cleanup func()) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		pgid := cmd.Process.Pid
-		syscall.Kill(-pgid, syscall.SIGTERM)
-		time.AfterFunc(Grace, func() { syscall.Kill(-pgid, syscall.SIGKILL) })
-		return nil
-	}
+	cleanup = sysproc.Group(cmd, Grace)
 	cmd.WaitDelay = Grace + time.Second
-	return func() {
-		if cmd.Process != nil {
-			syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-	}
+	return cleanup
 }
 
 // StateDir is <root>/.obor/state (not created: readers never write).

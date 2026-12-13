@@ -244,7 +244,8 @@ func TestMakeGateLinuxBuildVetWindows(t *testing.T) {
 	t.Parallel()
 	windowsPkgs := []string{"./internal/app/event", "./internal/app/identity", "./internal/app/layout",
 		"./internal/app/port", "./internal/linestream", "./internal/osnotify", "./internal/progstatus",
-		"./internal/selfexec", "./internal/service", "./internal/spec", "./internal/store", "./internal/terminal"}
+		"./internal/selfexec", "./internal/service", "./internal/spec", "./internal/store", "./internal/sysproc",
+		"./internal/terminal"}
 	t.Run("a broken Linux build fails with FAIL linux/amd64 build", func(t *testing.T) {
 		t.Parallel()
 		out, failed, calls := makeGate(t, "FAIL_LINUX_BUILD=1")

@@ -8,8 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
+
+	"obor/internal/sysproc"
 )
 
 // effortsLimit bounds a kind's --help run (well under the effort call's 10 s).
@@ -84,13 +85,12 @@ func RunGroup(limit time.Duration, dir string, env []string, argv ...string) (st
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return killGroup(cmd) }
 	cmd.WaitDelay = time.Second
+	cleanup := sysproc.Group(cmd, 0) // a probe cut off at its limit: the group is KILLed at once
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err = cmd.Run()
-	killGroup(cmd) // a group that outlived the command: the run is done with it
+	cleanup() // a group that outlived the command: the run is done with it
 	var ee *exec.ExitError
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -108,18 +108,4 @@ func RunGroup(limit time.Duration, dir string, env []string, argv ...string) (st
 		return out.Bytes(), errOut.Bytes(), err
 	}
 	return out.Bytes(), errOut.Bytes(), nil
-}
-
-// killGroup kills cmd's process group (nothing: cmd did not start); a group already gone is cmd's own completion.
-func killGroup(cmd *exec.Cmd) error {
-	if cmd.Process == nil {
-		return nil
-	}
-	if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	}
-	return nil
 }
