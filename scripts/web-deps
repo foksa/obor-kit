@@ -6,9 +6,14 @@
 #            that uses the network (a warm npm cache needs none); the finished tree publishes in one rename under a
 #            per-lockfile lock, an existing copy for the lockfile is kept, and a prepare that loses the lock uses the
 #            copy and discards its own scratch. A published copy is never removed: an old-layout tree at <hash> is left
-#            beside <hash>/node_modules.
+#            beside <hash>/node_modules. Prepare also ensures the prepared Playwright version's Chromium build is in
+#            the browser cache, installing it once with npx playwright install chromium from the prepared copy when
+#            the build is missing; a failure is a FAIL web-deps line.
 #   link     points web/node_modules at this lockfile's copy (replacing a link to another lockfile's copy); a worktree
 #            with its own install keeps it when there is no copy.
+#   chromium checks that web/node_modules' Playwright Chromium build is present, downloading nothing: present exits
+#            0 silently, missing prints the SKIP web-e2e line and exits 3, a tree with no determinable Playwright
+#            version or chromium revision is a FAIL line and exit 1.
 # The copy is <cache>/<hash>/node_modules: node resolves a package's own dependencies by walking up from the package's
 # realpath to a folder named node_modules, so the installed tree lives in one.
 # A lockfile with no prepared copy is exit 3 and a SKIP line, never a red: nothing to run, not a failure. Any other
@@ -17,9 +22,9 @@
 set -u
 
 case ${1:-} in
-  prepare | link) mode=$1 ;;
+  prepare | link | chromium) mode=$1 ;;
   *)
-    echo "usage: sh scripts/web-deps prepare|link" >&2
+    echo "usage: sh scripts/web-deps prepare|link|chromium" >&2
     exit 2
     ;;
 esac
@@ -41,9 +46,63 @@ root=$XDG_CACHE_HOME/obor/web-node_modules
 copy=$root/$hash/node_modules
 link=web/node_modules
 
+# Chromium helpers, over a node_modules tree ($1: the prepared copy, or web/node_modules for the chromium check):
+# the Playwright version and its chromium revision come from the tree's own package files (@playwright/test's
+# version, playwright-core's browsers.json), and the build is present when its INSTALLATION_COMPLETE marker is in
+# the browser cache. PLAYWRIGHT_BROWSERS_PATH=0 is Playwright's package-local .local-browsers.
+pw_version() {
+  v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/@playwright/test/package.json" 2>/dev/null | head -n 1)
+  if [ -z "$v" ]; then
+    v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/playwright-core/package.json" 2>/dev/null | head -n 1)
+  fi
+  printf '%s' "$v"
+}
+
+chromium_revision() {
+  awk '/"name"[[:space:]]*:[[:space:]]*"chromium"/ { f=1; next } f && /"revision"[[:space:]]*:/ { gsub(/[^0-9]/, ""); print; exit }' "$1/playwright-core/browsers.json" 2>/dev/null
+}
+
+browsers_path() {
+  case ${PLAYWRIGHT_BROWSERS_PATH:-} in
+    0) printf '%s' "$1/playwright-core/.local-browsers" ;;
+    '') printf '%s' "$XDG_CACHE_HOME/ms-playwright" ;;
+    *) printf '%s' "$PLAYWRIGHT_BROWSERS_PATH" ;;
+  esac
+}
+
+chromium_build() {
+  printf '%s/chromium-%s/INSTALLATION_COMPLETE' "$(browsers_path "$1")" "$2"
+}
+
+ensure_chromium() { # $1 tree, $2 dir to run npx playwright install chromium from (the prepared copy)
+  ensure_rev=$(chromium_revision "$1")
+  ensure_ver=$(pw_version "$1")
+  if [ -z "$ensure_rev" ] || [ -z "$ensure_ver" ]; then
+    echo "FAIL web-deps: no Playwright chromium in $1: cannot tell which Chromium build to install" >&2
+    return 1
+  fi
+  ensure_build=$(chromium_build "$1" "$ensure_rev")
+  if [ -f "$ensure_build" ]; then
+    return 0
+  fi
+  if ! command -v npx > /dev/null 2>&1; then
+    echo "FAIL web-deps: no npx on PATH: installing Chromium for Playwright $ensure_ver needs npx playwright install chromium once" >&2
+    return 1
+  fi
+  if ! (cd "$2" && npx playwright install chromium); then
+    echo "FAIL web-deps: npx playwright install chromium failed for Playwright $ensure_ver (lockfile $hash)" >&2
+    return 1
+  fi
+  if [ ! -f "$ensure_build" ]; then
+    echo "FAIL web-deps: npx playwright install chromium left no Chromium for Playwright $ensure_ver at $ensure_build" >&2
+    return 1
+  fi
+}
+
 if [ "$mode" = prepare ]; then
   if [ -d "$copy" ]; then
     echo "web-deps: the copy for lockfile $hash is $copy"
+    ensure_chromium "$copy" "$root/$hash" || exit 1
     exit 0
   fi
   if ! command -v npm > /dev/null 2>&1; then
@@ -94,6 +153,7 @@ if [ "$mode" = prepare ]; then
       rmdir "$lockdir"
       rm -rf "$tmp"
       echo "web-deps: prepared $copy (lockfile $hash)"
+      ensure_chromium "$copy" "$root/$hash" || exit 1
       exit 0
     fi
     # Another prepare holds the lock and renames its tree in within a moment.
@@ -110,6 +170,20 @@ if [ "$mode" = prepare ]; then
     fi
     sleep 0.1
   done
+fi
+
+if [ "$mode" = chromium ]; then
+  ensure_rev=$(chromium_revision "$link")
+  ensure_ver=$(pw_version "$link")
+  if [ -z "$ensure_rev" ] || [ -z "$ensure_ver" ]; then
+    echo "FAIL web-deps: no Playwright chromium in $link: cannot tell which Chromium build web-e2e needs" >&2
+    exit 1
+  fi
+  if [ -f "$(chromium_build "$link" "$ensure_rev")" ]; then
+    exit 0
+  fi
+  echo "SKIP web-e2e: no Chromium for Playwright $ensure_ver (run make web-deps once, with the network)"
+  exit 3
 fi
 
 # link. A link into the cache that names another lockfile is this script's own, stale, and gives way.
