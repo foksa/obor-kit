@@ -103,44 +103,57 @@ func terminalFlag(args []string) string {
 	return on
 }
 
-// serveInstalled is setup's Installed: the plist of cfg's serve LaunchAgent (service) when it is there.
-func serveInstalled(env project.Env) func(*config.Config) (string, bool) {
-	return func(cfg *config.Config) (string, bool) {
-		plist := serviceOf(cfg, env).PlistPath()
-		_, err := os.Stat(plist)
-		return plist, err == nil
+// serveInstalled is setup's Installed: the definition file of cfg's serve job (service State) when it is
+// installed, loaded or not. A manager that could not be asked is an error: rename refuses on it.
+func serveInstalled(env project.Env) func(context.Context, *config.Config) (string, bool, error) {
+	return func(ctx context.Context, cfg *config.Config) (string, bool, error) {
+		s := serviceOf(cfg, env)
+		st := s.Inspect(ctx)
+		if st.CouldNotAsk {
+			return st.File, false, couldNotAsk(s.Manager(), s.Label(), st.Err)
+		}
+		return st.File, st.Installed, nil
 	}
 }
 
 // serveInstaller is obor init's last step: `obor serve install` for the project (service), already when its
-// current plist is loaded, and the machine's obor.web agent with it; skipped off darwin.
+// current definition is loaded, and the machine's obor.web job with it; on a host with no service manager it
+// explains the manual steps instead.
 func serveInstaller(env project.Env) func(context.Context, *config.Config) (string, string, error) {
 	return func(ctx context.Context, cfg *config.Config) (string, string, error) {
-		s := serviceOf(cfg, env)
-		if !s.Supported() {
-			return "skipped", service.Elsewhere, nil
-		}
-		ctx, cancel := context.WithTimeout(ctx, service.Deadline)
-		defer cancel()
-		state, line := "done", ""
-		switch {
-		case s.Current(ctx):
-			state, line = "already", s.Label()+" installed and loaded ("+s.PlistPath()+")"
-		default:
-			l, err := s.Install(ctx)
-			if err != nil {
-				return state, l, err
-			}
-			line = l
-		}
-		w := webOf(cfg, env)
-		if wl, err := installWeb(ctx, w); err != nil {
-			return state, line, err
-		} else if wl != "" {
-			line += " with " + w.Label()
-		}
-		return state, line, nil
+		return serveInstallStep(ctx, serviceOf(cfg, env), webOf(cfg, env))
 	}
+}
+
+// serveInstallStep is serveInstaller's step for the serve and web jobs it is given: skipped with the manual
+// steps where there is no service manager, already when the serve job is current, else installed (and the web
+// job with it, refreshed only here). A manager that could not be asked refuses before anything is installed.
+func serveInstallStep(ctx context.Context, s service.Service, w service.Web) (string, string, error) {
+	if !s.Supported() {
+		return "skipped", "run `obor serve` yourself, and `obor web` yourself (no service manager on this platform)", nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, service.Deadline)
+	defer cancel()
+	st := s.Inspect(ctx)
+	if st.CouldNotAsk {
+		return "done", "", couldNotAsk(s.Manager(), s.Label(), st.Err)
+	}
+	state, line := "done", ""
+	if st.Current {
+		state, line = "already", s.Label()+" installed and loaded ("+st.File+")"
+	} else {
+		l, err := s.Install(ctx)
+		if err != nil {
+			return state, l, err
+		}
+		line = l
+	}
+	if wl, err := installWeb(ctx, w); err != nil {
+		return state, line, err
+	} else if wl != "" {
+		line += " with " + w.Label()
+	}
+	return state, line, nil
 }
 
 // launcherFor is how obor setup starts an agent (setup does not import launch): a launch.Launcher for the config it

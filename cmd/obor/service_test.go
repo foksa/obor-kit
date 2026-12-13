@@ -230,9 +230,10 @@ func kitEnv(t *testing.T, shim bool) project.Env {
 	})
 }
 
-// setup's Installed is the plist of the project's serve LaunchAgent under HOME, there or not.
-func TestServeInstalledIsThePlistOfTheConfigName(t *testing.T) {
-	t.Parallel()
+// setup's Installed is the definition file of the project's serve job under HOME, there or not, loaded or
+// not: a definition installed but inactive still refuses rename. A manager that could not be asked is an
+// error (rename refuses on it too).
+func TestServeInstalledIsTheServeJobsDefinition(t *testing.T) {
 	p := testkit.NewPlain(t)
 	p.Config()
 	cfg, err := config.Load(p.Root)
@@ -240,23 +241,35 @@ func TestServeInstalledIsThePlistOfTheConfigName(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	installed := serveInstalled(testkit.MapEnv(map[string]string{"HOME": home}))
-	plist := filepath.Join(home, "Library", "LaunchAgents", "obor.serve.proj.plist")
-	if got, ok := installed(cfg); ok || got != plist {
-		t.Fatalf("no plist: %s, %v; want %s, false", got, ok, plist)
+	env := testkit.MapEnv(map[string]string{"HOME": home})
+	s := serviceOf(cfg, env)
+	if !s.Supported() {
+		t.Skip("launchd: darwin only")
 	}
-	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {
+	fakeLaunchctl(t) // the job not loaded: print exits 113
+	ctx := context.Background()
+	installed := serveInstalled(env)
+	file := filepath.Join(home, "Library", "LaunchAgents", "obor.serve.proj.plist")
+	if got, ok, err := installed(ctx, cfg); err != nil || ok || got != file {
+		t.Fatalf("no definition: %s, %v, %v; want %s, false, nil", got, ok, err, file)
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(plist, []byte("<plist/>\n"), 0o644); err != nil {
+	if err := os.WriteFile(file, serveDefinition(cfg.Root), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := installed(cfg); !ok || got != plist {
-		t.Errorf("a plist there: %s, %v; want %s, true", got, ok, plist)
+	if got, ok, err := installed(ctx, cfg); err != nil || !ok || got != file {
+		t.Errorf("a definition there, its job not loaded: %s, %v, %v; want %s, true, nil", got, ok, err, file)
+	}
+	unaskableLaunchctl(t)
+	if _, ok, err := installed(ctx, cfg); err == nil || ok ||
+		!strings.Contains(err.Error(), "could not ask launchd about "+s.Label()) {
+		t.Errorf("a manager that could not be asked: ok %v, err %v; want the refusal", ok, err)
 	}
 }
 
-// serviceOf carries the terminal's own variables from the caller's env into the plist: the adapter names them (herdr:
+// serviceOf carries the terminal's own variables from the caller's env into the job: the adapter names them (herdr:
 // HERDR_SOCKET_PATH), and one the caller does not have is left out.
 func TestServiceOfTakesTheTerminalsVariables(t *testing.T) {
 	t.Parallel()
@@ -271,17 +284,15 @@ func TestServiceOfTakesTheTerminalsVariables(t *testing.T) {
 	if len(s.Env) != 1 || s.Env[0] != (service.EnvVar{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h.sock"}) {
 		t.Fatalf("the terminal's variables = %+v, want HERDR_SOCKET_PATH=/tmp/h.sock", s.Env)
 	}
-	if !strings.Contains(string(s.Plist()), "<key>HERDR_SOCKET_PATH</key>") {
-		t.Errorf("the plist does not carry the terminal's variable:\n%s", s.Plist())
-	}
 	s = serviceOf(cfg, testkit.MapEnv(map[string]string{"HOME": t.TempDir(), "PATH": "/opt/bin"}))
 	if len(s.Env) != 0 {
 		t.Errorf("the caller has none of the terminal's variables, but the plist carries %+v", s.Env)
 	}
 }
 
-// webOf carries the same PATH and terminal variables into the web agent's plist, one agent for the machine: the label
-// obor.web, obor web from the kit in the user's home, its log in ~/.obor.
+// webOf carries the same PATH and terminal variables into the web job, one job for the machine: the label
+// obor.web, obor web from the kit in the user's home, its log in ~/.obor. (What a definition carries is
+// internal/service's golden tests'; here the wiring is the job's fields.)
 func TestWebOf(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -293,17 +304,24 @@ func TestWebOf(t *testing.T) {
 	home := t.TempDir()
 	w := webOf(cfg, testkit.MapEnv(map[string]string{"HOME": home, "PATH": "/opt/bin",
 		"HERDR_SOCKET_PATH": "/tmp/h.sock"}))
-	if w.Label() != "obor.web" || w.PlistPath() != filepath.Join(home, "Library", "LaunchAgents", "obor.web.plist") ||
+	if w.Label() != "obor.web" || w.File() != filepath.Join(home, "Library", "LaunchAgents", "obor.web.plist") ||
 		w.LogPath() != filepath.Join(home, ".obor", "web.log") {
-		t.Errorf("the web agent: label %q, plist %s, log %s", w.Label(), w.PlistPath(), w.LogPath())
+		t.Errorf("the web agent: label %q, plist %s, log %s", w.Label(), w.File(), w.LogPath())
 	}
-	plist := string(w.Plist())
-	for _, want := range []string{"<string>" + project.KitRoot(project.OSEnv) + "/bin/obor</string>", "<string>web</string>",
-		"<string>" + home + "</string>", "<string>/opt/bin</string>", "<key>HERDR_SOCKET_PATH</key>"} {
-		if !strings.Contains(plist, want) {
-			t.Errorf("the web plist has no %q:\n%s", want, plist)
-		}
+	if len(w.Env) != 1 || w.Env[0] != (service.EnvVar{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h.sock"}) || w.Path != "/opt/bin" {
+		t.Errorf("the web job's variables and PATH = %+v, %q; want HERDR_SOCKET_PATH=/tmp/h.sock, /opt/bin", w.Env, w.Path)
 	}
+}
+
+// unaskableLaunchctl makes the service manager unaskable for the test: every launchctl call fails exit 1, as a
+// manager that cannot be asked (not one that does not know the label: that is exit 113).
+func unaskableLaunchctl(t *testing.T) {
+	t.Helper()
+	was := service.ExecLaunchctl
+	service.ExecLaunchctl = func(context.Context, ...string) ([]byte, error) {
+		return nil, errors.New("exit status 1: launchd unavailable")
+	}
+	t.Cleanup(func() { service.ExecLaunchctl = was })
 }
 
 // webLaunchd answers launchctl in process with one loaded state per label: a loaded label prints pid 4242, a
@@ -366,7 +384,7 @@ func TestServeStartInstallsWeb(t *testing.T) {
 
 	// A serve in a pane: launchd's label is not loaded, so the page agent is not installed.
 	webAtServeStart(ctx, s, w, os.Getpid(), &said)
-	if _, err := os.Stat(w.PlistPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(w.File()); !os.IsNotExist(err) {
 		t.Fatalf("a serve not under launchd installed the web agent: %v", err)
 	}
 	if b, _ := os.ReadFile(calls); strings.Contains(string(b), "bootstrap") || strings.Contains(string(b), "bootout") {
@@ -376,10 +394,10 @@ func TestServeStartInstallsWeb(t *testing.T) {
 	// launchd's own serve (its print names 4242): the missing agent is installed and said.
 	loaded[s.Label()] = true
 	webAtServeStart(ctx, s, w, 4242, &said)
-	if b, err := os.ReadFile(w.PlistPath()); err != nil || string(b) != string(w.Plist()) {
-		t.Errorf("the web plist after the install: %v\n%s", err, b)
+	if b, err := os.ReadFile(w.File()); err != nil || !strings.Contains(string(b), "<string>web</string>") {
+		t.Errorf("the web definition after the install: %v\n%s", err, b)
 	}
-	if c, _ := os.ReadFile(calls); !strings.Contains(string(c), "bootstrap gui/501 "+w.PlistPath()) {
+	if c, _ := os.ReadFile(calls); !strings.Contains(string(c), "bootstrap gui/501 "+w.File()) {
 		t.Errorf("the web agent was not bootstrapped: %q", c)
 	}
 	if !strings.Contains(said.String(), "obor serve: INSTALLED obor.web (") {
@@ -467,8 +485,8 @@ func TestInstallWeb(t *testing.T) {
 	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
 		t.Errorf("a stale agent: %q, %v; want it installed", line, err)
 	}
-	if b, _ := os.ReadFile(w.PlistPath()); string(b) != string(stale.Plist()) {
-		t.Errorf("the stale plist was not rewritten:\n%s", b)
+	if b, _ := os.ReadFile(w.File()); !strings.Contains(string(b), "<key>HERDR_SOCKET_PATH</key>") {
+		t.Errorf("the stale definition was not rewritten with the terminal's variable:\n%s", b)
 	}
 	// The stale agent was loaded: the refresh replaces its page, so it is taken out and loaded afresh.
 	c, _ := os.ReadFile(calls)
@@ -502,19 +520,19 @@ func TestInstallWebReinstallsPerShellFnmPATH(t *testing.T) {
 	if _, err := w.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !w.Current(ctx) {
+	if !w.Inspect(ctx).Current {
 		t.Fatal("precondition: current after the install")
 	}
 	multi := filepath.Join(w.Home, ".local", "state", "fnm_multishells", "1_2", "bin")
-	installed := mustRead(t, w.PlistPath())
+	installed := mustRead(t, w.File())
 	stale := strings.Replace(installed, "<string>/usr/bin</string>", "<string>"+multi+":/usr/bin</string>", 1)
 	if stale == installed || !strings.Contains(stale, "fnm_multishells/1_2/bin") {
 		t.Fatalf("precondition: the installed plist's PATH holds the per-shell entry:\n%s", stale)
 	}
-	if err := os.WriteFile(w.PlistPath(), []byte(stale), 0o644); err != nil {
+	if err := os.WriteFile(w.File(), []byte(stale), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if w.Current(ctx) {
+	if w.Inspect(ctx).Current {
 		t.Fatal("precondition: a per-shell PATH is not current")
 	}
 	before, _ := os.ReadFile(calls)
@@ -522,8 +540,8 @@ func TestInstallWebReinstallsPerShellFnmPATH(t *testing.T) {
 	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
 		t.Fatalf("installWeb of a per-shell PATH: %q, %v; want it installed", line, err)
 	}
-	if b, _ := os.ReadFile(w.PlistPath()); string(b) != string(w.Plist()) || strings.Contains(string(b), "fnm_multishells") {
-		t.Errorf("the plist installWeb wrote:\n%s", b)
+	if b, _ := os.ReadFile(w.File()); strings.Contains(string(b), "fnm_multishells") || !w.Inspect(ctx).Current {
+		t.Errorf("the definition installWeb wrote:\n%s", b)
 	}
 	after, _ := os.ReadFile(calls)
 	if added := string(after[len(before):]); strings.Count(added, "bootstrap gui/") != 1 {
@@ -562,18 +580,19 @@ func TestServeInstallerLeavesPathOnlyAgentsAlone(t *testing.T) {
 	if !loaded[s.Label()] || !loaded[w.Label()] {
 		t.Fatal("precondition: both agents loaded after the installer's first run")
 	}
-	// A new shell's PATH: both plists on disk differ from what an install would write, only in PATH.
+	// A new shell's PATH: both definitions on disk hold the first shell's PATH, not the new one, and are
+	// current for the new shell's jobs (a PATH difference alone is current: internal/service pins it).
 	env2 := p.Env("PATH=/opt/bin:/usr/bin:/bin")
 	s2, w2 := serviceOf(cfg, env2), webOf(cfg, env2)
 	for agent, a := range map[string]struct {
-		onDisk, wouldWrite string
-		current            bool
+		onDisk  string
+		current bool
 	}{
-		"serve": {mustRead(t, s.PlistPath()), string(s2.Plist()), s2.Current(ctx)},
-		"web":   {mustRead(t, w.PlistPath()), string(w2.Plist()), w2.Current(ctx)},
+		"serve": {mustRead(t, s.File()), s2.Inspect(ctx).Current},
+		"web":   {mustRead(t, w.File()), w2.Inspect(ctx).Current},
 	} {
-		if a.onDisk == a.wouldWrite {
-			t.Fatalf("precondition: the %s agent's plist differs only in PATH: it is the same", agent)
+		if !strings.Contains(a.onDisk, "<string>/usr/bin:/bin</string>") || strings.Contains(a.onDisk, "/opt/bin") {
+			t.Fatalf("precondition: the %s definition on disk holds the first shell's PATH:\n%s", agent, a.onDisk)
 		}
 		if !a.current {
 			t.Fatalf("precondition: the %s agent differing only in PATH is current", agent)
@@ -581,12 +600,46 @@ func TestServeInstallerLeavesPathOnlyAgentsAlone(t *testing.T) {
 	}
 	before, _ := os.ReadFile(calls)
 	state, line, err = serveInstaller(env2)(ctx, cfg)
-	if err != nil || state != "already" || line != s.Label()+" installed and loaded ("+s.PlistPath()+")" {
+	if err != nil || state != "already" || line != s.Label()+" installed and loaded ("+s.File()+")" {
 		t.Fatalf("the installer with PATH-only plists: state %q, line %q, %v", state, line, err)
 	}
 	after, _ := os.ReadFile(calls)
 	if added := string(after[len(before):]); strings.Contains(added, "bootstrap") || strings.Contains(added, "bootout") {
 		t.Errorf("launchd loaded or unloaded a PATH-only agent: %q", added)
+	}
+}
+
+// serveInstallStep on a host with no service manager: skipped, and init explains the manual steps (run obor
+// serve and obor web yourself) — the manual commands stay usable, nothing is installed. With a manager that
+// could not be asked: the install is refused with the could-not-ask line, no definition written, launchctl
+// never told to bootstrap.
+func TestServeInstallStepManualHostAndUnaskableManager(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	manual := service.Service{Name: "proj", Root: "/proj", Kit: "/kit", Home: home, GOOS: "linux", Path: "/usr/bin"}
+	state, line, err := serveInstallStep(ctx, manual, service.Web{Kit: "/kit", Home: home, GOOS: "linux", Path: "/usr/bin"})
+	if err != nil || state != "skipped" ||
+		line != "run `obor serve` yourself, and `obor web` yourself (no service manager on this platform)" {
+		t.Fatalf("a manual host: state %q, line %q, err %v", state, line, err)
+	}
+	if runtime.GOOS != "darwin" {
+		return // the unaskable manager is launchd's fake, for a darwin job
+	}
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := p.Env("PATH=" + os.Getenv("PATH"))
+	s, w := serviceOf(cfg, env), webOf(cfg, env)
+	unaskableLaunchctl(t)
+	state, line, err = serveInstallStep(ctx, s, w)
+	if err == nil || !strings.Contains(err.Error(), "could not ask launchd about "+s.Label()) {
+		t.Fatalf("an unaskable manager: state %q, line %q, err %v; want the refusal", state, line, err)
+	}
+	if _, err := os.Stat(s.File()); !os.IsNotExist(err) {
+		t.Errorf("the install wrote a definition on its say-so: %v", err)
 	}
 }
 

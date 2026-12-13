@@ -62,7 +62,7 @@ func webCmd(args []string) int {
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		// One line and a non-zero exit: launchd's throttle starts the agent again once the port is free; the
+		// One line and a non-zero exit: the manager's throttle starts the job again once the port is free; the
 		// port is not hunted.
 		errf("obor web: %v%s", err, heldBy(project.OSEnv, addr))
 		return 1
@@ -104,10 +104,10 @@ func webCmd(args []string) int {
 	if !followed.Load() {
 		return 0
 	}
-	// A web launchd runs leaves the new build to launchd, as serve does there: the label holds this pid, and
-	// KeepAlive starts the kit's shim once this process has exited 0.
-	if launched(context.Background(), webOf(nil, project.OSEnv), os.Getpid()) {
-		fmt.Fprintln(out, "obor web: a new obor binary: exiting for launchd to start it")
+	// A web its manager runs leaves the new build to that manager, as serve does there: the job holds this pid, and
+	// its keep-alive starts the kit's shim once this process has exited 0.
+	if w := webOf(nil, project.OSEnv); launched(context.Background(), w, os.Getpid()) {
+		fmt.Fprintf(out, "obor web: a new obor binary: exiting for %s to start it\n", w.Manager())
 		out.Flush()
 		return 0
 	}

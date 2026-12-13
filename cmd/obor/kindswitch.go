@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -167,25 +166,36 @@ func livePanes(ctx context.Context, cfg *config.Config, procs processReader, pan
 }
 
 // serveAround runs apply with cfg's serve down and starts serve again after, so it connects to the kind apply
-// records: launchd's agent (loaded, or only installed) is uninstalled (its serve ends), apply runs, and the agent is
-// installed again from the config reloaded (the new kind's variables) and its answer waited for. A serve launchd does
-// not run (in a pane, or run by hand) is refused before anything: it would watch the old terminal until restarted by
-// hand. No serve and no agent: apply alone (the next serve reads the kind).
+// records: the serve job (loaded, or only installed) is uninstalled (its serve ends), apply runs, and the job is
+// installed again from the config reloaded (the new kind's variables) and its answer waited for. A serve the
+// manager does not run (in a pane, or run by hand) is refused before anything: it would watch the old terminal
+// until restarted by hand; a manager that could not be asked, or a definition naming another project's root,
+// refuses too. No serve and no job: apply alone (the next serve reads the kind).
 func serveAround(ctx context.Context, cfg *config.Config, env project.Env, out io.Writer, apply func() error) error {
 	root := cfg.Root
 	svc := serviceOf(cfg, env)
 	ctx, cancel := context.WithTimeout(ctx, service.Deadline)
 	defer cancel()
-	launchd, lpid := false, 0
+	var st service.State
+	managed := false
 	if svc.Supported() {
-		pid, loaded := svc.PID(ctx)
-		_, statErr := os.Stat(svc.PlistPath())
-		launchd, lpid = loaded || statErr == nil, pid
+		st = svc.Inspect(ctx)
+		if st.CouldNotAsk {
+			return couldNotAsk(svc.Manager(), svc.Label(), st.Err)
+		}
+		if err := otherOwner(st, root, cfg.ProjectName()); err != nil {
+			return err
+		}
+		managed = st.Loaded || st.Installed
 	}
-	if pid := servePID(root); answers(wire.SocketPath(root)) && (!launchd || pid != lpid) {
-		return fmt.Errorf("serve runs outside launchd (pid %d): stop it, then run obor lead here again", pid)
+	if pid := servePID(root); answers(wire.SocketPath(root)) && (!managed || pid != st.PID) {
+		outside := svc.Manager()
+		if outside == "" {
+			outside = "a service manager"
+		}
+		return fmt.Errorf("serve runs outside %s (pid %d): stop it, then run obor lead here again", outside, pid)
 	}
-	if !launchd {
+	if !managed {
 		return apply()
 	}
 	line, err := svc.Uninstall(ctx)

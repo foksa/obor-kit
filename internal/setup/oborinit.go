@@ -57,7 +57,7 @@ package setup
 //	           integrator and the reviewer in a roles tab (the terminal's placement by kind: a tab of the project
 //	           whose panes are all of that kind, else a new one, "lanes" or "roles"; never the caller's tab). A pane
 //	           held by a trust dialog is listed, not fatal: Enter there, then obor init again.
-//	serve      obor serve install (Setup.Serve; off darwin it says to run obor serve yourself).
+//	serve      obor serve install (Setup.Serve; on a host with no service manager it explains the manual steps).
 //
 // The output ends with the setup table (setup show): per difficulty level each of its model refs with what runs
 // it, the lanes, the roles' models, and whether the owner confirmed them.

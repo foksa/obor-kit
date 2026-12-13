@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -243,7 +244,7 @@ func TestRenameRelabelsTheMappedPanesOnly(t *testing.T) {
 	}
 }
 
-// while the project's serve LaunchAgent is installed under the old name (obor.serve.<old>), the
+// while the project's serve job's definition is installed under the old name (obor.serve.<old>), the
 // rename is refused before any step runs: no config, no herdr call, no file changed; with none installed it runs.
 func TestRenameRefusesWhileTheOldServeAgentIsInstalled(t *testing.T) {
 	x := renameProject(t)
@@ -251,12 +252,12 @@ func TestRenameRefusesWhileTheOldServeAgentIsInstalled(t *testing.T) {
 	before := x.Read(".obor/config.json")
 	var asked []string
 	plist := filepath.Join(x.Base, "Library", "LaunchAgents", "obor.serve.proj.plist")
-	x.installed = func(cfg *config.Config) (string, bool) {
+	x.installed = func(_ context.Context, cfg *config.Config) (string, bool, error) {
 		asked = append(asked, cfg.ProjectName())
-		return plist, true
+		return plist, true, nil
 	}
 	out, rc := x.run(t, "rename", "--name", "newp", "--prefix", "ob")
-	if rc != 1 || last(out) != "FAIL the serve LaunchAgent "+plist+" is installed under the old name: run `obor serve uninstall` first, then obor setup rename again" {
+	if rc != 1 || last(out) != "FAIL the serve job "+plist+" is installed under the old name: run `obor serve uninstall` first, then obor setup rename again" {
 		t.Fatalf("exit %d, want the refusal:\n%s", rc, out)
 	}
 	if len(asked) != 1 || asked[0] != "proj" {
@@ -272,7 +273,7 @@ func TestRenameRefusesWhileTheOldServeAgentIsInstalled(t *testing.T) {
 		t.Error("herdr was called although the old serve agent is installed")
 	}
 
-	x.installed = func(*config.Config) (string, bool) { return plist, false }
+	x.installed = func(context.Context, *config.Config) (string, bool, error) { return plist, false, nil }
 	out = x.rename(t)
 	if !strings.Contains(out, "OK 1 config: ") || !strings.Contains(out, "OK 5 finish") {
 		t.Errorf("not installed: want the rename to run:\n%s", out)

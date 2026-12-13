@@ -455,10 +455,10 @@ func TestWebStatus(t *testing.T) {
 	if calls, _ := os.ReadFile(callsLog); len(calls) != 0 {
 		t.Errorf("launchd was asked while the plist is missing: %q", calls)
 	}
-	if err := os.MkdirAll(filepath.Dir(w.PlistPath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(w.File()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(w.PlistPath(), w.Plist(), 0o644); err != nil {
+	if err := os.WriteFile(w.File(), []byte("<plist/>\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got := webStatus(ctx, env); got == nil || got.Backend != "launchd" || got.State != "none" || got.Launchd != "none" {

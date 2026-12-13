@@ -9,7 +9,7 @@ package setup
 //	           worktree that is dirty; a task/* branch serve's prune does not list as merged (--discard removes
 //	           those too). Nothing is changed when one stands, --dry-run included.
 //	agents     the project's agents stopped (obor stop's path).
-//	serve      serve ended and its launchd agent uninstalled, obor.web with the machine's last one.
+//	serve      serve ended and its service job uninstalled, obor.web with the machine's last one.
 //	panes      the terminal's panes (and the tabs they leave empty) of the project's agents closed; never another
 //	           project's, and never the pane this command runs in.
 //	worktrees  every worktree directly under lanes.dir (lanes, role worktrees, merge, merge-nightly) removed, and the
@@ -55,7 +55,7 @@ type Teardown struct {
 	Merged func(ctx context.Context, cfg *config.Config) ([]port.PruneBranch, error)
 	// Agents stops the project's agents but the caller's own (force: a working one too). With dry it stops none.
 	Agents func(ctx context.Context, cfg *config.Config, force, dry bool) (state, line string, err error)
-	// Serve ends the project's serve and uninstalls its launchd agent, and obor.web with the machine's last one.
+	// Serve ends the project's serve and uninstalls its service job, and obor.web with the machine's last one.
 	// With dry it does neither.
 	Serve func(ctx context.Context, cfg *config.Config, dry bool) (state, line string, err error)
 	// Pruner is the main repo's git: its task branches and worktrees.

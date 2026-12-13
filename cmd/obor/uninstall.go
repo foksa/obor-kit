@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -120,8 +119,9 @@ func (s *sleeper) agentsWould(ctx context.Context) (string, string, error) {
 	return "done", "would stop " + strings.Join(names, ", "), nil
 }
 
-// serveDown ends the project's serve (obor stop's path) and uninstalls its launchd agent, and the machine's obor.web
-// with the last one. Serve not running and no agent installed: already.
+// serveDown ends the project's serve (obor stop's path) and uninstalls its service job, and the machine's obor.web
+// with the last one. Serve not running and no job installed: already. A manager that could not be asked refuses:
+// nothing is stopped or uninstalled on a state nobody read.
 func serveDown(ctx context.Context, s *sleeper, dry bool) (string, string, error) {
 	cfg := s.Cfg
 	svc := serviceOf(cfg, s.Env)
@@ -131,10 +131,12 @@ func serveDown(ctx context.Context, s *sleeper, dry bool) (string, string, error
 	installed := false
 	if svc.Supported() {
 		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		_, loaded := svc.PID(pctx)
+		st := svc.Inspect(pctx)
 		cancel()
-		_, statErr := os.Stat(svc.PlistPath())
-		installed = loaded || statErr == nil
+		if st.CouldNotAsk {
+			return "", "", couldNotAsk(svc.Manager(), svc.Label(), st.Err)
+		}
+		installed = st.Installed || st.Loaded
 	}
 	if dry {
 		var parts []string

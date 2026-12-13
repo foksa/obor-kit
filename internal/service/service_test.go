@@ -53,11 +53,11 @@ func TestPlistGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.ReplaceAll(string(s.Plist()), home, "/Users/p&amp;j"); got != string(want) {
+	if got := strings.ReplaceAll(string(s.agent().plist()), home, "/Users/p&amp;j"); got != string(want) {
 		t.Errorf("plist:\n%s\nwant:\n%s", got, want)
 	}
 	s.Env = nil
-	if got := string(s.Plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
+	if got := string(s.agent().plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
 		t.Errorf("plist without the terminal's variables:\n%s", got)
 	}
 	if s.File() != filepath.Join(s.Home, "Library", "LaunchAgents", "obor.serve.pj.plist") || s.Installed() {
@@ -79,11 +79,11 @@ func TestWebPlistGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.ReplaceAll(string(w.Plist()), home, "/Users/p&amp;j"); got != string(want) {
+	if got := strings.ReplaceAll(string(w.agent().plist()), home, "/Users/p&amp;j"); got != string(want) {
 		t.Errorf("plist:\n%s\nwant:\n%s", got, want)
 	}
 	w.Env = nil
-	if got := string(w.Plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
+	if got := string(w.agent().plist()); strings.Contains(got, "HERDR_SOCKET_PATH") || !strings.Contains(got, "<key>PATH</key>") {
 		t.Errorf("plist without the terminal's variables:\n%s", got)
 	}
 	if w.Label() != "obor.web" {
@@ -129,7 +129,7 @@ func TestPlistFallbackWithoutRelayBinary(t *testing.T) {
 			c.prepare(t, home)
 			s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home, Path: "/usr/bin"}
 			w := Web{Kit: "/kit", Home: home, Path: "/usr/bin"}
-			for name, plist := range map[string]string{"serve": string(s.Plist()), "web": string(w.Plist())} {
+			for name, plist := range map[string]string{"serve": string(s.agent().plist()), "web": string(w.agent().plist())} {
 				verb := "serve"
 				if name == "web" {
 					verb = "web"
@@ -187,7 +187,7 @@ func TestPlistNamesNoAppWithoutRelayAndApp(t *testing.T) {
 			c.prepare(t, home)
 			s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home, Path: "/usr/bin"}
 			w := Web{Kit: "/kit", Home: home, Path: "/usr/bin"}
-			for name, plist := range map[string]string{"serve": string(s.Plist()), "web": string(w.Plist())} {
+			for name, plist := range map[string]string{"serve": string(s.agent().plist()), "web": string(w.agent().plist())} {
 				if c.relay && !strings.Contains(plist, "<string>from</string>") {
 					t.Fatalf("precondition: the %s plist is the relay form:\n%s", name, plist)
 				}
@@ -228,10 +228,10 @@ func TestCurrentOldPlistWhenRelayBinaryAppears(t *testing.T) {
 	if _, err := s.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !s.Current(ctx) {
+	if !s.Inspect(ctx).Current {
 		t.Fatal("precondition: current after the install")
 	}
-	b, err := os.ReadFile(s.PlistPath())
+	b, err := os.ReadFile(s.File())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,16 +240,16 @@ func TestCurrentOldPlistWhenRelayBinaryAppears(t *testing.T) {
 		t.Fatalf("precondition: the installed plist is the direct form:\n%s", b)
 	}
 	relayBinary(t, s.Home)
-	if got := string(s.Plist()); !strings.Contains(got, "<string>from</string>") {
+	if got := string(s.agent().plist()); !strings.Contains(got, "<string>from</string>") {
 		t.Fatalf("precondition: an install would now write the relay form:\n%s", got)
 	}
-	if s.Current(ctx) {
+	if s.Inspect(ctx).Current {
 		t.Error("current with the old-form plist once the relay binary is there")
 	}
 	if err := os.Remove(filepath.Join(s.Home, ".obor", "bin", "obor")); err != nil {
 		t.Fatal(err)
 	}
-	if !s.Current(ctx) {
+	if !s.Inspect(ctx).Current {
 		t.Error("not current with the relay binary gone")
 	}
 }
@@ -272,17 +272,17 @@ func TestPlistPathFnmMultishell(t *testing.T) {
 	multi := filepath.Join(home, ".local", "state", "fnm_multishells", "123_456", "bin")
 	s := Service{Name: "pj", Root: "/work/pj", Kit: "/kit", Home: home,
 		Path: "/usr/bin:" + multi + ":/opt/bin", FNMDir: fnmdir}
-	if got := string(s.Plist()); !strings.Contains(got, "<string>/usr/bin:"+alias+":/opt/bin</string>") ||
+	if got := string(s.agent().plist()); !strings.Contains(got, "<string>/usr/bin:"+alias+":/opt/bin</string>") ||
 		strings.Contains(got, "fnm_multishells") {
 		t.Errorf("the alias in the per-shell entry's place:\n%s", got)
 	}
 	w := Web{Kit: "/kit", Home: home, Path: multi + ":/usr/bin", FNMDir: fnmdir}
-	if got := string(w.Plist()); !strings.Contains(got, "<string>"+alias+":/usr/bin</string>") {
+	if got := string(w.agent().plist()); !strings.Contains(got, "<string>"+alias+":/usr/bin</string>") {
 		t.Errorf("the web plist's PATH with the alias:\n%s", got)
 	}
 	// No alias directory (an FNM_DIR without one): the entry is dropped.
 	s.FNMDir = t.TempDir()
-	if got := string(s.Plist()); !strings.Contains(got, "<string>/usr/bin:/opt/bin</string>") ||
+	if got := string(s.agent().plist()); !strings.Contains(got, "<string>/usr/bin:/opt/bin</string>") ||
 		strings.Contains(got, "fnm_multishells") {
 		t.Errorf("the per-shell entry with no alias:\n%s", got)
 	}
@@ -291,13 +291,13 @@ func TestPlistPathFnmMultishell(t *testing.T) {
 	other := filepath.Join(home, ".local", "state", "fnm_multishells", "789_0", "bin")
 	s.FNMDir = ""
 	s.Path = multi + ":/usr/bin:" + other
-	if got := string(s.Plist()); !strings.Contains(got, "<string>"+homeAlias+":/usr/bin</string>") ||
+	if got := string(s.agent().plist()); !strings.Contains(got, "<string>"+homeAlias+":/usr/bin</string>") ||
 		strings.Count(got, homeAlias) != 1 || strings.Contains(got, "fnm_multishells") {
 		t.Errorf("two per-shell entries with the home alias, written once:\n%s", got)
 	}
 	// Nothing else is rewritten: an entry naming no directory there is kept.
 	s.Path = "/no/such/bin:/usr/bin"
-	if got := string(s.Plist()); !strings.Contains(got, "<string>/no/such/bin:/usr/bin</string>") {
+	if got := string(s.agent().plist()); !strings.Contains(got, "<string>/no/such/bin:/usr/bin</string>") {
 		t.Errorf("a PATH with no per-shell entry:\n%s", got)
 	}
 }
@@ -334,6 +334,9 @@ type kick struct {
 
 // pidOf is a pid a kickstart gives serve (0: no serve runs).
 func pidOf(p int) *int { return &p }
+
+// pidLoaded is a State's pid and loaded: the flat pair a test reads off an Inspect.
+func pidLoaded(st State) (int, bool) { return st.PID, st.Loaded }
 
 // fakeLaunchctl installs a fake launchd for the test (the label not loaded, print's pid 4242 once it is) and returns
 // it: its calls are the launchctl calls the verbs make.
@@ -418,7 +421,7 @@ func installed(t *testing.T, f *fakeLaunchd) Service {
 	if _, err := s.Install(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if pid, loaded := s.PID(context.Background()); !loaded || pid != 4242 {
+	if pid, loaded := pidLoaded(s.Inspect(context.Background())); !loaded || pid != 4242 {
 		t.Fatalf("precondition: installed, pid 4242: %d %v", pid, loaded)
 	}
 	f.calls = nil
@@ -431,20 +434,20 @@ func TestVerbs(t *testing.T) {
 	f := fakeLaunchctl(t)
 	s := darwin(t)
 	ctx := context.Background()
-	if _, loaded := s.PID(ctx); loaded {
+	if _, loaded := pidLoaded(s.Inspect(ctx)); loaded {
 		t.Fatal("precondition: loaded before the install")
 	}
 	line, err := s.Install(ctx)
 	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.serve.pj (") {
 		t.Fatalf("install: %q, %v", line, err)
 	}
-	if b, err := os.ReadFile(s.PlistPath()); err != nil || string(b) != string(s.Plist()) {
+	if b, err := os.ReadFile(s.File()); err != nil || string(b) != string(s.agent().plist()) {
 		t.Errorf("plist on disk: %v\n%s", err, b)
 	}
 	if _, err := os.Stat(filepath.Dir(s.LogPath())); err != nil {
 		t.Errorf("log dir: %v", err)
 	}
-	if pid, loaded := s.PID(ctx); !loaded || pid != 4242 {
+	if pid, loaded := pidLoaded(s.Inspect(ctx)); !loaded || pid != 4242 {
 		t.Errorf("after install: pid %d, loaded %v; want 4242", pid, loaded)
 	}
 	if _, err := s.Install(ctx); err != nil {
@@ -456,10 +459,10 @@ func TestVerbs(t *testing.T) {
 	if line, err := s.Uninstall(ctx); err != nil || line != "UNINSTALLED obor.serve.pj" {
 		t.Errorf("uninstall: %q, %v", line, err)
 	}
-	if _, err := os.Stat(s.PlistPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.File()); !os.IsNotExist(err) {
 		t.Errorf("plist left: %v", err)
 	}
-	plist := s.PlistPath()
+	plist := s.File()
 	// each verb's owner print first; a bootstrap is followed by the print that it loaded, a bootout by the one that
 	// it unloaded; the test's own PID reads are the 1st and 5th
 	want := []string{"print gui/501/obor.serve.pj",
@@ -487,23 +490,23 @@ func TestInstallLabelClash(t *testing.T) {
 	s := darwin(t)
 	other := s
 	other.Root = "/elsewhere/pj"
-	if err := os.MkdirAll(filepath.Dir(s.PlistPath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.File()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.PlistPath(), other.Plist(), 0o644); err != nil {
+	if err := os.WriteFile(s.File(), other.agent().plist(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, err := s.Install(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "runs obor serve for /elsewhere/pj, not "+s.Root) {
 		t.Fatalf("install over another project's plist: %v", err)
 	}
-	if b, _ := os.ReadFile(s.PlistPath()); string(b) != string(other.Plist()) {
+	if b, _ := os.ReadFile(s.File()); string(b) != string(other.agent().plist()) {
 		t.Errorf("the other project's plist was changed:\n%s", b)
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("launchctl called: %q", f.calls)
 	}
-	if err := os.WriteFile(s.PlistPath(), s.Plist(), 0o644); err != nil {
+	if err := os.WriteFile(s.File(), s.agent().plist(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Install(context.Background()); err != nil {
@@ -518,18 +521,18 @@ func TestVerbsLeaveAnotherRootsAgent(t *testing.T) {
 	s := darwin(t)
 	other := s
 	other.Root = "/elsewhere/pj"
-	if err := os.MkdirAll(filepath.Dir(s.PlistPath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(s.File()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(s.PlistPath(), other.Plist(), 0o644); err != nil {
+	if err := os.WriteFile(s.File(), other.agent().plist(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(other.Plist()), "<string>/elsewhere/pj</string>") {
+	if !strings.Contains(string(other.agent().plist()), "<string>/elsewhere/pj</string>") {
 		t.Fatal("precondition: the plist runs serve for another root")
 	}
 	f.loaded = true
 	ctx := context.Background()
-	if _, loaded := s.PID(ctx); !loaded {
+	if _, loaded := pidLoaded(s.Inspect(ctx)); !loaded {
 		t.Fatal("precondition: the label is loaded")
 	}
 	f.calls = nil // the precondition's own print is not the verbs' doing
@@ -538,7 +541,7 @@ func TestVerbsLeaveAnotherRootsAgent(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "runs obor serve for /elsewhere/pj, not "+s.Root) {
 			t.Fatalf("%s over another project's plist: %v", name, err)
 		}
-		if b, _ := os.ReadFile(s.PlistPath()); string(b) != string(other.Plist()) {
+		if b, _ := os.ReadFile(s.File()); string(b) != string(other.agent().plist()) {
 			t.Errorf("%s changed the other project's plist:\n%s", name, b)
 		}
 		if !f.loaded {
@@ -556,7 +559,7 @@ func TestVerbsRefuseUnownedLabel(t *testing.T) {
 	f := fakeLaunchctl(t)
 	s := darwin(t)
 	f.loaded = true
-	if _, err := os.Stat(s.PlistPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.File()); !os.IsNotExist(err) {
 		t.Fatalf("precondition: no plist: %v", err)
 	}
 	ctx := context.Background()
@@ -587,13 +590,13 @@ func TestElsewhere(t *testing.T) {
 			t.Errorf("%s on linux: %q, %v", name, line, err)
 		}
 	}
-	if _, loaded := s.PID(ctx); loaded {
+	if _, loaded := pidLoaded(s.Inspect(ctx)); loaded {
 		t.Error("loaded on linux")
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("launchctl called: %q", f.calls)
 	}
-	if _, err := os.Stat(s.PlistPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.File()); !os.IsNotExist(err) {
 		t.Errorf("plist written on linux: %v", err)
 	}
 }
@@ -610,16 +613,16 @@ func TestWebElsewhere(t *testing.T) {
 			t.Errorf("%s on linux: %q, %v", name, line, err)
 		}
 	}
-	if _, loaded := w.PID(ctx); loaded {
+	if _, loaded := pidLoaded(w.Inspect(ctx)); loaded {
 		t.Error("loaded on linux")
 	}
-	if w.Current(ctx) {
+	if w.Inspect(ctx).Current {
 		t.Error("current off darwin")
 	}
 	if len(f.calls) != 0 {
 		t.Errorf("launchctl called: %q", f.calls)
 	}
-	if _, err := os.Stat(w.PlistPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(w.File()); !os.IsNotExist(err) {
 		t.Errorf("plist written on linux: %v", err)
 	}
 }
@@ -692,7 +695,7 @@ func TestCouldNotAskBlocksMutations(t *testing.T) {
 			s := darwin(t)
 			f.printFail = true
 			blocked(t, f, func() State { return s.Inspect(ctx) })
-			return s.Install, s.PlistPath(), false
+			return s.Install, s.File(), false
 		}},
 		{"serve restart", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
 			s := darwin(t)
@@ -701,7 +704,7 @@ func TestCouldNotAskBlocksMutations(t *testing.T) {
 			}
 			f.printFail = true
 			blocked(t, f, func() State { return s.Inspect(ctx) })
-			return s.Restart, s.PlistPath(), true
+			return s.Restart, s.File(), true
 		}},
 		{"serve uninstall", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
 			s := darwin(t)
@@ -710,13 +713,13 @@ func TestCouldNotAskBlocksMutations(t *testing.T) {
 			}
 			f.printFail = true
 			blocked(t, f, func() State { return s.Inspect(ctx) })
-			return s.Uninstall, s.PlistPath(), true
+			return s.Uninstall, s.File(), true
 		}},
 		{"web install", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
 			w := webAgent(t)
 			f.printFail = true
 			blocked(t, f, func() State { return w.Inspect(ctx) })
-			return w.Install, w.PlistPath(), false
+			return w.Install, w.File(), false
 		}},
 		{"web uninstall", func(t *testing.T, f *fakeLaunchd) (func(context.Context) (string, error), string, bool) {
 			w := webAgent(t)
@@ -725,7 +728,7 @@ func TestCouldNotAskBlocksMutations(t *testing.T) {
 			}
 			f.printFail = true
 			blocked(t, f, func() State { return w.Inspect(ctx) })
-			return w.Uninstall, w.PlistPath(), true
+			return w.Uninstall, w.File(), true
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -763,45 +766,45 @@ func TestWebVerbs(t *testing.T) {
 	f := fakeLaunchctl(t)
 	w := webAgent(t)
 	ctx := context.Background()
-	if _, loaded := w.PID(ctx); loaded {
+	if _, loaded := pidLoaded(w.Inspect(ctx)); loaded {
 		t.Fatal("precondition: loaded before the install")
 	}
-	if w.Current(ctx) {
+	if w.Inspect(ctx).Current {
 		t.Fatal("current before the install")
 	}
 	line, err := w.Install(ctx)
 	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
 		t.Fatalf("install: %q, %v", line, err)
 	}
-	if b, err := os.ReadFile(w.PlistPath()); err != nil || string(b) != string(w.Plist()) {
+	if b, err := os.ReadFile(w.File()); err != nil || string(b) != string(w.agent().plist()) {
 		t.Errorf("plist on disk: %v\n%s", err, b)
 	}
 	if _, err := os.Stat(filepath.Dir(w.LogPath())); err != nil {
 		t.Errorf("log dir: %v", err)
 	}
-	if pid, loaded := w.PID(ctx); !loaded || pid != 4242 {
+	if pid, loaded := pidLoaded(w.Inspect(ctx)); !loaded || pid != 4242 {
 		t.Errorf("after install: pid %d, loaded %v; want 4242", pid, loaded)
 	}
-	if !w.Current(ctx) {
+	if !w.Inspect(ctx).Current {
 		t.Error("not current after its install")
 	}
 	// another PATH than the plist's alone: current, so the agent is left alone; another terminal variable is
 	// stale, so the next install writes and reloads it (and writes its PATH with it).
 	moved := w
 	moved.Path = "/opt/bin:/usr/bin"
-	if !moved.Current(ctx) {
+	if !moved.Inspect(ctx).Current {
 		t.Error("not current with only another PATH than the plist's")
 	}
 	stale := w
 	stale.Env = []EnvVar{{Name: "HERDR_SOCKET_PATH", Value: "/tmp/h.sock"}}
-	if stale.Current(ctx) {
+	if stale.Inspect(ctx).Current {
 		t.Error("current with another terminal variable than the plist's")
 	}
 	f.calls = nil
 	if line, err := stale.Install(ctx); err != nil || !strings.HasPrefix(line, "INSTALLED obor.web (") {
 		t.Fatalf("install of the stale plist: %q, %v", line, err)
 	}
-	if b, _ := os.ReadFile(stale.PlistPath()); string(b) != string(stale.Plist()) {
+	if b, _ := os.ReadFile(stale.File()); string(b) != string(stale.agent().plist()) {
 		t.Errorf("stale plist not rewritten:\n%s", b)
 	}
 	if !strings.Contains(f.joined(), "bootout gui/501/obor.web") || !strings.Contains(f.joined(), "bootstrap gui/501 ") {
@@ -810,10 +813,10 @@ func TestWebVerbs(t *testing.T) {
 	if line, err := moved.Uninstall(ctx); err != nil || line != "UNINSTALLED obor.web" {
 		t.Errorf("uninstall: %q, %v", line, err)
 	}
-	if _, err := os.Stat(moved.PlistPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(moved.File()); !os.IsNotExist(err) {
 		t.Errorf("plist left: %v", err)
 	}
-	if _, loaded := moved.PID(ctx); loaded {
+	if _, loaded := pidLoaded(moved.Inspect(ctx)); loaded {
 		t.Error("still loaded after the uninstall")
 	}
 	if line, err := moved.Uninstall(ctx); err != nil || line != "obor.web is not installed" {
@@ -830,7 +833,7 @@ func TestWebUninstallLast(t *testing.T) {
 	if _, err := w.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	other := filepath.Join(filepath.Dir(w.PlistPath()), "obor.serve.other.plist")
+	other := filepath.Join(filepath.Dir(w.File()), "obor.serve.other.plist")
 	if err := os.WriteFile(other, []byte("another project\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -840,7 +843,7 @@ func TestWebUninstallLast(t *testing.T) {
 	if !f.loaded {
 		t.Error("the web agent is unloaded while another project's serve agent is left")
 	}
-	if _, err := os.Stat(w.PlistPath()); err != nil {
+	if _, err := os.Stat(w.File()); err != nil {
 		t.Errorf("the web plist is gone while another project's serve agent is left: %v", err)
 	}
 	if err := os.Remove(other); err != nil {
@@ -852,7 +855,7 @@ func TestWebUninstallLast(t *testing.T) {
 	if f.loaded {
 		t.Error("the web agent is still loaded with no serve agent left")
 	}
-	if _, err := os.Stat(w.PlistPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(w.File()); !os.IsNotExist(err) {
 		t.Errorf("the web plist is left: %v", err)
 	}
 }
@@ -865,20 +868,20 @@ func TestCurrent(t *testing.T) {
 	f := fakeLaunchctl(t)
 	s := darwin(t)
 	ctx := context.Background()
-	if s.Current(ctx) {
+	if s.Inspect(ctx).Current {
 		t.Fatal("current before an install")
 	}
 	if _, err := s.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !s.Current(ctx) {
+	if !s.Inspect(ctx).Current {
 		t.Fatal("not current after the install")
 	}
-	installed, err := os.ReadFile(s.PlistPath())
+	installed, err := os.ReadFile(s.File())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(installed) != string(s.Plist()) {
+	if string(installed) != string(s.agent().plist()) {
 		t.Fatal("precondition: the plist on disk is the installed one")
 	}
 	swap := func(old, new string) []byte {
@@ -894,25 +897,25 @@ func TestCurrent(t *testing.T) {
 	}{
 		{"only the PATH differs", swap("<string>/usr/bin</string>", "<string>/opt/bin:/usr/bin</string>"), true},
 		{"the installed PATH is an app's", swap("<string>/usr/bin</string>", "<string>/usr/bin:/bin:/usr/sbin:/sbin</string>"), false},
-		{"the program differs", otherKit.Plist(), false},
+		{"the program differs", otherKit.agent().plist(), false},
 		{"the working directory differs", swap("<string>"+s.Root+"</string>", "<string>/elsewhere/pj</string>"), false},
 		{"the log differs", swap("<string>"+s.LogPath()+"</string>", "<string>/elsewhere.log</string>"), false},
-		{"another variable differs", otherEnv.Plist(), false},
+		{"another variable differs", otherEnv.agent().plist(), false},
 	} {
 		if string(c.plist) == string(installed) {
 			t.Fatalf("precondition: %s: the plist differs from the installed one", c.name)
 		}
-		if err := os.WriteFile(s.PlistPath(), c.plist, 0o644); err != nil {
+		if err := os.WriteFile(s.File(), c.plist, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := s.Current(ctx); got != c.want {
+		if got := s.Inspect(ctx).Current; got != c.want {
 			t.Errorf("%s: current %v, want %v", c.name, got, c.want)
 		}
-		if err := os.WriteFile(s.PlistPath(), installed, 0o644); err != nil {
+		if err := os.WriteFile(s.File(), installed, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !s.Current(ctx) {
+	if !s.Inspect(ctx).Current {
 		t.Fatal("not current after the installed plist is restored")
 	}
 	moved := s
@@ -920,15 +923,15 @@ func TestCurrent(t *testing.T) {
 	if _, err := moved.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(moved.PlistPath()); err != nil || string(b) != string(moved.Plist()) {
+	if b, err := os.ReadFile(moved.File()); err != nil || string(b) != string(moved.agent().plist()) {
 		t.Errorf("an explicit install with another PATH: the plist it wrote:\n%s\n%v", b, err)
 	}
 	f.loaded = false
-	if s.Current(ctx) {
+	if s.Inspect(ctx).Current {
 		t.Error("current while launchd has it unloaded")
 	}
 	s.GOOS = "linux"
-	if s.Current(ctx) {
+	if s.Inspect(ctx).Current {
 		t.Error("current off darwin")
 	}
 }
@@ -952,10 +955,10 @@ func TestCurrentFnmMultishellPATH(t *testing.T) {
 	if _, err := s.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if !s.Current(ctx) {
+	if !s.Inspect(ctx).Current {
 		t.Fatal("precondition: current after the install")
 	}
-	installed, err := os.ReadFile(s.PlistPath())
+	installed, err := os.ReadFile(s.File())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -972,10 +975,10 @@ func TestCurrentFnmMultishellPATH(t *testing.T) {
 		if string(plist) == string(installed) || !strings.Contains(string(plist), "<string>"+c.path+"</string>") {
 			t.Fatalf("precondition: %s: the plist's PATH is %s:\n%s", c.name, c.path, plist)
 		}
-		if err := os.WriteFile(s.PlistPath(), plist, 0o644); err != nil {
+		if err := os.WriteFile(s.File(), plist, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := s.Current(ctx); got != c.want {
+		if got := s.Inspect(ctx).Current; got != c.want {
 			t.Errorf("%s: current %v, want %v", c.name, got, c.want)
 		}
 	}

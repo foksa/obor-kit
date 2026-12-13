@@ -130,8 +130,8 @@ func (s *sleeper) name() string { return s.Cfg.ProjectName() }
 // or with --force kept open (the agents stop; the tasks continue at obor start) — never the lane whose agent runs in
 // the caller's own pane (project.PaneOf); (4) herdr's panes listed (an error refuses) and every agent obor
 // started in the project stopped but the caller's own; (5) a wait, bounded, while serve's session.delete rule still
-// has sessions to delete (those stops made disposable among them: awaitDeletes); (6) serve ended (launchd's agent
-// uninstalled; one in a pane or run by hand asked to exit over its socket) and confirmed down (its socket and lock
+// has sessions to delete (those stops made disposable among them: awaitDeletes); (6) serve ended (its service
+// job uninstalled; one in a pane or run by hand asked to exit over its socket) and confirmed down (its socket and lock
 // gone); (7) the marker written, with the replaced pause (the project's entry in the machine's list stays). A refusal after (2) restores the replaced pause while it has not expired, else clears stop's. A stopped
 // project's stop says so and does nothing.
 func (s *sleeper) stop(ctx context.Context) int {
@@ -214,8 +214,8 @@ func (s *sleeper) stop(ctx context.Context) int {
 	return 0
 }
 
-// start is obor start's steps: the marker moved aside (serve may start now; a rerun finds it there), serve's launchd
-// agent installed, the project registered, and obor stop's pause ended once serve answers — the pause it replaced
+// start is obor start's steps: the marker moved aside (serve may start now; a rerun finds it there), serve's
+// service job installed, the project registered, and obor stop's pause ended once serve answers — the pause it replaced
 // restored while that has not expired, else cleared (a pause with another why stays) — then the marker removed.
 // Serve not answering, or the pause not ended, fails with a retry line: obor start again completes it. Agents start
 // on first use.
@@ -236,18 +236,24 @@ func (s *sleeper) start(ctx context.Context) int {
 	svc := serviceOf(s.Cfg, s.Env)
 	sctx, cancel := context.WithTimeout(ctx, service.Deadline)
 	defer cancel()
-	switch {
-	case !svc.Supported():
-		s.say("serve: %s", service.Elsewhere)
-	case svc.Current(sctx):
-		s.say("serve: %s installed and loaded (already)", svc.Label())
-	default:
-		line, err := svc.Install(sctx)
-		if err != nil {
-			fmt.Fprintf(s.Out, "FAIL obor serve install: %v (obor start again)\n", err)
+	if svc.Supported() {
+		st := svc.Inspect(sctx)
+		switch {
+		case st.CouldNotAsk:
+			fmt.Fprintf(s.Out, "FAIL obor serve install: %v (obor start again)\n", couldNotAsk(svc.Manager(), svc.Label(), st.Err))
 			return 1
+		case st.Current:
+			s.say("serve: %s installed and loaded (already)", svc.Label())
+		default:
+			line, err := svc.Install(sctx)
+			if err != nil {
+				fmt.Fprintf(s.Out, "FAIL obor serve install: %v (obor start again)\n", err)
+				return 1
+			}
+			s.say("serve: %s", line)
 		}
-		s.say("serve: %s", line)
+	} else {
+		s.say("serve: %s", service.Elsewhere)
 	}
 	switch changed, err := project.Register(root, s.Env); {
 	case err != nil:
@@ -515,32 +521,39 @@ func projectLabel(cfg *config.Config, p port.Pane) bool {
 		info.Cwd != "" && project.LabelOurs(cfg, p.Label, p.Cwd, info.Cwd))
 }
 
-// stopServe ends the project's running serve and confirms it down: launchd's agent is uninstalled first, loaded or
-// only installed (loaded it ends launchd's serve, and no launchd serve takes over the lock; a plist it left behind
-// goes); a serve that is not launchd's (in a pane, or run by hand, on any OS) is then asked to exit over its socket
+// stopServe ends the project's running serve and confirms it down. Where a service manager keeps it, its State
+// is read first: a manager that could not be asked, or a definition naming another project's root, refuses
+// before anything is stopped. The job is uninstalled first, loaded or only installed (loaded it ends the
+// manager's serve, and no managed serve takes over the lock; a definition it left behind goes); a serve that
+// is not the manager's (in a pane, or run by hand, on any OS) is then asked to exit over its socket
 // (wire.MethodExit: its graceful exit). Down is serve.flock released and serve.sock not answering, within Wait.
 func (s *sleeper) stopServe(ctx context.Context, id wire.Envelope) error {
 	root := s.Cfg.Root
 	svc := serviceOf(s.Cfg, s.Env)
 	sctx, cancel := context.WithTimeout(ctx, service.Deadline)
 	defer cancel()
-	pid, launchd, how := servePID(root), false, "its exit"
+	pid, managed, how := servePID(root), false, "its exit"
 	if svc.Supported() {
-		lpid, loaded := svc.PID(sctx)
-		launchd = loaded && pid != 0 && lpid == pid
-		_, statErr := os.Stat(svc.PlistPath())
-		if loaded || statErr == nil { // launchd's own agent, or one only installed: it goes too
+		st := svc.Inspect(sctx)
+		if st.CouldNotAsk {
+			return couldNotAsk(svc.Manager(), svc.Label(), st.Err)
+		}
+		if err := otherOwner(st, root, s.Cfg.ProjectName()); err != nil {
+			return err
+		}
+		managed = st.Loaded && pid != 0 && st.PID == pid
+		if st.Loaded || st.Installed { // the manager's own job, or one only installed: it goes too
 			line, err := svc.Uninstall(sctx)
 			if err != nil {
 				return fmt.Errorf("obor serve uninstall: %v", err)
 			}
 			s.say("serve: %s", line)
-			if loaded {
+			if st.Loaded {
 				how = "its uninstall"
 			}
 		}
 	}
-	if !launchd {
+	if !managed {
 		c := &wire.ExitReq{Envelope: id, Why: "obor stop: " + s.Why}
 		c.CallID = wire.NewCallID()
 		reply, err := s.call(ctx, c)

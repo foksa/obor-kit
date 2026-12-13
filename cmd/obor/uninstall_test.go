@@ -65,6 +65,35 @@ func TestServeDownDryRunSendsNothing(t *testing.T) {
 	}
 }
 
+// serveDown with a manager that could not be asked: refused — the job's definition stays, launchctl is never
+// told to boot anything out, on a state nobody read.
+func TestServeDownRefusesWhenTheManagerCouldNotBeAsked(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd's agents: darwin only")
+	}
+	_, s, _, _, f := sleepFx(t)
+	f.up = false
+	log, _ := fakeLaunchctl(t)
+	svc := serviceOf(s.Cfg, s.Env)
+	if err := os.MkdirAll(filepath.Dir(svc.File()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(svc.File(), serveDefinition(s.Cfg.Root), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unaskableLaunchctl(t)
+	state, line, err := serveDown(context.Background(), s, false)
+	if err == nil || !strings.Contains(err.Error(), "could not ask launchd about "+svc.Label()) {
+		t.Fatalf("serveDown: state %q, line %q, err %v; want the could-not-ask refusal", state, line, err)
+	}
+	if _, err := os.Stat(svc.File()); err != nil {
+		t.Errorf("the definition was removed on an unread state: %v", err)
+	}
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), "bootout") || strings.Contains(string(b), "bootstrap") {
+		t.Errorf("launchctl mutated the manager:\n%s", b)
+	}
+}
+
 // obor.web goes with the machine's last serve agent only: another project's serve plist keeps it.
 func TestServeDownRemovesTheWebAgentWithTheLastServe(t *testing.T) {
 	if runtime.GOOS != "darwin" {
@@ -75,12 +104,12 @@ func TestServeDownRemovesTheWebAgentWithTheLastServe(t *testing.T) {
 		f.up = false
 		fakeLaunchctl(t)
 		svc := serviceOf(s.Cfg, s.Env)
-		agents := filepath.Dir(svc.PlistPath())
+		agents := filepath.Dir(svc.File())
 		web := webOf(s.Cfg, s.Env)
 		if err := os.MkdirAll(agents, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		files := map[string][]byte{svc.PlistPath(): svc.Plist(), web.PlistPath(): web.Plist()}
+		files := map[string][]byte{svc.File(): serveDefinition(s.Cfg.Root), web.File(): []byte("<plist/>\n")}
 		if other {
 			files[filepath.Join(agents, "obor.serve.other.plist")] = []byte("<plist/>")
 		}
@@ -93,10 +122,10 @@ func TestServeDownRemovesTheWebAgentWithTheLastServe(t *testing.T) {
 		if err != nil || state != "done" {
 			t.Fatalf("other serve %v: %q, %q, %v", other, state, line, err)
 		}
-		if _, err := os.Stat(svc.PlistPath()); !os.IsNotExist(err) {
+		if _, err := os.Stat(svc.File()); !os.IsNotExist(err) {
 			t.Errorf("other serve %v: the project's agent stays: %v", other, err)
 		}
-		_, err = os.Stat(web.PlistPath())
+		_, err = os.Stat(web.File())
 		if gone := os.IsNotExist(err); gone == other {
 			t.Errorf("other serve %v: obor.web gone = %v, want gone only with the last serve", other, gone)
 		}

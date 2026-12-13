@@ -60,10 +60,10 @@ func TestWebOpen(t *testing.T) {
 				}
 			}
 			w := service.Web{Kit: "/kit", Home: t.TempDir(), UID: 501, GOOS: "darwin", Path: "/usr/bin"}
-			if err := os.MkdirAll(filepath.Dir(w.PlistPath()), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Dir(w.File()), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(w.PlistPath(), []byte(oldPlist), 0o644); err != nil {
+			if err := os.WriteFile(w.File(), []byte(oldPlist), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Test(t, func(t *testing.T) {
@@ -107,12 +107,13 @@ func TestWebOpen(t *testing.T) {
 			if got := strings.Count(mustRead(t, calls), "bootstrap "); got != c.bootstraps {
 				t.Errorf("%d bootstraps, want %d:\n%s", got, c.bootstraps, mustRead(t, calls))
 			}
-			want := oldPlist
-			if !c.loaded {
-				want = string(w.Plist())
-			}
-			if got := mustRead(t, w.PlistPath()); got != want {
-				t.Errorf("the plist is\n%s\nwant\n%s", got, want)
+			got := mustRead(t, w.File())
+			if c.loaded {
+				if got != oldPlist {
+					t.Errorf("a loaded agent's definition was rewritten:\n%s", got)
+				}
+			} else if got == oldPlist || !strings.Contains(got, "<string>web</string>") {
+				t.Errorf("the definition after the install is\n%s\nwant the web job's", got)
 			}
 		})
 	}

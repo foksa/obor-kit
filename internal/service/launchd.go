@@ -281,12 +281,6 @@ func (b launchdBackend) inspect(ctx context.Context, j job) State {
 	return st
 }
 
-// pid is the job's process in the flat form: loaded says launchd knows the label (print exits 113 for one it
-// does not), pid its running process (0: none now). A failed query reads as not loaded here; inspect says which.
-func (b launchdBackend) pid(ctx context.Context, j job) (int, bool) {
-	return runPID(ctx, true, b.target(j))
-}
-
 // readPID asks launchd about the job's label once, refusing as could-not-ask when launchd cannot be asked.
 func (b launchdBackend) readPID(ctx context.Context, j job) (pid int, loaded bool, err error) {
 	pid, loaded, err = runPIDState(ctx, b.target(j))

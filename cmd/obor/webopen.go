@@ -180,7 +180,7 @@ func (o webOpener) run(ctx context.Context, stderr io.Writer) int {
 }
 
 // openPage opens the target's page (the start page with no target). Where a service manager keeps obor web it
-// starts obor web when launchd does not have it and waits for its answer; with none it opens only when obor web
+// starts obor web when its manager does not have it and waits for its answer; with none it opens only when obor web
 // answers the bounded /api/v1/meta check, and says to run obor web otherwise. Nothing opens on a refused target,
 // at an address another program answers, or where no opener exists for this GOOS.
 func (o webOpener) openPage(ctx context.Context) error {
