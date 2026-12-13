@@ -11,21 +11,22 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 // Elsewhere is every mutation's line on a platform with no service manager: nothing is done there.
 const Elsewhere = "run `obor serve` yourself (no service manager on this platform)"
 
-// AppBundleID is the bundle identifier of the obor app in macos/obor.app/Contents/Info.plist: a plist carrying
+// appBundleID is the bundle identifier of the obor app in macos/obor.app/Contents/Info.plist: a plist carrying
 // it in AssociatedBundleIdentifiers names that app in Login Items.
-const AppBundleID = "dev.foksa.obor.app"
+const appBundleID = "dev.foksa.obor.app"
 
 // AppPath is the installed obor app: <home>/Applications/obor.app, where the installer puts it.
 func AppPath(home string) string { return filepath.Join(home, "Applications", "obor.app") }
 
-// AppInstalled is whether the obor app is installed in home: its Contents/Info.plist is a regular file.
-func AppInstalled(home string) bool {
+// appInstalled is whether the obor app is installed in home: its Contents/Info.plist is a regular file.
+func appInstalled(home string) bool {
 	if home == "" {
 		return false
 	}
@@ -79,16 +80,75 @@ func selfUID(uid int) int {
 	return os.Getuid()
 }
 
+// stablePath is path with each per-shell fnm entry (…/fnm_multishells/<id>/…) replaced by fnm's stable default
+// alias when that directory exists, and dropped when it does not: the per-shell directory is gone with its shell,
+// the alias is fnm's standing one. A replacement already on the PATH is not written again. Other entries are kept
+// as they are, present or not. Both backends write a job with it.
+func stablePath(path, fnmDir, home string) string {
+	alias := fnmDefaultBin(fnmDir, home)
+	sep := string(os.PathListSeparator)
+	var out []string
+	seen, replaced := map[string]bool{}, map[string]bool{}
+	for _, entry := range strings.Split(path, sep) {
+		if isFnmMultishell(entry) {
+			if alias == "" || seen[alias] {
+				continue
+			}
+			out, seen[alias], replaced[alias] = append(out, alias), true, true
+			continue
+		}
+		if replaced[entry] {
+			continue
+		}
+		out, seen[entry] = append(out, entry), true
+	}
+	return strings.Join(out, sep)
+}
+
+// fnmDefaultBin is fnmDir's (else home's .local/share/fnm) aliases/default/bin when it is a directory, else "".
+func fnmDefaultBin(fnmDir, home string) string {
+	dir := fnmDir
+	if dir == "" {
+		if home == "" {
+			return ""
+		}
+		dir = filepath.Join(home, ".local", "share", "fnm")
+	}
+	alias := filepath.Join(dir, "aliases", "default", "bin")
+	if fi, err := os.Stat(alias); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return alias
+}
+
+// isFnmMultishell is entry's carrying a fnm_multishells/<id> component pair.
+func isFnmMultishell(entry string) bool {
+	parts := strings.Split(entry, "/")
+	for i, p := range parts {
+		if p == "fnm_multishells" && i+1 < len(parts) && parts[i+1] != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s Service) job() job {
 	return job{id: s.Label(), verb: "serve", name: s.Name, root: s.Root, checkOwner: true,
-		home: s.Home, uid: selfUID(s.UID), def: s.agent(), unit: s.Unit, log: s.LogPath(), before: s.rotateLog,
+		kit: s.Kit, dir: s.Root, path: s.Path, env: s.Env,
+		home: s.Home, uid: selfUID(s.UID), log: s.LogPath(), before: s.rotateLog,
 		retry: "obor serve install", fnmDir: s.FNMDir}
 }
 
 func (w Web) job() job {
-	return job{id: w.Label(), verb: "web", home: w.Home, uid: selfUID(w.UID), def: w.agent(), unit: w.Unit,
+	return job{id: w.Label(), verb: "web", kit: w.Kit, dir: w.Home, path: w.Path, env: w.Env,
+		home: w.Home, uid: selfUID(w.UID),
 		log: w.LogPath(), retry: "obor web open", fnmDir: w.FNMDir}
 }
+
+// MissingAppLine is the backend's missing-app warning for the serve job: the line `obor serve install` prints
+// when the obor app is not installed in the caller's home and the backend's definitions name an app (launchd's
+// plists, in Login Items). "" when the app is there or the backend names no app.
+func (s Service) MissingAppLine() string { return s.backend().missingAppLine(s.job()) }
 
 // Supported: the platform has a service manager (darwin's launchd, linux's systemd user manager when it answers).
 func (s Service) Supported() bool { return s.backend().available() }

@@ -15,9 +15,9 @@ const systemdMaxUnitName = 255
 // systemdWebUnit is the web job's unit name: one per user.
 const systemdWebUnit = "obor-web.service"
 
-// SystemdUnitDir is the user unit directory: <xdgConfigHome>/systemd/user when xdgConfigHome is given, else
+// systemdUnitDir is the user unit directory: <xdgConfigHome>/systemd/user when xdgConfigHome is given, else
 // <home>/.config/systemd/user. The base must be absolute.
-func SystemdUnitDir(home, xdgConfigHome string) (string, error) {
+func systemdUnitDir(home, xdgConfigHome string) (string, error) {
 	base := xdgConfigHome
 	if base == "" {
 		if home == "" {
@@ -31,34 +31,10 @@ func SystemdUnitDir(home, xdgConfigHome string) (string, error) {
 	return filepath.Join(base, "systemd", "user"), nil
 }
 
-// SystemdFile is the project's serve unit file: obor-serve-<escaped name>.service in the user unit directory
-// under xdgConfigHome (the caller's XDG_CONFIG_HOME, "" for ~/.config). The escaping is injective (a slash
-// becomes a dash, a dash is escaped), so two names cannot land on one file; a name that would exceed
-// systemd's unit name limit is refused.
-func (s Service) SystemdFile(xdgConfigHome string) (string, error) {
-	unit, err := systemdServeUnitName(s.Name)
-	if err != nil {
-		return "", err
-	}
-	dir, err := SystemdUnitDir(s.Home, xdgConfigHome)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, unit), nil
-}
-
-// SystemdFile is the web job's unit file: obor-web.service in the user unit directory under xdgConfigHome.
-func (w Web) SystemdFile(xdgConfigHome string) (string, error) {
-	dir, err := SystemdUnitDir(w.Home, xdgConfigHome)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, systemdWebUnit), nil
-}
-
 // systemdServeUnitName is the serve unit name for a project name, escaping each byte systemd's unit names
 // cannot carry as a \xNN escape: letters, digits, ":", "_" and "." (not first) stand as they are, a slash
-// becomes a dash (systemd's path separator), everything else — a dash included — is escaped.
+// becomes a dash (systemd's path separator), everything else — a dash included — is escaped. The escaping is
+// injective (a slash becomes a dash, a dash is escaped), so two names cannot land on one file.
 func systemdServeUnitName(name string) (string, error) {
 	if name == "" {
 		return "", errors.New("the project has no name")
@@ -99,32 +75,27 @@ type unitDef struct {
 	env         []EnvVar
 }
 
-// Unit is the serve job's systemd unit: the kit's shim run with serve in the project, kept alive
-// (Restart=always, with a restart delay), its output appended to LogPath, enabled by WantedBy=default.target.
-// The PATH is the job's (pathForPlist's, the launchd job's rules). A relative kit or project root, a newline
-// in any value, a variable name that is no variable name, PATH among the terminal variables, or a session
-// bus or display variable is refused.
-func (s Service) Unit() ([]byte, error) {
-	if !filepath.IsAbs(s.Kit) {
-		return nil, fmt.Errorf("the kit path %q is not absolute", s.Kit)
+// unit is j's systemd unit, built when the backend is asked: the kit's shim run with j's verb in j's working
+// directory, kept alive (Restart=always, with a restart delay), its output appended to j.log, enabled by
+// WantedBy=default.target. The PATH is the job's (stablePath's rules). A relative kit or working directory, a
+// newline in any value, a variable name that is no variable name, PATH among the terminal variables, or a
+// session bus or display variable is refused.
+func (systemdBackend) unit(j job) ([]byte, error) {
+	if !filepath.IsAbs(j.kit) {
+		return nil, fmt.Errorf("the kit path %q is not absolute", j.kit)
 	}
-	if !filepath.IsAbs(s.Root) {
-		return nil, fmt.Errorf("the project root %q is not absolute", s.Root)
+	if j.verb == "web" {
+		if !filepath.IsAbs(j.home) {
+			return nil, fmt.Errorf("the home directory %q is not absolute", j.home)
+		}
+		return unitDef{description: "obor web", prog: filepath.Join(j.kit, "bin", "obor"), verb: "web",
+			dir: j.home, log: j.log, path: stablePath(j.path, j.fnmDir, j.home), env: j.env}.bytes()
 	}
-	return unitDef{description: "obor serve", prog: filepath.Join(s.Kit, "bin", "obor"), verb: "serve",
-		dir: s.Root, log: s.LogPath(), path: pathForPlist(s.Path, s.FNMDir, s.Home), env: s.Env}.bytes()
-}
-
-// Unit is the web job's systemd unit: as Service.Unit, running web from the user's home, its output in LogPath.
-func (w Web) Unit() ([]byte, error) {
-	if !filepath.IsAbs(w.Kit) {
-		return nil, fmt.Errorf("the kit path %q is not absolute", w.Kit)
+	if !filepath.IsAbs(j.dir) {
+		return nil, fmt.Errorf("the project root %q is not absolute", j.dir)
 	}
-	if !filepath.IsAbs(w.Home) {
-		return nil, fmt.Errorf("the home directory %q is not absolute", w.Home)
-	}
-	return unitDef{description: "obor web", prog: filepath.Join(w.Kit, "bin", "obor"), verb: "web",
-		dir: w.Home, log: w.LogPath(), path: pathForPlist(w.Path, w.FNMDir, w.Home), env: w.Env}.bytes()
+	return unitDef{description: "obor serve", prog: filepath.Join(j.kit, "bin", "obor"), verb: "serve",
+		dir: j.dir, log: j.log, path: stablePath(j.path, j.fnmDir, j.home), env: j.env}.bytes()
 }
 
 // unitEnvName is a variable name a unit's Environment line can carry.
@@ -254,18 +225,6 @@ var systemdActiveStates = map[string]bool{
 	"active": true, "reloading": true, "inactive": true, "failed": true, "activating": true, "deactivating": true,
 }
 
-// ParseSystemdShow maps one `systemctl --user show` answer for the serve unit to State: file is the unit
-// file obor writes, current whether the definition on disk is the one an install would write now (the
-// caller's read).
-func (s Service) ParseSystemdShow(out []byte, file string, current bool) State {
-	return parseSystemdShow(out, file, current)
-}
-
-// ParseSystemdShow maps one `systemctl --user show` answer for the web unit to State, as Service.ParseSystemdShow.
-func (w Web) ParseSystemdShow(out []byte, file string, current bool) State {
-	return parseSystemdShow(out, file, current)
-}
-
 // showProps is a systemctl show answer's Key=value lines as a map.
 func showProps(out []byte) map[string]string {
 	props := map[string]string{}
@@ -277,7 +236,7 @@ func showProps(out []byte) map[string]string {
 	return props
 }
 
-// parseSystemdShow is ParseSystemdShow's mapping: Loaded is LoadState=loaded, PID the MainPID, Owner the
+// parseSystemdShow maps one `systemctl --user show` answer to State: Loaded is LoadState=loaded, PID the MainPID, Owner the
 // WorkingDirectory, Installed whether the loaded fragment is file, and Current current with those. An answer
 // that cannot be read — missing properties, a MainPID that is no number, a LoadState other than loaded or
 // not-found, an unknown ActiveState — is CouldNotAsk with Err naming it. A loaded unit whose fragment is no

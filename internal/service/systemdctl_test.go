@@ -447,7 +447,7 @@ func TestSystemdVerbs(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := linux(t)
 			f := fakeSystemctl(t, s.Home)
-			e := env{f: f, s: s, file: filepath.Join(f.dir, "obor-serve-pj.service"), unit: mustUnit(t, s.Unit)}
+			e := env{f: f, s: s, file: filepath.Join(f.dir, "obor-serve-pj.service"), unit: mustUnit(t, func() ([]byte, error) { return systemdBackend{}.unit(s.job()) })}
 			if m := s.Manager(); m != "systemd" {
 				t.Fatalf("precondition: manager %q, want systemd", m)
 			}
@@ -520,7 +520,7 @@ func TestSystemdWebEnsureAtOnce(t *testing.T) {
 	home := t.TempDir()
 	f := fakeSystemctl(t, home)
 	w := Web{Kit: "/kit", Home: home, GOOS: "linux", Path: "/usr/bin"}
-	unit := mustUnit(t, w.Unit)
+	unit := mustUnit(t, func() ([]byte, error) { return systemdBackend{}.unit(w.job()) })
 	f.running(t, filepath.Join(f.dir, systemdWebUnit), bytes.Replace(unit, []byte(`"/kit/bin/obor"`), []byte(`"/old/bin/obor"`), 1))
 	ctx := context.Background()
 	for _, who := range []string{"A", "B"} {
@@ -566,7 +566,7 @@ func TestSystemdWebUninstallLast(t *testing.T) {
 	f := fakeSystemctl(t, home)
 	w := Web{Kit: "/kit", Home: home, GOOS: "linux", Path: "/usr/bin"}
 	webFile := filepath.Join(f.dir, systemdWebUnit)
-	f.running(t, webFile, mustUnit(t, w.Unit))
+	f.running(t, webFile, mustUnit(t, func() ([]byte, error) { return systemdBackend{}.unit(w.job()) }))
 	other := filepath.Join(f.dir, "obor-serve-other.service")
 	if err := os.WriteFile(other, []byte(unitMarker), 0o644); err != nil {
 		t.Fatal(err)
@@ -590,5 +590,43 @@ func TestSystemdWebUninstallLast(t *testing.T) {
 	}
 	if _, err := os.Stat(webFile); !os.IsNotExist(err) {
 		t.Errorf("the web unit file after the last removal: %v", err)
+	}
+}
+
+// A systemd job in a home with no relay binary and no obor app: File, Inspect and Install need no launchd
+// definition (no relay stat, no app stat): the unit runs the kit's shim directly, and there is no missing-app
+// warning.
+func TestSystemdJobWithoutRelayOrApp(t *testing.T) {
+	s := linux(t)
+	if _, err := os.Stat(filepath.Join(s.Home, ".obor", "bin", "obor")); !os.IsNotExist(err) {
+		t.Fatalf("precondition: no relay binary in the home: %v", err)
+	}
+	if appInstalled(s.Home) {
+		t.Fatal("precondition: no obor app in the home")
+	}
+	f := fakeSystemctl(t, s.Home)
+	ctx := context.Background()
+	if got, want := s.File(), filepath.Join(f.dir, "obor-serve-pj.service"); got != want {
+		t.Fatalf("file %q, want %q", got, want)
+	}
+	if st := s.Inspect(ctx); st.Installed || st.Loaded || st.Current {
+		t.Fatalf("state before the install: %+v", st)
+	}
+	if line := s.MissingAppLine(); line != "" {
+		t.Errorf("missing-app warning on systemd: %q, want nothing", line)
+	}
+	line, err := s.Install(ctx)
+	if err != nil || !strings.HasPrefix(line, "INSTALLED obor.serve.pj (") {
+		t.Fatalf("install: %q, %v", line, err)
+	}
+	b, err := os.ReadFile(s.File())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `ExecStart="/kit/bin/obor" serve`) || strings.Contains(string(b), `"from"`) {
+		t.Errorf("the unit does not run the kit's shim directly:\n%s", b)
+	}
+	if st := s.Inspect(ctx); !st.Installed || !st.Loaded || !st.Current {
+		t.Errorf("state after the install: %+v", st)
 	}
 }

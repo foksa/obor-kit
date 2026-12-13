@@ -99,16 +99,9 @@ func webAtServeStart(ctx context.Context, s service.Service, w service.Web, pid 
 	}
 }
 
-// missingAppLine is the one line `obor serve install` prints when the obor app is not installed in s's home:
-// the job definitions then carry no AssociatedBundleIdentifiers, so Login Items names no app. "" when the app
-// is there or the host is no darwin (launchd's plists alone name an app).
-func missingAppLine(s service.Service) string {
-	if s.GOOS != "darwin" || service.AppInstalled(s.Home) {
-		return ""
-	}
-	return fmt.Sprintf("warning: no obor.app at %s: the plists name no app in Login Items: run the installer (install.sh) again, then run obor serve install again",
-		service.AppPath(s.Home))
-}
+// missingAppLine is the backend's missing-app warning for s: the line `obor serve install` prints when the
+// backend's definitions name an app that is not installed.
+func missingAppLine(s service.Service) string { return s.MissingAppLine() }
 
 // installWeb is the explicit install's web line — `obor serve install` and `obor init`: the machine's web job is
 // installed or refreshed when it is missing or stale, with its line when it did; "" when it is current or the host has
