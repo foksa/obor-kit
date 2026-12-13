@@ -45,7 +45,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   its default — off for `idle` and `lead_asks`), a muted project, or a `needs_you` while the lead runs with
   `lead_handles_needs` on (the default) drops a note, quiet hours hold it (except `restart_failed`);
   `QuietAt(s, now)` gives the local quiet
-  period's start and end (DST gap and fold defined there). Read at each decision, written by nobody yet.
+  period's start and end (DST gap and fold defined there); `KindOn` and `Muted` are Decide's kind and mute
+  checks alone. Read at each decision, written by nobody yet.
 - `config`: effective config. `config.Load(root) (*Config, error)` (every command's, serve's: an unknown key is ignored
   with a warning); `LoadReader` (obor status, obor stop/start, web: the warning returned);
   `LoadForValidate` (obor config validate, the one strict place: a FAIL line per unknown key); `Validate` (removed keys
@@ -239,6 +240,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `prompt.go` | the send of a prompt to an agent and its delivery | `App.send` |
 | `prompts.go` | the `prompts` table's writes and prune | `App.prompt` |
 | `prune.go` | serve's side of the backup, and the nightly prune of ended tasks' records and old sessions, 30 days on (`mtask.ended` is the end both it and the logs' removal read) | `App.backup` |
+| `quiet.go` | the quiet hours' morning summary: at a period's end, one note listing what the night held that is still in force (`quietMember`'s membership, needs first) | `quietRule` |
 | `registry.go` | agent identity: a start's result folded into the `app/identity` table; `reconcile` collects the proofs the table accepts; `whereIs` and the table's `WhoIs` the only lookups, never herdr's name | `App.whereIs` |
 | `report.go` | a worker's report as its readers parse it: its sections, what a missing one refuses, an open question, a `Blocked:` report's ask | `reportRefusal` |
 | `restore.go` | the restore of the project's panes after a lost terminal connection came back, through the `Restorer` port, and at serve's first connect when herdr restarted while serve was down | `App.restoreWhy` |

@@ -61,6 +61,7 @@ var rules = []rule{
 	{name: ruleIdleOwner, settle: idleSettle, when: idleOwnerRule}, // the idle line's twin while an owner-wait is in force
 	{name: ruleIdlePing, when: idlePingRule},                       // its line went after the idle line's settle
 	{name: ruleOwnerNote, when: ownerNoteRule},                     // the owner-wait's delayed note
+	{name: ruleQuiet, when: quietRule},                             // the quiet hours' morning summary, after the night's note rules
 	{name: ruleIntegratorStop, when: integratorStopRule},
 	{name: ruleReviewerStop, when: reviewerStopRule},
 	{name: ruleSessionDelete, when: sessionDeleteRule}, // after the stops: a session whose agent they stopped goes
@@ -73,9 +74,9 @@ var rules = []rule{
 // rulePass runs each of rs on the project once (the merge loop's goroutine, after the pass's lines, on the pass's
 // adapters fx): a rule whose condition has held for its settle acts; a failed action counts, and ruleFails in a row put
 // one needs-you naming the first such rule in force (task key rule), ended once no rule fails that often. A project
-// that does not merge (no integrator) runs only the owner-wait facts' rule: it records waits the observation
-// already proves, start and end alike (a reconnect's snapshot included), while every merge-dependent rule stays
-// gated. None of rs runnable is nothing (no settle, no needs-you).
+// that does not merge (no integrator) runs only the owner-wait facts' rule and the quiet hours' summary: they
+// record and report what the observation and the log already prove (a reconnect's snapshot included), while
+// every merge-dependent rule stays gated. None of rs runnable is nothing (no settle, no needs-you).
 func (a *App) rulePass(ctx context.Context, rs []rule, fx *Loop) {
 	a.mu.Lock()
 	p := a.p
@@ -86,7 +87,7 @@ func (a *App) rulePass(ctx context.Context, rs []rule, fx *Loop) {
 	}
 	failing, now, ran := "", a.opt.Now(), false
 	for _, r := range rs {
-		if !merging && r.name != ruleOwnerWaiting {
+		if !merging && r.name != ruleOwnerWaiting && r.name != ruleQuiet {
 			continue
 		}
 		ran = true

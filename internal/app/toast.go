@@ -87,6 +87,13 @@ func (a *App) notify(ctx context.Context, p *proj, n osnotify.Note) error {
 			return nil // suppressed is a success: the lead's line stands, and no rule fails on it
 		}
 	}
+	return a.showNote(ctx, p, n)
+}
+
+// showNote delivers n through the notification path and logs its result once per title and outcome,
+// with no settings decision of its own: notify's delivery half, and the one path of a note whose kind
+// is none of the settings kinds (the quiet hours' morning summary, quiet.go).
+func (a *App) showNote(ctx context.Context, p *proj, n osnotify.Note) error {
 	var err error
 	var ns *port.NotShown
 	result := "shown"
@@ -139,11 +146,17 @@ func (a *App) decideSettings(p *proj, n osnotify.Note) (settings.Outcome, string
 		leadRuns = a.whereIs(p, lead).State == Identified
 	}
 	a.mu.Unlock()
+	return settings.Decide(s, settingsName(p), n.Kind, a.opt.Now(), leadRuns)
+}
+
+// settingsName is the project key settings decisions and per-project settings read by: the registry's
+// name at p's root (project.NameAt), else p's configured name.
+func settingsName(p *proj) string {
 	name := p.name
 	if at, ok := project.NameAt(p.root); ok {
 		name = at
 	}
-	return settings.Decide(s, name, n.Kind, a.opt.Now(), leadRuns)
+	return name
 }
 
 // settingsNow is the machine settings read through Options.Settings outside a.mu (set: the caller

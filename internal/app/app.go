@@ -142,6 +142,10 @@ type App struct {
 	// owner-wait (its seq) whose delayed note was consumed (ownerNoteRule). Both are the process's, like blocked.
 	needsNotes map[int64]needsWait
 	ownerNoted int64
+	// quietEnd: the end of the quiet period the last pass was in (quiet.go; zero: none). It is the
+	// process's only quiet state, like blocked: a pass in a period sets it, the first pass at or
+	// after its end consumes it (the period's summary, or nothing when the list is empty).
+	quietEnd time.Time
 	// wakeDue: the earliest due time of a delayed owner note the current rule pass left waiting (zero: none), which
 	// the wake timer is armed for after the pass (armWake). Under mu. wakeTimer: that timer (nil: disarmed; the
 	// merge loop's goroutine only).

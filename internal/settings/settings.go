@@ -398,6 +398,16 @@ func Delay(s Settings) time.Duration {
 	return time.Duration(*s.Notifications.WaitDelay) * time.Second
 }
 
+// KindOn is whether kind shows for project: the project's explicit value, else the machine's, else
+// the kind's default (on, except idle and lead_asks, which are off unless set). It is Decide's kind
+// check alone, for a caller that lists several kinds and decides each on its own (the quiet hours'
+// morning summary, quiet.go in internal/app).
+func KindOn(s Settings, project string, kind osnotify.Kind) bool { return kindOn(s, project, kind) }
+
+// Muted is whether project is muted at now: its mute is "on", or an RFC 3339 time still ahead. It is
+// Decide's mute check alone.
+func Muted(s Settings, project string, now time.Time) bool { return mutedAt(s, project, now) }
+
 // kindOn is whether kind shows for project: the project's explicit value, else the machine's, else
 // the kind's default (on, except idle and lead_asks, which are off unless set).
 func kindOn(s Settings, project string, kind osnotify.Kind) bool {
