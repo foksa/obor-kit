@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -23,19 +24,44 @@ import (
 
 // The fake Playwright a stub npm ci installs and prepareCopy prepares: a version and a chromium revision no real
 // build has, so its browser cache is the test's own temp dir (PLAYWRIGHT_BROWSERS_PATH, webDepsEnv) and no test
-// downloads or touches the developer's.
+// downloads or touches the developer's. Its playwright-core answers chromium.executablePath() by Playwright's own
+// rules (PLAYWRIGHT_BROWSERS_PATH, else the platform default: ~/Library/Caches/ms-playwright on macOS whatever
+// XDG_CACHE_HOME says, XDG_CACHE_HOME/ms-playwright elsewhere), the revision read from its browsers.json.
 const (
 	fakePlaywrightVersion = "9.9.9"
 	fakeChromiumRevision  = "1234"
 	fakeBrowsersJSON      = "{\n  \"browsers\": [\n    {\n      \"name\": \"chromium\",\n      \"revision\": \"" + fakeChromiumRevision + "\"\n    }\n  ]\n}\n"
 	fakePlaywrightPackage = "{\"version\": \"" + fakePlaywrightVersion + "\"}\n"
-	fakePlaywrightBash    = "mkdir -p node_modules/@playwright/test node_modules/playwright-core\n" +
+	fakePlaywrightJS      = `const fs = require("fs");
+const os = require("os");
+const path = require("path");
+function executablePath() {
+  let base = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (base === "0") {
+    base = path.join(__dirname, ".local-browsers");
+  } else if (base) {
+    base = path.isAbsolute(base) ? base : path.resolve(process.env.INIT_CWD || process.cwd(), base);
+  } else if (process.platform === "darwin") {
+    base = path.join(os.homedir(), "Library", "Caches", "ms-playwright");
+  } else if (process.platform === "win32") {
+    base = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "ms-playwright");
+  } else {
+    base = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "ms-playwright");
+  }
+  const browsers = JSON.parse(fs.readFileSync(path.join(__dirname, "browsers.json"), "utf8"));
+  const revision = browsers.browsers.find(function (b) { return b.name === "chromium"; }).revision;
+  return path.join(base, "chromium-" + revision, "chrome");
+}
+module.exports = { chromium: { executablePath: executablePath } };
+`
+	fakePlaywrightBash = "mkdir -p node_modules/@playwright/test node_modules/playwright-core\n" +
 		"printf '%s\\n' '{\"version\": \"" + fakePlaywrightVersion + "\"}' > node_modules/@playwright/test/package.json\n" +
 		"printf '%s\\n' '{\"version\": \"" + fakePlaywrightVersion + "\"}' > node_modules/playwright-core/package.json\n" +
 		": > node_modules/playwright-core/browsers.json\n" +
-		"printf '%s\\n' '{' '  \"browsers\": [' '    {' '      \"name\": \"chromium\",' '      \"revision\": \"" + fakeChromiumRevision + "\"' '    }' '  ]' '}' >> node_modules/playwright-core/browsers.json\n"
-	fakeNpxInstallBash = "b=${PLAYWRIGHT_BROWSERS_PATH:-$XDG_CACHE_HOME/ms-playwright}\n" +
-		"mkdir -p \"$b/chromium-" + fakeChromiumRevision + "\" && : > \"$b/chromium-" + fakeChromiumRevision + "/INSTALLATION_COMPLETE\"\n"
+		"printf '%s\\n' '{' '  \"browsers\": [' '    {' '      \"name\": \"chromium\",' '      \"revision\": \"" + fakeChromiumRevision + "\"' '    }' '  ]' '}' >> node_modules/playwright-core/browsers.json\n" +
+		"cat > node_modules/playwright-core/index.js <<'EOF'\n" + fakePlaywrightJS + "EOF\n"
+	fakeNpxInstallBash = "exe=$(node -e 'console.log(require(\"playwright-core\").chromium.executablePath())')\n" +
+		"mkdir -p \"$(dirname \"$exe\")\" && : > \"$exe\"\n"
 )
 
 // writeFakePlaywright puts the fake Playwright's package files in a node_modules tree (prepareCopy).
@@ -44,17 +70,20 @@ func writeFakePlaywright(t *testing.T, tree string) {
 	writeFile(t, filepath.Join(tree, "@playwright", "test", "package.json"), fakePlaywrightPackage)
 	writeFile(t, filepath.Join(tree, "playwright-core", "package.json"), fakePlaywrightPackage)
 	writeFile(t, filepath.Join(tree, "playwright-core", "browsers.json"), fakeBrowsersJSON)
+	writeFile(t, filepath.Join(tree, "playwright-core", "index.js"), fakePlaywrightJS)
 }
 
-// fakeChromiumBuild is the fake revision's build marker under cache (PLAYWRIGHT_BROWSERS_PATH is cache/ms-playwright).
-func fakeChromiumBuild(cache string) string {
-	return filepath.Join(cache, "ms-playwright", "chromium-"+fakeChromiumRevision, "INSTALLATION_COMPLETE")
+// fakeChromiumExecutable is where the fake Playwright's executablePath() points with PLAYWRIGHT_BROWSERS_PATH set
+// to cache/ms-playwright (webDepsEnv).
+func fakeChromiumExecutable(cache string) string {
+	return filepath.Join(cache, "ms-playwright", "chromium-"+fakeChromiumRevision, "chrome")
 }
 
 // webDepsKit makes dir a kit copy whose page targets can run (writeKit: the tree's Makefile, fake go, scripts/web-deps
 // and a web/ lockfile) and puts a stub npm first on PATH, whose argv goes to the returned log. The stub npm ci installs
 // the fake Playwright beside the body's tree, as the real lockfile's does; a stub npx (its argv in the same log) fakes
-// `playwright install chromium` by writing that build's marker into the browser cache, never a download.
+// `playwright install chromium` by asking that Playwright where its Chromium is and writing that executable file,
+// never a download.
 func webDepsKit(t *testing.T, npmBody string) (dir, npmLog string) {
 	t.Helper()
 	dir = testkit.Dir(t)
@@ -112,12 +141,32 @@ func webDepsEnv(dir, cache string) []string {
 	return env
 }
 
+// webDepsEnvNoBrowsersPath is webDepsEnv with PLAYWRIGHT_BROWSERS_PATH unset and HOME at home: Playwright's own
+// default location is then under home (on macOS whatever XDG_CACHE_HOME, set to cache here, says).
+func webDepsEnvNoBrowsersPath(dir, cache, home string) []string {
+	var env []string
+	for _, kv := range plainMakeEnv() {
+		if !strings.HasPrefix(kv, "PLAYWRIGHT_BROWSERS_PATH=") && !strings.HasPrefix(kv, "HOME=") {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "PATH="+filepath.Join(dir, "stub")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"XDG_CACHE_HOME="+cache, "HOME="+home)
+	return env
+}
+
 // shWebDeps runs `sh scripts/web-deps <arg>` in dir; it returns the output and the exit code.
 func shWebDeps(t *testing.T, dir, cache, arg string) (string, int) {
 	t.Helper()
+	return shWebDepsEnv(t, dir, webDepsEnv(dir, cache), arg)
+}
+
+// shWebDepsEnv is shWebDeps with an explicit environment.
+func shWebDepsEnv(t *testing.T, dir string, env []string, arg string) (string, int) {
+	t.Helper()
 	cmd := exec.Command("sh", "scripts/web-deps", arg)
 	cmd.Dir = dir
-	cmd.Env = webDepsEnv(dir, cache)
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return string(out), 0
@@ -132,8 +181,14 @@ func shWebDeps(t *testing.T, dir, cache, arg string) (string, int) {
 // webDepsMake runs `make -s -C dir <target> GO=dir/bin/go` with the stub npm first on PATH.
 func webDepsMake(t *testing.T, dir, cache, target string) (string, error) {
 	t.Helper()
+	return webDepsMakeEnv(t, dir, webDepsEnv(dir, cache), target)
+}
+
+// webDepsMakeEnv is webDepsMake with an explicit environment.
+func webDepsMakeEnv(t *testing.T, dir string, env []string, target string) (string, error) {
+	t.Helper()
 	cmd := exec.Command("make", "-s", "-C", dir, target, "GO="+filepath.Join(dir, "bin", "go"))
-	cmd.Env = webDepsEnv(dir, cache)
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -161,13 +216,13 @@ func TestWebDepsPreparesOneCopyPerLockfileAndLinksIt(t *testing.T) {
 	if log := readFile(t, npmLog); !strings.Contains(log, "playwright install chromium") {
 		t.Errorf("prepare ran %q, want npx playwright install chromium for the missing build", log)
 	}
-	if got := readFile(t, fakeChromiumBuild(cache)); got != "" {
-		t.Errorf("prepare's Chromium install left no build at %s: %q", fakeChromiumBuild(cache), got)
+	if got := readFile(t, fakeChromiumExecutable(cache)); got != "" {
+		t.Errorf("prepare's Chromium install left no build at %s: %q", fakeChromiumExecutable(cache), got)
 	}
 
 	// One prepare per lockfile: the copy is there, so no second npm ci; with the build gone, a prepare of the
 	// existing copy installs Chromium again, and with it present, no prepare installs it a second time.
-	if err := os.Remove(fakeChromiumBuild(cache)); err != nil {
+	if err := os.Remove(fakeChromiumExecutable(cache)); err != nil {
 		t.Fatal(err)
 	}
 	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
@@ -480,9 +535,9 @@ func TestCheckWebRunsThePageSuiteFromThePreparedCopy(t *testing.T) {
 }
 
 // web-e2e (the nightly's web_e2e) runs the browser suite from the same copy, and a lockfile with no copy is its skip
-// line and exit 0, never a red. With a copy but no Chromium build in the browser cache (PLAYWRIGHT_BROWSERS_PATH
+// line and exit 0, never a red. With a copy but no Chromium where Playwright says it is (PLAYWRIGHT_BROWSERS_PATH
 // under cache) it is the SKIP web-e2e line naming make web-deps and the suite does not run, never a download; with
-// the build present the suite command runs.
+// the executable present the suite command runs.
 func TestWebE2ERunsFromThePreparedCopyOrSkips(t *testing.T) {
 	t.Parallel()
 	dir, npmLog := webDepsKit(t, "exit 0\n")
@@ -500,7 +555,7 @@ func TestWebE2ERunsFromThePreparedCopyOrSkips(t *testing.T) {
 	}
 
 	prepareCopy(t, cache, webDepsHash(t, dir))
-	if _, err := os.Stat(fakeChromiumBuild(cache)); !os.IsNotExist(err) {
+	if _, err := os.Stat(fakeChromiumExecutable(cache)); !os.IsNotExist(err) {
 		t.Fatalf("precondition: the browser cache holds a Chromium build: %v", err)
 	}
 	out, err = webDepsMake(t, dir, cache, "web-e2e")
@@ -514,12 +569,54 @@ func TestWebE2ERunsFromThePreparedCopyOrSkips(t *testing.T) {
 	if log := npmRan(t, npmLog); log != "" {
 		t.Errorf("web-e2e ran the suite with no Chromium build: %q", log)
 	}
-	writeFile(t, fakeChromiumBuild(cache), "")
+	writeFile(t, fakeChromiumExecutable(cache), "")
 	if out, err := webDepsMake(t, dir, cache, "web-e2e"); err != nil {
 		t.Fatalf("web-e2e with a prepared copy and a Chromium build: %v\n%s", err, out)
 	}
 	if log := readFile(t, npmLog); !strings.Contains(log, "run e2e") {
 		t.Errorf("web-e2e ran npm %q, want npm run e2e", log)
+	}
+}
+
+// A macOS-style row: XDG_CACHE_HOME set, PLAYWRIGHT_BROWSERS_PATH unset, Chromium present where Playwright says
+// (on macOS ~/Library/Caches/ms-playwright whatever XDG_CACHE_HOME says, Playwright's platform default elsewhere)
+// -> the suite runs (no SKIP web-e2e line) and prepare accepts the present build, running no install.
+func TestWebDepsAsksPlaywrightWhereChromiumIsWithXDGSet(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skipf("no node to ask the fake Playwright where Chromium is: %v", err)
+	}
+	dir, npmLog := webDepsKit(t, "exit 0\n")
+	cache := filepath.Join(dir, "cache")
+	home := filepath.Join(dir, "home")
+	env := webDepsEnvNoBrowsersPath(dir, cache, home)
+	prepareCopy(t, cache, webDepsHash(t, dir))
+
+	exe := filepath.Join(cache, "ms-playwright", "chromium-"+fakeChromiumRevision, "chrome")
+	if runtime.GOOS == "darwin" {
+		exe = filepath.Join(home, "Library", "Caches", "ms-playwright", "chromium-"+fakeChromiumRevision, "chrome")
+	}
+	if _, err := os.Stat(exe); !os.IsNotExist(err) {
+		t.Fatalf("precondition: a Chromium executable is already where Playwright says (%s): %v", exe, err)
+	}
+	writeFile(t, exe, "")
+
+	out, err := webDepsMakeEnv(t, dir, env, "web-e2e")
+	if err != nil {
+		t.Fatalf("web-e2e with XDG_CACHE_HOME set, PLAYWRIGHT_BROWSERS_PATH unset and Chromium where Playwright says: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "SKIP web-e2e") {
+		t.Errorf("web-e2e skipped although Chromium is where Playwright says:\n%s", out)
+	}
+	if log := npmRan(t, npmLog); !strings.Contains(log, "run e2e") {
+		t.Errorf("web-e2e ran npm %q, want npm run e2e", log)
+	}
+
+	if out, code := shWebDepsEnv(t, dir, env, "prepare"); code != 0 {
+		t.Fatalf("prepare with Chromium where Playwright says: exit %d\n%s", code, out)
+	}
+	if log := npmRan(t, npmLog); strings.Contains(log, "playwright install chromium") {
+		t.Errorf("prepare installed Chromium although it is where Playwright says: %q", log)
 	}
 }
 

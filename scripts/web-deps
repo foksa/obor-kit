@@ -11,9 +11,9 @@
 #            the build is missing; a failure is a FAIL web-deps line.
 #   link     points web/node_modules at this lockfile's copy (replacing a link to another lockfile's copy); a worktree
 #            with its own install keeps it when there is no copy.
-#   chromium checks that web/node_modules' Playwright Chromium build is present, downloading nothing: present exits
+#   chromium checks that web/node_modules' Playwright Chromium is present, downloading nothing: present exits
 #            0 silently, missing prints the SKIP web-e2e line and exits 3, a tree with no determinable Playwright
-#            version or chromium revision is a FAIL line and exit 1.
+#            version or Chromium executable path is a FAIL line and exit 1.
 # The copy is <cache>/<hash>/node_modules: node resolves a package's own dependencies by walking up from the package's
 # realpath to a folder named node_modules, so the installed tree lives in one.
 # A lockfile with no prepared copy is exit 3 and a SKIP line, never a red: nothing to run, not a failure. Any other
@@ -47,9 +47,10 @@ copy=$root/$hash/node_modules
 link=web/node_modules
 
 # Chromium helpers, over a node_modules tree ($1: the prepared copy, or web/node_modules for the chromium check):
-# the Playwright version and its chromium revision come from the tree's own package files (@playwright/test's
-# version, playwright-core's browsers.json), and the build is present when its INSTALLATION_COMPLETE marker is in
-# the browser cache. PLAYWRIGHT_BROWSERS_PATH=0 is Playwright's package-local .local-browsers.
+# the Playwright version comes from the tree's own package files (@playwright/test's, else playwright-core's), and
+# the Chromium executable path is the tree's own playwright-core's chromium.executablePath(), run with node from
+# that copy, so PLAYWRIGHT_BROWSERS_PATH and the platform default are Playwright's own rules (on macOS the default
+# is ~/Library/Caches/ms-playwright whatever XDG_CACHE_HOME says). Chromium is present when that file is there.
 pw_version() {
   v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/@playwright/test/package.json" 2>/dev/null | head -n 1)
   if [ -z "$v" ]; then
@@ -58,31 +59,19 @@ pw_version() {
   printf '%s' "$v"
 }
 
-chromium_revision() {
-  awk '/"name"[[:space:]]*:[[:space:]]*"chromium"/ { f=1; next } f && /"revision"[[:space:]]*:/ { gsub(/[^0-9]/, ""); print; exit }' "$1/playwright-core/browsers.json" 2>/dev/null
-}
-
-browsers_path() {
-  case ${PLAYWRIGHT_BROWSERS_PATH:-} in
-    0) printf '%s' "$1/playwright-core/.local-browsers" ;;
-    '') printf '%s' "$XDG_CACHE_HOME/ms-playwright" ;;
-    *) printf '%s' "$PLAYWRIGHT_BROWSERS_PATH" ;;
-  esac
-}
-
-chromium_build() {
-  printf '%s/chromium-%s/INSTALLATION_COMPLETE' "$(browsers_path "$1")" "$2"
+chromium_executable() { # $1 tree
+  tree_dir=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  (cd "$tree_dir" && node -e 'console.log(require(process.argv[1]).chromium.executablePath())' "$tree_dir/playwright-core" 2>/dev/null)
 }
 
 ensure_chromium() { # $1 tree, $2 dir to run npx playwright install chromium from (the prepared copy)
-  ensure_rev=$(chromium_revision "$1")
   ensure_ver=$(pw_version "$1")
-  if [ -z "$ensure_rev" ] || [ -z "$ensure_ver" ]; then
+  ensure_exe=$(chromium_executable "$1")
+  if [ -z "$ensure_ver" ] || [ -z "$ensure_exe" ]; then
     echo "FAIL web-deps: no Playwright chromium in $1: cannot tell which Chromium build to install" >&2
     return 1
   fi
-  ensure_build=$(chromium_build "$1" "$ensure_rev")
-  if [ -f "$ensure_build" ]; then
+  if [ -f "$ensure_exe" ]; then
     return 0
   fi
   if ! command -v npx > /dev/null 2>&1; then
@@ -93,8 +82,8 @@ ensure_chromium() { # $1 tree, $2 dir to run npx playwright install chromium fro
     echo "FAIL web-deps: npx playwright install chromium failed for Playwright $ensure_ver (lockfile $hash)" >&2
     return 1
   fi
-  if [ ! -f "$ensure_build" ]; then
-    echo "FAIL web-deps: npx playwright install chromium left no Chromium for Playwright $ensure_ver at $ensure_build" >&2
+  if [ ! -f "$ensure_exe" ]; then
+    echo "FAIL web-deps: npx playwright install chromium left no Chromium for Playwright $ensure_ver at $ensure_exe" >&2
     return 1
   fi
 }
@@ -173,13 +162,13 @@ if [ "$mode" = prepare ]; then
 fi
 
 if [ "$mode" = chromium ]; then
-  ensure_rev=$(chromium_revision "$link")
   ensure_ver=$(pw_version "$link")
-  if [ -z "$ensure_rev" ] || [ -z "$ensure_ver" ]; then
+  ensure_exe=$(chromium_executable "$link")
+  if [ -z "$ensure_ver" ] || [ -z "$ensure_exe" ]; then
     echo "FAIL web-deps: no Playwright chromium in $link: cannot tell which Chromium build web-e2e needs" >&2
     exit 1
   fi
-  if [ -f "$(chromium_build "$link" "$ensure_rev")" ]; then
+  if [ -f "$ensure_exe" ]; then
     exit 0
   fi
   echo "SKIP web-e2e: no Chromium for Playwright $ensure_ver (run make web-deps once, with the network)"
