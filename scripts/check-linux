@@ -1,18 +1,19 @@
 #!/bin/sh
 # check-linux: obor's `make check` inside a real Linux kernel on this Mac, with Apple's container.
-#   image  builds the local guest image obor-check-linux:<go.mod toolchain> from
+#   image  builds the local guest image obor-check-linux:<go.mod toolchain>-<fingerprint> from
 #          scripts/Containerfile.linux (the one command that uses the network: the base image pull and the
 #          apt and module downloads in it), with git, jq, make, procps and dbus, a non-root user and the
-#          module cache prefilled from go.mod. The image name carries the toolchain version, so a bump
-#          builds a new image and the old one is no longer used.
+#          module cache prefilled from go.mod. The image name carries the toolchain version and a fingerprint
+#          of go.mod, go.sum, the Makefile's pinned deadcode and the Containerfile itself, so a change to
+#          any of them builds a new image and the old one is no longer used.
 #   check  runs CGO_ENABLED=0 make check in a fresh container from that image, with an init as PID 1 that
 #          reaps orphans as a real system's does (--init), as the non-root user, on a
 #          copy of the current commit (git archive, copied in with container cp: never a mount of the repo),
 #          in a private HOME, with no host sockets, no ~/.obor, no credentials and no network
 #          (--network none: loopback only). It prints the run's output and ends in one line,
 #          "check-linux: <make check's go test summary>", or "FAIL check-linux: ..." with exit 1 when the
-#          run fails, and removes its container either way. With no image (or no container command) it
-#          prints the one SKIP line and exits 0, never a red, as scripts/web-deps does.
+#          run fails, and removes its container either way. With no image for the current fingerprint (or
+#          no container command) it prints the one SKIP line and exits 0, never a red, as scripts/web-deps does.
 # POSIX sh, run from the worktree root.
 set -u
 
@@ -37,17 +38,51 @@ if [ -z "$version" ]; then
   echo "FAIL check-linux: go.mod names no Go toolchain or go version" >&2
   exit 1
 fi
-image=obor-check-linux:$version
+if [ "$mode" = image ]; then prog=linux-image; else prog=check-linux; fi
+
+# The pinned deadcode `make check` runs: its version is the Makefile's, so the prefilled cache holds it and
+# the fingerprint names it.
+deadcode=$(sed -n 's|.*cmd/deadcode@\([^ ]*\) .*|\1|p' Makefile | head -n 1)
+if [ -z "$deadcode" ]; then
+  echo "FAIL $prog: the Makefile names no pinned deadcode version" >&2
+  exit 1
+fi
+for f in go.mod go.sum scripts/Containerfile.linux; do
+  if [ ! -f "$f" ]; then
+    echo "FAIL $prog: no $f to fingerprint the image by" >&2
+    exit 1
+  fi
+done
+
+# sha256_stream: the sha256 hex digest of stdin: shasum -a 256 when present, else sha256sum.
+sha256_stream() {
+  if command -v shasum > /dev/null 2>&1; then
+    fp_out=$(shasum -a 256) || return 1
+  elif command -v sha256sum > /dev/null 2>&1; then
+    fp_out=$(sha256sum) || return 1
+  else
+    echo "FAIL $prog: neither shasum nor sha256sum on PATH: one is needed to fingerprint the image" >&2
+    return 1
+  fi
+  printf '%s\n' "${fp_out%% *}"
+}
+
+# The fingerprint (the first 32 hex digits of the digest) of everything the image captures besides the Go
+# version: go.mod, go.sum, the deadcode pin and the Containerfile itself. The image's tag carries it, so
+# `check` finds an image only for the current inputs and `image` builds for them.
+fingerprint=$({ printf 'deadcode %s\n' "$deadcode"; \
+  printf 'go.mod\n'; cat go.mod; printf '\ngo.sum\n'; cat go.sum; \
+  printf '\nContainerfile.linux\n'; cat scripts/Containerfile.linux; printf '\n'; } \
+  | sha256_stream | cut -c 1-32) || exit 1
+if [ -z "$fingerprint" ]; then
+  echo "FAIL $prog: could not fingerprint go.mod, go.sum, the deadcode pin and scripts/Containerfile.linux" >&2
+  exit 1
+fi
+image=obor-check-linux:$version-$fingerprint
 
 if [ "$mode" = image ]; then
   if ! command -v container > /dev/null 2>&1; then
     echo "FAIL linux-image: no container command on PATH: building the image needs Apple's container once" >&2
-    exit 1
-  fi
-  # The pinned deadcode `make check` runs: its version is the Makefile's, so the prefilled cache holds it.
-  deadcode=$(sed -n 's|.*cmd/deadcode@\([^ ]*\) .*|\1|p' Makefile | head -n 1)
-  if [ -z "$deadcode" ]; then
-    echo "FAIL linux-image: the Makefile names no pinned deadcode version to prefill" >&2
     exit 1
   fi
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/obor-linux-image.XXXXXX") || exit 1
@@ -68,8 +103,9 @@ if [ "$mode" = image ]; then
   exit 0
 fi
 
-# check. No image is a SKIP line, not a red: the nightly and a gate worktree with no prepared image
-# stay green, and `make linux-image` (with the network) is the one command that prepares it.
+# check. No image for the current fingerprint is a SKIP line, not a red: the nightly and a gate worktree
+# with no prepared image stay green, and `make linux-image` (with the network) is the one command that
+# prepares it for the current fingerprint.
 if ! command -v container > /dev/null 2>&1 || ! container image inspect "$image" > /dev/null 2>&1; then
   echo "SKIP check-linux: no image (run make linux-image once, with the network)"
   exit 0
