@@ -42,6 +42,10 @@ Every note goes through `App.notify` (`internal/app/toast.go`), except the faile
 The page names kinds by what the owner sees: a worker at a dialog is `dialog`, though a needs-you fact carries it.
 Settings change what the owner is shown, never what the lead is told.
 
+Defaults (the owner's "notes only when I have to act"): `idle` and `lead_asks` are off; `needs_you` goes to the owner
+only while the project's lead is not running (`notifications.lead_handles_needs`, true by default), since a running
+lead acts on it.
+
 ## Structure
 
 ### Address and navigation
@@ -61,8 +65,10 @@ Settings change what the owner is shown, never what the lead is told.
 2. **Notifications card:** whether notes reach the owner through this machine's desktop backend (the obor app on macOS,
    D-Bus on Linux), and "Send a test note". Its states replace it.
 3. **What notifies you:** five rows, one per kind: a switch, its name, what raises it, and its title (mono, muted).
-   `dialog` and `lead_asks` carry an amber chip with the delay ("after 1 min"; none at 0). The failed restart's row
-   says "shows in quiet hours too".
+   With no file, "The lead asks you" and "A project is idle" show off. "Something needs you" has a checkbox under its
+   text, "only when no lead is running · while the lead runs, it acts on these", checked by default
+   (`lead_handles_needs`; machine-wide, no per-project value). `dialog` and `lead_asks` carry an amber chip with the
+   delay ("after 1 min"; none at 0). The failed restart's row says "shows in quiet hours too".
 4. **Wait before "waits on you":** a segmented control, At once · 30 s · 1 min · 2 min · 5 min, and one line ("Answer
    it sooner and no note goes"). A hand-edited value outside those shows as a sixth, selected segment ("90 s").
 5. **Quiet hours:** a switch, From and To. Every day; no weekdays. Off keeps the times, disabled. One line: "At 08:00,
@@ -74,7 +80,7 @@ Settings change what the owner is shown, never what the lead is told.
    - Mute… opens a menu of the server's `mute_choices` (1 hour, 3 hours, until the end of the next quiet period or
      08:00, until I unmute it), their ends worked out by obor, not the browser.
    - Customise opens the row in place: each kind with "This machine · on|off" · On · Off. The first follows the switch
-     above; On or Off holds for that project.
+     above (so "This machine · off" for idle and lead asks by default); On or Off holds for that project.
 7. **Footer line:** "You change this file here or by hand. A project's lead may change it too; obor denies every other
    agent."
 
@@ -104,7 +110,7 @@ The test note always shows, whatever the kinds, mute or quiet hours say.
 
 At 700 px and under (board 3): a kind's row puts its switch on the right at 44 × 26 and drops the title example (kept
 as the row's title attribute); the segmented control fills the width at 40 px high; From and To sit side by side at
-44 px; a project is a block with its two buttons side by side at 44 px; Mute… opens a Drawer sheet (as `LinkSheet`
+44 px; the needs-you checkbox row is 44 px high; a project is a block with its two buttons side by side at 44 px; Mute… opens a Drawer sheet (as `LinkSheet`
 does). Nothing scrolls sideways at 390 px.
 
 ## Components
@@ -113,6 +119,7 @@ does). Nothing scrolls sideways at 390 px.
 | --- | --- |
 | page | `web/src/pages/Settings.svelte`, reading `GET /api/settings` through `Live` |
 | switches | `web/src/ui/Toggle.svelte`: ui-sdk `Switch` |
+| "only when no lead is running" | ui-sdk `Checkbox` |
 | delay | `web/src/ui/Segmented.svelte` as is |
 | From, To | `web/src/ui/TimeField.svelte`: ui-sdk `TimeInput`, committing on blur or Enter |
 | project rows | `Pill`, `Rel` (mute end), ui-sdk `Menu` (Mute…), `Drawer` on a phone |
