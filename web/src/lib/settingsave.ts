@@ -10,7 +10,7 @@ import type { Edit } from "./settings";
 
 interface Answer {
   rev: string;
-  settings: Settings;
+  settings: Settings | null; // null: the file does not load
 }
 
 export type SaveState =
@@ -88,9 +88,9 @@ export class Saver<A extends Answer> {
           }
         }
         const cur = this.host.current();
-        if (!cur) {
+        if (!cur?.settings) {
           this.edits = [];
-          this.report({ kind: "error", text: "not saved: the page has not read the file yet" });
+          this.report({ kind: "error", text: cur ? "not saved: the file does not load" : "not saved: the page has not read the file yet" });
           return;
         }
         try {

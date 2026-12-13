@@ -1,9 +1,11 @@
 // The Settings page's presentation rules: the words for each note kind, the delay's segments, a project's mute and
 // kinds as the page says them, the head card's state, and the edits a control makes to the file's sparse document.
 // Go decides every effective value, every mute's end and whether quiet hours hold now (SettingsAnswer); a value the
-// file leaves out is shown as Go's default (SettingsAnswer.defaults). Nothing here decides when a note goes.
+// file leaves out is shown as Go's default (SettingsAnswer.defaults). Every end the page shows is Go's text on the
+// host's clock; only the browser's own events (a save, a test note) read on the browser's. Nothing here decides when a
+// note goes.
 import type {
-  LeftBehindProject, MuteChoice, NoteKind, NotifyInfo, ProjectNotes, Settings, SettingsAnswer, SettingsProject,
+  LeftBehindProject, MuteChoice, NoteKind, NotifyInfo, ProjectNotes, Settings, SettingsAnswer, SettingsProjectState,
   SettingsTestAnswer,
 } from "../client/types";
 
@@ -108,20 +110,19 @@ export const delayChip = (sec: number) => (sec > 0 ? `after ${delayText(sec)}` :
 // ---- times ----
 
 const hhmm = (d: Date) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-const dayOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-// untilText is an end (Unix seconds) as the page says it, against now (Unix seconds): its time today, "… tomorrow",
-// or its date and time.
-export function untilText(at: number, now: number): string {
-  const end = new Date(at * 1000);
-  const days = Math.round((dayOf(end) - dayOf(new Date(now * 1000))) / 86_400_000);
-  if (days === 0) return hhmm(end);
-  if (days === 1) return `${hhmm(end)} tomorrow`;
-  return `${end.toLocaleDateString([], { month: "short", day: "numeric" })}, ${hhmm(end)}`;
-}
-
-// clockText is a time of day (ms) for the save state and the test note: "12:41".
+// clockText is a time of day (ms) on the browser's clock, for the browser's own events (the save state, the test note):
+// "12:41".
 export const clockText = (ms: number) => hhmm(new Date(ms));
+
+// browserOffset is the browser's UTC offset now, in seconds east (SettingsAnswer.offset's form).
+export const browserOffset = () => -new Date().getTimezoneOffset() * 60;
+
+// hostZone is the label that names the host's clock ("host time, CET") where the browser's offset (seconds east)
+// differs from the host's, "" where they agree.
+export function hostZone(a: SettingsAnswer, browser: number): string {
+  return a.offset === browser ? "" : `host time, ${a.zone}`;
+}
 
 // timeError is why a typed quiet time saves nothing ("": it saves): v is null while the field is not a whole time.
 export function timeError(v: string | null, other: string): string {
@@ -132,40 +133,37 @@ export function timeError(v: string | null, other: string): string {
 
 // ---- projects ----
 
-// muteText is a project row's Notes pill: on, or muted (until when).
-export function muteText(p: SettingsProject, now: number): string {
+// muteText is a project row's Notes pill: on, or muted (until when, on the host's clock).
+export function muteText(p: SettingsProjectState): string {
   if (!p.muted) return "on";
-  return p.mute_until ? `muted · until ${untilText(p.mute_until, now)}` : "muted";
+  return p.mute_until_text ? `muted · until ${p.mute_until_text}` : "muted";
 }
 
 // kindsDiffer is what of a project's effective kinds differs from the machine's switches ([] when none does).
-export function kindsDiffer(p: SettingsProject, s: Settings, d: Settings): NoteKind[] {
+export function kindsDiffer(p: SettingsProjectState, s: Settings, d: Settings): NoteKind[] {
   return KINDS.filter((k) => p.kinds[k] !== undefined && p.kinds[k] !== machineKind(s, d, k));
 }
 
 // kindsText is a project row's Kinds cell.
-export function kindsText(p: SettingsProject, s: Settings, d: Settings): string {
+export function kindsText(p: SettingsProjectState, s: Settings, d: Settings): string {
   const diff = kindsDiffer(p, s, d);
   if (!diff.length) return "as this machine";
   return diff.map((k) => `${KIND_TEXT[k].short} ${p.kinds[k] ? "on" : "off"}`).join(" · ");
 }
 
 // muteChoiceText is a mute menu item.
-export function muteChoiceText(c: MuteChoice, now: number): string {
+export function muteChoiceText(c: MuteChoice): string {
   if (c.id === "1h") return "for 1 hour";
   if (c.id === "3h") return "for 3 hours";
   if (!c.until) return "until I unmute it";
-  return `until ${untilText(c.until, now)}`;
+  return `until ${c.until_text}`;
 }
 
-// heldText is what an entry left behind holds: its mute and its kinds.
-export function heldText(l: LeftBehindProject, now: number): string {
+// heldText is what an entry left behind holds: its mute (Go sends a timed mute's end while it holds) and its kinds.
+export function heldText(l: LeftBehindProject): string {
   const parts: string[] = [];
   if (l.mute === "on") parts.push("muted until I unmute it");
-  else if (l.mute) {
-    const end = Date.parse(l.mute) / 1000;
-    parts.push(!Number.isFinite(end) ? `muted (${l.mute})` : end > now ? `muted until ${untilText(end, now)}` : "a mute that has ended");
-  }
+  else if (l.mute) parts.push(l.mute_until_text ? `muted until ${l.mute_until_text}` : "a mute that has ended");
   const kinds = KINDS.filter((k) => l.kinds?.[k] !== undefined);
   if (kinds.length) parts.push(kinds.map((k) => `${KIND_TEXT[k].short} ${l.kinds![k] ? "on" : "off"}`).join(", "));
   return parts.join(" · ");
@@ -190,19 +188,23 @@ export interface Head {
   text: string;
 }
 
-// headCard is the notifications card's state: the file's error first (the page is read only), then quiet hours now,
-// then what the desktop backend says.
-export function headCard(a: SettingsAnswer, now: number): Head {
-  if (a.error) {
-    return { tone: "bad", icon: "warn", title: "settings.json does not load",
-      text: `${a.error}. Notes follow the defaults until it is fixed by hand; the page is read only.` };
+// UNREADABLE is what a file that does not load means for notes: each running serve keeps what it read last, a serve
+// that starts meanwhile reads none.
+export const UNREADABLE =
+  "Running serves keep the last settings they read. A serve that starts before the file is fixed uses the defaults. Fix the file by hand.";
+
+// headCard is the notifications card's state: a file that does not load first (the page is read only and shows no
+// value), then quiet hours now, then what the desktop backend says.
+export function headCard(a: SettingsAnswer): Head {
+  if (a.unreadable) {
+    return { tone: "bad", icon: "warn", title: "settings.json does not load", text: `${a.error}. ${UNREADABLE}` };
   }
   if (a.warnings.length) {
     return { tone: "bad", icon: "warn", title: "settings.json holds a key obor does not know",
       text: `${a.path}: ${a.warnings.join("; ")}. Notes follow its known keys; the page is read only until it is fixed by hand.` };
   }
-  if (a.quiet.now && a.quiet.end) {
-    const end = untilText(a.quiet.end, now);
+  if (a.quiet?.now && a.quiet.end_text) {
+    const end = a.quiet.end_text;
     return { tone: "wait", icon: "moon", title: `Quiet hours · until ${end}`,
       text: `Notes wait until ${end}; then one note per project for what fell due and is still open. A failed restart shows at once.` };
   }

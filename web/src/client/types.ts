@@ -364,8 +364,9 @@ export interface ProjectsEntry {
   paused?: Pause | null;
   review_open?: ReviewOpenStatus;
   owner_wait?: OwnerWait;
-  muted: boolean; // notifications muted in the machine settings now
+  muted: boolean | null; // notifications muted in the machine settings now (null: the settings file does not load)
   mute_until: number; // its end in Unix seconds (0: no expiry)
+  mute_until_text?: string; // its end on the host's clock
   events: Event[];
   error?: string;
 }
@@ -793,50 +794,67 @@ export interface ProjectNotes {
 }
 
 // SettingsAnswer is GET /api/settings (and a save's answer): the file, its revision, why it is not to be written
-// (error, warnings: unknown keys), the defaults, every listed project's row, what is left behind, the quiet hours now,
-// the host's zone, the mute menu's host-resolved ends and the desktop backend.
+// (error, warnings: unknown keys), whether it does not load, the defaults, every listed project's row, what is left
+// behind, the quiet hours now, the host's zone and its UTC offset now (seconds east), the mute menu's host-resolved ends
+// and the desktop backend. An unreadable file carries no effective value: settings, defaults, left_behind, quiet,
+// mute_choices and each project's state are null (each serve keeps the last settings it read). Every *_text is an end
+// on the host's clock.
 export interface SettingsAnswer {
   path: string;
   rev: string; // "absent" for no file
   error?: string;
   warnings: string[];
-  settings: Settings;
-  defaults: Settings;
+  unreadable: boolean;
+  settings: Settings | null;
+  defaults: Settings | null;
   projects: SettingsProject[];
-  left_behind: LeftBehindProject[];
-  quiet: QuietStatus;
+  left_behind: LeftBehindProject[] | null;
+  quiet: QuietStatus | null;
   zone: string;
-  mute_choices: MuteChoice[];
+  offset: number;
+  mute_choices: MuteChoice[] | null;
   notify: NotifyInfo;
 }
 
-// SettingsProject is a listed project's row: muted now and until when (Unix seconds, 0: no expiry), its effective kinds.
+// SettingsProject is a listed project's row: its name, whether it is stopped, and its notes (null: the file does not
+// load).
 export interface SettingsProject {
   name: string;
   stopped: boolean;
+  state: SettingsProjectState | null;
+}
+
+// SettingsProjectState is a project's notes: muted now and until when (Unix seconds, 0: no expiry; its text on the
+// host's clock), its effective kinds.
+export interface SettingsProjectState {
   muted: boolean;
   mute_until: number;
+  mute_until_text?: string;
   kinds: NoteKinds;
 }
 
-// LeftBehindProject is an entry for a name no listed project has: what it holds.
+// LeftBehindProject is an entry for a name no listed project has: what it holds (a timed mute that holds: its end on the
+// host's clock).
 export interface LeftBehindProject {
   name: string;
   mute?: string;
+  mute_until_text?: string;
   kinds?: NoteKinds;
 }
 
-// QuietStatus is whether quiet hours hold now, and until when (Unix seconds).
+// QuietStatus is whether quiet hours hold now, and until when (Unix seconds, and on the host's clock).
 export interface QuietStatus {
   now: boolean;
   end?: number;
+  end_text?: string;
 }
 
-// MuteChoice is one end the mute menu offers (id 1h, 3h, quiet, indefinite): its end (Unix seconds, 0: none) and the
-// exact value the file takes for it.
+// MuteChoice is one end the mute menu offers (id 1h, 3h, quiet, indefinite): its end (Unix seconds, 0: none; its text on
+// the host's clock) and the exact value the file takes for it.
 export interface MuteChoice {
   id: string;
   until: number;
+  until_text?: string;
   mute: string;
 }
 

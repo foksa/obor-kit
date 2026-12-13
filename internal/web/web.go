@@ -417,12 +417,15 @@ type ProjectsEntry struct {
 	OwnerWait *wire.OwnerWaitStatus `json:"owner_wait,omitempty"`
 	// ReviewOpen is the open review and its stage (the fleet page's RV-n badge; nil: none open).
 	ReviewOpen *wire.ReviewOpenStatus `json:"review_open,omitempty"`
-	// Muted is whether the project's notifications are muted in the machine settings now, and
-	// MuteUntil until when (Unix seconds; 0: no expiry, an indefinite mute or no mute).
-	Muted     bool         `json:"muted"`
-	MuteUntil int64        `json:"mute_until"`
-	Events    []view.Event `json:"events"`
-	Error     string       `json:"error,omitempty"`
+	// Muted is whether the project's notifications are muted in the machine settings now (null
+	// while the settings file does not load: each serve keeps the last settings it read, so obor web
+	// cannot know), MuteUntil until when (Unix seconds; 0: no expiry, an indefinite mute or no mute)
+	// and MuteUntilText that end on the host's clock (untilText).
+	Muted         *bool        `json:"muted"`
+	MuteUntil     int64        `json:"mute_until"`
+	MuteUntilText string       `json:"mute_until_text,omitempty"`
+	Events        []view.Event `json:"events"`
+	Error         string       `json:"error,omitempty"`
 }
 
 // LaneDot is one lane as the fleet page shows it: its name, its state column, its configured type, whether it is free
@@ -513,15 +516,18 @@ const fleetEvents = 5
 
 // projectsAPI is the machine's projects with their counts. The machine settings are read once,
 // before the build loop, so every row's muted fields come from one read at the server's clock — a
-// row whose view fails to build carries them too.
+// row whose view fails to build carries them too; a read that fails leaves them unknown.
 func (s *Server) projectsAPI(w http.ResponseWriter, r *http.Request) {
-	set, _, _ := settings.Load(s.envOf())
+	set, _, serr := settings.Load(s.envOf())
 	now := s.feedTime()
 	out := make([]ProjectsEntry, 0)
 	for _, p := range s.projects() {
 		e := ProjectsEntry{Name: p.Name, Root: p.Root, Running: []view.Running{}, Roles: []view.Role{},
 			Waiting: []Waiting{}, Lanes: []LaneDot{}, Events: []view.Event{}}
-		e.Muted, e.MuteUntil = settings.Muted(set, p.Name, now)
+		if serr == nil {
+			muted, until := settings.Muted(set, p.Name, now)
+			e.Muted, e.MuteUntil, e.MuteUntilText = &muted, until, untilUnixText(until, now)
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 		v, err := s.build(ctx, p.Root)
 		cancel()

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { LeftBehindProject, MuteChoice, Settings, SettingsAnswer, SettingsProject } from "../client/types";
+import type { LeftBehindProject, MuteChoice, Settings, SettingsAnswer, SettingsProjectState } from "../client/types";
 import {
-  choiceOptions, delayChip, delayOf, delayOptions, delayText, headCard, heldText, kindsText, leadHandlesOf, machineKind,
-  muteChoiceText, muteText, projectChoice, quietOf, readOnlyReason, removeProject, setDelay, setKind, setLeadHandles,
-  setMute, setProjectKind, setQuiet, testText, timeError, untilText,
+  choiceOptions, delayChip, delayOf, delayOptions, delayText, headCard, heldText, hostZone, kindsText, leadHandlesOf,
+  machineKind, muteChoiceText, muteText, projectChoice, quietOf, readOnlyReason, removeProject, setDelay, setKind,
+  setLeadHandles, setMute, setProjectKind, setQuiet, testText, timeError,
 } from "./settings";
 
 // The defaults Go sends (settings.Defaults): idle and lead_asks off, the lead handling needs-yous, a 60 s delay.
@@ -15,20 +15,14 @@ const DEFS: Settings = {
   },
 };
 
-// at is a local time today (Unix seconds), so the tests read the same in every zone.
-const at = (h: number, m = 0, days = 0) => {
-  const d = new Date();
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, h, m).getTime() / 1000;
-};
-const NOW = at(12, 41);
-
 const answer = (a: Partial<SettingsAnswer>): SettingsAnswer => ({
-  path: "/home/o/.obor/settings.json", rev: "absent", warnings: [], settings: {}, defaults: DEFS, projects: [],
-  left_behind: [], quiet: { now: false }, zone: "CET", mute_choices: [], notify: { backend: "app", capable: true }, ...a,
+  path: "/home/o/.obor/settings.json", rev: "absent", warnings: [], unreadable: false, settings: {}, defaults: DEFS,
+  projects: [], left_behind: [], quiet: { now: false }, zone: "CET", offset: 3600, mute_choices: [],
+  notify: { backend: "app", capable: true }, ...a,
 });
-const row = (p: Partial<SettingsProject>): SettingsProject => ({
-  name: "pj", stopped: false, muted: false, mute_until: 0,
-  kinds: { needs_you: true, dialog: true, lead_asks: false, idle: false, restart_failed: true }, ...p,
+const row = (p: Partial<SettingsProjectState>): SettingsProjectState => ({
+  muted: false, mute_until: 0, kinds: { needs_you: true, dialog: true, lead_asks: false, idle: false, restart_failed: true },
+  ...p,
 });
 
 describe("the shown values: the file's, else Go's default", () => {
@@ -89,16 +83,10 @@ describe("the delay", () => {
 
 describe("times", () => {
   it.each([
-    ["later today: its time", at(18), "18:00"],
-    ["tomorrow", at(8, 0, 1), "08:00 tomorrow"],
-  ] as const)("untilText: %s", (_, end, want) => {
-    expect(untilText(end, NOW)).toBe(want);
-  });
-
-  it("untilText of a later day names its date", () => {
-    const text = untilText(at(9, 30, 5), NOW);
-    expect(text).toMatch(/, 09:30$/);
-    expect(text).not.toContain("tomorrow");
+    ["the browser's offset differs: the host's zone named", 3600, -18000, "host time, CET"],
+    ["the same offset: no label", 3600, 3600, ""],
+  ] as const)("hostZone: %s", (_, host, browser, want) => {
+    expect(hostZone(answer({ zone: "CET", offset: host }), browser)).toBe(want);
   });
 
   it.each([
@@ -113,10 +101,10 @@ describe("times", () => {
 describe("projects", () => {
   it.each([
     ["not muted", row({}), "on"],
-    ["muted until 18:00", row({ muted: true, mute_until: at(18) }), "muted · until 18:00"],
+    ["muted until Go's end text", row({ muted: true, mute_until: 1, mute_until_text: "18:00" }), "muted · until 18:00"],
     ["muted with no end", row({ muted: true }), "muted"],
   ] as const)("muteText: %s", (_, p, want) => {
-    expect(muteText(p, NOW)).toBe(want);
+    expect(muteText(p)).toBe(want);
   });
 
   it.each([
@@ -130,22 +118,22 @@ describe("projects", () => {
   });
 
   it.each([
-    [{ id: "1h", until: at(13, 41), mute: "x" }, "for 1 hour"],
-    [{ id: "3h", until: at(15, 41), mute: "x" }, "for 3 hours"],
-    [{ id: "quiet", until: at(8, 0, 1), mute: "x" }, "until 08:00 tomorrow"],
+    [{ id: "1h", until: 1, until_text: "13:41", mute: "x" }, "for 1 hour"],
+    [{ id: "3h", until: 1, until_text: "15:41", mute: "x" }, "for 3 hours"],
+    [{ id: "quiet", until: 1, until_text: "08:00 tomorrow", mute: "x" }, "until 08:00 tomorrow"],
     [{ id: "indefinite", until: 0, mute: "on" }, "until I unmute it"],
   ] as const)("muteChoiceText %o", (c, want) => {
-    expect(muteChoiceText(c as MuteChoice, NOW)).toBe(want);
+    expect(muteChoiceText(c as MuteChoice)).toBe(want);
   });
 
   it.each([
     ["a mute with no end", { name: "old", mute: "on" }, "muted until I unmute it"],
-    ["a mute that ended", { name: "old", mute: new Date(at(9) * 1000).toISOString() }, "a mute that has ended"],
-    ["kinds and a mute", { name: "old", mute: new Date(at(18) * 1000).toISOString(), kinds: { idle: true, dialog: false } },
+    ["a mute that ended (Go sends no end)", { name: "old", mute: "2026-12-13T09:00:00Z" }, "a mute that has ended"],
+    ["kinds and a mute", { name: "old", mute: "2026-12-13T17:00:00Z", mute_until_text: "18:00", kinds: { idle: true, dialog: false } },
       "muted until 18:00 · dialog off, idle on"],
     ["nothing", { name: "old" }, ""],
   ] as const)("heldText: %s", (_, l, want) => {
-    expect(heldText(l as LeftBehindProject, NOW)).toBe(want);
+    expect(heldText(l as LeftBehindProject)).toBe(want);
   });
 });
 
@@ -159,12 +147,15 @@ describe("the file's state and the head card", () => {
   });
 
   it.each([
-    ["the file's error first, over quiet hours", answer({ error: "bad JSON", quiet: { now: true, end: at(8, 0, 1) } }),
-      "bad", "settings.json does not load", "bad JSON. Notes follow the defaults until it is fixed by hand; the page is read only."],
+    ["a file that does not load first, over quiet hours: what the serves follow, in three sentences",
+      answer({ unreadable: true, error: "bad JSON", quiet: { now: true, end: 1, end_text: "08:00 tomorrow" } }),
+      "bad", "settings.json does not load",
+      "bad JSON. Running serves keep the last settings they read. A serve that starts before the file is fixed uses the defaults. Fix the file by hand."],
     ["an unknown key", answer({ warnings: ["notifications.sound: unknown key"] }), "bad",
       "settings.json holds a key obor does not know",
       "/home/o/.obor/settings.json: notifications.sound: unknown key. Notes follow its known keys; the page is read only until it is fixed by hand."],
-    ["quiet hours now", answer({ quiet: { now: true, end: at(8, 0, 1) } }), "wait", "Quiet hours · until 08:00 tomorrow",
+    ["quiet hours now, until Go's end text", answer({ quiet: { now: true, end: 1, end_text: "08:00 tomorrow" } }), "wait",
+      "Quiet hours · until 08:00 tomorrow",
       "Notes wait until 08:00 tomorrow; then one note per project for what fell due and is still open. A failed restart shows at once."],
     ["macOS denies obor", answer({ notify: { backend: "app", capable: true, authorization: "denied" } }), "bad",
       "macOS shows no obor notes",
@@ -178,7 +169,7 @@ describe("the file's state and the head card", () => {
     ["no desktop backend", answer({ notify: { backend: "" } }), "info", "No desktop notes on this machine",
       "obor knows no desktop backend here; notes go to a terminal's toast."],
   ] as const)("headCard: %s", (_, a, tone, title, text) => {
-    expect(headCard(a, NOW)).toMatchObject({ tone, title, text });
+    expect(headCard(a)).toMatchObject({ tone, title, text });
   });
 
   it("testText names what took the note and when", () => {

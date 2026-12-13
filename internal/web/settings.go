@@ -44,57 +44,80 @@ type NotifyInfo struct {
 
 // SettingsAnswer is GET /api/settings (and a save's success and conflict answers): the file's path,
 // revision (config.Rev's form; settings.AbsentRev for no file), its load error and unknown-key
-// warnings, its sparse values, the defaults Decide applies, every listed project's row (stopped
-// included: its mute and its effective kinds), the entries left behind for no listed project, the
-// quiet hours now, the host's zone, the host-resolved mute choices and the desktop backend.
+// warnings, whether it is unreadable, its sparse values, the defaults Decide applies, every listed
+// project's row (stopped included: its mute and its effective kinds), the entries left behind for no
+// listed project, the quiet hours now, the host's zone and its UTC offset now, the host-resolved
+// mute choices and the desktop backend.
+//
+// A file that does not load is Unreadable, and the answer then carries no effective value:
+// Settings, Defaults, LeftBehind, Quiet and MuteChoices are null and each project row is its name
+// and whether it is stopped (State null). Each serve keeps the last settings it read, so a value
+// derived from the failed read would describe no serve.
+//
+// Every time the page shows is the host's: each end comes with its text on the host's clock
+// (untilText), next to its Unix seconds.
 type SettingsAnswer struct {
 	Path        string              `json:"path"`
 	Rev         string              `json:"rev"`
 	Error       string              `json:"error,omitempty"`
 	Warnings    []string            `json:"warnings"`
-	Settings    settings.Settings   `json:"settings"`
-	Defaults    settings.Settings   `json:"defaults"`
+	Unreadable  bool                `json:"unreadable"`
+	Settings    *settings.Settings  `json:"settings"`
+	Defaults    *settings.Settings  `json:"defaults"`
 	Projects    []SettingsProject   `json:"projects"`
 	LeftBehind  []LeftBehindProject `json:"left_behind"`
-	Quiet       QuietStatus         `json:"quiet"`
+	Quiet       *QuietStatus        `json:"quiet"`
 	Zone        string              `json:"zone"`
+	Offset      int                 `json:"offset"`
 	MuteChoices []MuteChoice        `json:"mute_choices"`
 	Notify      NotifyInfo          `json:"notify"`
 }
 
 // SettingsProject is one listed project in the settings answer: its name, whether it is stopped,
-// whether it is muted now and until when (Unix seconds; 0: no expiry), and its effective kinds
-// (the project's explicit value, else the machine's, else the default).
+// and its notes' state in the file (null while the file does not load).
 type SettingsProject struct {
-	Name      string                 `json:"name"`
-	Stopped   bool                   `json:"stopped"`
-	Muted     bool                   `json:"muted"`
-	MuteUntil int64                  `json:"mute_until"`
-	Kinds     map[osnotify.Kind]bool `json:"kinds"`
+	Name    string                `json:"name"`
+	Stopped bool                  `json:"stopped"`
+	State   *SettingsProjectState `json:"state"`
 }
 
-// LeftBehindProject is a settings entry for a name no listed project has: what it held, never
-// deleted automatically (the page offers Remove, which saves a document without it).
+// SettingsProjectState is a listed project's notes in a file that loads: whether it is muted now
+// and until when (Unix seconds; 0: no expiry) with that end on the host's clock, and its effective
+// kinds (the project's explicit value, else the machine's, else the default).
+type SettingsProjectState struct {
+	Muted         bool                   `json:"muted"`
+	MuteUntil     int64                  `json:"mute_until"`
+	MuteUntilText string                 `json:"mute_until_text,omitempty"`
+	Kinds         map[osnotify.Kind]bool `json:"kinds"`
+}
+
+// LeftBehindProject is a settings entry for a name no listed project has: what it held (its mute,
+// and while a timed mute holds, its end on the host's clock), never deleted automatically (the page
+// offers Remove, which saves a document without it).
 type LeftBehindProject struct {
-	Name  string                 `json:"name"`
-	Mute  string                 `json:"mute,omitempty"`
-	Kinds map[osnotify.Kind]bool `json:"kinds,omitempty"`
+	Name          string                 `json:"name"`
+	Mute          string                 `json:"mute,omitempty"`
+	MuteUntilText string                 `json:"mute_until_text,omitempty"`
+	Kinds         map[osnotify.Kind]bool `json:"kinds,omitempty"`
 }
 
-// QuietStatus is the quiet hours now: on, and until when (Unix seconds; absent when off).
+// QuietStatus is the quiet hours now: on, and until when (Unix seconds and the host's clock;
+// absent when off).
 type QuietStatus struct {
-	Now bool  `json:"now"`
-	End int64 `json:"end,omitempty"`
+	Now     bool   `json:"now"`
+	End     int64  `json:"end,omitempty"`
+	EndText string `json:"end_text,omitempty"`
 }
 
 // MuteChoice is one host-resolved end a project's mute menu offers: its id, its end in Unix
-// seconds (0: indefinite) and the exact mute value the file takes for it ("on", or an RFC 3339
-// time). The choices: 1 hour, 3 hours, until the end of the next quiet period (or of the period
-// now, or the next 08:00 with no quiet hours set), and indefinite.
+// seconds (0: indefinite) with its text on the host's clock, and the exact mute value the file takes
+// for it ("on", or an RFC 3339 time). The choices: 1 hour, 3 hours, until the end of the next quiet
+// period (or of the period now, or the next 08:00 with no quiet hours set), and indefinite.
 type MuteChoice struct {
-	ID    string `json:"id"`
-	Until int64  `json:"until"`
-	Mute  string `json:"mute"`
+	ID        string `json:"id"`
+	Until     int64  `json:"until"`
+	UntilText string `json:"until_text,omitempty"`
+	Mute      string `json:"mute"`
 }
 
 // envOf is the machine environment the settings file lives in (the real one unless a test injects).
@@ -126,18 +149,33 @@ func (s *Server) settingsAnswer() SettingsAnswer {
 	if warns == nil {
 		warns = []string{}
 	}
+	zone, offset := now.Zone()
+	if zone == "" {
+		zone = now.Format("-0700")
+	}
+	ans := SettingsAnswer{
+		Path: path, Rev: rev, Error: errText, Warnings: warns, Unreadable: lerr != nil,
+		Projects: []SettingsProject{}, Zone: zone, Offset: offset, Notify: s.notifyInfo(now),
+	}
 	listed := s.listed()
-	names := map[string]bool{}
-	projects := []SettingsProject{}
 	for _, p := range listed {
+		ans.Projects = append(ans.Projects, SettingsProject{Name: p.Name, Stopped: p.Stopped})
+	}
+	if ans.Unreadable {
+		return ans
+	}
+	defaults := settings.Defaults()
+	ans.Settings, ans.Defaults = &file, &defaults
+	names := map[string]bool{}
+	for i, p := range listed {
 		names[p.Name] = true
 		muted, until := settings.Muted(file, p.Name, now)
-		projects = append(projects, SettingsProject{
-			Name: p.Name, Stopped: p.Stopped, Muted: muted, MuteUntil: until,
+		ans.Projects[i].State = &SettingsProjectState{
+			Muted: muted, MuteUntil: until, MuteUntilText: untilUnixText(until, now),
 			Kinds: effectiveKinds(file, p.Name),
-		})
+		}
 	}
-	left := []LeftBehindProject{}
+	ans.LeftBehind = []LeftBehindProject{}
 	held := make([]string, 0, len(file.Notifications.Projects))
 	for name := range file.Notifications.Projects {
 		if !names[name] {
@@ -147,17 +185,23 @@ func (s *Server) settingsAnswer() SettingsAnswer {
 	sort.Strings(held)
 	for _, name := range held {
 		p := file.Notifications.Projects[name]
-		left = append(left, LeftBehindProject{Name: name, Mute: p.Mute, Kinds: p.Kinds})
+		_, until := settings.Muted(file, name, now)
+		ans.LeftBehind = append(ans.LeftBehind, LeftBehindProject{
+			Name: name, Mute: p.Mute, MuteUntilText: untilUnixText(until, now), Kinds: p.Kinds,
+		})
 	}
 	on, _, end := settings.QuietAt(file, now)
-	quiet := QuietStatus{Now: on}
+	ans.Quiet = &QuietStatus{Now: on}
 	if on {
-		quiet.End = end.Unix()
+		ans.Quiet.End, ans.Quiet.EndText = end.Unix(), untilText(end, now)
 	}
-	zone, _ := now.Zone()
-	if zone == "" {
-		zone = now.Format("-0700")
-	}
+	ans.MuteChoices = muteChoices(file, now)
+	return ans
+}
+
+// notifyInfo is the desktop backend's passive state at now, its authorization's age read under the
+// server's clock (the zero NotifyInfo with no backend).
+func (s *Server) notifyInfo(now time.Time) NotifyInfo {
 	notify := NotifyInfo{}
 	if s.Desktop != nil {
 		notify = s.Desktop.Info()
@@ -169,12 +213,39 @@ func (s *Server) settingsAnswer() SettingsAnswer {
 			notify.AuthorizationAge = &age
 		}
 	}
-	return SettingsAnswer{
-		Path: path, Rev: rev, Error: errText, Warnings: warns,
-		Settings: file, Defaults: settings.Defaults(),
-		Projects: projects, LeftBehind: left, Quiet: quiet, Zone: zone,
-		MuteChoices: muteChoices(file, now), Notify: notify,
+	return notify
+}
+
+// untilText is the end at as the page says it, on now's clock (the host's zone with its real
+// rules, so an end past a DST change reads in that day's offset): its time on now's day, "… tomorrow"
+// on the next, else its date and time.
+func untilText(at, now time.Time) string {
+	at = at.In(now.Location())
+	clock := at.Format("15:04")
+	switch calendarDays(now, at) {
+	case 0:
+		return clock
+	case 1:
+		return clock + " tomorrow"
 	}
+	return at.Format("Jan 2, 15:04")
+}
+
+// untilUnixText is untilText of an end in Unix seconds ("" for 0: no end).
+func untilUnixText(at int64, now time.Time) string {
+	if at == 0 {
+		return ""
+	}
+	return untilText(time.Unix(at, 0), now)
+}
+
+// calendarDays is how many calendar days to's date lies after from's, both read in from's zone.
+func calendarDays(from, to time.Time) int {
+	date := func(t time.Time) time.Time {
+		y, m, d := t.In(from.Location()).Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	}
+	return int(date(to).Sub(date(from)).Hours() / 24)
 }
 
 // effectiveKinds is project's effective kinds in file: every kind (osnotify.Kinds, the one list),
@@ -190,7 +261,7 @@ func effectiveKinds(file settings.Settings, project string) map[osnotify.Kind]bo
 // muteChoices are the mute menu's host-resolved ends at now under file's quiet hours.
 func muteChoices(file settings.Settings, now time.Time) []MuteChoice {
 	choice := func(id string, until time.Time) MuteChoice {
-		return MuteChoice{ID: id, Until: until.Unix(), Mute: until.Format(time.RFC3339)}
+		return MuteChoice{ID: id, Until: until.Unix(), UntilText: untilText(until, now), Mute: until.Format(time.RFC3339)}
 	}
 	_, _, end := settings.QuietAt(file, now)
 	if end.IsZero() { // no quiet hours (or a disabled period): the next 08:00 local
