@@ -36,7 +36,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   sessions; hand off sooner and batch small checks.
 
 ## Owner decisions pending
-- (12-13, owner) **Before v0.60: two deep dives on architecture and code quality** (agy, then opus; brief
+- (12-13, owner) **Before v0.60: three deep dives on architecture and code quality** (agy, opus:high, astra:high; brief
   `.obor/drafts/DD-v0.60-brief.md`), then the advisor plans fixes; starts when the Settings wave (T-2190, T-2194)
   merged: an `obor watch` carries the steps.
 ## Cleanup candidates (owner 12-08: "keep all for now")
