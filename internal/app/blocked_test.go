@@ -144,11 +144,12 @@ func TestBlockedRule(t *testing.T) {
 	t.Run("a role agent blocked at its trust dialog: the trust needs-you's one toast", func(t *testing.T) {
 		t.Parallel()
 		h := ruleHarness(t)
-		role(h) // pj-rev's pane w1:p4, blocked
+		h.panes.screen = trustDialogScreen // the trust needs-you's delayed note reads its pane at the dialog
+		role(h)                            // pj-rev's pane w1:p4, blocked
 		const hint = "pj-rev waits at a 'Trust this folder?' dialog in pane w1:p4: select its trust option"
 		h.a.trustNeeds(h.proj(), "pj-rev", &trustHold{pane: "w1:p4", hint: hint})
-		h.a.rulePass(context.Background(), []rule{{name: ruleNeeds, when: needsRule}, {name: ruleBlocked, when: blockedRule}},
-			withAppCfg(h.a, &Loop{}))
+		h.a.rulePass(context.Background(), []rule{{name: ruleNeeds, when: needsRule}, {name: ruleNeedsNote, when: needsNoteRule},
+			{name: ruleBlocked, when: blockedRule}}, withAppCfg(h.a, &Loop{}))
 		if len(h.panes.notes) != 1 {
 			t.Fatalf("toasts %q, want the trust needs-you's one alone", h.panes.notes)
 		}

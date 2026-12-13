@@ -92,10 +92,13 @@ func TestSettingsLoadErrorKeepsLastGood(t *testing.T) {
 		if !ok {
 			t.Fatal("precondition: the rig's project has no registry name")
 		}
-		// Idle is set on: unset it is off by default, and the kind check would mask the mute.
+		// Idle is set on: unset it is off by default, and the kind check would mask the mute. No wait delay: the
+		// dialog note below is due at once, so only the mute keeps it from showing.
+		noDelay := 0
 		good := settings.Settings{Notifications: settings.Notifications{
-			Kinds:    map[osnotify.Kind]bool{osnotify.KindIdle: true},
-			Projects: map[string]settings.Project{name: {Mute: "on"}}}}
+			Kinds:     map[osnotify.Kind]bool{osnotify.KindIdle: true},
+			WaitDelay: &noDelay,
+			Projects:  map[string]settings.Project{name: {Mute: "on"}}}}
 		r.settings = func() (settings.Settings, []string, error) {
 			if fail.Load() {
 				return settings.Settings{}, nil, errors.New("settings boom")

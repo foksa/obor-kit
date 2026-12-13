@@ -19,6 +19,54 @@ func notifyDue(due, start time.Time) bool {
 	return start.IsZero() || !due.Before(start)
 }
 
+// noteState is a delayed owner note's state at a pass (waitDue).
+type noteState int
+
+const (
+	noteWaits noteState = iota // its wait is younger than the delay
+	noteGoes                   // due now: the note goes
+	noteStale                  // fell due while serve was down: the last serve's to show, consumed unshown
+)
+
+// waitDue is the due time and state at now of the owner note of a wait that began at began, delay after it (the
+// settings' wait_delay): a replayed wait (its record replayed at this serve's start, its time whole seconds) whose due
+// time fell before serve's start is stale (notifyDue); a live one (appended by this serve) never is, so a delay of 0
+// does not drop a wait recorded in serve's first second, whose whole-second time is before the start. Otherwise the
+// note waits until now reaches its due time, and goes from then on.
+func waitDue(began time.Time, delay time.Duration, replayed bool, start, now time.Time) (time.Time, noteState) {
+	due := began.Add(delay)
+	switch {
+	case replayed && !notifyDue(due, start):
+		return due, noteStale
+	case now.Before(due):
+		return due, noteWaits
+	}
+	return due, noteGoes
+}
+
+// noteDue notes due as a delayed owner note's due time the rule pass leaves waiting: the wake timer is armed for the
+// earliest (armWake). A due time not after now (a note due but not this pass's: one action a pass) wakes the loop at
+// once.
+func (a *App) noteDue(due time.Time) {
+	a.mu.Lock()
+	if a.wakeDue.IsZero() || due.Before(a.wakeDue) {
+		a.wakeDue = due
+	}
+	a.mu.Unlock()
+}
+
+// waitDelay is the settings' wait_delay, read through Options.Settings outside a.mu (settingsNow); no loader is the
+// zero policy, no delay.
+func (a *App) waitDelay() time.Duration {
+	if a.opt.Settings == nil {
+		return 0
+	}
+	return settings.Delay(a.settingsNow())
+}
+
+// noteWait bounds a delayed owner note's delivery.
+const noteWait = 5 * time.Second
+
 // toast shows the owner a note as the terminal's desktop notification, fire and forget: the lead's line is
 // recorded first, and no answer of the terminal changes that. A toast not shown (busy, rate_limited, disabled, no
 // foreground client) or any error is logged and dropped: the toast is best effort by contract, and the lead is the one
@@ -79,19 +127,32 @@ func (a *App) logResult(title, result, backend string) {
 	a.logf("notification %q: %s through %s", title, result, backend)
 }
 
-// decideSettings is the settings decision for n, read through Options.Settings outside a.mu: the
-// loader runs here, then the last good read is kept under mu (a read that fails keeps it, or the
-// zero policy when none succeeded yet), its error and warnings logged once per changed text, and
-// whether the project's lead agent runs is asked of the identity table under mu (the check the idle
-// ping's note takes). The project is keyed by project.NameAt, the registry's name, never the merged
-// config's name.
+// decideSettings is the settings decision for n, on the settings read now (settingsNow); whether the
+// project's lead agent runs is asked of the identity table under mu (the check the idle ping's note
+// takes). The project is keyed by project.NameAt, the registry's name, never the merged config's
+// name.
 func (a *App) decideSettings(p *proj, n osnotify.Note) (settings.Outcome, string) {
-	s, warns, err := a.opt.Settings()
+	s := a.settingsNow()
 	a.mu.Lock()
 	leadRuns := false
 	if lead := p.out.Lead(); lead != "" {
 		leadRuns = a.whereIs(p, lead).State == Identified
 	}
+	a.mu.Unlock()
+	name := p.name
+	if at, ok := project.NameAt(p.root); ok {
+		name = at
+	}
+	return settings.Decide(s, name, n.Kind, a.opt.Now(), leadRuns)
+}
+
+// settingsNow is the machine settings read through Options.Settings outside a.mu (set: the caller
+// checks): the loader runs here, then the last good read is kept under mu (a read that fails keeps
+// it, or the zero policy when none succeeded yet), its error and warnings logged once per changed
+// text.
+func (a *App) settingsNow() settings.Settings {
+	s, warns, err := a.opt.Settings()
+	a.mu.Lock()
 	var lines []string
 	switch {
 	case err != nil:
@@ -121,9 +182,5 @@ func (a *App) decideSettings(p *proj, n osnotify.Note) (settings.Outcome, string
 	for _, line := range lines {
 		a.logf("%s", line)
 	}
-	name := p.name
-	if at, ok := project.NameAt(p.root); ok {
-		name = at
-	}
-	return settings.Decide(s, name, n.Kind, a.opt.Now(), leadRuns)
+	return s
 }

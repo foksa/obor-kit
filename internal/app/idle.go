@@ -25,7 +25,7 @@ import (
 // brief's end after the merge is one, so an acknowledgement of the merge before it does not cover it).
 //
 // The owner-wait: obor idle --owner "<why>" records idle.ack{owner} (it acknowledges the key in force, idle or not)
-// and sends the owner one herdr notification. While it is in force a new key gets the idle.owner rule's line, which
+// and the owner gets one notification once the wait has lasted the settings' wait_delay (ownerNoteRule). While it is in force a new key gets the idle.owner rule's line, which
 // needs no acknowledgement ("…; waiting on owner: <why> — dispatch what does not need them"), and neither the idle
 // line nor the ping. It ends at the owner's typed prompt (the lead's prompt hook: idle.ack{typed}, which acknowledges
 // the key in force), a plain obor idle "<why>", or ownerWaitMax after it began. The lead's own dispatch, brief or
@@ -410,8 +410,9 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 // force (fact idle.ack{key, why}); a call id is required and a repeated one gets the stored reply. With no text it
 // answers the state: IDLE …, or NOT IDLE: <why>, the first condition that keeps it busy. Nothing idle: the refusal,
 // nothing recorded, unless an owner-wait is in force, which the acknowledgement ends (idle.ack with no key). Owner
-// (obor idle --owner "<why>"): an owner-wait begins, idle or not (idle.ack{owner}, its key the state's when idle), and
-// the owner gets one herdr notification.
+// (obor idle --owner "<why>"): an owner-wait begins, idle or not (idle.ack{owner}, its key the state's when idle); the
+// reply sends no note (ownerNoteRule's, delayed). A wait begun or ended kicks the merge loop, whose rule pass decides
+// its note.
 func (a *App) idleCall(c wire.IdleReq) (string, error) {
 	if c.CallID == "" {
 		return "", errors.New("idle: a call id is required")
@@ -460,23 +461,62 @@ func (a *App) idleCall(c wire.IdleReq) (string, error) {
 	if !a.record(p, event.Record{Task: event.IdleTask, Step: event.StepIdleAck, Kind: event.KindFact}, d) {
 		return "", fmt.Errorf("idle: the event log of %s refused it", p.name)
 	}
-	if d.Owner {
-		ctx, cancel := context.WithTimeout(context.Background(), ownerToastWait)
-		a.toast(ctx, p, osnotify.Note{
-			Key:    fmt.Sprintf("%s/owner-wait/%d", p.name, now.UnixNano()),
-			Group:  p.name,
-			Kind:   osnotify.KindLeadAsks,
-			Title:  "obor: " + p.name + " waits on you",
-			Body:   why,
-			Target: osnotify.Target{Kind: osnotify.TargetProject, Project: p.name},
-		})
-		cancel()
+	if d.Owner || waiting {
+		a.wake() // a wait began or ended: the owner-wait note's rule decides on it (ownerNoteRule)
 	}
 	return d.Reply, nil
 }
 
-// ownerToastWait bounds the owner-wait's herdr notification, sent before obor idle --owner's reply.
-const ownerToastWait = 5 * time.Second
+// ruleOwnerNote is the owner-wait's delayed note: its key in the rule pass.
+const ruleOwnerNote = "owner.note"
+
+// ownerNoteRule is the owner's note of an owner-wait (obor idle --owner "<why>"), delayed: it goes once the wait in
+// force (ownerWaitAt) has lasted the settings' wait_delay, keyed by the wait's seq. What ends the wait before that
+// cancels it: the owner's typed prompt, obor prompt to the lead, a plain acknowledgement, a new wait (its own delay
+// and note) or its expiry. Its memory is App.ownerNoted, the wait whose note was consumed (shown, suppressed or
+// failed), replaced by the next: no fact and no line of its own. A replayed wait whose due time fell before serve's
+// start is consumed unshown (waitDue); one not due yet notes its due time for the wake timer. Its delivery is bounded
+// by noteWait.
+func ownerNoteRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
+	a.mu.Lock()
+	w, waiting := p.ownerWaitAt(now)
+	done := a.ownerNoted == w.seq
+	replayed := w.seq <= p.replaySeq
+	a.mu.Unlock()
+	if !waiting || done {
+		return 0, action{}, false
+	}
+	due, st := waitDue(w.at, a.waitDelay(), replayed, a.since, now)
+	switch st {
+	case noteStale:
+		a.ownerNotedSet(w.seq)
+		return 0, action{}, false
+	case noteWaits:
+		a.noteDue(due)
+		return 0, action{}, false
+	}
+	note := osnotify.Note{
+		Key:    fmt.Sprintf("%s/owner-wait/%d", p.name, w.seq),
+		Group:  p.name,
+		Kind:   osnotify.KindLeadAsks,
+		Title:  "obor: " + p.name + " waits on you",
+		Body:   w.why,
+		Target: osnotify.Target{Kind: osnotify.TargetProject, Project: p.name},
+	}
+	return w.seq, action{after: func(ctx context.Context) {
+		ctx, cancel := context.WithTimeout(ctx, noteWait)
+		defer cancel()
+		a.toast(ctx, p, note)
+		a.ownerNotedSet(w.seq)
+	}}, true
+}
+
+// ownerNotedSet consumes the delayed note of the owner-wait seq.
+func (a *App) ownerNotedSet(seq int64) {
+	a.mu.Lock()
+	a.ownerNoted = seq
+	a.mu.Unlock()
+}
 
 // ownerTypedCall answers the lead's prompt hook (wire.OwnerTypedReq): the owner typed the lead's prompt. An owner-wait
 // in force ends (fact idle.ack{typed}, which acknowledges the idle state in force, if any): ENDED wait on owner:
@@ -533,6 +573,7 @@ func (a *App) endOwnerWait(p *proj, cfg *config.Config, call string) (string, bo
 	if !a.record(p, event.Record{Task: event.IdleTask, Step: event.StepIdleAck, Kind: event.KindFact}, d) {
 		return "", false, fmt.Errorf("the event log of %s refused it", p.name)
 	}
+	a.wake() // the wait ended: its pending note is cancelled at the next pass
 	return w.why, true, nil
 }
 

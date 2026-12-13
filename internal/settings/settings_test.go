@@ -355,6 +355,25 @@ func TestLoad(t *testing.T) {
 
 func strptr(s string) *string { return &s }
 
+// Delay: wait_delay absent is 60 s; a set value is its seconds, 0 included.
+func TestDelay(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		delay *int
+		want  time.Duration
+	}{
+		{"absent", nil, time.Minute},
+		{"zero", intp(0), 0},
+		{"set", intp(90), 90 * time.Second},
+	} {
+		s := settings.Settings{Notifications: settings.Notifications{WaitDelay: c.delay}}
+		if got := settings.Delay(s); got != c.want {
+			t.Errorf("%s: Delay %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 // Path: an absolute state home from HOME or OBOR_STATE_HOME; an empty HOME with no override errors.
 func TestPath(t *testing.T) {
 	t.Parallel()

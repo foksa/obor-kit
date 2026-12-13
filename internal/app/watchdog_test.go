@@ -507,8 +507,9 @@ func TestWatchdogTable(t *testing.T) {
 	}
 }
 
-// A blocked worker's needs-you line and the owner's toast carry the pane's note after the reason and the pane's
-// question, and say where a person answers it (docs/state-model.md row 11); the fact's reason stays the key blocked.
+// A blocked worker's needs-you line and the owner's toast (its delayed note: no settings, no delay) carry the pane's
+// note after the reason and the pane's question, and say where a person answers it (docs/state-model.md row 11); the
+// fact's reason stays the key blocked.
 func TestBlockedNeedsYouCarriesTheQuestion(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
@@ -516,7 +517,8 @@ func TestBlockedNeedsYouCarriesTheQuestion(t *testing.T) {
 	seq := h.lastSeq()
 	h.status("w1:p1", func(p *port.Pane) { p.Status, p.Note = "blocked", "permission: approve Bash: ls" })
 	eq(t, h.facts(seq), []string{"T-1 needs-you{blocked}"}, "the blocked pane's fact, its reason the key")
-	h.a.rulePass(context.Background(), []rule{{name: ruleNeeds, when: needsRule}}, withAppCfg(h.a, &Loop{}))
+	h.a.rulePass(context.Background(), []rule{{name: ruleNeeds, when: needsRule}, {name: ruleNeedsNote, when: needsNoteRule}},
+		withAppCfg(h.a, &Loop{}))
 	_, lines := ruleLines(t, h)
 	if len(lines) != 1 {
 		t.Fatalf("needs-you lines = %q, want one", lines)
@@ -557,7 +559,8 @@ func TestBlockedNeedsYouAtAQuestion(t *testing.T) {
 			seq := h.lastSeq()
 			h.status("w1:p1", func(p *port.Pane) { p.Status, p.Note = "blocked", c.note })
 			eq(t, h.facts(seq), []string{"T-1 needs-you{blocked}"}, "the blocked pane's fact, its reason the key")
-			h.a.rulePass(context.Background(), []rule{{name: ruleNeeds, when: needsRule}}, withAppCfg(h.a, &Loop{}))
+			h.a.rulePass(context.Background(), []rule{{name: ruleNeeds, when: needsRule}, {name: ruleNeedsNote, when: needsNoteRule}},
+				withAppCfg(h.a, &Loop{}))
 			_, lines := ruleLines(t, h)
 			if len(lines) != 1 || !strings.Contains(lines[0], ": "+describe.AtQuestion) || strings.Contains(lines[0], "❯") {
 				t.Errorf("needs-you lines = %q, want one with %q, no screen lines", lines, describe.AtQuestion)
