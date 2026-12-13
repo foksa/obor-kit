@@ -22,8 +22,11 @@ type godbusBus struct {
 
 func dialSessionBus() (notificationBus, error) {
 	// No auto-startup: with no session bus there is nothing to show, and
-	// launching one here would invent a desktop the user never started.
-	conn, err := dbus.SessionBusPrivateNoAutoStartup()
+	// launching one here would invent a desktop the user never started. The
+	// sequential handler queues signals in the order the connection read them
+	// (the default one sends from extra goroutines when a channel is full,
+	// out of order), so their Sequence and the replies' stay one order.
+	conn, err := dbus.SessionBusPrivateNoAutoStartup(dbus.WithSignalHandler(dbus.NewSequentialSignalHandler()))
 	if err != nil {
 		return nil, err
 	}
@@ -75,6 +78,7 @@ func (b *godbusBus) subscribe(ctx context.Context) error {
 				Interface: iface,
 				Member:    member,
 				Body:      sig.Body,
+				Seq:       uint64(sig.Sequence),
 			}
 		}
 	}()
@@ -94,19 +98,26 @@ func (b *godbusBus) capabilities(ctx context.Context) ([]string, error) {
 	return caps, err
 }
 
-func (b *godbusBus) owner(ctx context.Context) (string, error) {
+func (b *godbusBus) owner(ctx context.Context) (string, uint64, error) {
 	var owner string
-	err := b.conn.BusObject().CallWithContext(ctx, busIface+".GetNameOwner", 0, notificationsDest).Store(&owner)
-	return owner, err
+	c := b.conn.BusObject().CallWithContext(ctx, busIface+".GetNameOwner", 0, notificationsDest)
+	err := c.Store(&owner)
+	return owner, uint64(c.ResponseSequence), err
 }
 
-func (b *godbusBus) notify(ctx context.Context, call notificationCall) (uint32, error) {
+func (b *godbusBus) notify(ctx context.Context, call notificationCall) (uint32, uint64, error) {
 	actions := make([]string, len(call.Actions))
 	copy(actions, call.Actions)
 	var id uint32
 	obj := b.conn.Object(notificationsDest, notificationsPath)
-	err := obj.CallWithContext(ctx, notificationsIface+".Notify", 0,
+	c := obj.CallWithContext(ctx, notificationsIface+".Notify", 0,
 		call.AppName, call.ReplacesID, call.Icon, call.Summary, call.Body,
-		actions, map[string]dbus.Variant{}, call.ExpireTimeout).Store(&id)
-	return id, err
+		actions, map[string]dbus.Variant{}, call.ExpireTimeout)
+	err := c.Store(&id)
+	return id, uint64(c.ResponseSequence), err
+}
+
+func (b *godbusBus) closeNote(ctx context.Context, id uint32) error {
+	obj := b.conn.Object(notificationsDest, notificationsPath)
+	return obj.CallWithContext(ctx, notificationsIface+".CloseNotification", 0, id).Err
 }
