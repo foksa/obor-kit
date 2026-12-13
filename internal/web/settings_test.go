@@ -567,3 +567,27 @@ func TestProjectsMutedFields(t *testing.T) {
 		}
 	}
 }
+
+// /api/projects rows carry the host's zone and offset at the server's clock, equal to the Settings
+// answer's pair at the same clock, so the sidebar names the clock a mute end is on.
+func TestProjectsZoneOffsetMatchSettings(t *testing.T) {
+	t.Parallel()
+	s, _, _, _ := settingsServer(t)
+	h := s.Handler()
+	var ans SettingsAnswer
+	decode(t, get(t, h, "/api/settings"), &ans)
+	if ans.Zone == "" {
+		t.Fatalf("precondition: /api/settings %+v, want the host's zone", ans)
+	}
+	var entries []ProjectsEntry
+	decode(t, get(t, h, "/api/projects"), &entries)
+	if len(entries) == 0 {
+		t.Fatalf("precondition: /api/projects %+v, want its rows", entries)
+	}
+	for _, e := range entries {
+		if e.Zone != ans.Zone || e.Offset != ans.Offset {
+			t.Errorf("row %s zone/offset = %q %d, want the Settings answer's %q %d at the same clock",
+				e.Name, e.Zone, e.Offset, ans.Zone, ans.Offset)
+		}
+	}
+}

@@ -420,10 +420,14 @@ type ProjectsEntry struct {
 	// Muted is whether the project's notifications are muted in the machine settings now (null
 	// while the settings file does not load: each serve keeps the last settings it read, so obor web
 	// cannot know), MuteUntil until when (Unix seconds; 0: no expiry, an indefinite mute or no mute)
-	// and MuteUntilText that end on the host's clock (untilText).
+	// and MuteUntilText that end on the host's clock (untilText). Zone and Offset are the host's
+	// current zone and UTC offset (seconds east) at the same clock (zoneOffset), so the sidebar
+	// names the clock a mute end is on where the browser's differs.
 	Muted         *bool        `json:"muted"`
 	MuteUntil     int64        `json:"mute_until"`
 	MuteUntilText string       `json:"mute_until_text,omitempty"`
+	Zone          string       `json:"zone"`
+	Offset        int          `json:"offset"`
 	Events        []view.Event `json:"events"`
 	Error         string       `json:"error,omitempty"`
 }
@@ -520,9 +524,10 @@ const fleetEvents = 5
 func (s *Server) projectsAPI(w http.ResponseWriter, r *http.Request) {
 	set, _, serr := settings.Load(s.envOf())
 	now := s.feedTime()
+	zone, offset := zoneOffset(now)
 	out := make([]ProjectsEntry, 0)
 	for _, p := range s.projects() {
-		e := ProjectsEntry{Name: p.Name, Root: p.Root, Running: []view.Running{}, Roles: []view.Role{},
+		e := ProjectsEntry{Name: p.Name, Root: p.Root, Zone: zone, Offset: offset, Running: []view.Running{}, Roles: []view.Role{},
 			Waiting: []Waiting{}, Lanes: []LaneDot{}, Events: []view.Event{}}
 		if serr == nil {
 			muted, until := settings.Muted(set, p.Name, now)

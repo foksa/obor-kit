@@ -149,10 +149,7 @@ func (s *Server) settingsAnswer() SettingsAnswer {
 	if warns == nil {
 		warns = []string{}
 	}
-	zone, offset := now.Zone()
-	if zone == "" {
-		zone = now.Format("-0700")
-	}
+	zone, offset := zoneOffset(now)
 	ans := SettingsAnswer{
 		Path: path, Rev: rev, Error: errText, Warnings: warns, Unreadable: lerr != nil,
 		Projects: []SettingsProject{}, Zone: zone, Offset: offset, Notify: s.notifyInfo(now),
@@ -214,6 +211,17 @@ func (s *Server) notifyInfo(now time.Time) NotifyInfo {
 		}
 	}
 	return notify
+}
+
+// zoneOffset is the host's current zone and UTC offset (seconds east) at now, in the form
+// SettingsAnswer and a ProjectsEntry carry (zone, offset): an unnamed zone reads as its numeric
+// offset.
+func zoneOffset(now time.Time) (string, int) {
+	zone, offset := now.Zone()
+	if zone == "" {
+		zone = now.Format("-0700")
+	}
+	return zone, offset
 }
 
 // untilText is the end at as the page says it, on now's clock (the host's zone with its real

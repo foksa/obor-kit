@@ -120,7 +120,7 @@ export const browserOffset = () => -new Date().getTimezoneOffset() * 60;
 
 // hostZone is the label that names the host's clock ("host time, CET") where the browser's offset (seconds east)
 // differs from the host's, "" where they agree.
-export function hostZone(a: SettingsAnswer, browser: number): string {
+export function hostZone(a: { zone: string; offset: number }, browser: number): string {
   return a.offset === browser ? "" : `host time, ${a.zone}`;
 }
 

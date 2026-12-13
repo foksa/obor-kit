@@ -1,6 +1,7 @@
 <script lang="ts">
   // The shell: the sidebar (Fleet, Help and Settings; the fleet's projects, a struck bell on one whose notifications
-  // are muted, its end on the host's clock, and none while the settings file does not load; the shown project's pages
+  // are muted, its end on the host's clock (its zone named where the browser's offset differs), and none while the
+  // settings file does not load; the shown project's pages
   // and its lead; each project's agents blocked at a dialog, from the projects list), the top bar (where
   // you are, a jump box, the live mark, the theme), and the routed page. An agent's console is viewport-tall and the shell does not scroll
   // around it; on a narrow screen the console's own header stands in for the top bar, and for the sidebar's bar too
@@ -27,6 +28,7 @@
   import Help from "./pages/Help.svelte";
   import Settings from "./pages/Settings.svelte";
   import { agentsOf, dotState, findAgent, waitingOf, waitWord } from "./lib/agents";
+  import { browserOffset, hostZone } from "./lib/settings";
   import Dot from "./ui/Dot.svelte";
   import NewBuild from "./ui/NewBuild.svelte";
   import icon from "./icon.svg?no-inline"; // the file index.html's tab icon names, not a second copy in the script
@@ -173,7 +175,8 @@
           <Dot state={state} title={state} />
           <span class="ell">{p.name}</span>
           {#if p.muted}
-            {@const why = p.mute_until_text ? `notifications muted until ${p.mute_until_text}` : "notifications muted"}
+            {@const zone = p.mute_until_text ? hostZone(p, browserOffset()) : ""}
+            {@const why = p.mute_until_text ? `notifications muted until ${p.mute_until_text}${zone ? ` (${zone})` : ""}` : "notifications muted"}
             <svg class="bell" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" role="img" aria-label={why}><title>{why}</title><path d="M4 11V7a4 4 0 0 1 6.5-3.1M12 7v4l1 1H5M6.5 13.5a1.6 1.6 0 0 0 3 0M2 2l12 12"></path></svg>
           {/if}
           {#if need}<span class="badge bad" title="needs you">{need}</span>
