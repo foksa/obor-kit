@@ -25,6 +25,8 @@ live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working r
   rewrite with a case table and a fail-closed rule, not a third patch.
 - **The page re-derives serve's state** (RV-322, RV-325, RV-337, both deep dives): specs for console features say
   which fact comes from serve; the client renders it.
+- **A second path that re-derives a rule diverges** (12-13 RV-413: the quiet summary re-derived note eligibility and
+  missed `lead_handles_needs` a day after it was added). Spec one decision function that every path calls.
 - **A spec that forbids a file leaves the feature dormant**: name who wires it in the same wave.
 - **Fix chains**: specs list every consumer of a new state and every entry point; a spec touching the terminal cites
   the probe findings.
@@ -66,3 +68,7 @@ live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working r
 - Serve fires waiting work on its old binary for ~30 s after a merge, before its self-restart.
 - `cmd | tail` hides a failed exit; SSE filters in shell: use a small python filter, not awk tricks.
 - External CLIs change under us (Codex auto-upgrades; Gatekeeper per binary per version).
+- **Disk:** the Linux guest images (~10 GB plus the builder's cache) and the Go cache (~9 GB in a day of lanes) push
+  this Mac under the 5 GiB `needs-you disk`; trim the Go cache and stale `container image list` tags first.
+- A worker that copies its lane directory copies its `.git` file: a commit in the copy lands on the lane branch
+  (12-13 T-2191; a mixed reset to the parent fixed it).

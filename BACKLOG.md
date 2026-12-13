@@ -7,33 +7,33 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-13 midday (lead; previous Handoff: `git show 71438c196:BACKLOG.md`). **v0.59.0 shipped** (owner `make ship`;
-  installed obor v0.59.0, obor.app 1.1 in ~/Applications, release public with 4 assets). **macOS notifications work end
-  to end** (owner 12-13: allowed, set to Alerts; a project note and a task note each opened their page). Nothing in
-  flight, no watches, pause cleared. Reviews RV-404..RV-409 closed (accepted lines in `docs/accepted.md`).
-- **Platform work (owner 12-13):** `docs/plan/platform.md` (21 tasks; done: 1-9, 11-17, 19-21 as T-2153..T-2181),
-  `docs/plan/windows-backlog.md`, decisions in `docs/decisions.md` (Linux first, Windows in view; hc first, Rex's server
-  tested; godbus behind one adapter). Linux: systemd user units, D-Bus notes, launcher entry; `make check-linux` green
-  (54/54) in Apple's `container` 1.7.1 (owner installed and started it; nightly `check_linux`, non-gating). **Next:**
-  task 18 (in a Container Machine: hc's Linux build and the terminal contract, then Rex's server; recipe and the
-  systemd answers in `docs/research/linux-guest.md`: needs `/sbin/init`, libpam-systemd, dbus-user-session, linger);
-  T-2166's Linux integration test in such a machine; a graphical Linux login is a per-release hand check (needs a VM;
-  none installed). Linux is not claimed as supported until that runs.
-- **Later, owner's list (12-13):** menu bar icon in obor.app, maybe a GUI app (Electrobun named; research says Wails or
-  a thin native shell, `docs/research/desktop-integration.md`); Code Mode parked (Ideas). macOS blame for serve's child
-  commands left as is (Concerns, `docs/research/macos-responsibility.md`).
-- `macos/probe/` and `scripts/sign probe` stay until the owner says otherwise (the probe app itself was removed).
-- New role `astra_advisor` (astra:high, owner 12-13) beside `advisor` (fable): plans go to both, then a sync round.
-- **Running outside obor:** the phone mod in the system tab's `needs-you-telegram` pane: restart it after a mod change.
-  `obor web --listen 100.67.51.2:8788` started by hand 12-12 (log `.obor/state/logs/web-tailnet.log`; a reboot ends it).
-- **This Mac (trial defaults):** opencode's service off; ember first for medium/simple until **12-15**, then bring the
-  owner the choice (paid ember? its limit) before changing `agents.difficulty` (deepseek first unless ember stays).
-  Never probe launchd/sfltool on this Mac (owner 12-11). The owner signs the app only when `macos/` changes (T-2150).
-- **Trial defaults to keep or drop some day:** the name `obor` and a visible app, port 6267, the start page as built,
-  a note's click opening its page, the 10-minute denial freshness.
-- **Open, owner:** cleanup list B. foksa.dev post: with foksa-dev's lead.
-- **Lead token use (owner asked 12-13):** ~15.9M non-cached tokens a week, ~98% of all tokens are cache reads of long
-  sessions; hand off sooner and batch small checks.
+- 2026-12-13 evening (lead; previous Handoff: `git show 61e6b79ae:BACKLOG.md`). v0.59.0 is the installed release.
+  Since: **platform task 18 done** (Linux Container Machine: `make check-linux-machine` systemd + real D-Bus green;
+  `make check-linux-terminal TERMINAL=hc|rex`: hc 21 pass, Rex 17 pass; T-2183..T-2185, RV-410 fixes T-2191/T-2192,
+  T-2193 copies the working tree). **Settings wave merged** (`docs/plan/settings.md` wins over
+  `docs/ui/settings-page.md`; owner answers in `docs/decisions.md` 12-13): S1 T-2187, S2 T-2188, S3 T-2190,
+  S4 T-2189, S5 T-2194 (the page), fixes T-2195 (RV-411), T-2196 (RV-412). Also T-2186 (no catch-up notes).
+- **In flight:** T-2197 (RV-413 #1: the quiet summary shares `Decide`'s eligibility). Its watch closes RV-413 with #2
+  and #3 accepted (texts in the watch), then starts the review of T-2194 (the page). **Deep dive 1 of 3** (ob-deep-dive,
+  gemini:high) is running on `.obor/drafts/DD-v0.60-brief.md` (architecture and code quality; owner 12-13).
+- **Next steps:** (1) when deep dive 1's file is in `docs/reviews/DD-v0.60-*.md`: move it out of the project (the
+  lead's scratchpad), set `agents.roles.deep_dive` to `opus:high`, `obor brief ob-deep-dive --fresh "<same brief>"`,
+  `git checkout -- .obor/config.json` once it started; move its file out; (2) the same with `astra:high`; (3) the
+  advisor (fable) gets all three: verify against the code, plan the fixes; a fix wave split by files; (4) before the
+  owner tries Settings: the lead runs the page end to end in Chrome (memory: test UI before owner trial); (5) v0.60
+  release prep: notes and UPGRADE guide must state the **notification default changes** (60 s delay before "waits on
+  you", idle and "lead waits on you" off, needs-you only while no lead runs; axis-alies' lead was told it lands in
+  v0.60), Codex smoke, `make release`; the owner checks the iPad Home Screen app (web changed) before `make ship`.
+- **Ask the owner:** three deep dives every release, or only this one (owner asked for three on 12-13;
+  `docs/agents/lead.md` says two). Agents and their credentials in the Linux guest (live agent tiers): not without
+  the owner's word. Rex's server licence: none found online.
+- **Disk is tight:** ~15 GiB free after trimming the Go cache (9 GiB) and stale guest images; ~170 GiB is used outside
+  obor. `scripts/check-linux` now deletes superseded images after a build. Another `needs-you disk` → trim the Go
+  cache (`make -s trim-go-cache`) and stale `container image list` tags, and tell the owner.
+- Unchanged from before (see `git show 61e6b79ae:BACKLOG.md` for detail): the phone mod pane, `obor web --listen
+  100.67.51.2:8788` by hand, ember first for medium/simple until **12-15** then bring the owner the choice, never probe
+  launchd/sfltool, the owner signs only when `macos/` changes, cleanup list B open, foksa.dev post with foksa-dev's
+  lead, trial defaults to keep or drop some day.
 
 ## Owner decisions pending
 - (12-13, owner) **Before v0.60: three deep dives on architecture and code quality** (agy, opus:high, astra:high; brief
