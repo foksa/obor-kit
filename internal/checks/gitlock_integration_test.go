@@ -84,7 +84,7 @@ func TestSubmitLocks(t *testing.T) {
 exec '%[2]s' "$@"`, lock, real))
 			s.GitAlive = func(string) bool { return false }
 			_, err = s.Submit(ctx, "T-05", "1", "L-01", "feature")
-			if err == nil || !strings.Contains(err.Error(), "git add") || !strings.Contains(err.Error(), "Another git process") {
+			if err == nil || !strings.Contains(err.Error(), "git add") || !strings.Contains(err.Error(), "index.lock") {
 				t.Fatalf("submit: %v; want git add's lock error", err)
 			}
 			if n := strings.Count(x.out.String(), "removed stale git lock "); n != 1 {
