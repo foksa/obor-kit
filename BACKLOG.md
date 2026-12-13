@@ -206,6 +206,9 @@ with the owner; nothing is removed until he says so.
 - **`internal/app` size**: owner 11-30 no split (decisions); T-1684 fold-rule test, T-1685 activity adapter. Revisit on `docs/research/internal-app-split.md` section 6's triggers.
 
 ## Ideas (parked — don't start without the owner)
+- (12-13, owner: not now) Claude Code's experimental Code Mode (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1`, batches tool
+  calls in JavaScript; hooks still run per inner call). Needs full model ids instead of obor's aliases; a Code Mode
+  session resumes only with it on. Revisit when it leaves experimental: trial on the lead first, tokens per hour.
 - (owner 11-30, parked: "all of that requires signing, let me think") **Owner notifications reach no one on this Mac**: Sheprd (herdr's GUI) and Script Editor (osascript) are not registered in macOS Notifications, so herdr's and osascript toasts never show (tests 11-30: neither seen; `docs/research/owner-notifications.md`). Options: `terminal-notifier` (brew, its own signed bundle, can remove a banner once answered), a menu bar app (Electrobun / Swift `MenuBarExtra` reading `/api/projects`, needs signing), herdr `delivery = "system"` plus Sheprd's permission. T-1700 (any agent waiting at a dialog toasts once, delivery result logged) is in either way.
 - (owner 11-26, parked) **cmux as a terminal** (`docs/research/cmux.md`): cmux consumes OSC 7501 but gives clients only
   `program_status.changed` events with state/kind (no `app`/`msg`, no snapshot query); its socket's default `cmuxOnly`
