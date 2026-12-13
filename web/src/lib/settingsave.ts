@@ -32,9 +32,13 @@ export interface SaverHost<A extends Answer> {
   now?: () => number;
 }
 
-// CONFLICT is the line a conflict shows.
-export const CONFLICT =
-  "settings.json changed since this page read it (a hand edit or another tab). Your change was not saved; the page shows the file as it is now.";
+// CONFLICT is the line a conflict shows when the file was read again.
+const CONFLICT_HEAD =
+  "settings.json changed since this page read it (a hand edit or another tab). Your change was not saved";
+export const CONFLICT = `${CONFLICT_HEAD}; the page shows the file as it is now.`;
+// READ_FAILED follows a failed save whose read-again failed: the shown values are the last read's, not the file's now.
+const READ_FAILED = "the file could not be read again and the values shown may be out of date";
+const CONFLICT_STALE = `${CONFLICT_HEAD}; ${READ_FAILED}.`;
 
 // withDropped adds the changes dropped while a failed save was reconciled to text's line.
 function withDropped(text: string, dropped: number): string {
@@ -47,7 +51,7 @@ export class Saver<A extends Answer> {
   private edits: Edit[] = [];
   private running = false;
   private epoch = 0; // moves when a save starts and when it ends
-  private stale = false; // an uncertain answer: read the file before the next save
+  private stale = false; // a failed read-again: read the file before the next save
 
   constructor(private host: SaverHost<A>) {}
 
@@ -116,23 +120,27 @@ export class Saver<A extends Answer> {
     let conflict = false;
     let text: string;
     if (err?.status === 409) {
+      conflict = true;
       try {
         this.host.show(await this.host.read());
+        text = CONFLICT;
       } catch {
         this.stale = true;
+        text = CONFLICT_STALE;
       }
-      conflict = true;
-      text = CONFLICT;
     } else if (err?.status === 400) {
       text = `not saved: ${err.message}`;
     } else {
       // no answer, an unreadable one or a server error: the file may or may not have changed
       this.stale = true;
+      let unread = false;
       try {
         this.host.show(await this.host.read());
         this.stale = false;
-      } catch { /* read again before the next save */ }
-      text = `maybe not saved: ${(e as Error).message}; the page shows the file as it is now`;
+      } catch { unread = true; /* read again before the next save */ }
+      text = unread
+        ? `maybe not saved: ${(e as Error).message}; ${READ_FAILED}`
+        : `maybe not saved: ${(e as Error).message}; the page shows the file as it is now`;
     }
     const dropped = this.edits.length;
     this.edits = [];
