@@ -1,0 +1,33 @@
+# The guest image `make linux-image` builds (scripts/check-linux image): Debian bookworm at the repo's Go
+# toolchain, the tools the suite needs, a non-root user and a prefilled module cache, so `make check-linux`
+# runs the suite in it with no network. GO_VERSION and DEADCODE_VERSION are build arguments the script fills
+# from go.mod and the Makefile's pinned deadcode; the defaults are the versions it reads today.
+ARG GO_VERSION=1.27.5
+ARG DEADCODE_VERSION=v0.52.0
+FROM golang:${GO_VERSION}-bookworm
+ARG DEADCODE_VERSION
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git jq make procps dbus \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN useradd --create-home --uid 1000 obor \
+ && mkdir -p /home/obor/work /home/obor/prefill \
+ && chown -R obor:obor /home/obor/work /home/obor/prefill
+
+COPY --chown=obor:obor go.mod go.sum /home/obor/prefill/
+
+USER obor
+ENV HOME=/home/obor \
+    GOPATH=/home/obor/go \
+    GOCACHE=/home/obor/.cache/go-build
+WORKDIR /home/obor/prefill
+# The module cache prefilled from go.mod, and the pinned deadcode the check runs (its module and dependencies
+# land in the same cache, which the Makefile's deadcode step then reads through its file:// proxy offline).
+RUN go mod download
+RUN cd /home/obor && go install golang.org/x/tools/cmd/deadcode@${DEADCODE_VERSION}
+RUN rm -rf /home/obor/prefill
+
+ENV GOTOOLCHAIN=local \
+    GOPROXY=off
+WORKDIR /home/obor/work

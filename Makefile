@@ -5,6 +5,8 @@
 # node_modules from one machine-level copy per lockfile, `make check-release` → the
 # kit's own release tooling (the Makefile, scripts/, install.sh; tests/release),
 # `make check-budget` → the nightly test budget (tests/budget),
+# `make linux-image` → the local Linux guest image check-linux runs the suite in (scripts/check-linux),
+# `make check-linux` → `make check` in a Linux container on this Mac (scripts/check-linux),
 # `make check-race` → the nightly's non-gating race line (commands.race),
 # `make conformance-live` → the nightly's live agy and pi tiers when their versions changed (commands.conformance_live),
 # `make trim-go-cache` → every entry of the Go build cache (commands.trim_go_cache, nightly),
@@ -51,7 +53,7 @@ RELEASE_BINARIES := obor
 # SIGN=0 is the unsigned release, straight through to the tag.
 SIGN ?= 1
 
-.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget vulncheck deadcode deps upgrade-check release catalog ship publish clean web web-dev web-deps web-test web-e2e web-skill
+.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget check-linux linux-image vulncheck deadcode deps upgrade-check release catalog ship publish clean web web-dev web-deps web-test web-e2e web-skill
 
 # build writes OUT (obor; the kit's kinds are linked into it).
 build:
@@ -292,6 +294,21 @@ check-release:
 check-budget:
 	@$(GO_CACHE); \
 	GO="$(GO)" $(GO) run ./tests/budget
+
+# linux-image builds the local guest image check-linux runs in (scripts/check-linux image,
+# scripts/Containerfile.linux: golang at go.mod's toolchain plus git, jq, make, procps and dbus, a non-root
+# user and the module cache prefilled from go.mod, the pinned deadcode included). It is the one command here
+# that uses the network, once per Go version: the image name carries the toolchain, so a bump builds a new one.
+linux-image:
+	@sh scripts/check-linux image
+
+# check-linux runs CGO_ENABLED=0 make check in a fresh container from that image (scripts/check-linux check):
+# as the image's non-root user, on a copy of the current commit copied in (git archive, never a mount of the
+# repo), in a private HOME with no host sockets, no ~/.obor, no credentials and no network. It ends in one
+# summary line (check-linux: ...) or a FAIL check-linux line, and removes its container either way. With no
+# image it is the one SKIP check-linux line, never a red.
+check-linux:
+	@sh scripts/check-linux check
 
 # vulncheck (commands.check_milestone): the nightly's pinned govulncheck, through make so it carries GOFLAGS=-trimpath.
 vulncheck:
