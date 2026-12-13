@@ -101,8 +101,9 @@ fi
 # place under a running signed file, and executable. The copy runs before anything moves ~/.obor/kit, so a
 # failure leaves the old kit linked and `obor version` still reports the old version; a new relay with the old
 # kit is safe, as `obor from <kit>` only execs that kit's shim. A release without `from` is kept off that path
-# after the link moves (below). On linux the checked release goes to the same fixed path as the launcher
-# entry's program (the linux arm below), with no relay: a click runs it directly with `web open`.
+# after the link moves (below). On linux the checked release goes to the same fixed path (the linux arm
+# below): the launcher entry runs it as `from ~/.obor/kit web open`, so a click resolves the kit through
+# `from` as a launchd job does.
 case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
   darwin)
     binarch=$(uname -m)
@@ -161,8 +162,9 @@ case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
     fi
     ;;
   linux)
-    # The checked release at the fixed path is the launcher entry's program: a click runs it directly with
-    # `web open`. The desktop entry and the icons (linux/icons, made from macos/icon.svg) go under the XDG
+    # The checked release at the fixed path is the launcher entry's program: a click runs it as
+    # `from ~/.obor/kit web open`, so the kit resolves through `from`. The desktop entry and the icons
+    # (linux/icons, made from macos/icon.svg) go under the XDG
     # data home; a desktop entry that is not obor's is left alone with one line, and a tree without the icons
     # (an older release) installs none. The desktop database and icon cache refresh best effort, for a
     # desktop that has the tools.
@@ -194,7 +196,7 @@ case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
       write_desktop=1
     fi
     if [ -n "$write_desktop" ]; then
-      printf '%s\n' '# Written by obor: its install rewrites this file.' '[Desktop Entry]' 'Name=obor' "Exec=$home/.obor/bin/obor web open" 'Icon=dev.foksa.obor' 'Type=Application' 'Categories=Development;' 'StartupNotify=false' > "$dest" || fail "cannot write $dest"
+      printf '%s\n' '# Written by obor: its install rewrites this file.' '[Desktop Entry]' 'Name=obor' "Exec=$home/.obor/bin/obor from $home/.obor/kit web open" 'Icon=dev.foksa.obor' 'Type=Application' 'Categories=Development;' 'StartupNotify=false' > "$dest" || fail "cannot write $dest"
     fi
     for size in 48 128 256 512; do
       srcicon="$new/linux/icons/hicolor/$size/apps/dev.foksa.obor.png"

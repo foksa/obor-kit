@@ -743,7 +743,7 @@ func TestInstallFailedCopyLeavesTheOldKitLinkedOnDarwin(t *testing.T) {
 
 // Darwin: a release without `from` is not put at ~/.obor/bin/obor; the install goes on and says launchd keeps
 // the shim form. Off darwin the absence is not asserted (on linux the launcher's copy is made whatever
-// `from` says, as a click runs the binary directly), so only the install's success is asserted there.
+// `from` says), so only the install's success is asserted there.
 func TestInstallReleaseWithoutFromLeavesNoFixedBinary(t *testing.T) {
 	t.Parallel()
 	f := newInstallFixtureVersions(t)
@@ -1081,10 +1081,13 @@ func TestInstallWritesTheLinuxLauncherEntryAndIcons(t *testing.T) {
 		t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
 	}
 	wantDesktop := "# Written by obor: its install rewrites this file.\n[Desktop Entry]\nName=obor\n" +
-		"Exec=" + filepath.Join(f.home, ".obor", "bin", "obor") + " web open\n" +
+		"Exec=" + filepath.Join(f.home, ".obor", "bin", "obor") + " from " + filepath.Join(f.home, ".obor", "kit") + " web open\n" +
 		"Icon=dev.foksa.obor\nType=Application\nCategories=Development;\nStartupNotify=false\n"
 	if got := readFile(t, dest); got != wantDesktop {
 		t.Errorf("desktop entry = %q, want %q", got, wantDesktop)
+	}
+	if desktop := readFile(t, dest); !strings.Contains(desktop, " from "+filepath.Join(f.home, ".obor", "kit")+" web open") {
+		t.Errorf("the desktop entry's Exec carries no from <kit> relay:\n%s", desktop)
 	}
 	for _, size := range []int{48, 128, 256, 512} {
 		icon := filepath.Join(f.xdgData, "icons", "hicolor", fmt.Sprint(size), "apps", "dev.foksa.obor.png")
