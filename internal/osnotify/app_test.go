@@ -61,10 +61,12 @@ func TestAppNotifier(t *testing.T) {
 		Target: Target{Kind: TargetTask, Project: "proj", ID: "T-1"}}
 	for _, c := range []struct {
 		name     string
-		plist    string // "": no Info.plist at all
-		status   string // "": no status file; else the authorization it writes
-		reap     bool   // seed expired, fresh and other spool-dir files
-		writeBad bool   // the spool path is a regular file
+		plist    string        // "": no Info.plist at all
+		status   string        // "": no status file; else the authorization it writes
+		ago      time.Duration // how long before now the status file was written
+		wantJSON string        // a substring the spool file's JSON must hold, when set
+		reap     bool          // seed expired, fresh and other spool-dir files
+		writeBad bool          // the spool path is a regular file
 		openErr  error
 		note     Note
 		wantKind string // the spool JSON's target kind, when the note is written
@@ -74,9 +76,14 @@ func TestAppNotifier(t *testing.T) {
 			note: note, wantKind: "t", want: "shown"},
 		{name: "capable with no status shows a project note", plist: capablePlist,
 			note:     Note{Title: "t", Body: "b", Target: Target{Kind: TargetProject, Project: "proj"}},
-			wantKind: "p", want: "shown"},
+			wantKind: "p", want: "shown",
+			wantJSON: `"target":{"kind":"p","project":"proj","id":""}`},
 		{name: "status denied shows nothing and opens nothing", plist: capablePlist, status: "denied",
 			note: note, want: "denied"},
+		{name: "a denial just under ten minutes old still skips", plist: capablePlist, status: "denied",
+			ago: 9 * time.Minute, note: note, want: "denied"},
+		{name: "an old denial hands the note to the app", plist: capablePlist, status: "denied",
+			ago: 11 * time.Minute, note: note, wantKind: "t", want: "shown"},
 		{name: "no app plist is unavailable", note: note, want: "unavailable"},
 		{name: "OborNotify without the obor scheme is unavailable", plist: noSchemePlist, status: "authorized",
 			note: note, want: "unavailable"},
@@ -112,7 +119,7 @@ func TestAppNotifier(t *testing.T) {
 				}
 			}
 			if c.status != "" && !c.writeBad {
-				status := fmt.Sprintf(`{"v":1,"authorization":%q,"updated":1}`, c.status)
+				status := fmt.Sprintf(`{"v":1,"authorization":%q,"updated":%d}`, c.status, time.Now().Add(-c.ago).Unix())
 				if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(status), 0o600); err != nil {
 					t.Fatal(err)
 				}
@@ -252,6 +259,9 @@ func TestAppNotifier(t *testing.T) {
 			data, rerr := os.ReadFile(file)
 			if rerr != nil {
 				t.Fatal(rerr)
+			}
+			if c.wantJSON != "" && !strings.Contains(string(data), c.wantJSON) {
+				t.Errorf("spool JSON = %s, want it to hold %s", data, c.wantJSON)
 			}
 			var got struct {
 				V      int    `json:"v"`

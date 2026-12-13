@@ -108,8 +108,17 @@ static NSString *stringField(NSDictionary *d, NSString *k) {
   return [v isKindOfClass:[NSString class]] ? v : nil;
 }
 
-/* parseNote: the note's fields checked (version 1, strings where strings belong, a target kind of "", t, a or p, not
-   expired); nil when it is expired or malformed. */
+/* targetValid: a target's rule, for a note and for a click. Kind t or a: a project and an id. Kind p: a project and an
+   empty id (a project's page has no id). The empty kind: neither. Anything else is not valid. */
+static BOOL targetValid(NSString *kind, NSString *project, NSString *tid) {
+  if ([kind isEqualToString:@""]) return project.length == 0 && tid.length == 0;
+  if ([kind isEqualToString:@"t"] || [kind isEqualToString:@"a"]) return project.length > 0 && tid.length > 0;
+  if ([kind isEqualToString:@"p"]) return project.length > 0 && tid.length == 0;
+  return NO;
+}
+
+/* parseNote: the note's fields checked (version 1, strings where strings belong, a target that targetValid accepts,
+   not expired); nil when it is expired or malformed. */
 static NSDictionary *parseNote(NSDictionary *j) {
   id v = j[@"v"], exp = j[@"expires"];
   if (![v isKindOfClass:[NSNumber class]] || [v integerValue] != 1) return nil;
@@ -121,8 +130,7 @@ static NSDictionary *parseNote(NSDictionary *j) {
   if (![t isKindOfClass:[NSDictionary class]]) return nil;
   NSString *kind = stringField(t, @"kind"), *project = stringField(t, @"project"), *tid = stringField(t, @"id");
   if (kind == nil || project == nil || tid == nil) return nil;
-  if (![@[ @"", @"t", @"a", @"p" ] containsObject:kind]) return nil;
-  if (kind.length > 0 && (project.length == 0 || tid.length == 0)) return nil;
+  if (!targetValid(kind, project, tid)) return nil;
   return @{@"key" : key, @"group" : group, @"title" : title, @"body" : body, @"kind" : kind, @"project" : project, @"id" : tid};
 }
 
@@ -209,7 +217,10 @@ static void writeStatus(UNAuthorizationStatus s) {
   NSString *kit = [home stringByAppendingPathComponent:@".obor/kit"];
   if (access([kit stringByAppendingPathComponent:@"bin/obor"].fileSystemRepresentation, X_OK) != 0) return NO;
   NSMutableArray *args = [@[ @"from", kit, @"web", @"open", @"--alert" ] mutableCopy];
-  if (kind.length > 0) [args addObjectsFromArray:@[ @"--target", kind, project, tid ]];
+  if (kind.length > 0) {
+    [args addObjectsFromArray:@[ @"--target", kind, project ]];
+    if (tid.length > 0) [args addObject:tid]; /* a project's page takes no id token */
+  }
   NSTask *task = [[NSTask alloc] init];
   task.executableURL = [NSURL fileURLWithPath:obor];
   task.arguments = args;
@@ -282,7 +293,7 @@ static void writeStatus(UNAuthorizationStatus s) {
   NSDictionary *u = resp.notification.request.content.userInfo;
   NSString *kind = stringField(u, @"kind") ?: @"", *project = stringField(u, @"project") ?: @"",
            *tid = stringField(u, @"id") ?: @"";
-  if (![@[ @"t", @"a", @"p" ] containsObject:kind] || project.length == 0 || tid.length == 0) {
+  if (!targetValid(kind, project, tid)) {
     kind = project = tid = @"";
   }
   [self begin];

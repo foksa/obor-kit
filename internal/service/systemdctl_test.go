@@ -25,18 +25,21 @@ func TestMain(m *testing.M) {
 // fakeSystemd is an in-process systemctl --user (ExecSystemctl): it records every call (the arguments after
 // --user) and keeps the manager's view of the units in dir: what daemon-reload read, enabled, ActiveState and pid.
 // Its knobs: unitPath, the manager's UnitPath (dir with others around it); failShow, every show of a unit failing;
-// failStart, the starts that fail (the unit is failed after one); dropIns and frag, a unit's DropInPaths and a
-// FragmentPath other than its file; barrier, a one-shot wait each caller (tagged by its ctx) makes at its first show.
+// failStart, the starts that fail (the unit is failed after one); failEnable and failRestart, the next enables and
+// restarts that fail with the unit untouched; dropIns and frag, a unit's DropInPaths and a FragmentPath other than
+// its file; barrier, a one-shot wait each caller (tagged by its ctx) makes at its first show.
 type fakeSystemd struct {
-	mu        sync.Mutex
-	dir       string
-	unitPath  string
-	calls     []string
-	units     map[string]*fakeUnit
-	pid       int
-	failShow  bool
-	failStart int
-	barrier   *barrier
+	mu          sync.Mutex
+	dir         string
+	unitPath    string
+	calls       []string
+	units       map[string]*fakeUnit
+	pid         int
+	failShow    bool
+	failStart   int
+	failEnable  int
+	failRestart int
+	barrier     *barrier
 }
 
 // fakeUnit is one unit as the manager has it loaded.
@@ -124,6 +127,10 @@ func (f *fakeSystemd) run(ctx context.Context, args ...string) ([]byte, error) {
 		if u == nil {
 			return nil, fmt.Errorf("exit status 1: Unit file %s does not exist.", unit)
 		}
+		if f.failEnable > 0 {
+			f.failEnable--
+			return nil, fmt.Errorf("exit status 1: Failed to enable unit %s.", unit)
+		}
 		u.enabled = true
 		if !supervisedStates[u.active] {
 			if f.failStart > 0 {
@@ -137,6 +144,10 @@ func (f *fakeSystemd) run(ctx context.Context, args ...string) ([]byte, error) {
 	case "restart":
 		if u == nil {
 			return nil, fmt.Errorf("exit status 5: Unit %s not found.", unit)
+		}
+		if f.failRestart > 0 {
+			f.failRestart--
+			return nil, fmt.Errorf("exit status 1: Job for %s failed.", unit)
 		}
 		f.pid++
 		u.active, u.pid = "active", f.pid
@@ -353,6 +364,62 @@ func TestSystemdVerbs(t *testing.T) {
 			wantCalls: []string{"daemon-reload", "enable --now obor-serve-pj.service",
 				"daemon-reload", "reset-failed obor-serve-pj.service", "enable --now obor-serve-pj.service"},
 		},
+		{name: "install, enable fails after the reload: the rerun restarts the running unit",
+			setup: func(t *testing.T, e env) {
+				e.f.running(t, e.file, old(e))
+				e.f.failEnable = 1
+			},
+			act: func(ctx context.Context, e env) (string, error) {
+				if _, err := e.s.Install(ctx); err == nil || !strings.Contains(err.Error(), "did not start: obor serve install again") {
+					return "", fmt.Errorf("the failed enable: %v", err)
+				}
+				if st := e.s.Inspect(context.Background()); st.Current || !st.Loaded || st.PID != 4243 {
+					return "", fmt.Errorf("after the failed enable, a running unit on its old definition: %+v", st)
+				}
+				return e.s.Install(ctx)
+			},
+			wantLine: "INSTALLED obor.serve.pj (",
+			wantCalls: []string{"daemon-reload", "enable --now obor-serve-pj.service",
+				"daemon-reload", "enable --now obor-serve-pj.service", "restart obor-serve-pj.service"},
+			check: func(t *testing.T, e env) {
+				if pid := e.f.units["obor-serve-pj.service"].pid; pid == 4243 || pid == 0 {
+					t.Errorf("pid %d after the rerun, want the restarted one", pid)
+				}
+				if st := e.s.Inspect(context.Background()); !st.Current || !st.Loaded {
+					t.Errorf("after the rerun: %+v", st)
+				}
+				if _, err := os.Stat(e.file + ".restart-pending"); !os.IsNotExist(err) {
+					t.Errorf("the pending-restart marker after the rerun: %v", err)
+				}
+			}},
+		{name: "install, restart fails: the unit stays pending and the rerun restarts it",
+			setup: func(t *testing.T, e env) {
+				e.f.running(t, e.file, old(e))
+				e.f.failRestart = 1
+			},
+			act: func(ctx context.Context, e env) (string, error) {
+				if _, err := e.s.Install(ctx); err == nil || !strings.Contains(err.Error(), "still runs its old definition: obor serve install again") {
+					return "", fmt.Errorf("the failed restart: %v", err)
+				}
+				if st := e.s.Inspect(context.Background()); st.Current || !st.Loaded || st.PID != 4243 {
+					return "", fmt.Errorf("after the failed restart, a running unit on its old definition: %+v", st)
+				}
+				return e.s.Install(ctx)
+			},
+			wantLine: "INSTALLED obor.serve.pj (",
+			wantCalls: []string{"daemon-reload", "enable --now obor-serve-pj.service", "restart obor-serve-pj.service",
+				"daemon-reload", "enable --now obor-serve-pj.service", "restart obor-serve-pj.service"},
+			check: func(t *testing.T, e env) {
+				if pid := e.f.units["obor-serve-pj.service"].pid; pid == 4243 || pid == 0 {
+					t.Errorf("pid %d after the rerun, want the restarted one", pid)
+				}
+				if st := e.s.Inspect(context.Background()); !st.Current || !st.Loaded {
+					t.Errorf("after the rerun: %+v", st)
+				}
+				if _, err := os.Stat(e.file + ".restart-pending"); !os.IsNotExist(err) {
+					t.Errorf("the pending-restart marker after the rerun: %v", err)
+				}
+			}},
 		{name: "restart: a new pid",
 			setup:     func(t *testing.T, e env) { e.f.running(t, e.file, e.unit) },
 			act:       func(ctx context.Context, e env) (string, error) { return e.s.Restart(ctx) },

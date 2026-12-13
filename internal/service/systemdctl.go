@@ -117,13 +117,43 @@ var systemdQueryProps = append(append([]string{}, systemdShowProps...), "DropInP
 var supervisedStates = map[string]bool{"active": true, "activating": true, "reloading": true, "deactivating": true}
 
 // unitState is the job's State with what the driver alone reads: whether the manager has the unit loaded at all
-// (active or not), its ActiveState, whether the manager's definition is older than the file, and the file's bytes.
+// (active or not), its ActiveState, whether the manager's definition is older than the file, whether a restart
+// onto the reloaded definition is still pending, and the file's bytes.
 type unitState struct {
 	State
-	known  bool   // LoadState=loaded: the manager has a definition of the unit, running or not
-	active string // ActiveState
-	stale  bool   // NeedDaemonReload=yes: the manager holds a definition older than the file
-	disk   []byte // the unit file's content (nil: no file)
+	known   bool   // LoadState=loaded: the manager has a definition of the unit, running or not
+	active  string // ActiveState
+	stale   bool   // NeedDaemonReload=yes: the manager holds a definition older than the file
+	pending bool   // a restart onto the reloaded definition is pending (pendingRestartPath is there)
+	disk    []byte // the unit file's content (nil: no file)
+}
+
+// pendingRestartPath is the marker beside a unit file recording that a running unit still runs the definition
+// from before a daemon-reload. An install or restart writes it before that reload and removes it only after
+// the restart onto the reloaded definition succeeds, or a fresh start runs that definition, so a failed
+// enable or restart between reload and restart leaves inspection reporting the unit not current and the
+// next install restarting it. NeedDaemonReload cannot carry this: the reload before the failed step already
+// cleared it. The marker is obor's own record to write and remove, needing no clock: systemctl show's start
+// timestamps read to the second, too coarse to order against the file's modification time.
+func pendingRestartPath(file string) string { return file + ".restart-pending" }
+
+// pendingRestart is whether the pending-restart marker is beside file.
+func pendingRestart(file string) bool {
+	_, err := os.Stat(pendingRestartPath(file))
+	return err == nil
+}
+
+// markPendingRestart writes the pending-restart marker beside file.
+func markPendingRestart(file string) error {
+	return os.WriteFile(pendingRestartPath(file), nil, 0o644)
+}
+
+// clearPendingRestart removes the pending-restart marker beside file.
+func clearPendingRestart(file string) error {
+	if err := os.Remove(pendingRestartPath(file)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // supervised is whether the manager keeps the unit running (State.Loaded).
@@ -135,8 +165,9 @@ func (b systemdBackend) inspect(ctx context.Context, j job) State { return b.ins
 // (parseSystemdShow) maps the answer; on it: Installed is the file there, Loaded the manager keeping the unit
 // running (a loaded inactive unit needs starting), Owner the WorkingDirectory the file names, Current the file
 // equal to the one an install writes now (its PATH aside, as launchd's: definitionCurrent) on a running unit the
-// manager loaded from it. Err names a unit file at obor's path that obor did not write, a unit the manager loaded
-// with another working directory than the file's, and a drop-in that overrides the unit: none is obor's to change.
+// manager loaded from it with no restart onto a reloaded definition pending. Err names a unit file at obor's path
+// that obor did not write, a unit the manager loaded with another working directory than the file's, and a
+// drop-in that overrides the unit: none is obor's to change.
 // A failed query is CouldNotAsk.
 func (b systemdBackend) inspectUnit(ctx context.Context, j job) unitState {
 	unit, err := unitName(j)
@@ -169,8 +200,9 @@ func (b systemdBackend) inspectUnit(ctx context.Context, j job) unitState {
 	}
 	props := showProps(out)
 	u.known, u.active, u.stale = u.Loaded, props["ActiveState"], props["NeedDaemonReload"] == "yes"
+	u.pending = pendingRestart(file)
 	u.Loaded = u.supervised()
-	u.Current = u.Current && u.Loaded && !u.stale
+	u.Current = u.Current && u.Loaded && !u.stale && !u.pending
 	if present && u.Err == nil {
 		root, err := unitRoot(disk)
 		switch {
@@ -285,10 +317,12 @@ func (b systemdBackend) mutationState(ctx context.Context, j job) (unitState, er
 }
 
 // install writes the unit file (atomically, when it differs), reloads the manager, enables and starts the unit,
-// and restarts a running one whose definition changed (or that runs a definition older than its file). A unit
-// that failed is reset first, so a start limit it hit does not refuse the rerun. Each step's failure is a FAIL
-// naming what is done and the retry; every step is one a rerun repeats or skips. It ends with the unit running
-// from obor's file, or a FAIL naming the state it found.
+// and restarts a running one whose definition changed (or that runs a definition older than its file, or whose
+// restart onto a reloaded definition is pending). A running one needing that restart is marked before the reload
+// and unmarked only after the restart succeeds, so a failed step leaves inspection reporting it not current and
+// the rerun restarting it. A unit that failed is reset first, so a start limit it hit does not refuse the rerun.
+// Each step's failure is a FAIL naming what is done and the retry; every step is one a rerun repeats or skips.
+// It ends with the unit running from obor's file, or a FAIL naming the state it found.
 func (b systemdBackend) install(ctx context.Context, j job) (string, error) {
 	u, err := b.mutationState(ctx, j)
 	if err != nil {
@@ -315,6 +349,11 @@ func (b systemdBackend) install(ctx context.Context, j job) (string, error) {
 			return "", err
 		}
 	}
+	if u.supervised() && (changed || u.stale) {
+		if err := markPendingRestart(file); err != nil {
+			return "", fmt.Errorf("%v: %s is written, but its pending restart is not recorded: %s again", err, file, j.retry)
+		}
+	}
 	if _, err := systemctl(ctx, callTimeout, "daemon-reload"); err != nil {
 		return "", fmt.Errorf("%v: %s is written, systemd has not read it: %s again", err, file, j.retry)
 	}
@@ -326,9 +365,18 @@ func (b systemdBackend) install(ctx context.Context, j job) (string, error) {
 	if _, err := systemctl(ctx, stopTimeout, "enable", "--now", unit); err != nil {
 		return "", fmt.Errorf("%v: %s did not start: %s again (log %s)", err, unit, j.retry, j.log)
 	}
-	if u.supervised() && (changed || u.stale) {
+	if u.supervised() && (changed || u.stale || u.pending) {
 		if _, err := systemctl(ctx, stopTimeout, "restart", unit); err != nil {
 			return "", fmt.Errorf("%v: %s still runs its old definition: %s again (log %s)", err, unit, j.retry, j.log)
+		}
+		if err := clearPendingRestart(file); err != nil {
+			return "", fmt.Errorf("%v: %s restarted onto its new definition, but its pending restart is not cleared: %s again (log %s)", err, unit, j.retry, j.log)
+		}
+	} else if !u.supervised() {
+		// The enable above started the unit on the definition now loaded (a fresh start, or one a failed
+		// attempt left stopped), so a pending-restart marker from that attempt is cleared.
+		if err := clearPendingRestart(file); err != nil {
+			return "", fmt.Errorf("%v: %s started on its new definition, but its pending restart is not cleared: %s again (log %s)", err, unit, j.retry, j.log)
 		}
 	}
 	after := b.inspectUnit(ctx, j)
@@ -365,10 +413,11 @@ func writeFileAtomic(path string, data []byte) error {
 	return err
 }
 
-// restart restarts the unit (systemctl restart; a definition older than its file is reloaded first): a new binary
-// takes over. A restart that returns an error is read once more: a new pid running is RESTARTED with a warning
-// line, anything else a FAIL naming the state. Another project's unit, a unit obor cannot claim, a manager that
-// could not be asked: FAIL, nothing done.
+// restart restarts the unit (systemctl restart; a definition older than its file is reloaded first, marked
+// pending before that reload as in install): a new binary takes over, and a successful restart clears the
+// pending-restart marker. A restart that returns an error is read once more: a new pid running is RESTARTED
+// with a warning line, anything else a FAIL naming the state. Another project's unit, a unit obor cannot claim,
+// a manager that could not be asked: FAIL, nothing done.
 func (b systemdBackend) restart(ctx context.Context, j job) (string, error) {
 	u, err := b.mutationState(ctx, j)
 	if err != nil {
@@ -383,6 +432,11 @@ func (b systemdBackend) restart(ctx context.Context, j job) (string, error) {
 			return "", err
 		}
 	}
+	if u.supervised() && (u.stale || u.pending) {
+		if err := markPendingRestart(u.File); err != nil {
+			return "", fmt.Errorf("%v: %s not restarted: its pending restart is not recorded", err, unit)
+		}
+	}
 	if u.stale {
 		if _, err := systemctl(ctx, callTimeout, "daemon-reload"); err != nil {
 			return "", fmt.Errorf("%v: %s not restarted", err, unit)
@@ -390,6 +444,9 @@ func (b systemdBackend) restart(ctx context.Context, j job) (string, error) {
 	}
 	_, err = systemctl(ctx, stopTimeout, "restart", unit)
 	if err == nil {
+		if err := clearPendingRestart(u.File); err != nil {
+			return "", fmt.Errorf("%v: %s restarted, but its pending restart is not cleared: obor %s restart again", err, unit, j.verb)
+		}
 		return "RESTARTED " + j.id, nil
 	}
 	// The caller's deadline may be what ended systemctl: the read gets its own.
@@ -398,6 +455,10 @@ func (b systemdBackend) restart(ctx context.Context, j job) (string, error) {
 	after := b.inspectUnit(rctx, j)
 	switch {
 	case !after.CouldNotAsk && after.Loaded && after.PID != 0 && after.PID != u.PID:
+		if cerr := clearPendingRestart(u.File); cerr != nil {
+			return fmt.Sprintf("RESTARTED %s (pid %d)\nwarning: %v: %s restarted all the same (pid %d before); %v: its pending restart is not cleared: obor %s restart again",
+				j.id, after.PID, err, j.verb, u.PID, cerr, j.verb), nil
+		}
 		return fmt.Sprintf("RESTARTED %s (pid %d)\nwarning: %v: %s restarted all the same (pid %d before)",
 			j.id, after.PID, err, j.verb, u.PID), nil
 	case after.CouldNotAsk:
@@ -408,8 +469,8 @@ func (b systemdBackend) restart(ctx context.Context, j job) (string, error) {
 	return "", fmt.Errorf("%v: %s still runs pid %d, not restarted: obor %s restart again", err, unit, after.PID, j.verb)
 }
 
-// uninstall disables and stops the unit (systemctl disable --now), removes its file and reloads the manager. A
-// unit whose file is already gone (an uninstall that stopped before its reload) is stopped and its enablement
+// uninstall disables and stops the unit (systemctl disable --now), removes its file and marker and reloads the
+// manager. A unit whose file is already gone (an uninstall that stopped before its reload) is stopped and its enablement
 // link removed instead, so the rerun finishes. Another project's unit, a unit obor cannot claim, a manager that
 // could not be asked: FAIL, nothing done.
 func (b systemdBackend) uninstall(ctx context.Context, j job) (string, error) {
@@ -418,6 +479,7 @@ func (b systemdBackend) uninstall(ctx context.Context, j job) (string, error) {
 		return "", err
 	}
 	if !u.Installed && !u.known {
+		_ = clearPendingRestart(u.File) // a marker an earlier uninstall left beside the gone unit
 		return j.id + " is not installed", nil
 	}
 	file, unit := u.File, filepath.Base(u.File)
@@ -445,6 +507,9 @@ func (b systemdBackend) uninstall(ctx context.Context, j job) (string, error) {
 	}
 	if _, err := systemctl(ctx, callTimeout, "daemon-reload"); err != nil {
 		return "", fmt.Errorf("%v: %s is stopped and removed, systemd has not forgotten it: %s", err, unit, again)
+	}
+	if err := clearPendingRestart(file); err != nil {
+		return "", fmt.Errorf("%v: %s is stopped and removed, but its pending-restart marker is left: %s", err, unit, again)
 	}
 	return "UNINSTALLED " + j.id, nil
 }

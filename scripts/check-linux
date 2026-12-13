@@ -1,0 +1,122 @@
+#!/bin/sh
+# check-linux: obor's `make check` inside a real Linux kernel on this Mac, with Apple's container.
+#   image  builds the local guest image obor-check-linux:<go.mod toolchain> from
+#          scripts/Containerfile.linux (the one command that uses the network: the base image pull and the
+#          apt and module downloads in it), with git, jq, make, procps and dbus, a non-root user and the
+#          module cache prefilled from go.mod. The image name carries the toolchain version, so a bump
+#          builds a new image and the old one is no longer used.
+#   check  runs CGO_ENABLED=0 make check in a fresh container from that image, as the non-root user, on a
+#          copy of the current commit (git archive, copied in with container cp: never a mount of the repo),
+#          in a private HOME, with no host sockets, no ~/.obor, no credentials and no network
+#          (--network none: loopback only). It prints the run's output and ends in one line,
+#          "check-linux: <make check's go test summary>", or "FAIL check-linux: ..." with exit 1 when the
+#          run fails, and removes its container either way. With no image (or no container command) it
+#          prints the one SKIP line and exits 0, never a red, as scripts/web-deps does.
+# POSIX sh, run from the worktree root.
+set -u
+
+case ${1:-} in
+  image | check) mode=$1 ;;
+  *)
+    echo "usage: sh scripts/check-linux image|check" >&2
+    exit 2
+    ;;
+esac
+
+user=obor
+home=/home/$user
+work=$home/work
+
+# The Go version an image is named for: go.mod's toolchain (go1.27.5), else its go line (1.27).
+version=$(sed -n 's/^toolchain[[:space:]][[:space:]]*go//p' go.mod | head -n 1)
+if [ -z "$version" ]; then
+  version=$(sed -n 's/^go[[:space:]][[:space:]]*//p' go.mod | head -n 1)
+fi
+if [ -z "$version" ]; then
+  echo "FAIL check-linux: go.mod names no Go toolchain or go version" >&2
+  exit 1
+fi
+image=obor-check-linux:$version
+
+if [ "$mode" = image ]; then
+  if ! command -v container > /dev/null 2>&1; then
+    echo "FAIL linux-image: no container command on PATH: building the image needs Apple's container once" >&2
+    exit 1
+  fi
+  # The pinned deadcode `make check` runs: its version is the Makefile's, so the prefilled cache holds it.
+  deadcode=$(sed -n 's|.*cmd/deadcode@\([^ ]*\) .*|\1|p' Makefile | head -n 1)
+  if [ -z "$deadcode" ]; then
+    echo "FAIL linux-image: the Makefile names no pinned deadcode version to prefill" >&2
+    exit 1
+  fi
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/obor-linux-image.XXXXXX") || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if ! cp go.mod go.sum scripts/Containerfile.linux "$tmp"/; then
+    echo "FAIL linux-image: could not stage the build context in $tmp" >&2
+    exit 1
+  fi
+  if ! container build --progress plain \
+        --build-arg GO_VERSION="$version" --build-arg DEADCODE_VERSION="$deadcode" \
+        -f "$tmp/Containerfile.linux" -t "$image" "$tmp"; then
+    echo "FAIL linux-image: container build of $image failed" >&2
+    exit 1
+  fi
+  echo "linux-image: built $image (golang:$version-bookworm, the module cache prefilled from go.mod)"
+  exit 0
+fi
+
+# check. No image is a SKIP line, not a red: the nightly and a gate worktree with no prepared image
+# stay green, and `make linux-image` (with the network) is the one command that prepares it.
+if ! command -v container > /dev/null 2>&1 || ! container image inspect "$image" > /dev/null 2>&1; then
+  echo "SKIP check-linux: no image (run make linux-image once, with the network)"
+  exit 0
+fi
+
+name=obor-check-linux-$$
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/obor-check-linux.XXXXXX") || exit 1
+cleanup() {
+  container delete --force "$name" > /dev/null 2>&1 || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+fail() { # $1 short reason, $2 the failed command's captured output
+  echo "FAIL check-linux: $1" >&2
+  if [ -n "$2" ]; then printf '%s\n' "$2" >&2; fi
+  exit 1
+}
+
+# The copy of the current commit, copied in and unpacked as the image's user: never a mount of the repo,
+# so the run cannot write the host tree (and no host socket, credential or ~/.obor reaches it).
+if ! git archive HEAD > "$tmp/tree.tar" 2> "$tmp/git.err"; then
+  fail "git archive HEAD failed (check-linux runs on a copy of the current commit)" "$(cat "$tmp/git.err")"
+fi
+out=$(container create --network none --name "$name" --user "$user" \
+  --cpus 4 --memory 8G -e HOME="$home" "$image" sleep infinity 2>&1) || fail "container create of $image failed" "$out"
+out=$(container start "$name" 2>&1) || fail "container start of $name failed" "$out"
+out=$(container cp "$tmp/tree.tar" "$name:$home/tree.tar" 2>&1) || fail "container cp of the commit archive failed" "$out"
+
+# One run, its output captured: the summary below is its last line.
+out=$(container exec --user "$user" -e HOME="$home" -e GOPROXY=off -e GOTOOLCHAIN=local \
+  "$name" sh -c "cd $work && tar -xf $home/tree.tar && CGO_ENABLED=0 make check" 2>&1) && rc=0 || rc=$?
+if [ -n "$out" ]; then printf '%s\n' "$out"; fi
+# The summary anywhere on its line: a test's leftover process can interleave its output with the inner
+# check's last lines, so the line need not start with it.
+summary=$(printf '%s\n' "$out" | grep -o 'go test: [0-9][0-9]* pass, [0-9][0-9]* fail' | tail -n 1) || summary=
+if [ "$rc" -ne 0 ]; then
+  if [ -n "$summary" ]; then
+    echo "FAIL check-linux: $summary"
+  else
+    echo "FAIL check-linux: make check exited $rc"
+  fi
+  exit 1
+fi
+if [ -z "$summary" ]; then
+  echo "FAIL check-linux: make check exited 0 with no go test summary"
+  exit 1
+fi
+echo "check-linux: $summary"
