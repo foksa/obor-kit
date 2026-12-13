@@ -12,7 +12,7 @@
    Only the 128, 256, 512 and 1024 px images go in (no 16 or 32: macOS shrinks those onto a grey tile). */
 
 /* The obor app: the page's door and obor's notifications under obor's own name and icon. Three launches, told apart
-   as macos/probe did (docs/research/notify-probe.md):
+   by what arrives first after launch:
      an icon click   (no URL and no notification click within moments of launch, or a reopen of the running app):
                      `obor web open --alert`, the install page when obor is gone; the app quits
      a URL           obor://notify?v=1&id=<32 hex>: the spool note $HOME/.obor/notify/<id>.json is read, deleted
