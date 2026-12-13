@@ -222,8 +222,10 @@ version_gt() {
 # The kit's own pinned binary (this VERSION's asset) and kind binaries are left out: the hook already tried the one,
 # the other is no release.
 fallback_binaries() {
-  local dir="${HOME:-}/.obor/bin" f name v i j
+  local dir="${HOME:-}/.obor/bin" f name v i j n=0
   local -a versions paths
+  # The count n bounds the lists, not their lengths: expanding a declared-but-empty array's length
+  # (${#versions[@]}) is an unbound-variable error under set -u in bash 5, where bash 3.2 reads it as 0.
   [ -n "${asset:-}" ] || return 1
   [ -d "$dir" ] || return 1
   for f in "$dir"/obor-*; do
@@ -239,12 +241,13 @@ fallback_binaries() {
     [ -n "$v" ] || continue
     version_gt "$v" "$ver" && continue
     verified_release "$f" || continue
-    versions[${#versions[@]}]=$v
-    paths[${#paths[@]}]=$f
+    versions[$n]=$v
+    paths[$n]=$f
+    n=$((n + 1))
   done
   # A cache holds a handful: insert each version into the list already sorted, highest first.
   i=1
-  while [ "$i" -lt "${#versions[@]}" ]; do
+  while [ "$i" -lt "$n" ]; do
     v=${versions[$i]}
     f=${paths[$i]}
     j=$((i - 1))
@@ -258,7 +261,7 @@ fallback_binaries() {
     i=$((i + 1))
   done
   i=0
-  while [ "$i" -lt "${#paths[@]}" ]; do
+  while [ "$i" -lt "$n" ]; do
     printf '%s\n' "${paths[$i]}"
     i=$((i + 1))
   done
