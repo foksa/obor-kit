@@ -23,9 +23,10 @@ const ruleQuiet = "quiet.summary"
 // quietItem is one candidate for the morning summary, as the note rules see it now: its kind (the
 // source note's kind), a short body text with no question text, whether it is a needs-you (listed
 // first, and it titles the note), when its wait began and the delay its note waits, and its
-// eligibility now. inForce is false for a wait that ended before the period's end (a needs-you with
-// no resumed fact is in force; a dialog agent its pane no longer shows blocked, a lead wait expired
-// or ended, is not). observed is a dialog still observed now (a pane's blocked status in the last
+// eligibility now (settings.Eligible: kind on, project not muted, and not a needs-you the lead
+// handles while the lead runs). Its sources are in force now by construction (needs-you facts in
+// force, a blocked pane observed now, a lead wait still waiting), so an ended wait is never a
+// candidate. observed is a dialog still observed now (a pane's blocked status in the last
 // observation of a connected terminal, a trust pane's screen at the dialog); it gates the dialog
 // kind alone. message is a needs-you of the message task (the project's own lines).
 type quietItem struct {
@@ -34,19 +35,18 @@ type quietItem struct {
 	needs    bool
 	began    time.Time
 	delay    time.Duration
-	inForce  bool
 	observed bool
 	message  bool
-	kindOn   bool
-	muted    bool
+	eligible bool
 }
 
 // quietMember is the summary's membership rule, a pure function of one candidate and the period
-// [start, end) that just ended: the candidate is in force now, its source note's kind is on and the
-// project is not muted now, it is no message task, a dialog candidate's dialog is still observed,
-// and its due time (its wait's start plus its delay) fell inside the period. Idle is never listed,
-// and no other kind is a summary source. A dialog that began at 07:59:50 with a minute's delay is
-// due at 08:00:50: outside a period ending at 08:00, so it goes as its own note, not in the summary.
+// [start, end) that just ended: the candidate is eligible now (settings.Eligible, the same
+// decision notify takes apart from quiet hours), it is no message task, a dialog candidate's
+// dialog is still observed, and its due time (its wait's start plus its delay) fell inside the
+// period. Idle is never listed, and no other kind is a summary source. A dialog that began at
+// 07:59:50 with a minute's delay is due at 08:00:50: outside a period ending at 08:00, so it goes
+// as its own note, not in the summary.
 func quietMember(it quietItem, start, end time.Time) bool {
 	switch it.kind {
 	case osnotify.KindNeedsYou, osnotify.KindLeadAsks:
@@ -57,7 +57,7 @@ func quietMember(it quietItem, start, end time.Time) bool {
 	default: // idle, restart_failed and no kind: never a summary item
 		return false
 	}
-	if !it.inForce || it.message || !it.kindOn || it.muted {
+	if !it.eligible || it.message {
 		return false
 	}
 	due := it.began.Add(it.delay)
@@ -68,7 +68,8 @@ func quietMember(it quietItem, start, end time.Time) bool {
 // items first, the body its first three short texts plus "+n" for the rest, the title naming a
 // needs-you when one is among them. Its target is the project page and its key is
 // "<project>/quiet/<end unix>". Its own kind is none of the five settings kinds, so its delivery
-// skips the settings decision altogether (showQuiet): each item passed its own kind's check instead.
+// skips the settings decision (showQuiet): each item already passed settings.Eligible, the one
+// eligibility notify takes apart from quiet hours.
 func quietNote(p *proj, members []quietItem, end time.Time) osnotify.Note {
 	sorted := append([]quietItem(nil), members...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].needs && !sorted[j].needs })
@@ -145,8 +146,8 @@ func quietRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (in
 }
 
 // showQuiet delivers the summary note against noteWait, skipping the settings decision (its kind
-// is none): a failed delivery is logged by showNote and dropped, and the rule already consumed its
-// period, so it is not tried again.
+// is none; each item passed settings.Eligible in quietItems): a failed delivery is logged by
+// showNote and dropped, and the rule already consumed its period, so it is not tried again.
 func (a *App) showQuiet(ctx context.Context, p *proj, n osnotify.Note) {
 	ctx, cancel := context.WithTimeout(ctx, noteWait)
 	defer cancel()
@@ -158,23 +159,24 @@ func (a *App) showQuiet(ctx context.Context, p *proj, n osnotify.Note) {
 // pane observation's since when the pane left the dialog and came back), the agents at a dialog
 // blockedRule would toast (a lane worker of an open task and a trust pane are their needs-you's, not
 // a second item), and the lead's wait on the owner in force. Idle is no candidate. Each candidate's
-// kind is read against the settings now (kind on, project not muted now); a message task's
-// needs-you carries its mark for quietMember to refuse. A trust needs-you's dialog is its pane's
-// screen, read here outside mu; none available is not observed.
+// eligibility is settings.Eligible read now, with the lead running taken as decideSettings takes
+// it (leadRunning); a message task's needs-you carries its mark for quietMember to refuse. A trust
+// needs-you's dialog is its pane's screen, read here outside mu; none available is not observed.
 func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now time.Time) []quietItem {
 	delay := settings.Delay(s)
 	name := settingsName(p)
-	kinds := map[osnotify.Kind][2]bool{}
-	elig := func(kind osnotify.Kind) (bool, bool) {
+	kinds := map[osnotify.Kind]bool{}
+	leadRuns := false
+	elig := func(kind osnotify.Kind) bool {
 		if got, ok := kinds[kind]; ok {
-			return got[0], got[1]
+			return got
 		}
-		muted, _ := settings.Muted(s, name, now)
-		got := [2]bool{settings.KindOn(s, name, kind), muted}
+		got := settings.Eligible(s, name, kind, now, leadRuns)
 		kinds[kind] = got
-		return got[0], got[1]
+		return got
 	}
 	a.mu.Lock()
+	leadRuns = a.leadRunning(p)
 	connected := a.connected
 	fs := p.needsYou()
 	sort.Slice(fs, func(i, j int) bool { return fs[i].Seq < fs[j].Seq })
@@ -197,9 +199,8 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 			if !ok || p.trustShown(pane.ID) || p.blockedSkipped(agent, pane.Cwd) {
 				continue
 			}
-			on, muted := elig(osnotify.KindDialog)
 			it := quietItem{kind: osnotify.KindDialog, text: agent + " at a dialog", began: o.since, delay: delay,
-				inForce: true, observed: true, kindOn: on, muted: muted}
+				observed: true, eligible: elig(osnotify.KindDialog)}
 			if cur, dup := dialogs[agent]; !dup || it.began.Before(cur.began) {
 				dialogs[agent] = it
 			}
@@ -212,7 +213,7 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 	var items []quietItem
 	for _, r := range fs {
 		it := quietItem{kind: osnotify.KindNeedsYou, needs: true, text: needsQuietText(r), began: event.RecordTime(r),
-			inForce: true, message: r.Task == event.MsgTask}
+			message: r.Task == event.MsgTask}
 		if atDialogNeeds(r) {
 			it.kind = osnotify.KindDialog
 			it.delay = delay
@@ -226,7 +227,7 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 				it.observed = true
 			}
 		}
-		it.kindOn, it.muted = elig(it.kind)
+		it.eligible = elig(it.kind)
 		items = append(items, it)
 	}
 	names := make([]string, 0, len(dialogs))
@@ -246,9 +247,8 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 		if why := oneLine(w.why); why != "" {
 			text += ": " + why
 		}
-		on, muted := elig(osnotify.KindLeadAsks)
 		items = append(items, quietItem{kind: osnotify.KindLeadAsks, text: text, began: w.at, delay: delay,
-			inForce: true, kindOn: on, muted: muted})
+			eligible: elig(osnotify.KindLeadAsks)})
 	}
 	return items
 }

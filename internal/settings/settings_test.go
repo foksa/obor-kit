@@ -138,6 +138,53 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+// Eligible's table: Decide's first step alone (kind on, not muted, not a needs_you the lead
+// handles) — quiet hours do not make a note ineligible, so the morning summary applies this
+// step at a period's end where Decide would hold.
+func TestEligible(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 13, 23, 0, 0, 0, time.UTC)
+	quiet := &settings.Quiet{From: "22:00", To: "08:00"}
+	for _, c := range []struct {
+		name    string
+		s       settings.Settings
+		project string
+		kind    osnotify.Kind
+		at      time.Time
+		lead    bool
+		want    bool
+	}{
+		{name: "a needs_you with no lead running is eligible",
+			s: settings.Settings{}, project: "proj", kind: osnotify.KindNeedsYou, at: now, want: true},
+		{name: "a needs_you with the lead running is ineligible by default",
+			s: settings.Settings{}, project: "proj", kind: osnotify.KindNeedsYou, at: now, lead: true},
+		{name: "lead_handles_needs false: a needs_you with the lead running is eligible",
+			s:       settings.Settings{Notifications: settings.Notifications{LeadHandlesNeeds: on(false)}},
+			project: "proj", kind: osnotify.KindNeedsYou, at: now, lead: true, want: true},
+		{name: "a dialog with the lead running is eligible (the lead check is needs_you's alone)",
+			s: settings.Settings{}, project: "proj", kind: osnotify.KindDialog, at: now, lead: true, want: true},
+		{name: "lead_asks off by default is ineligible",
+			s: settings.Settings{}, project: "proj", kind: osnotify.KindLeadAsks, at: now},
+		{name: "its kind off is ineligible",
+			s:       settings.Settings{Notifications: settings.Notifications{Kinds: kinds(osnotify.KindDialog, false)}},
+			project: "proj", kind: osnotify.KindDialog, at: now},
+		{name: "the project muted is ineligible",
+			s: settings.Settings{Notifications: settings.Notifications{
+				Projects: map[string]settings.Project{"proj": {Mute: "on"}}}},
+			project: "proj", kind: osnotify.KindNeedsYou, at: now},
+		{name: "inside quiet hours an eligible kind stays eligible",
+			s:       settings.Settings{Notifications: settings.Notifications{Quiet: quiet}},
+			project: "proj", kind: osnotify.KindDialog, at: now, want: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := settings.Eligible(c.s, c.project, c.kind, c.at, c.lead); got != c.want {
+				t.Errorf("Eligible = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
 // QuietAt's table: same-day and crossing-midnight periods (in, before, after, at the bounds), a
 // disabled period, and the DST rows (a spring-forward gap resolves to the transition, a fall-back
 // fold to its first occurrence).

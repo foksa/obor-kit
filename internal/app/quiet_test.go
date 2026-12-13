@@ -8,14 +8,14 @@ import (
 	"obor/internal/osnotify"
 )
 
-// TestQuietMember is the morning summary's membership table: a candidate still in force, its kind
-// on, the project not muted, no message task, a dialog still observed, and its due time (its wait's
-// start plus its delay) inside [start, end) — at the start in, at the end out. Idle is never listed.
+// TestQuietMember is the morning summary's membership table: an eligible candidate (settings.Eligible,
+// read in quietItems), no message task, a dialog still observed, and its due time (its wait's start
+// plus its delay) inside [start, end) — at the start in, at the end out. Idle is never listed.
 func TestQuietMember(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 12, 13, 22, 0, 0, 0, time.UTC)
 	end := time.Date(2026, 12, 14, 8, 0, 0, 0, time.UTC)
-	base := quietItem{kind: osnotify.KindNeedsYou, began: start.Add(time.Hour), inForce: true, kindOn: true}
+	base := quietItem{kind: osnotify.KindNeedsYou, began: start.Add(time.Hour), eligible: true}
 	for _, c := range []struct {
 		name   string
 		mutate func(*quietItem)
@@ -33,9 +33,7 @@ func TestQuietMember(t *testing.T) {
 			it.began = end.Add(-time.Minute)
 			it.delay = time.Minute
 		}},
-		{name: "ended before the end", mutate: func(it *quietItem) { it.inForce = false }},
-		{name: "the project muted now", mutate: func(it *quietItem) { it.muted = true }},
-		{name: "its kind off", mutate: func(it *quietItem) { it.kindOn = false }},
+		{name: "ineligible now (its kind off, the project muted, or the lead handles it)", mutate: func(it *quietItem) { it.eligible = false }},
 		{name: "a message task's needs-you", mutate: func(it *quietItem) { it.message = true }},
 		{name: "idle, never listed", mutate: func(it *quietItem) { it.kind = osnotify.KindIdle }},
 		{name: "a dialog no longer observed", mutate: func(it *quietItem) {
