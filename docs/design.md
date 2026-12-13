@@ -563,7 +563,7 @@ NotebookEdit with `obor: no usable Go binary in <kit> — run: make -C <kit> bui
 `make build` with cwd = the kit); the other hooks allow with that line on stderr; outside an obor project every hook
 allows silently.
 1. **Stop — lead / integrator: never a block.** Nothing wakes the lead: the owner asks, and each needs-you reaches
-   the owner as a herdr notification (serve's). The handoff reminder rides on each prompt (UserPromptSubmit, see
+   the owner as an owner note (serve's; "Owner notifications"). The handoff reminder rides on each prompt (UserPromptSubmit, see
    "Wrong-tab guard").
 2. **PreToolUse guards** (matcher `Bash|Edit|Write|MultiEdit|NotebookEdit`; deny = exit 2 + reason on stderr, or the
    `permissionDecision: deny` JSON):
@@ -653,7 +653,7 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
 
 ## Serve's work: merge and dispatch
 Serve dispatches waiting tasks (`obor dispatch … --after`), gates, merges, runs the nightly full check
-(`nightly.at`) and notifies each needs-you through herdr; `obor status` shows needs-you, serve up/down, the last
+(`nightly.at`) and sends each needs-you as an owner note ("Owner notifications"); `obor status` shows needs-you, serve up/down, the last
 full check and the pause.
 - **merge** (Go `internal/checks`, run by obor serve's gate; `obor nightly` and the after-merge commands share its runner):
   scratch worktree detached at the target; `--no-ff --no-commit`; `lanes.links` symlinked into the scratch;
@@ -1021,6 +1021,23 @@ herdr plugin: serve restores its panes itself ("After a herdr restart" above).
   `--standalone` are required there (`obor config validate`). In any agent's pane but the lead's the guard denies the
   `hc` and `herdr-app` commands that create, end, type into or relabel terminals; reads stay allowed.
 
+## Owner notifications (2026-12-13 — owner; plan `docs/plan/settings.md`)
+Serve (and the detached `obor restart`) tells the owner what needs a person through **owner notes**: the platform's
+desktop backend (macOS: the signed obor.app's spool; Linux: D-Bus), else the terminal's own toast, else the script
+fallback (macOS osascript). The chain is chosen once per owner; a click opens obor web on the note's page.
+- **Kinds:** `needs_you`, `dialog` (an agent at a permission prompt, question or trust dialog), `lead_asks`
+  (`obor idle --owner`), `idle`, `restart_failed`. Off by default: `idle`, `lead_asks`.
+- **The decision** (`settings.Decide`, one function every path calls, the quiet summary included): kind off → dropped;
+  a `needs_you` while the project's lead runs and `lead_handles_needs` (default true) → dropped, the lead acts on it;
+  project muted → dropped; quiet hours → held (not `restart_failed`); else shown. Settings change what the owner is
+  shown, never what the lead is told.
+- **The delay:** a `dialog` or `lead_asks` note goes only once its wait has lasted `wait_delay` (default 60 s) and
+  still holds.
+- **Quiet hours:** every day; at their end one note per project lists what fell due inside them and is still open.
+- **The file:** `~/.obor/settings.json` (machine-wide; per-project mute and kinds keyed by the registry's name),
+  edited on obor web's Settings page or by hand; the lead may write it, the guard denies every other role. A file that
+  does not load: each serve keeps its last good read; a serve with none uses the defaults.
+
 ## Lines to the lead (2026-10-27 — owner decision)
 Serve posts two kinds of lines to the lead (`<project.agent_prefix>-lead`) into its session's inbox (Claude,
 OpenCode, agy, pi; a lead with no live inbox takes them through its hooks when they act on the answers), and delivers a
@@ -1072,7 +1089,7 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   not delivered yet, and one waiting over 24 h is the project's needs-you. Mechanics: `docs/state-model.md` row 47.
 - **The idle line** (`skills/lead/commands.md` § obor idle): once the pipeline has stayed empty for a minute,
   `[obor] idle: nothing in flight (last: …) — dispatch next, or obor idle "<why nothing>"`, once per record that ended
-  work; still unacknowledged 30 min later, the line again and the owner's herdr notification. An owner-wait
+  work; still unacknowledged 30 min later, the line again and an owner note (kind `idle`, off by default). An owner-wait
   (`obor idle --owner "<why>"`, idle or not) notifies the owner once (`obor: <project> waits on you`), and while it is
   in force a new state's line is `[obor] idle: nothing in flight (last: …); waiting on owner: <why> — dispatch what
   does not need them`, which needs no acknowledgement: no second line, no idle notification. The lead's own
@@ -1084,7 +1101,7 @@ says so in the lead's context (`obor (lead): this prompt ended your wait on the 
 wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h after it began; when the owner
   answers the lead some other way, the lead's plain `obor idle "<why>"` ends the wait. State: `docs/state-model.md`
   row 56.
-- **A needs-you reaches the lead** (the herdr notification reaches the owner, the lead is the one who acts):
+- **A needs-you reaches the lead** (the lead is the one who acts; the owner gets a note only while no lead runs, "Owner notifications"):
   each needs-you fact in force, once, queues the line `[obor] needs-you <task> (<lane>): <cause, one line> → <the
   commands that answer it>` to the lead (row 47).
 - **The owner's own prompt is the one text obor types untagged:** `obor prompt <agent> "<text>"` (serve request
@@ -1162,7 +1179,7 @@ wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h a
   across the two paths: a line posted through the inbox is delivered and never handed out by the hooks, and a line is
   claimed by one path at a time (the pass posts no line a hook call is handing, a hook call hands no line a post is
   sending). An idle lead whose lines go through its hooks asks nothing: it is reached by `obor status` and the
-  needs-you notice (the owner's herdr notification), its lines waiting for its next prompt or turn end. A lead with
+  needs-you notice (an owner note while no lead runs), its lines waiting for its next prompt or turn end. A lead with
   neither a live inbox nor the cap (Codex: no hooks) gets nothing through its hooks: its lines wait, untried and never
   recorded as delivered (`no inbox recorded for <lead>: …` in `obor status`), and the 24 h needs-you reaches the owner.
 - **Role agents' lines go as the pane's kind takes them** (`agents.Kind.Deliver`), only while that agent's pane

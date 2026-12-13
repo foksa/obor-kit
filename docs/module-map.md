@@ -45,8 +45,9 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   its default — off for `idle` and `lead_asks`), a muted project, or a `needs_you` while the lead runs with
   `lead_handles_needs` on (the default) drops a note, quiet hours hold it (except `restart_failed`);
   `QuietAt(s, now)` gives the local quiet
-  period's start and end (DST gap and fold defined there); `KindOn` and `Muted` are its effective
-  kind and mute reads (Decide's checks alone, also the quiet hours' morning summary's), `Defaults`
+  period's start and end (DST gap and fold defined there); `Eligible` is the decision without the
+  quiet-hours step (`Decide` and the quiet hours' morning summary both call it), `KindOn` and `Muted` its effective
+  kind and mute reads, `Defaults`
   the machine defaults. Read at each decision; `Save(env, base, s)`
   is its one writer (obor web's settings save): a bounded `project.NewLock` on the sibling lock file,
   a fresh read's revision compare (`config.Rev`'s form, `absent` for no file), `Validate`,
@@ -297,7 +298,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   qualifies as the lead's home, from a `Caller`'s facts, else why not). No terminal call: each adapter reads its facts
   into these types and does what the answer says. It imports `app/port` only (`PaneKind`).
 - `app/shellpane` (core, a leaf below `app`): the shell pane model of the terminals that type an agent's command line
-  at a pane's login shell (`hc`, `rex`): `Start` (the agent start, `port.PaneOps.Start`: the quoted command line (`CommandLine`)
+  at a pane's login shell (`hc`, `rex`; herdr reads only its scroll and mouse policy): `Start` (the agent start, `port.PaneOps.Start`: the quoted command line (`CommandLine`)
   typed after the pane is marked, then up by the status rule, with its refusals and failures as the port's
   predicates) over a `Terminal` each adapter gives (`Look`: a pane's facts; `Mark`; `Type`), and `WaitStatus` (a wait
   for an agent's status on the terminal's own `port.Panes` subscription, a refresh subscribed again), and the parts
@@ -375,8 +376,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   one unfiltered `events.subscribe` and its endings (`stream.go`), `port.PaneOps`: its reads (`client.go`) and
   `control.go` (`Prompt`: `terminal.send`, whose native `blocked` answer is `port.Blocked`; `Write`, `SendKeys`,
   `RenamePane`, `WaitStatus`: `app/shellpane`'s on its own subscription), and its start
-  (`start.go`: `app/shellpane`'s start over the terminal record), `setup.go` (`RenameProject`; `Place` is not built
-  yet), and `contract.go` (what obor sends and reads, checked against a committed copy of hc's schema); `hc/hctest` is
+  (`start.go`: `app/shellpane`'s start over the terminal record), `setup.go` (`RenameProject`), `place.go` (`Place`), and `contract.go` (what obor sends and reads, checked against a committed copy of hc's schema); `hc/hctest` is
   its fake (test helper).
 - `rex`: the Rex client, the third terminal adapter (a project runs on it
   when `obor lead` is called from a Rex block): the `rex` CLI on PATH, one `rex api call` per request and its errors (`client.go`: exit status 4 is no server,
