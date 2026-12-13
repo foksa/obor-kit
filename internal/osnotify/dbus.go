@@ -23,8 +23,13 @@ const (
 	defaultAction = "default"
 
 	// maxRetainedNotes bounds the key → id and id → target entries a click may
-	// still arrive for; the oldest are forgotten first.
+	// still arrive for; the oldest are closed on the server and forgotten first.
 	maxRetainedNotes = 64
+
+	// noteExpiry is how long the server shows a note before it expires (and
+	// sends NotificationClosed, which forgets its entry): a note never lingers
+	// on the server for good.
+	noteExpiry = 10 * time.Minute
 
 	// clickTimeout bounds one click's opener, so a closing notifier never waits
 	// on a web open that outlives it.
@@ -54,23 +59,29 @@ type notificationCall struct {
 
 // busSignal is one signal off the bus, in the untagged form the adapter
 // delivers: sender, object path, interface and member kept apart so a handler
-// checks each of them, and the body as the values it carried.
+// checks each of them, the body as the values it carried, and Seq, its place
+// in the connection's message order (the order replies are stamped in too).
 type busSignal struct {
 	Sender    string
 	Path      string
 	Interface string
 	Member    string
 	Body      []any
+	Seq       uint64
 }
 
-// notificationBus is the small bus the rules post through: a Notify call, the
-// server's capabilities and current owner, the signals subscribed to before
-// the first post, and the connection's life. The Linux adapter is the only
-// implementation off a test fake.
+// notificationBus is the small bus the rules post through: a Notify call and
+// a CloseNotification, the server's capabilities and current owner, the
+// signals subscribed to before the first post, and the connection's life.
+// notify and owner also answer their reply's place in the connection's
+// message order (one counter over replies and signals, increasing as the
+// connection reads them), so a signal is ordered against them. The Linux
+// adapter is the only implementation off a test fake.
 type notificationBus interface {
-	notify(ctx context.Context, call notificationCall) (uint32, error)
+	notify(ctx context.Context, call notificationCall) (id uint32, seq uint64, err error)
+	closeNote(ctx context.Context, id uint32) error
 	capabilities(ctx context.Context) ([]string, error)
-	owner(ctx context.Context) (string, error)
+	owner(ctx context.Context) (name string, seq uint64, err error)
 	subscribe(ctx context.Context) error
 	signals() <-chan busSignal
 	alive() bool
@@ -82,6 +93,11 @@ type notificationBus interface {
 // earlier notification, and a click on the default action opens the note's
 // target through the injected opener, once. Close ends the connection and
 // forgets every entry.
+//
+// Owner changes and posts are ordered by the connection's message order: an
+// entry keeps its Notify reply's place (seq), and an owner change forgets only
+// the entries whose reply came before it (the old owner's); an owner change
+// already reflected in the owner read (ownerSeq) changes nothing.
 type DBusNotifier struct {
 	open func(ctx context.Context, t Target) error
 	dial func() (notificationBus, error)
@@ -92,6 +108,7 @@ type DBusNotifier struct {
 	mu       sync.Mutex
 	bus      notificationBus
 	owner    string
+	ownerSeq uint64
 	closed   bool
 	byKey    map[string]uint32
 	byID     map[uint32]dbusEntry
@@ -103,10 +120,13 @@ type DBusNotifier struct {
 type dbusEntry struct {
 	key    string
 	target Target
+	seq    uint64 // the Notify reply's place in the connection's message order
 }
 
 // NewDBusNotifier is a notifier over the platform's session bus whose clicks
-// open their target through open (nil: a click is consumed and opens nothing).
+// open their target through open. nil is a notifier with no click listener (a
+// short-lived command's, whose connection ends with it): its notes offer no
+// action, text only.
 func NewDBusNotifier(open func(ctx context.Context, t Target) error) *DBusNotifier {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &DBusNotifier{
@@ -140,7 +160,7 @@ func (d *DBusNotifier) Show(ctx context.Context, n Note) error {
 		body = escapeMarkup(body)
 	}
 	var actions []string
-	if slices.Contains(caps, "actions") {
+	if d.open != nil && slices.Contains(caps, "actions") { // a click is offered only where a listener lives
 		actions = []string{defaultAction, "Open"}
 	}
 	call := notificationCall{
@@ -149,7 +169,7 @@ func (d *DBusNotifier) Show(ctx context.Context, n Note) error {
 		Summary:       summary,
 		Body:          body,
 		Actions:       actions,
-		ExpireTimeout: 0,
+		ExpireTimeout: int32(noteExpiry / time.Millisecond),
 	}
 	// The lock is held across the call and its registration, so a click the
 	// server sends the moment the note lands cannot be handled before the
@@ -165,7 +185,7 @@ func (d *DBusNotifier) Show(ctx context.Context, n Note) error {
 	if n.Key != "" {
 		call.ReplacesID = d.byKey[n.Key]
 	}
-	id, err := bus.notify(ctx, call)
+	id, seq, err := bus.notify(ctx, call)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -175,7 +195,15 @@ func (d *DBusNotifier) Show(ctx context.Context, n Note) error {
 	if id == 0 {
 		return errors.New("dbus notify: the server returned notification id 0")
 	}
-	d.registerLocked(n, id)
+	d.registerLocked(n, id, seq)
+	// Past the bound the oldest note is closed on the server before its
+	// target is dropped, so no note obor still shows lacks its target. A
+	// close the server refuses (the note already gone) changes nothing.
+	for len(d.order) > maxRetainedNotes {
+		oldest := d.order[0]
+		_ = bus.closeNote(ctx, oldest)
+		d.removeLocked(oldest)
+	}
 	return nil
 }
 
@@ -243,7 +271,7 @@ func (d *DBusNotifier) ensure(ctx context.Context) (notificationBus, error) {
 		}
 		return nil, &UnavailableError{Reason: "no notification server: " + err.Error()}
 	}
-	owner, err := bus.owner(ctx)
+	owner, ownerSeq, err := bus.owner(ctx)
 	if err != nil {
 		_ = bus.close()
 		return nil, &UnavailableError{Reason: "no notification server: " + err.Error()}
@@ -253,7 +281,7 @@ func (d *DBusNotifier) ensure(ctx context.Context) (notificationBus, error) {
 		return nil, &UnavailableError{Reason: "no notification server"}
 	}
 	done := make(chan struct{})
-	d.bus, d.owner, d.loopDone = bus, owner, done
+	d.bus, d.owner, d.ownerSeq, d.loopDone = bus, owner, ownerSeq, done
 	go d.runLoop(bus, bus.signals(), done)
 	return bus, nil
 }
@@ -264,7 +292,7 @@ func (d *DBusNotifier) ensure(ctx context.Context) (notificationBus, error) {
 func (d *DBusNotifier) runLoop(bus notificationBus, signals <-chan busSignal, done chan struct{}) {
 	defer close(done)
 	for sig := range signals {
-		d.handle(sig)
+		d.handle(bus, sig)
 	}
 	d.mu.Lock()
 	if d.bus == bus {
@@ -274,14 +302,14 @@ func (d *DBusNotifier) runLoop(bus notificationBus, signals <-chan busSignal, do
 	d.mu.Unlock()
 }
 
-func (d *DBusNotifier) handle(sig busSignal) {
+func (d *DBusNotifier) handle(bus notificationBus, sig busSignal) {
 	switch {
 	case sig.Interface == notificationsIface && sig.Path == notificationsPath && sig.Member == "ActionInvoked":
 		d.handleAction(sig)
 	case sig.Interface == notificationsIface && sig.Path == notificationsPath && sig.Member == "NotificationClosed":
 		d.handleClosed(sig)
 	case sig.Interface == busIface && sig.Path == busPath && sig.Member == "NameOwnerChanged":
-		d.handleOwnerChange(sig)
+		d.handleOwnerChange(bus, sig)
 	}
 }
 
@@ -340,9 +368,14 @@ func (d *DBusNotifier) handleClosed(sig busSignal) {
 	d.removeLocked(id)
 }
 
-// handleOwnerChange forgets every entry when the notification service changes
-// hands: the ids belonged to the old owner's server.
-func (d *DBusNotifier) handleOwnerChange(sig busSignal) {
+// handleOwnerChange follows the notification service changing hands, in the
+// connection's message order: a change at or before the owner read (an
+// activation the read already reflects, queued behind it) or naming the owner
+// already held changes nothing; a later change to another owner forgets the
+// entries whose Notify reply came before it (their ids belonged to the old
+// owner's server) and keeps the ones the new owner answered. A signal off a
+// bus no longer held changes nothing: its order is another connection's.
+func (d *DBusNotifier) handleOwnerChange(bus notificationBus, sig busSignal) {
 	if sig.Sender != busDest {
 		return
 	}
@@ -353,16 +386,24 @@ func (d *DBusNotifier) handleOwnerChange(sig busSignal) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closed {
+	if d.closed || d.bus != bus || sig.Seq <= d.ownerSeq {
 		return
 	}
-	d.clearLocked()
+	d.ownerSeq = sig.Seq
+	if newOwner == d.owner {
+		return
+	}
 	d.owner = newOwner
+	for _, id := range slices.Clone(d.order) {
+		if d.byID[id].seq < sig.Seq {
+			d.removeLocked(id)
+		}
+	}
 }
 
-// registerLocked records id for n, dropping whatever id n's key held before
-// and whatever key held id before, then bounds the retained entries.
-func (d *DBusNotifier) registerLocked(n Note, id uint32) {
+// registerLocked records id for n with its Notify reply's place seq, dropping
+// whatever id n's key held before and whatever key held id before.
+func (d *DBusNotifier) registerLocked(n Note, id uint32, seq uint64) {
 	if _, ok := d.byID[id]; ok {
 		d.removeLocked(id)
 	}
@@ -371,14 +412,11 @@ func (d *DBusNotifier) registerLocked(n Note, id uint32) {
 			d.removeLocked(prev)
 		}
 	}
-	d.byID[id] = dbusEntry{key: n.Key, target: n.Target}
+	d.byID[id] = dbusEntry{key: n.Key, target: n.Target, seq: seq}
 	if n.Key != "" {
 		d.byKey[n.Key] = id
 	}
 	d.order = append(d.order, id)
-	for len(d.order) > maxRetainedNotes {
-		d.removeLocked(d.order[0])
-	}
 }
 
 func (d *DBusNotifier) removeLocked(id uint32) {

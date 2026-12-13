@@ -127,10 +127,17 @@ func desktopBackends(goos string, desk *osnotify.DBusNotifier, app *osnotify.App
 }
 
 // newDesktopNotifier is this platform's desktop notifier (nil off Linux): its
-// lazy bus connection is dialled at its first post.
-func newDesktopNotifier() *osnotify.DBusNotifier {
+// lazy bus connection is dialled at its first post. clickable is a long-lived
+// owner's (serve's), whose connection lives to hear a click: its notes offer
+// the Open action. A short-lived command's notes are text only: its click
+// listener ends with it (the scheduled-failure handoff is deferred:
+// docs/plan/platform.md).
+func newDesktopNotifier(clickable bool) *osnotify.DBusNotifier {
 	if runtime.GOOS != "linux" {
 		return nil
+	}
+	if !clickable {
+		return osnotify.NewDBusNotifier(nil)
 	}
 	return osnotify.NewDBusNotifier(openNotificationTarget)
 }
@@ -251,10 +258,11 @@ func unknownTerminal(cfg *config.Config) error {
 // terminal is the project's terminal: one value for its panes and events, launch's pane operations with the wakes
 // serve types, and setup's placements. cfg names the kind (config.TerminalKind; nil: the default terminal), env finds its
 // socket. A kind obor does not know is an error naming the ones it does. Its desktop notifier is its own over a
-// bus dialled at the first post and left to the process's end: a command's life is short.
+// bus dialled at the first post and left to the process's end: a command's life is short, so its notes offer no
+// click.
 func terminal(cfg *config.Config, env project.Env) (port.Terminal, error) {
 	kinds := cfg.Kinds() // a command's terminal lives as long as the command: the kinds of the config it ran with
-	return terminalOn(cfg, env, func() agents.Kinds { return kinds }, newDesktopNotifier())
+	return terminalOn(cfg, env, func() agents.Kinds { return kinds }, newDesktopNotifier(false))
 }
 
 // terminalOn is terminal with kinds as the adapter's kinds (serve's, which follow its last pass's config

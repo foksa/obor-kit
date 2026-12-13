@@ -14,8 +14,12 @@ import (
 
 // fakeBus is a notificationBus over a scripted owner and capabilities: it
 // hands out ids (a replacement keeps the replaced id, as servers do), records
-// every call and the order subscribe and notify happened in, and lets a test
-// emit signals, close a note and disconnect.
+// every call and the order subscribe, notify and closeNote happened in, and
+// lets a test emit signals, close a note and disconnect. One counter stamps
+// replies and emitted signals in the order they happen, as the connection's
+// message order does; stamp reserves a place for a signal emitted later
+// (queued behind replies). activate is a server the first capabilities call
+// starts: the bus's acquisition signal takes its place there (activated).
 type fakeBus struct {
 	mu        sync.Mutex
 	caps      []string
@@ -23,8 +27,12 @@ type fakeBus struct {
 	ownerErr  error
 	calls     []notificationCall
 	order     []string
+	closed    []uint32
 	nextID    uint32
 	lastID    uint32
+	seq       uint64
+	activate  bool
+	activated uint64
 	isAlive   bool
 	sig       chan busSignal
 	sigClosed bool
@@ -34,31 +42,67 @@ func newFakeBus(caps []string, owner string, ownerErr error) *fakeBus {
 	return &fakeBus{caps: caps, ownerName: owner, ownerErr: ownerErr, nextID: 1, isAlive: true, sig: make(chan busSignal, 32)}
 }
 
-func (b *fakeBus) notify(_ context.Context, call notificationCall) (uint32, error) {
+func (b *fakeBus) notify(_ context.Context, call notificationCall) (uint32, uint64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.order = append(b.order, "notify")
 	call.Actions = slices.Clone(call.Actions)
 	b.calls = append(b.calls, call)
+	b.seq++
 	if call.ReplacesID != 0 {
 		b.lastID = call.ReplacesID
-		return call.ReplacesID, nil
+		return call.ReplacesID, b.seq, nil
 	}
 	b.lastID = b.nextID
 	b.nextID++
-	return b.lastID, nil
+	return b.lastID, b.seq, nil
+}
+
+func (b *fakeBus) closeNote(_ context.Context, id uint32) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.order = append(b.order, fmt.Sprintf("close %d", id))
+	b.closed = append(b.closed, id)
+	b.seq++
+	return nil
 }
 
 func (b *fakeBus) capabilities(context.Context) ([]string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.activate && b.activated == 0 {
+		b.seq++
+		b.activated = b.seq
+	}
+	b.seq++
 	return slices.Clone(b.caps), nil
 }
 
-func (b *fakeBus) owner(context.Context) (string, error) {
+func (b *fakeBus) owner(context.Context) (string, uint64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.ownerName, b.ownerErr
+	b.seq++
+	return b.ownerName, b.seq, b.ownerErr
+}
+
+// stamp reserves the next place in the message order for a signal emitted later.
+func (b *fakeBus) stamp() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.seq++
+	return b.seq
+}
+
+func (b *fakeBus) activation() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.activated
+}
+
+func (b *fakeBus) closes() []uint32 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.closed)
 }
 
 func (b *fakeBus) subscribe(context.Context) error {
@@ -93,7 +137,13 @@ func (b *fakeBus) drop() {
 	}
 }
 
-func (b *fakeBus) emit(sig busSignal) { b.sig <- sig }
+// emit sends sig, stamped now unless it carries a place reserved by stamp.
+func (b *fakeBus) emit(sig busSignal) {
+	if sig.Seq == 0 {
+		sig.Seq = b.stamp()
+	}
+	b.sig <- sig
+}
 
 func (b *fakeBus) record() ([]notificationCall, []string) {
 	b.mu.Lock()
@@ -119,6 +169,8 @@ type dbusCfg struct {
 	owner    string
 	ownerErr error
 	dialErr  error
+	activate bool // the first post starts the server (its acquisition signal queued)
+	noOpener bool // a short-lived notifier: no click listener
 }
 
 const defaultDBusOwner = ":1.42"
@@ -137,11 +189,15 @@ func newDBusRig(t *testing.T, cfg dbusCfg) *dbusRig {
 		r.opened <- target
 		return nil
 	})
+	if cfg.noOpener {
+		r.notifier = NewDBusNotifier(nil)
+	}
 	r.notifier.dial = func() (notificationBus, error) {
 		if cfg.dialErr != nil {
 			return nil, cfg.dialErr
 		}
 		b := newFakeBus(cfg.caps, owner, cfg.ownerErr)
+		b.activate = cfg.activate
 		r.mu.Lock()
 		r.made = append(r.made, b)
 		r.mu.Unlock()
@@ -285,8 +341,8 @@ func TestDBusNotifier(t *testing.T) {
 					t.Fatalf("notify calls = %d, want 1", len(calls))
 				}
 				call := calls[0]
-				if call.AppName != "obor" || call.ReplacesID != 0 || call.Icon != "" || call.ExpireTimeout != 0 {
-					t.Errorf("call = %+v, want app obor, replacing nothing, no icon, never expiring", call)
+				if call.AppName != "obor" || call.ReplacesID != 0 || call.Icon != "" || call.ExpireTimeout != 600000 {
+					t.Errorf("call = %+v, want app obor, replacing nothing, no icon, expiring after 10 minutes", call)
 				}
 				if call.Summary != `a <b> & "c"` || call.Body != "x < y & z" {
 					t.Errorf("summary/body = %q/%q, want the plain text as given", call.Summary, call.Body)
@@ -494,6 +550,100 @@ func TestDBusNotifier(t *testing.T) {
 				r.click(lastID)
 				r.waitOpen(last)
 				r.finish([]Target{last})
+			},
+		},
+		{
+			name: "eviction closes the oldest note on the server before its target is dropped",
+			cfg:  dbusCfg{caps: []string{"actions"}},
+			run: func(t *testing.T, r *dbusRig) {
+				var firstID uint32
+				for i := range maxRetainedNotes {
+					got := r.post(note(fmt.Sprintf("proj:T-%d", i), fmt.Sprintf("T-%d", i)))
+					if i == 0 {
+						firstID = got
+					}
+				}
+				if closed := r.bus().closes(); len(closed) != 0 {
+					t.Fatalf("precondition: closes at the bound = %v, want none", closed)
+				}
+				newest := r.post(note("proj:T-new", "T-new"))
+				if closed := r.bus().closes(); !slices.Equal(closed, []uint32{firstID}) {
+					t.Errorf("closes past the bound = %v, want the oldest note %d only", closed, firstID)
+				}
+				_, order := r.bus().record()
+				if n := len(order); n < 2 || order[n-2] != "notify" || order[n-1] != fmt.Sprintf("close %d", firstID) {
+					t.Errorf("bus order ends %v, want the new notify then the oldest's close", order[max(0, len(order)-2):])
+				}
+				if _, ids := r.counts(); ids != maxRetainedNotes {
+					t.Errorf("retained ids = %d, want the bound %d", ids, maxRetainedNotes)
+				}
+				r.click(firstID) // closed and forgotten: opens nothing
+				r.click(newest)
+				target := taskTarget("T-new")
+				r.waitOpen(target)
+				r.finish([]Target{target})
+			},
+		},
+		{
+			name: "an acquisition signal queued after a post for the same owner keeps the entry",
+			cfg:  dbusCfg{caps: []string{"actions"}, activate: true},
+			run: func(t *testing.T, r *dbusRig) {
+				first := r.post(note("proj:T-1", "T-1"))
+				second := r.post(note("proj:T-2", "T-2"))
+				acquired := r.bus().activation()
+				if acquired == 0 {
+					t.Fatal("precondition: the first post did not activate the server")
+				}
+				// The bus sent the acquisition before the owner read's reply; it
+				// is handled only now, behind the posts.
+				r.emit(busSignal{Sender: busDest, Path: busPath, Interface: busIface, Member: "NameOwnerChanged",
+					Body: []any{notificationsDest, "", r.owner}, Seq: acquired})
+				target := taskTarget("T-2")
+				r.click(second) // handled after the acquisition on the same loop
+				r.waitOpen(target)
+				replaced := r.post(note("proj:T-1", "T-1"))
+				calls, _ := r.bus().record()
+				if last := calls[len(calls)-1]; last.ReplacesID != first || replaced != first {
+					t.Errorf("same-key note replaces %d (id %d), want the kept id %d", last.ReplacesID, replaced, first)
+				}
+				r.finish([]Target{target})
+			},
+		},
+		{
+			name: "a server restart queued before a post's reply clears the old owner's entry and keeps the new one",
+			cfg:  dbusCfg{caps: []string{"actions"}},
+			run: func(t *testing.T, r *dbusRig) {
+				old := r.post(note("proj:T-1", "T-1"))
+				lost, acquired := r.bus().stamp(), r.bus().stamp()
+				fresh := r.post(note("proj:T-2", "T-2")) // answered by the new server
+				r.emit(busSignal{Sender: busDest, Path: busPath, Interface: busIface, Member: "NameOwnerChanged",
+					Body: []any{notificationsDest, r.owner, ""}, Seq: lost})
+				r.emit(busSignal{Sender: busDest, Path: busPath, Interface: busIface, Member: "NameOwnerChanged",
+					Body: []any{notificationsDest, "", ":1.99"}, Seq: acquired})
+				r.waitOwner(":1.99")
+				if keys, ids := r.counts(); keys != 1 || ids != 1 {
+					t.Errorf("retained keys/ids = %d/%d, want only the new server's 1/1", keys, ids)
+				}
+				r.clickFrom(":1.99", notificationsPath, notificationsIface, old, defaultAction) // the old server's id: cleared
+				target := taskTarget("T-2")
+				r.clickFrom(":1.99", notificationsPath, notificationsIface, fresh, defaultAction)
+				r.waitOpen(target)
+				r.finish([]Target{target})
+			},
+		},
+		{
+			name: "a short-lived notifier with no listener posts without actions",
+			cfg:  dbusCfg{caps: []string{"actions"}, noOpener: true},
+			run: func(t *testing.T, r *dbusRig) {
+				r.post(note("proj:T-1", "T-1"))
+				calls, _ := r.bus().record()
+				if len(calls) != 1 {
+					t.Fatalf("notify calls = %d, want 1", len(calls))
+				}
+				if len(calls[0].Actions) != 0 {
+					t.Errorf("actions = %v, want none without a click listener", calls[0].Actions)
+				}
+				r.finish(nil)
 			},
 		},
 	} {

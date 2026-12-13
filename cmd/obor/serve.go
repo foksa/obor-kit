@@ -113,7 +113,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	// Serve owns the desktop notifier: its lazy session-bus connection and
 	// click listener live with serve, closed at serve's end below and before
 	// the binary follow's exec, where no defer runs.
-	desk := newDesktopNotifier()
+	desk := newDesktopNotifier(true)
 	defer closeDesktopNotifier(desk)
 	term, err := terminalOn(cfg, env, kinds.now, desk)
 	if err != nil {
