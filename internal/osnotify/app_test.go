@@ -301,3 +301,47 @@ func TestAppNotifier(t *testing.T) {
 		})
 	}
 }
+
+// Capable and Authorization are the passive reads behind the Settings page's head card: the plist
+// capability and the status file's last reported authorization with its time, and neither when there
+// is no capable app or no status file.
+func TestAppCapableAndAuthorization(t *testing.T) {
+	home := t.TempDir()
+	app := filepath.Join(home, "Applications", "obor.app")
+	contents := filepath.Join(app, "Contents")
+	if err := os.MkdirAll(contents, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(capablePlist), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	n := AppNotifier{Home: home, App: app, GOOS: "darwin"}
+	if !n.Capable() {
+		t.Error("Capable = false, want true for the capable plist")
+	}
+	if auth, updated, ok := n.Authorization(); ok || auth != "" || updated != 0 {
+		t.Errorf("Authorization with no status file = %q, %d, %v; want none", auth, updated, ok)
+	}
+	updated := time.Now().Add(-2 * time.Minute).Unix()
+	dir := filepath.Join(home, ".obor", "notify")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	status := fmt.Sprintf(`{"v":1,"authorization":"denied","updated":%d}`, updated)
+	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(status), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if auth, got, ok := n.Authorization(); !ok || auth != "denied" || got != updated {
+		t.Errorf("Authorization = %q, %d, %v; want denied, %d, true", auth, got, ok, updated)
+	}
+	if (AppNotifier{Home: home, App: app, GOOS: "linux"}).Capable() {
+		t.Error("Capable off macOS = true, want false")
+	}
+	if (AppNotifier{Home: home, GOOS: "darwin"}).Capable() {
+		t.Error("Capable with no app = true, want false")
+	}
+	bad := AppNotifier{Home: home, App: filepath.Join(home, "nope.app"), GOOS: "darwin"}
+	if bad.Capable() {
+		t.Error("Capable with no plist = true, want false")
+	}
+}

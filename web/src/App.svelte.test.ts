@@ -141,7 +141,7 @@ const project = (name: string, needs_you: number, blocked: string[], waits: stri
   name, root: "/x/" + name, up: true, busy: 0, working: 0, free: 1, needs_you, queue: 0, running: [], roles: [],
   waiting: [...blocked.map((agent) => ({ agent, role: "worker", blocked: true })),
     ...waits.map((agent) => ({ agent, role: "lead", waits: "owner", waits_why: "pick a layout" }))],
-  background: 0, lanes: [], events: [],
+  background: 0, lanes: [], muted: false, mute_until: 0, events: [],
 });
 const row = (p: string, name: string, status: string, more: Partial<AgentRow> = {}): AgentRow =>
   ({ project: p, name, role: "worker", status, can: can({}), ...more });

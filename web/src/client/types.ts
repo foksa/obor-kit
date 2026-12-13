@@ -364,6 +364,8 @@ export interface ProjectsEntry {
   paused?: Pause | null;
   review_open?: ReviewOpenStatus;
   owner_wait?: OwnerWait;
+  muted: boolean; // notifications muted in the machine settings now
+  mute_until: number; // its end in Unix seconds (0: no expiry)
   events: Event[];
   error?: string;
 }

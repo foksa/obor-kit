@@ -62,6 +62,7 @@ func TestPhaseAgreesAcrossLanesPipelineAndWeb(t *testing.T) {
 			t.Errorf("%s: pipeline %+v, want T-01 %s at stage %s", c.phase, merge, c.phase, stage)
 		}
 		s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+			Env:   p.Env(),
 			Build: func(context.Context, string) (view.Project, error) { return v, nil }}
 		var entries []ProjectsEntry
 		decode(t, get(t, s.Handler(), "/api/projects"), &entries)

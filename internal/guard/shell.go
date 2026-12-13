@@ -34,7 +34,8 @@ import (
 //     Nothing is evaluated (no environment reads beyond the above).
 //   - git -C / --git-dir / --work-tree / GIT_DIR= / GIT_WORK_TREE= name the repo a rule is about: git commit -a in
 //     the main checkout; a reviewer's or deep dive's checkout of a commit in its own role worktree.
-//   - obor web's write routes (/api/v1/agent/, /api/v1/task/resume, /api/config, /api/pause, /api/v1/fits/release) at
+//   - obor web's write routes (/api/v1/agent/, /api/v1/task/resume, /api/config, /api/pause, /api/v1/fits/release,
+//     /api/settings/save, /api/settings/test) at
 //     its loopback address (127.0.0.1, localhost or [::1], any port) in any command of an obor agent: denied, the writes are the owner's.
 //   - agy agentapi new-conversation (the agy binary or $ANTIGRAVITY_AGENTAPI_EXE, any path, flags before it allowed)
 //     in any command of an agent with a role: denied; its conversation's hooks never fire. send-message passes.
@@ -743,8 +744,9 @@ loop:
 
 // webWriteRoutes are the paths of obor web's write routes (internal/web/web.go's writeRoutes): the agent-session
 // writes /api/v1/agent/prompt, /api/v1/agent/interrupt, /api/v1/agent/start and
-// /api/v1/task/resume, the Setup writes /api/config and /api/pause, and the Fits' release /api/v1/fits/release (an
-// agent runs `obor fit off`). A test holds it equal to web.WritePaths; a read route needs no entry.
+// /api/v1/task/resume, the Setup writes /api/config and /api/pause, the Fits' release /api/v1/fits/release (an
+// agent runs `obor fit off`), and the Settings writes /api/settings/save and /api/settings/test. A test holds it
+// equal to web.WritePaths; a read route needs no entry.
 var webWriteRoutes = []string{
 	"/api/v1/agent/prompt",
 	"/api/v1/agent/interrupt",
@@ -753,6 +755,8 @@ var webWriteRoutes = []string{
 	"/api/config",
 	"/api/pause",
 	"/api/v1/fits/release",
+	"/api/settings/save",
+	"/api/settings/test",
 }
 
 // webWrite denies a shell command of any obor agent (the lead included) that names one of obor web's write routes at

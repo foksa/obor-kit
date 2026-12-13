@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -48,14 +49,16 @@ const (
 	KindRestartFailed Kind = "restart_failed"
 )
 
+// kinds is every note kind, the closed set Valid checks membership in and Kinds lists: the one
+// writing of the set, so a reader over every kind (the settings defaults, a page's effective
+// kinds) cannot drift from what Valid accepts.
+var kinds = []Kind{KindNeedsYou, KindDialog, KindLeadAsks, KindIdle, KindRestartFailed}
+
+// Kinds is every note kind, in the order above.
+func Kinds() []Kind { return slices.Clone(kinds) }
+
 // Valid reports whether k is one of the note kinds.
-func (k Kind) Valid() bool {
-	switch k {
-	case KindNeedsYou, KindDialog, KindLeadAsks, KindIdle, KindRestartFailed:
-		return true
-	}
-	return false
-}
+func (k Kind) Valid() bool { return slices.Contains(kinds, k) }
 
 // Note is one notification for the owner. A later note with the same Key replaces this one ("": replaces
 // nothing); Group is the project, whose notes group together; Kind says which settings kind it is ("": the

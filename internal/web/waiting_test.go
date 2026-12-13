@@ -16,6 +16,7 @@ import (
 func overviewOf(t *testing.T, v view.Project) ProjectsEntry {
 	t.Helper()
 	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: "/work/pj"}} },
+		Env:   func(string) (string, bool) { return "", false }, // no settings file: its muted fields stay unset
 		Build: func(context.Context, string) (view.Project, error) { return v, nil }}
 	var got []ProjectsEntry
 	decode(t, get(t, s.Handler(), "/api/projects"), &got)

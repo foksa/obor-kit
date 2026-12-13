@@ -10,17 +10,20 @@
 // proxy, this Mac's Tailscale DNS name (Tailscale: read at start, retried until Tailscale answers), no auth: other
 // remote access is an SSH tunnel.
 //
-// Seven verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
+// Nine verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
 // of config changes, one commit) and POST /api/pause (set or clear the pause), the agent-session writes POST
 // /api/v1/agent/prompt (type the owner's text into an agent's pane), POST /api/v1/agent/interrupt (end an agent's
 // turn), POST /api/v1/agent/start (start a stopped agent) and POST /api/v1/task/resume (the owner's word to a lane
-// worker's task, obor resume's request), and POST /api/v1/fits/release (`obor fit off`: the terminal view's Fits
-// released, fitoff.go). None but the release writes anything itself: each is a request to the project's serve (its app
-// socket), the one writer; serve not running is 503. The release ends a hold this obor web keeps in memory. Every other
-// route is GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback
+// worker's task, obor resume's request), the Fits' release POST /api/v1/fits/release (`obor fit off`: the terminal
+// view's Fits released, fitoff.go), and the Settings page's POST /api/settings/save and POST /api/settings/test
+// (settings.go). None but the release and the settings save writes anything itself: each other write is a request
+// to the project's serve (its app socket), the one writer; serve not running is 503. The release ends a hold this
+// obor web keeps in memory; the settings save is the first write obor web makes itself — protected by the settings
+// file's own lock and revision check, not a serve request — and the test note submits through the desktop backend
+// and writes nothing. Every other route is GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback
 // name on any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port), this Mac's Tailscale
 // DNS name (Server.Tailscale, under `tailscale serve`), or the listen address itself (Server.Listen: the Mac's Tailscale
-// IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those seven routes and only when
+// IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those nine routes and only when
 // its Origin is the page's own origin — http://<Host>, or https://<Tailscale> behind `tailscale serve` — and its
 // Content-Type application/json (403 otherwise): a page on another origin cannot send one.
 package web
@@ -56,6 +59,7 @@ import (
 	"obor/internal/config"
 	"obor/internal/help"
 	"obor/internal/project"
+	"obor/internal/settings"
 	"obor/internal/store"
 	"obor/internal/terminal"
 	"obor/internal/view"
@@ -110,6 +114,13 @@ type Server struct {
 	// control that types into it, with launch's refusals (nil: the route answers unreadable; cmd/obor wires it through
 	// the project's terminal).
 	Term func(ctx context.Context, root, agent string) (TermPane, error)
+	// Env is the machine environment the settings file lives in (settings.Path of it), for
+	// /api/settings, its save and /api/projects' muted rows (nil: project.OSEnv).
+	Env project.Env
+	// Desktop is the machine's desktop notification backend: the settings test note submits
+	// through it and GET /api/settings reports its passive state (nil: none; cmd/obor wires the
+	// platform's).
+	Desktop DesktopNotifier
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
 	// Log receives obor web's own lines: a stream's one line about a read that fails, with its error, when a failure
@@ -166,7 +177,7 @@ func callWait(c wire.Req) time.Duration {
 }
 
 // Handler is the page and the API: /api/projects, /api/machine, /api/view, /api/setup, /api/task, /api/tasks,
-// /api/agent, /api/job, /api/cursor, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads
+// /api/agent, /api/job, /api/cursor, /api/help, /api/docs, /api/doc, /api/docsearch and /api/settings (settings.go), the agent-session reads
 // /api/v1/meta, /api/v1/agents, /api/v1/attention, /api/v1/agent/stream and /api/v1/feed/stream, the terminal view's
 // WebSocket /api/v1/agent/term (term.go), the Fits' list /api/v1/fits (fitoff.go), the write routes (writeRoutes), and
 // the page for every other path ("/" plus the hash routes the page itself reads).
@@ -185,6 +196,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/docs", s.docsAPI)
 	mux.HandleFunc("/api/doc", s.docAPI)
 	mux.HandleFunc("/api/docsearch", s.docsearchAPI)
+	mux.HandleFunc("/api/settings", s.settingsAPI)
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/attention", s.attentionAPI)
@@ -218,6 +230,8 @@ var writeRoutes = []writeRoute{
 	{"/api/v1/agent/start", v1Write(startReq)},
 	{"/api/v1/task/resume", v1Write(resumeReq)},
 	{FitsReleasePath, (*Server).fitsReleaseAPI},
+	{"/api/settings/save", (*Server).settingsSaveAPI},
+	{"/api/settings/test", (*Server).settingsTestAPI},
 }
 
 // WritePaths are the write routes' paths, in writeRoutes' order.
@@ -403,8 +417,12 @@ type ProjectsEntry struct {
 	OwnerWait *wire.OwnerWaitStatus `json:"owner_wait,omitempty"`
 	// ReviewOpen is the open review and its stage (the fleet page's RV-n badge; nil: none open).
 	ReviewOpen *wire.ReviewOpenStatus `json:"review_open,omitempty"`
-	Events     []view.Event           `json:"events"`
-	Error      string                 `json:"error,omitempty"`
+	// Muted is whether the project's notifications are muted in the machine settings now, and
+	// MuteUntil until when (Unix seconds; 0: no expiry, an indefinite mute or no mute).
+	Muted     bool         `json:"muted"`
+	MuteUntil int64        `json:"mute_until"`
+	Events    []view.Event `json:"events"`
+	Error     string       `json:"error,omitempty"`
 }
 
 // LaneDot is one lane as the fleet page shows it: its name, its state column, its configured type, whether it is free
@@ -493,12 +511,17 @@ func waitingAt(note string) string {
 // fleetEvents is how many of each project's newest events /api/projects carries.
 const fleetEvents = 5
 
-// projectsAPI is the machine's projects with their counts.
+// projectsAPI is the machine's projects with their counts. The machine settings are read once,
+// before the build loop, so every row's muted fields come from one read at the server's clock — a
+// row whose view fails to build carries them too.
 func (s *Server) projectsAPI(w http.ResponseWriter, r *http.Request) {
+	set, _, _ := settings.Load(s.envOf())
+	now := s.feedTime()
 	out := make([]ProjectsEntry, 0)
 	for _, p := range s.projects() {
 		e := ProjectsEntry{Name: p.Name, Root: p.Root, Running: []view.Running{}, Roles: []view.Role{},
 			Waiting: []Waiting{}, Lanes: []LaneDot{}, Events: []view.Event{}}
+		e.Muted, e.MuteUntil = settings.Muted(set, p.Name, now)
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 		v, err := s.build(ctx, p.Root)
 		cancel()

@@ -232,7 +232,7 @@ func TestControlServeDeadlineIsIndeterminate(t *testing.T) {
 }
 
 // A POST on a route that takes none is 405 with Allow GET, HEAD, and its text names every write route of the table:
-// the start's and the Fits' release included.
+// the start's, the Fits' release and the settings writes included.
 func TestPostElsewhereNamesEveryWriteRoute(t *testing.T) {
 	_, _, s := fixture(t)
 	w := post(s.Handler(), "/api/view?project=pj", `{}`, DefaultListen)
@@ -240,8 +240,9 @@ func TestPostElsewhereNamesEveryWriteRoute(t *testing.T) {
 		t.Fatalf("POST /api/view: %d (Allow %q), want 405 with Allow GET, HEAD", w.Code, w.Header().Get("Allow"))
 	}
 	paths := WritePaths()
-	if len(paths) != 7 || !slices.Contains(paths, "/api/v1/agent/start") || !slices.Contains(paths, FitsReleasePath) {
-		t.Fatalf("precondition: the table's seven write routes, the start's and the Fits' release among them: %q", paths)
+	if len(paths) != 9 || !slices.Contains(paths, "/api/v1/agent/start") || !slices.Contains(paths, FitsReleasePath) ||
+		!slices.Contains(paths, "/api/settings/save") || !slices.Contains(paths, "/api/settings/test") {
+		t.Fatalf("precondition: the table's nine write routes, the start's, the Fits' release and the settings writes among them: %q", paths)
 	}
 	for _, path := range paths {
 		if !strings.Contains(w.Body.String(), path+",") && !strings.Contains(w.Body.String(), path+" ") {
