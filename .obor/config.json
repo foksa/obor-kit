@@ -31,6 +31,13 @@
           "docs/research/",
           "docs/plan/"
         ]
+      },
+      "astra_advisor": {
+        "model": "astra:high",
+        "write": [
+          "docs/research/",
+          "docs/plan/"
+        ]
       }
     },
     "difficulty": {
