@@ -383,3 +383,20 @@ func TestNotifyChain(t *testing.T) {
 		}
 	}
 }
+
+// The desktop list on Linux is the one D-Bus backend over the caller's
+// notifier, named for serve's log; off Linux, or with none, there is none.
+func TestDesktopBackends(t *testing.T) {
+	t.Parallel()
+	desk := osnotify.NewDBusNotifier(nil)
+	defer func() { _ = desk.Close() }()
+	if got := desktopBackends("linux", desk); len(got) != 1 || got[0].name != "dbus" {
+		t.Errorf("desktopBackends(linux, desk) = %v, want one backend named dbus", got)
+	}
+	if got := desktopBackends("linux", nil); got != nil {
+		t.Errorf("desktopBackends(linux, nil) = %v, want none", got)
+	}
+	if got := desktopBackends("darwin", desk); got != nil {
+		t.Errorf("desktopBackends(darwin, desk) = %v, want none", got)
+	}
+}
