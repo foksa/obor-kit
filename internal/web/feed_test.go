@@ -299,6 +299,13 @@ func TestFeedAttention(t *testing.T) {
 	}
 }
 
+// TestNeedsURL: a project's own needs-you (a disk error) opens the project page, not a task page named for it.
+func TestNeedsURL(t *testing.T) {
+	if got := needsURL("pj", event.DiskTask); got != ProjectURL("pj") {
+		t.Errorf("needsURL(pj, %q) = %q, want the project page %q", event.DiskTask, got, ProjectURL("pj"))
+	}
+}
+
 // TestFeedAttentionBlocked: a waiting item says `blocked: true` when the agent's pane is blocked at a dialog (it needs
 // the owner) and carries no `blocked` field for a recorded wait on the owner alone (it waits for the owner).
 func TestFeedAttentionBlocked(t *testing.T) {

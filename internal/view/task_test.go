@@ -89,3 +89,17 @@ func TestBuildOneTaskPerTask(t *testing.T) {
 		t.Errorf("needs-you %+v, want T-04 then the loop's, by id", n)
 	}
 }
+
+// TestTasksProjectKeyNeedsYou: a project's own needs-you (a disk error) makes no task row, while a task's does.
+func TestTasksProjectKeyNeedsYou(t *testing.T) {
+	out := tasks(wire.ProjectStatus{Facts: []event.Record{
+		{Seq: 1, Task: event.DiskTask, Step: event.StepNeedsYou, Kind: event.KindFact},
+		{Seq: 2, Task: "T-04", Step: event.StepNeedsYou, Kind: event.KindFact},
+	}}, nil, nil)
+	if _, ok := out[event.DiskTask]; ok {
+		t.Errorf("tasks %v, want no row for %q", out, event.DiskTask)
+	}
+	if tk, ok := out["T-04"]; !ok || tk.Task != "T-04" {
+		t.Errorf("tasks %v, want T-04's row", out)
+	}
+}

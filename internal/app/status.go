@@ -268,7 +268,7 @@ func answerPath(p *proj, r event.Record, mt mtask) string {
 		return `obor resume nightly "<why>"`
 	case strings.HasPrefix(r.Task, event.LaneTaskPrefix): // a lane serve could not add
 		return "obor setup lane " + strings.TrimPrefix(r.Task, event.LaneTaskPrefix)
-	case projectKey(r.Task): // a line typed, a line's; the nightly's other needs-you
+	case event.ProjectKey(r.Task): // a line typed, a line's; the nightly's other needs-you
 		return ""
 	case strings.HasPrefix(d.Reason, reasonAsks):
 		return resumeCmds(p, r.Task, mt)

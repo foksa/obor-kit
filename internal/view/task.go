@@ -37,7 +37,7 @@ type Task struct {
 
 // tasks is every task the view knows, by id, built once: the stored specs (rev and title), the lanes' branches (their
 // lane and agent), serve's tasks (state, phase, attempt, running step, effort, job and lane) and the needs-you facts in
-// force (their lane, when nothing else names one). A project's loop error and its lines are no task.
+// force (their lane, when nothing else names one). A project's own needs-you is no task.
 func tasks(ps wire.ProjectStatus, lanes []port.Lane, specs map[string]store.SpecRow) map[string]Task {
 	out := map[string]Task{}
 	get := func(id string) Task {
@@ -77,7 +77,7 @@ func tasks(ps wire.ProjectStatus, lanes []port.Lane, specs map[string]store.Spec
 		out[st.Task] = t
 	}
 	for _, f := range ps.Facts {
-		if f.Step != event.StepNeedsYou || f.Task == event.LoopTask || f.Task == event.MsgTask {
+		if f.Step != event.StepNeedsYou || event.ProjectKey(f.Task) {
 			continue
 		}
 		t := get(f.Task)

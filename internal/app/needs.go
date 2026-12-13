@@ -275,14 +275,14 @@ func (a *App) needsNoted(seq int64) {
 }
 
 // needsNote is the owner's note for needs-you fact r: its target is the task, or the project for a project fact
-// (projectKey); its key is the project, this rule and the fact's subject and seq, so distinct needs-yous stay
+// (event.ProjectKey); its key is the project, this rule and the fact's subject and seq, so distinct needs-yous stay
 // distinct and none meets another rule's key. Its kind is dialog for a needs-you at a dialog (the watchdog's
 // reason blocked, a trust task's dialog), needs_you for every other needs-you.
 func needsNote(p *proj, r event.Record) osnotify.Note {
 	d := r.Fact()
 	body := describe.NeedsText(d)
 	target := osnotify.Target{Kind: osnotify.TargetTask, Project: p.name, ID: r.Task}
-	if projectKey(r.Task) {
+	if event.ProjectKey(r.Task) {
 		target = osnotify.Target{Kind: osnotify.TargetProject, Project: p.name}
 	} else {
 		body = fmt.Sprintf("%s in %s: %s", r.Task, d.Lane, body)

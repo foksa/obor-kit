@@ -145,9 +145,9 @@ func ProjectURL(project string) string {
 }
 
 // needsURL is the console's route of a needs-you item: its task's page, or the project page for the project's own
-// needs-you (the loop's error, the nightly's red).
+// needs-you.
 func needsURL(project, task string) string {
-	if task == event.LoopTask || task == event.NightlyTask {
+	if event.ProjectKey(task) {
 		return ProjectURL(project)
 	}
 	return TaskURL(project, task)

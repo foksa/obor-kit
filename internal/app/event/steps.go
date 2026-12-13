@@ -52,6 +52,18 @@ const (
 	InterruptTask = "interrupt"
 )
 
+// ProjectKey is task a key of the project's own needs-you facts (the merge loop's, the nightly's, the lines', the
+// disk's, the review requests', a failed self-restart's, a failing rule's, the config rewrite's, an interrupt's), not
+// a task id.
+func ProjectKey(task string) bool {
+	switch task {
+	case LoopTask, NightlyTask, MsgTask, DiskTask, ReviewTask, ServeTask, RuleTask, ConfigTask, TrustTask,
+		PruneTask, InterruptTask:
+		return true
+	}
+	return strings.HasPrefix(task, LaneTaskPrefix)
+}
+
 // StepAnswered is the fact of an answer (task MsgTask; data: Message, Task the task whose question it ends).
 const StepAnswered = "answered"
 
