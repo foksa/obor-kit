@@ -31,6 +31,7 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 	writeFile(t, filepath.Join(root, "go.sum"), "example.com/fx v1.0.0 h1:fixture=\n")
 	writeFile(t, filepath.Join(root, "scripts", "check-linux"), string(treeFile(t, "scripts/check-linux")))
 	writeFile(t, filepath.Join(root, "scripts", "Containerfile.linux"), string(treeFile(t, "scripts/Containerfile.linux")))
+	writeFile(t, filepath.Join(root, "scripts", "Containerfile.linux-machine"), string(treeFile(t, "scripts/Containerfile.linux-machine")))
 	p.Git(root, "add", "-A")
 	p.Git(root, "commit", "-q", "-m", "check-linux fixture")
 	log := filepath.Join(root, "container.log")
@@ -47,14 +48,27 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 		"  \"image inspect\")\n"+
 		"    if [ \"$3\" = \"$(cat \""+state+"\" 2>/dev/null)\" ]; then exit 0; fi\n"+
 		"    exit 1 ;;\n"+
+		"  \"image list\")\n"+
+		"    img=$(cat \""+state+"\" 2>/dev/null)\n"+
+		"    if [ -n \"$img\" ]; then printf 'NAME TAG DIGEST\\n%s %s d1\\n%s 1.27.5-oldtag d2\\n' \"${img%%:*}\" \"${img##*:}\" \"${img%%:*}\"; fi ;;\n"+
 		"  exec*) printf '%s\\n' 'ok example.com/fx 0.01s' 'go test: 1 pass, 0 fail' ;;\n"+
 		"esac\n")
+	// A stub curl that only logs: the terminal mode's fetch must not run on its validation or SKIP paths.
+	writeExec(t, filepath.Join(root, "stub", "curl"), "#!/bin/sh\n"+
+		"printf '%s\\n' \"$*\" >> \""+filepath.Join(root, "curl.log")+"\"\n"+
+		"exit 1\n")
 	return root, log, state
 }
 
 // checkLinuxMake runs `make -s <target>` in root with the stub container first on PATH; it returns the
 // output and whether make failed.
 func checkLinuxMake(t *testing.T, root, target string) (string, bool) {
+	t.Helper()
+	return checkLinuxMakeArgs(t, root, target)
+}
+
+// checkLinuxMakeArgs is checkLinuxMake with make variables (TERMINAL=<v>) on its command line.
+func checkLinuxMakeArgs(t *testing.T, root, target string, vars ...string) (string, bool) {
 	t.Helper()
 	makePath, err := exec.LookPath("make")
 	if err != nil {
@@ -67,7 +81,7 @@ func checkLinuxMake(t *testing.T, root, target string) (string, bool) {
 		}
 	}
 	env = append(env, "PATH="+filepath.Join(root, "stub")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	cmd := exec.Command(makePath, "-s", "-C", root, target)
+	cmd := exec.Command(makePath, append([]string{"-s", "-C", root, target}, vars...)...)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	return string(out), err != nil
@@ -116,6 +130,21 @@ func TestCheckLinuxSkipAndSummary(t *testing.T) {
 				}
 				if !strings.Contains(outImg, "linux-image: built "+built) {
 					t.Fatalf("precondition: linux-image did not report building %q:\n%s", built, outImg)
+				}
+				// The build deletes the older tag the stub list names (never the one just built), prunes,
+				// and says so in one line.
+				if want := "linux-image: deleted obor-check-linux:1.27.5-oldtag; pruned"; !strings.Contains(outImg, want) {
+					t.Fatalf("linux-image did not report its cleanup (%q):\n%s", want, outImg)
+				}
+				buildCalls := readFileOr(log)
+				if !strings.Contains(buildCalls, "image delete obor-check-linux:1.27.5-oldtag") {
+					t.Fatalf("the container calls %q never deleted the older tag", buildCalls)
+				}
+				if strings.Contains(buildCalls, "image delete "+built) {
+					t.Fatalf("the container calls %q deleted the image just built", buildCalls)
+				}
+				if !strings.Contains(buildCalls, "image prune") {
+					t.Fatalf("the container calls %q never pruned", buildCalls)
 				}
 			}
 			if c.stale {
@@ -197,6 +226,72 @@ func TestCheckLinuxSkipAndSummary(t *testing.T) {
 				if strings.Contains(calls, forbidden) {
 					t.Errorf("the container calls %q carry %q: no mount of the repo, no host socket, nothing published", calls, forbidden)
 				}
+			}
+		})
+	}
+}
+
+// scripts/check-linux terminal (make check-linux-terminal TERMINAL=hc): a TERMINAL other than hc (or none)
+// fails before any container call or fetch, naming the supported one; with none, TERMINAL=hc and no image
+// for the current fingerprint it prints the one SKIP line and stays green, fetching nothing and creating
+// nothing. The fetch, install and tier runs need a real machine image and the pinned tarball, so they are
+// proven by a real run on a Mac, not against the stub container here.
+func TestCheckLinuxTerminalWiring(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		term string
+		fail bool
+	}{
+		{"no TERMINAL: the FAIL line, red, nothing fetched or created", "", true},
+		{"TERMINAL=rex: only hc is supported, red, nothing fetched or created", "rex", true},
+		{"TERMINAL=hc with no image: the SKIP line, green, nothing fetched or created", "hc", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			root, log, _ := checkLinuxFixture(t)
+			// Preconditions: the fixture's Makefile has the target passing TERMINAL through, its script
+			// has the terminal mode, and neither stub has run yet.
+			if got := readFile(t, filepath.Join(root, "Makefile")); !strings.Contains(got, "check-linux-terminal:") ||
+				!strings.Contains(got, `TERMINAL="$(TERMINAL)" sh scripts/check-linux terminal`) {
+				t.Fatalf("precondition: the fixture's Makefile lacks the TERMINAL pass-through:\n%s", got)
+			}
+			if got := readFile(t, filepath.Join(root, "scripts", "check-linux")); !strings.Contains(got, "terminal) prog=check-linux-terminal") {
+				t.Fatalf("precondition: the fixture's script lacks the terminal mode")
+			}
+			if _, err := os.Stat(log); !os.IsNotExist(err) {
+				t.Fatalf("precondition: the stub container already ran: %v", err)
+			}
+			curlLog := filepath.Join(root, "curl.log")
+			if _, err := os.Stat(curlLog); !os.IsNotExist(err) {
+				t.Fatalf("precondition: the stub curl already ran: %v", err)
+			}
+
+			out, failed := checkLinuxMakeArgs(t, root, "check-linux-terminal", "TERMINAL="+c.term)
+			calls, curlCalls := readFileOr(log), readFileOr(curlLog)
+			if curlCalls != "" {
+				t.Errorf("the stub curl ran (%q): these paths fetch nothing", curlCalls)
+			}
+			if c.fail {
+				if !failed {
+					t.Fatalf("check-linux-terminal TERMINAL=%q is green:\n%s", c.term, out)
+				}
+				if want := "FAIL check-linux-terminal: TERMINAL must be hc (make check-linux-terminal TERMINAL=hc)\n"; !strings.HasPrefix(out, want) {
+					t.Errorf("the output %q, want the FAIL line %q first (make's error trailer follows)", out, want)
+				}
+				if calls != "" {
+					t.Errorf("the container calls %q, want none (validation comes first)", calls)
+				}
+				return
+			}
+			if failed {
+				t.Fatalf("check-linux-terminal with no image for its fingerprint is red:\n%s", out)
+			}
+			if want := "SKIP check-linux-terminal: no image (run make linux-machine-image once, with the network)\n"; out != want {
+				t.Errorf("the output %q, want the one skip line %q", out, want)
+			}
+			if !strings.HasPrefix(calls, "image inspect obor-check-linux-machine:1.27.5-") || strings.Count(calls, "\n") != 1 {
+				t.Errorf("the container calls %q, want only the one image inspect (nothing created)", calls)
 			}
 		})
 	}

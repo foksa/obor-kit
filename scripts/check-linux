@@ -5,7 +5,8 @@
 #          apt and module downloads in it), with git, jq, make, procps and dbus, a non-root user and the
 #          module cache prefilled from go.mod. The image name carries the toolchain version and a fingerprint
 #          of go.mod, go.sum, the Makefile's pinned deadcode and the Containerfile itself, so a change to
-#          any of them builds a new image and the old one is no longer used.
+#          any of them builds a new image and the old one is no longer used. A successful build deletes
+#          the older tags of the same image name and prunes, one output line saying what it deleted.
 #   check  runs CGO_ENABLED=0 make check in a fresh container from that image, with an init as PID 1 that
 #          reaps orphans as a real system's does (--init), as the non-root user, on a
 #          copy of the current commit (git archive, copied in with container cp: never a mount of the repo),
@@ -28,13 +29,23 @@
 #          "FAIL check-linux-machine: ..." with exit 1, and deletes its machine either way. With no
 #          image for the current fingerprint (or no container command) it prints the one SKIP line and
 #          exits 0, never a red.
+#   terminal runs the agent-free hc tiers in a Container Machine from the machine image (the machine mode's
+#          create/linger/copy/delete steps, TERMINAL=hc only): it fetches hc 0.1.23 on this Mac from its
+#          manifest (the one network step besides an image build), checks the tarball against the sha256 its
+#          manifest names (pinned below), copies it in and installs herdr-core to the user's ~/.local/bin
+#          (hc linked beside it), then runs, as that user with XDG_RUNTIME_DIR set, make conformance
+#          TIER=live KIND=hc, make conformance TIER=live KIND=keys TERMINAL=hc and the internal/hc integration
+#          tests. It prints the runs' output and ends in "check-linux-terminal: hc <pass/fail/skip/warn
+#          counts>", or a "FAIL check-linux-terminal: ..." line with exit 1, and deletes its machine either
+#          way. With no image for the current fingerprint (or no container command) it prints the one SKIP
+#          line and exits 0, never a red.
 # POSIX sh, run from the worktree root.
 set -u
 
 case ${1:-} in
-  image | check | machine-image | machine) mode=$1 ;;
+  image | check | machine-image | machine | terminal) mode=$1 ;;
   *)
-    echo "usage: sh scripts/check-linux image|check|machine-image|machine" >&2
+    echo "usage: sh scripts/check-linux image|check|machine-image|machine|terminal" >&2
     exit 2
     ;;
 esac
@@ -49,12 +60,18 @@ case "$mode" in
   machine-image) prog=linux-machine-image ;;
   check) prog=check-linux ;;
   machine) prog=check-linux-machine ;;
+  terminal) prog=check-linux-terminal ;;
 esac
+# terminal runs hc only: another terminal's tiers are a later mode's payload, not a silent hc run.
+if [ "$mode" = terminal ] && [ "${TERMINAL:-}" != hc ]; then
+  echo "FAIL check-linux-terminal: TERMINAL must be hc (make check-linux-terminal TERMINAL=hc)" >&2
+  exit 1
+fi
 # The Containerfile and image name the mode builds from or runs in.
 containerfile=scripts/Containerfile.linux
 imagename=obor-check-linux
 case "$mode" in
-  machine-image | machine)
+  machine-image | machine | terminal)
     containerfile=scripts/Containerfile.linux-machine
     imagename=obor-check-linux-machine
     ;;
@@ -97,6 +114,11 @@ sha256_stream() {
   printf '%s\n' "${fp_out%% *}"
 }
 
+# sha256_file: sha256_stream of a file's bytes.
+sha256_file() {
+  sha256_stream < "$1"
+}
+
 # The fingerprint (the first 32 hex digits of the digest) of everything the image captures besides the Go
 # version: go.mod, go.sum, the deadcode pin and the Containerfile itself. The image's tag carries it, so
 # `check` and `machine` find an image only for the current inputs and `image` and `machine-image` build
@@ -130,15 +152,30 @@ if [ "$mode" = image ] || [ "$mode" = machine-image ]; then
     echo "FAIL $prog: container build of $image failed" >&2
     exit 1
   fi
+  # The older tags of this image name are dead weight once this build exists (a stale fingerprint held
+  # gigabytes): delete every tag but the one just built, then prune what their layers left dangling.
+  # Best effort: a tag a machine still references stays, and the line below says only what was deleted.
+  deleted=
+  old_tags=$(container image list 2>/dev/null | awk -v name="$imagename" -v keep="$version-$fingerprint" '$1 == name && $2 != keep { print $2 }') || old_tags=
+  for tag in $old_tags; do
+    if container image delete "$imagename:$tag" > /dev/null 2>&1; then
+      deleted="$deleted $imagename:$tag"
+    fi
+  done
+  prune_word=pruned
+  container image prune > /dev/null 2>&1 || prune_word="prune failed"
   if [ "$mode" = machine-image ]; then
     echo "$prog: built $image (golang:$version-bookworm with systemd, the module cache prefilled from go.mod)"
   else
     echo "$prog: built $image (golang:$version-bookworm, the module cache prefilled from go.mod)"
   fi
+  echo "$prog: deleted${deleted:- none}; $prune_word"
   exit 0
 fi
 
-if [ "$mode" = machine ]; then
+if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
+  # label names the run in its lines, its machine and its scratch dir: the machine mode's or the terminal's.
+  if [ "$mode" = terminal ]; then label=check-linux-terminal; else label=check-linux-machine; fi
   # The packages whose tests need a user manager or a session bus: the systemd driver's live test
   # (internal/service), the D-Bus notifier (internal/osnotify) and the process-group tests that need
   # a real init to reap them (internal/sysproc).
@@ -148,12 +185,12 @@ if [ "$mode" = machine ]; then
   # worktree with no prepared image stay green, and `make linux-machine-image` (with the network) is
   # the one command that prepares it for the current fingerprint.
   if ! command -v container > /dev/null 2>&1 || ! container image inspect "$image" > /dev/null 2>&1; then
-    echo "SKIP check-linux-machine: no image (run make linux-machine-image once, with the network)"
+    echo "SKIP $label: no image (run make linux-machine-image once, with the network)"
     exit 0
   fi
 
-  name=obor-check-linux-machine-$$
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/obor-check-linux-machine.XXXXXX") || exit 1
+  name=obor-$label-$$
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/obor-$label.XXXXXX") || exit 1
   cleanup() {
     container machine delete "$name" > /dev/null 2>&1 || true
     rm -rf "$tmp"
@@ -163,15 +200,46 @@ if [ "$mode" = machine ]; then
   trap 'exit 143' TERM
 
   fail() { # $1 short reason, $2 the failed command's captured output
-    echo "FAIL check-linux-machine: $1" >&2
+    echo "FAIL $label: $1" >&2
     if [ -n "$2" ]; then printf '%s\n' "$2" >&2; fi
     exit 1
   }
 
+  # terminal: hc 0.1.23 fetched on this Mac (the one network step besides an image build), checked against
+  # the sha256 its manifest names and the pin below, staged in $tmp to copy into the machine. The pin is the
+  # manifest's sha256 for the version: a manifest naming another digest fails here, never in the guest.
+  if [ "$mode" = terminal ]; then
+    hc_version=0.1.23
+    case $(uname -m) in
+      arm64) hc_target=aarch64; hc_sha=7ea2d4a3ed1d5b8b93331f72666aabf6e219dc73c1791a84ab4ff4a6ef93483d ;;
+      x86_64) hc_target=x86_64; hc_sha=c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d ;;
+      *) hc_target= ;;
+    esac
+    if [ -z "$hc_target" ]; then
+      fail "no hc $hc_version Linux build for this Mac's architecture $(uname -m)" ""
+    fi
+    if ! command -v curl > /dev/null 2>&1; then
+      fail "no curl on PATH: fetching hc $hc_version needs it once" ""
+    fi
+    out=$(curl -fsSL "https://releases.herdr.dev/core/$hc_version/manifest.json" -o "$tmp/hc-manifest.json" 2>&1) \
+      || fail "fetching the hc $hc_version manifest failed" "$out"
+    manifest_sha=$(sed -n '/"linux-'"$hc_target"'"/,/}/p' "$tmp/hc-manifest.json" \
+      | sed -n 's/.*"sha256"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+    if [ "$manifest_sha" != "$hc_sha" ]; then
+      fail "the hc $hc_version manifest names sha256 ${manifest_sha:-none} for linux-$hc_target, want the pinned $hc_sha" ""
+    fi
+    out=$(curl -fsSL "https://releases.herdr.dev/core/$hc_version/herdr-core-linux-$hc_target.tar.gz" -o "$tmp/hc.tar.gz" 2>&1) \
+      || fail "fetching hc $hc_version for linux-$hc_target failed" "$out"
+    got=$(sha256_file "$tmp/hc.tar.gz") || fail "hashing the hc tarball failed" ""
+    if [ "$got" != "$hc_sha" ]; then
+      fail "the hc tarball's sha256 $got != the pinned $hc_sha" ""
+    fi
+  fi
+
   # The copy of the current commit: never a mount of the repo, so the run cannot write the host tree
   # (and no host socket, credential or ~/.obor reaches it).
   if ! git archive HEAD > "$tmp/tree.tar" 2> "$tmp/git.err"; then
-    fail "git archive HEAD failed (check-linux-machine runs on a copy of the current commit)" "$(cat "$tmp/git.err")"
+    fail "git archive HEAD failed ($label runs on a copy of the current commit)" "$(cat "$tmp/git.err")"
   fi
   # --home-mount none: no host home (or anything on it) is mounted into the machine. --user with the
   # image user's uid and gid makes that user the machine account, so a run session is that user in
@@ -208,6 +276,7 @@ if [ "$mode" = machine ]; then
   out=$(container machine run -n "$name" --user "$user" -i -w "$work" -- tar -xf - < "$tmp/tree.tar" 2>&1) \
     || fail "copying the commit archive into $name failed" "$out"
 
+  if [ "$mode" = machine ]; then
   # One run, its output captured. A machine session does not carry the image's ENV (its PATH has
   # no Go toolchain), so the run passes HOME, the caches, the offline Go settings, the Go
   # toolchain's PATH and XDG_RUNTIME_DIR=/run/user/$uid (an exec session has no PAM environment
@@ -225,22 +294,91 @@ if [ "$mode" = machine ]; then
   skipped=$(printf '%s\n' "$out" | sed -n 's/^ *--- SKIP: \([^ ]*\).*/\1/p' | tr '\n' ' ')
   skipped=${skipped% }
   if [ -n "$skipped" ]; then
-    echo "FAIL check-linux-machine: $summary; skipped: $skipped"
+    echo "FAIL $label: $summary; skipped: $skipped"
     exit 1
   fi
   if [ "$rc" -ne 0 ]; then
     if [ "$pass_count" -eq 0 ] && [ "$fail_count" -eq 0 ]; then
-      echo "FAIL check-linux-machine: go test exited $rc"
+      echo "FAIL $label: go test exited $rc"
     else
-      echo "FAIL check-linux-machine: $summary"
+      echo "FAIL $label: $summary"
     fi
     exit 1
   fi
   if [ "$pass_count" -eq 0 ]; then
-    echo "FAIL check-linux-machine: go test exited 0 with no go test summary"
+    echo "FAIL $label: go test exited 0 with no go test summary"
     exit 1
   fi
-  echo "check-linux-machine: $summary"
+  echo "$label: $summary"
+  exit 0
+  fi
+
+  # terminal: install the fetched tarball to the user's ~/.local/bin (herdr-core, hc linked beside it),
+  # streamed over a run session's stdin as the commit archive was: no install script, no network in the guest.
+  out=$(container machine run -n "$name" --user "$user" -- mkdir -p "$home/.local/bin" "$home/hc-stage" 2>&1) \
+    || fail "making hc's install dirs in $name failed" "$out"
+  out=$(container machine run -n "$name" --user "$user" -i -- tar -xzf - -C "$home/hc-stage" < "$tmp/hc.tar.gz" 2>&1) \
+    || fail "copying the hc tarball into $name failed" "$out"
+  out=$(container machine run -n "$name" --user "$user" -- install -m 0755 "$home/hc-stage/herdr-core" "$home/.local/bin/herdr-core" 2>&1) \
+    || fail "installing herdr-core in $name failed" "$out"
+  out=$(container machine run -n "$name" --user "$user" -- ln -sf herdr-core "$home/.local/bin/hc" 2>&1) \
+    || fail "linking hc in $name failed" "$out"
+  out=$(container machine run -n "$name" --user "$user" \
+    -e PATH="$home/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    -e XDG_RUNTIME_DIR="/run/user/$uid" -- hc --version 2>&1) \
+    || fail "hc --version in $name failed" "$out"
+  case "$out" in
+    *"$hc_version"*) ;;
+    *) fail "hc --version in $name printed $out, want $hc_version" "" ;;
+  esac
+
+  # The tiers, each its own run with its output captured and printed: hc's probes, the keys probe on hc, the
+  # internal/hc integration tests (they skip without a core, so a skip here fails the run). A machine session
+  # carries none of the image's ENV, so each run passes HOME, the caches, the offline Go settings, its PATH
+  # with ~/.local/bin first (hc a run's core starts and a terminal's shell both find), the image user's shell
+  # (bash: a first typed line is not lost to a slow shell start, and long input lines arrive whole) and
+  # XDG_RUNTIME_DIR itself, and drops the host-services SSH socket the session inherits.
+  term_out=
+  term_rc=0
+  out=$(container machine run -n "$name" --user "$user" -w "$work" \
+    -e HOME="$home" -e GOPATH="$home/go" -e GOCACHE="$home/.cache/go-build" -e GOPROXY=off -e GOTOOLCHAIN=local \
+    -e XDG_RUNTIME_DIR="/run/user/$uid" -e SHELL=/bin/bash -e PATH="$home/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    -- env -u SSH_AUTH_SOCK make conformance TIER=live KIND=hc 2>&1) && rc=0 || rc=$?
+  if [ -n "$out" ]; then printf '%s\n' "$out"; fi
+  term_out="$term_out$out
+"
+  if [ "$rc" -ne 0 ]; then term_rc=1; fi
+  out=$(container machine run -n "$name" --user "$user" -w "$work" \
+    -e HOME="$home" -e GOPATH="$home/go" -e GOCACHE="$home/.cache/go-build" -e GOPROXY=off -e GOTOOLCHAIN=local \
+    -e XDG_RUNTIME_DIR="/run/user/$uid" -e SHELL=/bin/bash -e PATH="$home/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    -- env -u SSH_AUTH_SOCK make conformance TIER=live KIND=keys TERMINAL=hc 2>&1) && rc=0 || rc=$?
+  if [ -n "$out" ]; then printf '%s\n' "$out"; fi
+  term_out="$term_out$out
+"
+  if [ "$rc" -ne 0 ]; then term_rc=1; fi
+  out=$(container machine run -n "$name" --user "$user" -w "$work" \
+    -e HOME="$home" -e GOPATH="$home/go" -e GOCACHE="$home/.cache/go-build" -e GOPROXY=off -e GOTOOLCHAIN=local \
+    -e XDG_RUNTIME_DIR="/run/user/$uid" -e SHELL=/bin/bash -e PATH="$home/.local/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    -- env -u SSH_AUTH_SOCK CGO_ENABLED=0 go test -tags integration -count=1 -v ./internal/hc 2>&1) && rc=0 || rc=$?
+  if [ -n "$out" ]; then printf '%s\n' "$out"; fi
+  if [ "$rc" -ne 0 ]; then term_rc=1; fi
+  skipped=$(printf '%s\n' "$out" | sed -n 's/^ *--- SKIP: \([^ ]*\).*/\1/p' | tr '\n' ' ')
+  skipped=${skipped% }
+  if ! printf '%s\n' "$out" | grep -q '^ok'; then term_rc=1; fi
+  pass_count=$(printf '%s\n' "$term_out" | grep -c '^PASS ' || true)
+  fail_count=$(printf '%s\n' "$term_out" | grep -c '^FAIL ' || true)
+  skip_count=$(printf '%s\n' "$term_out" | grep -c '^SKIP ' || true)
+  warn_count=$(printf '%s\n' "$term_out" | grep -c '^WARN ' || true)
+  summary="hc $pass_count pass, $fail_count fail, $skip_count skip, $warn_count warn"
+  if [ "$term_rc" -ne 0 ] || [ "$fail_count" -ne 0 ] || [ "$pass_count" -eq 0 ]; then
+    if [ -n "$skipped" ]; then
+      echo "FAIL $label: $summary; integration skipped: $skipped"
+    else
+      echo "FAIL $label: $summary"
+    fi
+    exit 1
+  fi
+  echo "$label: $summary"
   exit 0
 fi
 

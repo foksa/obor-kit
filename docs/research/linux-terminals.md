@@ -2,16 +2,19 @@
 
 Date 2026-12-13. Guest: Debian bookworm arm64, systemd, non-root `obor` user with linger (`docs/research/linux-guest.md`).
 Tags: **[doc]** an official page or repo file read today; **[web]** a release or manifest endpoint fetched today;
-**[probe]** something I ran or inspected locally (downloads into the scratchpad, `shasum`, `tar -t`, `file`, `strings`;
-nothing was executed, nothing installed, no container machine used).
+**[probe]** something I ran or inspected locally today: downloads into the scratchpad, `shasum`, `tar -t`, and hc
+0.1.23 run in a Container Machine guest (the probe runs and the `make check-linux-terminal TERMINAL=hc` run below).
 
 ## Answer
 
 Both have official Linux builds for arm64 and amd64, installable as a non-root user with no GUI, no display and no login.
 
 - **hc: yes.** `hc` 0.1.23 (the version on this Mac) is the current release, a static ELF for `linux-aarch64` and
-  `linux-x86_64`. It is a Unix-socket daemon with no UI. Open question: how to keep the core alive under `systemd --user`
-  (Herdr ships no unit).
+  `linux-x86_64`. It is a Unix-socket daemon with no UI. In the guest it stays alive under a `systemd --user` unit
+  (`Type=simple` running the hidden foreground verb `herdr-core serve`, or `Type=oneshot` running `hc server start`,
+  which daemonizes into its own transient scope): the socket lands at `/run/user/<uid>/herdr-core/<session>.sock`, a
+  kept terminal survives a Container Machine stop/start as a fresh shell, and obor's agent-free tiers pass in the guest
+  (`make check-linux-terminal TERMINAL=hc`: 21 pass, 0 fail, 4 skip, 4 warn [probe]).
 - **Rex: yes, server and CLI.** Stable 1.0.1 is the version obor's contract was recorded against (API revision 31). Rex
   ships a systemd *user* unit through `rex server install`. No account or licence check [doc]. Open questions: terminal
   blocks need a cgroup (below), and whether `rex do` (the Fit owner script) works with no app client attached.
@@ -27,11 +30,63 @@ Both have official Linux builds for arm64 and amd64, installable as a non-root u
 | Install | `curl -fsSL https://releases.herdr.dev/core/install.sh \| sh` [doc]. I read the script (5.4 KB, not run). Needs `curl`, `tar`; picks `linux-<arch>` from `uname`; checks the sha256; installs to `~/.local/bin/herdr-core` (`HC_INSTALL_DIR`), symlinks `hc` beside it only if no `hc` exists; `HC_VERSION=` pins a version [probe: script text]. No root, no package. For an offline guest: fetch the tarball on the Mac, `container cp` it in, `tar -xzf`, copy to `~/.local/bin`, `ln -s herdr-core hc` [probe: the layout above]. |
 | Package managers | winget `Herdr.HerdrCore` is Windows only (listed 0.1.18 on an aggregator) [web, third party]. No deb/rpm found. |
 | Headless | "Core draws nothing" [doc]. `hc server start` starts a stopped core; no display variable is read [doc]. The Herdr *app* (herdr-app) is a separate GUI client and is not needed. obor's `hc.Client.App` (window layout) is nil-able: with no window, terminals are made hidden (`internal/hc/client.go:115`, the `App` field). |
-| Socket | `$HC_SOCKET`, else `$XDG_RUNTIME_DIR/herdr-core/<session>.sock`, else `/run/user/<uid>/herdr-core/` if it exists, else `~/.local/state/herdr-core/<session>/` [doc: `docs/security.md`]. Dirs are mode 0700. obor's `SocketPath` (`internal/hc/client.go:91-112`) implements the first, second and last of these; it skips the `/run/user/<uid>` fallback, which matters only when `XDG_RUNTIME_DIR` is unset in obor's environment but set for core. |
+| Socket | `$HC_SOCKET`, else `$XDG_RUNTIME_DIR/herdr-core/<session>.sock`, else `/run/user/<uid>/herdr-core/` if it exists, else `~/.local/state/herdr-core/<session>/` [doc: `docs/security.md`]. Dirs are mode 0700. obor's `SocketPath` (`internal/hc/client.go`) implements all of these: the `/run/user/<uid>` step reads that dir's existence [probe: the guest's `hc` answered with `XDG_RUNTIME_DIR` unset, where the state-dir path holds no socket]. |
 | What obor calls | CLI: only `hc server start` (`internal/hc/env.go:125`; 30 s bound) and `hc update` (named in an error). All else is JSON-RPC over the socket: `hello`, `server.status`, `machine.exec`, `terminal.{list,get,read,send,keys,label,run,keep,kill,attach}`, `events.subscribe` (`internal/hc/contract.go` `Sent`). The client also needs a herdr-app window on PATH only for Place. |
 | Licence / login | Apache-2.0; "Free"; the app promises "No account" [doc]. Nothing to log in to. |
 | Non-root under systemd --user | Docs: "Do not run core as root" [doc: security]. A start through systemd keeps settings from the user service manager; login-shell exports take precedence [doc: README]. Saved restart settings expire after 3 minutes and do not cross a boot [doc]. **No unit file ships** [doc: repo `distribution/` holds `install.sh`, `install.ps1`, macOS plist/signing, `notices`, `windows`; docs mention "starts through systemd" but give no unit]. |
 | Lifetime | On a reboot or `hc` core stop the programs stop; panes come back as a shell in the same folder, agents are not restarted; `hc run --keep` recovers a lost program as a fresh shell [doc: README, site FAQ]. 0.1.23's note adds resume for programs that speak OSC 7577 [web: `latest.json`]. |
+
+### hc in the guest (2026-12-13)
+
+`make check-linux-terminal TERMINAL=hc` (`scripts/check-linux terminal`) fetches hc 0.1.23's manifest and tarball on
+this Mac, checks the tarball against the manifest's sha256 (pinned in the script; arm64 `7ea2d4a3…483d` [web]),
+copies it into a fresh Container Machine from the machine image, installs `herdr-core` to the user's `~/.local/bin`
+(`hc` linked beside it) and runs, as that user with `XDG_RUNTIME_DIR` set: `make conformance TIER=live KIND=hc`,
+`make conformance TIER=live KIND=keys TERMINAL=hc` and `go test -tags integration ./internal/hc`. Result [probe]:
+`check-linux-terminal: hc 21 pass, 0 fail, 4 skip, 4 warn` (wall 97 s; the guest tree is a `git archive HEAD` copy,
+as the other check-linux modes). The 4 skips are the expected agent/person/time skips (HC-P1 without TURN, HC-P7,
+HC-P10) and the 4 warns are the Mac probes' warns (HC-P11 schema starts a core, HC-P4 env leak, HC-P2 send appends,
+HC-P8 `exit` at a kept shell) [probe]. The KEY-hc row's bytes per key name are the recorded ones [probe].
+
+Open questions 1-3, answered [probe] (a throwaway machine, hc installed as above, linger on):
+
+1. **Core under a user unit.** There is a foreground verb, hidden from `hc --help`: `hc serve` [probe: `hc serve
+   --help` prints a usage line; the daemonized core's argv is `herdr-core serve`]. `hc server start` returns at once
+   and daemonizes into a transient scope: the core's parent is the user manager and its cgroup is
+   `app.slice/hc-serve-<hash>.service` [probe: `ps`, `/proc/<pid>/cgroup`]. Both unit shapes keep it alive:
+   - `Type=simple`, `ExecStart=/home/obor/.local/bin/herdr-core serve`: active (running), Main PID is the core, the
+     socket is at `/run/user/1000/herdr-core/<session>.sock` (dir mode 0700) within 2 s, and `hc server status`
+     answers it without starting another core [probe]. This is the shape a shipped unit would take if obor ever ships
+     one (recorded here only; whether obor ships one is a later decision).
+   - `Type=oneshot` (+ `RemainAfterExit=yes`), `ExecStart=.../hc server start`: active (exited), and stopping the
+     unit does not kill the core — it lives in its own transient scope, outside the unit's cgroup, so the default
+     `KillMode=control-group` never reaches it [probe]. Killing the simple unit does stop the core (SIGTERM to its
+     main), but a holder survives (`herdr-core hold --socket …/<session>.holder.<hash>.sock`, parented to the user
+     manager), so kept terminals resume at the next core start [probe].
+   With `XDG_RUNTIME_DIR=/run/user/1000` (what the user manager sets for services) the socket is at
+   `/run/user/<uid>/herdr-core/<session>.sock` [probe]; with it unset in the caller's environment the `hc` CLI still
+   finds the core there [probe], and obor's `SocketPath` now takes the same fallback (Socket row above).
+   A core started through systemd keeps the user manager's settings, with login-shell exports taking precedence
+   [doc: `hc --skill` in the guest].
+2. **Terminal contract.** `terminal.run/send/keys/read/attach` and `events.subscribe` pass their conformance rows on
+   Linux as recorded on the Mac (the run above) [probe]. The 0.1.23 core is accepted as is (generation 1, version
+   ≥ obor's `MinVersion` 0.1.21): no `hc update` step [probe]. Foreground tracking uses `/proc`: a shell terminal
+   reports `foreground {pid: <shell pid>, name: sh, argv, cwd}` and a `sleep 300` terminal reports name `sleep` with
+   its argv and cwd [probe]; the probes' HC-P9 rows pass too. The rows that depend on the terminal's shell behaved
+   shell-dependently [probe]: under the guest's `/bin/sh` (dash) a 16000-byte command line did not arrive whole (the
+   4000-byte one did) and a two-line send was reported false; under a cold zsh the first send to a fresh terminal
+   was lost (twice: the probes' first-send row and a `cd` the recovery row relied on); under bash every row passes.
+   That is the shell's line discipline and startup, not `terminal.send` (each send returned ok). The machine image's
+   user shell is therefore bash (`scripts/Containerfile.linux-machine`). One obor test fix came out of the run: the
+   `internal/hc` integration test hardcoded `SHELL=/bin/zsh`, which a stock Linux guest cannot spawn; it now starts
+   `/bin/sh` off macOS [probe: the guest run].
+3. **Lifetime.** With linger on and the simple unit enabled (wanted by `default.target`): `container machine stop`
+   then a boot again brings the user manager and the unit's core back by itself (same core id, new pid, socket back)
+   [probe]. The kept terminal (`--keep` shell, labelled) is live again at the same address with the same labels and
+   cwd, as a fresh shell (new pid, no `reason`); a non-kept `sleep` terminal is `finished` with
+   `reason: stopped_by_restart` [probe]. Same-boot, a stopped core's kept terminal likewise resumes as a shell when
+   a core next starts (HC-P5) [probe]. Without an enabled unit, obor's `Core.ready` is the path back: a failed dial
+   is `port.NotRunning`, so it runs a scrubbed `hc server start` (`internal/hc/env.go`) [doc: code].
 
 ## Rex (Superlogical)
 
@@ -51,16 +106,6 @@ Both have official Linux builds for arm64 and amd64, installable as a non-root u
 
 ## Open questions for task 18 (answer in the guest)
 
-1. **hc core under a user unit.** Does `hc server start` daemonize out of the unit (then systemd's `KillMode=control-group`
-   kills it when a `Type=oneshot` ExecStart returns), or is there a foreground verb (`hc server --help`, `hc --skill`)
-   usable as `Type=simple`? Which env does a core started from a unit get (README says user-manager env plus login exports)?
-   Does `hc server start` from an exec session with `XDG_RUNTIME_DIR` set put the socket at `/run/user/<uid>/herdr-core/default.sock`?
-2. **hc terminal contract.** Do `terminal.run`, `terminal.send` (with `force`), `terminal.keys`, `terminal.read`, `terminal.attach`
-   and `events.subscribe` behave the same on Linux as the macOS-recorded fixtures (`internal/hc/testdata`, the
-   `terminal_contract_test.go`)? Is `hc update` needed for the 0.1.21 → 0.1.23 jump (obor's `MinVersion`)?
-   Does the Linux core track a `Foreground` pid and name with `/proc` (the Mac uses `libproc`)?
-3. **hc lifetime.** After `container machine stop`/start, does the core come back (unit enabled with linger) and what
-   happens to a kept terminal (shell restart, `reason` field)? Does obor's `Core.ready` reach `NotRunning` then start it?
 4. **Rex install in the guest.** Does `install.sh --user` (or the `--tarball-file` copy plus `rex server install`)
    succeed as `obor` with linger on and `XDG_RUNTIME_DIR` set? What exactly does `rex server install` write
    (`~/.config/systemd/user/rex.service`?), does it enable linger itself, and does it need polkit/sudo for that?
@@ -80,9 +125,11 @@ Both have official Linux builds for arm64 and amd64, installable as a non-root u
 
 ## Not verified
 
-- Neither binary was run (an arm64 Linux ELF cannot run on this Mac, and no container machine was used). Everything about
-  behaviour is from docs; `strings` only shows what the Rex binary mentions.
-- I did not read herdr-core's source (the `crates/` tree) for a foreground/serve verb, so Q1 stays open.
+- Rex was not run in a guest (an arm64 Linux ELF cannot run on this Mac, and no container machine was used for it);
+  everything about Rex behaviour above is from docs, and `strings` only shows what the Rex binary mentions. hc 0.1.23
+  was run in a Container Machine guest (the hc section above).
+- herdr-core's source (the `crates/` tree) was not read: the `serve` verb, the daemonized core's transient scope and
+  the holder are from `hc serve --help`, `ps` and the unit cgroup in the guest [probe].
 - The Rex install script was read for flow, not exhaustively (133 KB). Rex's CLI reference was read for `server start`'s
   flags, not for `server install`'s own flags (the section is not in the page I parsed).
 - Local files (`~/.local/bin/hc`, `rex`) were not run: the session's guard denies the `hc`/`rex` commands.
