@@ -39,7 +39,8 @@ const (
 var layerOf = map[string]string{
 	"internal/project": base, "internal/config": base, "internal/roles": base, "internal/spec": base,
 	"internal/run": base, "internal/version": base, "internal/store": base, "internal/selfexec": base,
-	"internal/help": base, "internal/background": base, "internal/progstatus": base, "internal/linestream": base,
+	"internal/sysproc": base,
+	"internal/help":    base, "internal/background": base, "internal/progstatus": base, "internal/linestream": base,
 	"internal/osnotify": base, "internal/inbox": base, "internal/terminal": base, "internal/sessions": base,
 	// a plugin kind runs its command as a process group (project.Group) and caches its manifest: no bridge
 	// (data and pure functions); the config builds it through agents.Plugins, setup caches it
@@ -85,13 +86,15 @@ func layer(pkg string) string {
 
 // allowed: may a package of layer `from` import pkg `to` of layer `toLayer`? Adapters reach each other only through
 // core interfaces. Every layer may import a bridge; a bridge
-// imports no obor package but the agents package itself. The view reads base, core
+// imports no obor package but the agents package itself and, the one sysproc exception, internal/sysproc,
+// which runs the bridge's CLI commands as process groups: a kind reaches sysproc only through the agents
+// runner, never directly. The view reads base, core
 // and the adapters (the lane table, the restart lock); only entry (and test) packages import it, so every reader of
 // project state goes through view.Build.
 func allowed(fromPkg, from, toPkg, to string) bool {
 	switch {
 	case from == bridge:
-		return toPkg == "internal/agents"
+		return toPkg == "internal/agents" || toPkg == "internal/sysproc"
 	case to == bridge:
 		return true
 	}
@@ -181,6 +184,8 @@ func TestBoundaryRules(t *testing.T) {
 		{"internal/project", "internal/herdr", false},
 		{"cmd/obor", "internal/guard", true},
 		{"internal/agents", "internal/config", false},
+		{"internal/agents", "internal/sysproc", true},
+		{"kinds/opencode/kind", "internal/sysproc", false},
 		{"kinds/opencode", "kinds/opencode/kind", true},
 		{"kinds/opencode/kind", "internal/agents", true},
 		{"kinds/opencode/kind", "internal/project", false},

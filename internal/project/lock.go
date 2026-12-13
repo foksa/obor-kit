@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"obor/internal/sysproc"
 )
 
 var ErrLockTimeout = errors.New("lock wait timed out")
@@ -165,13 +167,7 @@ func samePath(f *os.File, path string) bool {
 }
 
 // PIDAlive: the process exists (signal 0 delivered, or refused for permission).
-func PIDAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
+func PIDAlive(pid int) bool { return sysproc.Alive(pid) }
 
 func (l *Lock) reportHolder() {
 	pid, _ := strconv.Atoi(l.Holder())
