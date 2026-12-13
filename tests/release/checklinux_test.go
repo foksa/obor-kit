@@ -4,10 +4,13 @@ package release
 
 import (
 	"archive/tar"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -20,7 +23,10 @@ import (
 // `make linux-image` builds (its -t tag) and answers image inspect only for that image (a missing tag
 // gets the real CLI's "image not found" error, and the container-down marker file makes inspect and
 // list answer "container system is not running"), saves the tree tar it is handed by cp (so a test can
-// read the guest copy), and answers exec with a passing inner run's output,
+// read the guest copy), answers exec with a passing inner run's output, and answers machine runs by
+// printing the guest-go.out/guest-tier.out scenario files a run test writes (with their .rc exit
+// statuses) for its go test and conformance commands; the stub curl likewise serves the pinned
+// manifests and tarball from the fixture-pin file a run test writes (no such file: it exits 1),
 // on a fixture repo (the tree's Makefile and scripts) whose go.mod pins the toolchain the image name
 // carries and whose go.sum the fingerprint covers.
 
@@ -43,6 +49,11 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 	state := filepath.Join(root, "image.name")
 	down := filepath.Join(root, "container-down")
 	captured := filepath.Join(root, "guest-tree.tar")
+	pinFile := filepath.Join(root, "fixture-pin")
+	guestGoOut := filepath.Join(root, "guest-go.out")
+	guestGoRC := filepath.Join(root, "guest-go.rc")
+	guestTierOut := filepath.Join(root, "guest-tier.out")
+	guestTierRC := filepath.Join(root, "guest-tier.rc")
 	writeExec(t, filepath.Join(root, "stub", "container"), "#!/bin/sh\n"+
 		"printf '%s\\n' \"$*\" >> \""+log+"\"\n"+
 		"case \"$1 $2\" in\n"+
@@ -60,13 +71,53 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 		"    if [ -f \""+down+"\" ]; then printf '%s\\n' 'Error: container system is not running' >&2; exit 1; fi\n"+
 		"    img=$(cat \""+state+"\" 2>/dev/null)\n"+
 		"    if [ -n \"$img\" ]; then printf 'NAME TAG DIGEST\\n%s %s d1\\n%s 1.27.5-oldtag d2\\n' \"${img%%:*}\" \"${img##*:}\" \"${img%%:*}\"; fi ;;\n"+
+		"  \"machine create\") ;;\n"+
+		"  \"machine delete\") ;;\n"+
+		"  \"machine run\")\n"+
+		"    case \"$*\" in\n"+
+		"      *\"loginctl enable-linger\"*) ;;\n"+
+		"      *\"systemctl --user is-system-running\"*) ;;\n"+
+		"      *\"tar -xf -\"*) ;;\n"+
+		"      *\"mkdir -p\"*) ;;\n"+
+		"      *\"tar -xzf -\"*) ;;\n"+
+		"      *\"install -m 0755\"*) ;;\n"+
+		"      *\"ln -sf\"*) ;;\n"+
+		"      *\"rex version\"*) printf '%s\\n' 'rex 1.0.1 (fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0)' ;;\n"+
+		"      *\"hc --version\"*) printf '%s\\n' 'hc 0.1.23' ;;\n"+
+		"      *\"go test\"*) cat \""+guestGoOut+"\"; exit \"$(cat \""+guestGoRC+"\" 2>/dev/null || printf 1)\" ;;\n"+
+		"      *\"conformance\"*) cat \""+guestTierOut+"\"; exit \"$(cat \""+guestTierRC+"\" 2>/dev/null || printf 1)\" ;;\n"+
+		"      *) printf 'stub container: unhandled machine run: %s\\n' \"$*\" >&2; exit 1 ;;\n"+
+		"    esac ;;\n"+
 		"  \"cp \"*) cp \"$2\" \""+captured+"\" ;;\n"+
 		"  exec*) printf '%s\\n' 'ok example.com/fx 0.01s' 'go test: 1 pass, 0 fail' ;;\n"+
 		"esac\n")
-	// A stub curl that only logs: the terminal mode's fetch must not run on its validation or SKIP paths.
+	// A stub curl that logs, and (only when a run test wrote the pin file) serves a manifest naming
+	// that pin and a tarball whose sha256 is the pin: a run test patches the fixture script's real
+	// pins to the pin file's digest, which no fake tarball could otherwise match. The terminal mode's
+	// fetch must not run on its validation or SKIP paths, where no pin file exists and this exits 1.
 	writeExec(t, filepath.Join(root, "stub", "curl"), "#!/bin/sh\n"+
 		"printf '%s\\n' \"$*\" >> \""+filepath.Join(root, "curl.log")+"\"\n"+
-		"exit 1\n")
+		"pin=$(cat \""+pinFile+"\" 2>/dev/null) || exit 1\n"+
+		"out_file=\n"+
+		"url=\n"+
+		"prev=\n"+
+		"for a in \"$@\"; do\n"+
+		"  if [ \"$prev\" = \"-o\" ]; then out_file=$a; fi\n"+
+		"  case \"$a\" in http*) url=$a ;; esac\n"+
+		"  prev=$a\n"+
+		"done\n"+
+		"if [ -z \"$out_file\" ] || [ -z \"$url\" ]; then exit 1; fi\n"+
+		"case \"$url\" in\n"+
+		"  *manifest.json)\n"+
+		"    printf '%s\\n' '{' '  \"linux-aarch64\": {' '    \"sha256\": \"'\"$pin\"'\"' '  },' '  \"linux-x86_64\": {' '    \"sha256\": \"'\"$pin\"'\"' '  }' '}' > \"$out_file\" ;;\n"+
+		"  *herdr-core-linux-*)\n"+
+		"    printf 'fixture terminal tarball\\n' > \"$out_file\" ;;\n"+
+		"  *api/releases/rex/stable)\n"+
+		"    printf '%s\\n' '{\"version\":\"1.0.1\",\"commit\":\"fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0\"}' '{\"filename\":\"rex-linux-arm64.tar.gz\",\"sha256\":\"'\"$pin\"'\"}' '{\"filename\":\"rex-linux-amd64.tar.gz\",\"sha256\":\"'\"$pin\"'\"}' > \"$out_file\" ;;\n"+
+		"  *rex-linux-*)\n"+
+		"    printf 'fixture terminal tarball\\n' > \"$out_file\" ;;\n"+
+		"  *) exit 1 ;;\n"+
+		"esac\n")
 	return root, log, state
 }
 
@@ -241,22 +292,89 @@ func TestCheckLinuxSkipAndSummary(t *testing.T) {
 	}
 }
 
+// checkLinuxGuestRun prepares a fixture for a machine or terminal run against the stub container: it
+// writes the guest-go and guest-tier scenario answers (output and exit status) the stub machine run
+// prints, and the fixture pin (the sha256 of the stub curl's tarball bytes) the stub curl serves its
+// manifests and tarball for, patching the fixture script copy's four real terminal pins to that digest
+// (all four, whichever arch this Mac is: the copy is the fixture's, never the tree's). A pin missing
+// from the script fails the precondition, so rotating a pin updates this list with it.
+func checkLinuxGuestRun(t *testing.T, root, goOut string, goRC int, tierOut string, tierRC int) {
+	t.Helper()
+	pin := fmt.Sprintf("%x", sha256.Sum256([]byte("fixture terminal tarball\n")))
+	writeFile(t, filepath.Join(root, "fixture-pin"), pin+"\n")
+	writeFile(t, filepath.Join(root, "guest-go.out"), goOut)
+	writeFile(t, filepath.Join(root, "guest-go.rc"), strconv.Itoa(goRC)+"\n")
+	writeFile(t, filepath.Join(root, "guest-tier.out"), tierOut)
+	writeFile(t, filepath.Join(root, "guest-tier.rc"), strconv.Itoa(tierRC)+"\n")
+	scriptPath := filepath.Join(root, "scripts", "check-linux")
+	body := readFile(t, scriptPath)
+	for _, orig := range []string{
+		"7ea2d4a3ed1d5b8b93331f72666aabf6e219dc73c1791a84ab4ff4a6ef93483d", // hc aarch64
+		"c2779a183d8dae5183e08a3492b7fcb24e95d5da26386428365a884a9c02066d", // hc x86_64
+		"8668f9a895c444e18c6df83094e290cdb920c5ae7cbc92eb4d3e12fc10d05cea", // rex arm64
+		"5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac", // rex amd64
+	} {
+		if !strings.Contains(body, orig) {
+			t.Fatalf("precondition: the fixture script names no pin %s to patch to the fixture pin", orig)
+		}
+		body = strings.ReplaceAll(body, orig, pin)
+	}
+	if got := strings.Count(body, pin); got != 4 {
+		t.Fatalf("precondition: the patched fixture script names the fixture pin %d times, want 4", got)
+	}
+	writeFile(t, scriptPath, body)
+}
+
 // scripts/check-linux terminal (make check-linux-terminal TERMINAL=hc|rex): a TERMINAL naming neither (or
 // none) fails before any container call or fetch, naming the supported ones; with TERMINAL=hc or rex and
 // no image for the current fingerprint it prints the one SKIP line and stays green, fetching nothing and
-// creating nothing. The fetch, install and tier runs need a real machine image and the pinned tarball, so
-// they are proven by a real run on a Mac, not against the stub container here.
+// creating nothing. The run rows build the stub machine image and answer the guest runs from scenario
+// files (checkLinuxGuestRun): a clean run of each of machine, hc and rex ends in its summary line, and
+// the shared go test verdict fails a run with a skipped test (naming it), with no ok summary, or with a
+// non-zero exit. The fetch, install and tier runs against a real machine image and the pinned tarballs
+// are proven by a real run on a Mac, not against the stub container here.
 func TestCheckLinuxTerminalWiring(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name string
-		term string
-		fail bool
+		name     string
+		term     string
+		target   string // "" means check-linux-terminal
+		fail     bool   // an invalid TERMINAL: red before any container call or fetch
+		run      bool   // a stub machine run: the machine image built, guest answers from scenario files
+		goOut    string
+		goRC     int
+		tierOut  string
+		tierRC   int
+		wantLine string
+		wantFail bool
 	}{
-		{"no TERMINAL: the FAIL line, red, nothing fetched or created", "", true},
-		{"TERMINAL=bogus: neither supported terminal, red, nothing fetched or created", "bogus", true},
-		{"TERMINAL=hc with no image: the SKIP line, green, nothing fetched or created", "hc", false},
-		{"TERMINAL=rex with no image: the SKIP line, green, nothing fetched or created", "rex", false},
+		{name: "no TERMINAL: the FAIL line, red, nothing fetched or created", term: "", fail: true},
+		{name: "TERMINAL=bogus: neither supported terminal, red, nothing fetched or created", term: "bogus", fail: true},
+		{name: "TERMINAL=hc with no image: the SKIP line, green, nothing fetched or created", term: "hc"},
+		{name: "TERMINAL=rex with no image: the SKIP line, green, nothing fetched or created", term: "rex"},
+		{name: "machine clean run: the summary line, green, machine deleted", target: "check-linux-machine", run: true,
+			goOut: "ok example.com/a 0.01s\nok example.com/b 0.01s\n", wantLine: "check-linux-machine: go test: 2 pass, 0 fail"},
+		{name: "machine run with a skipped test: FAIL naming it, machine deleted", target: "check-linux-machine", run: true,
+			goOut:    "--- SKIP: TestNeedsUserManager (0.00s)\nok example.com/a 0.01s\n",
+			wantLine: "FAIL check-linux-machine: go test: 1 pass, 0 fail; skipped: TestNeedsUserManager", wantFail: true},
+		{name: "machine run with no go test summary: FAIL, machine deleted", target: "check-linux-machine", run: true,
+			goOut: "no package answered\n", wantLine: "FAIL check-linux-machine: go test exited 0 with no go test summary", wantFail: true},
+		{name: "machine run exiting non-zero: FAIL with its summary, machine deleted", target: "check-linux-machine", run: true,
+			goOut: "FAIL example.com/a 0.01s\n", goRC: 1, wantLine: "FAIL check-linux-machine: go test: 0 pass, 1 fail", wantFail: true},
+		{name: "hc clean run: the summary line, green, machine deleted", term: "hc", run: true,
+			goOut: "ok example.com/hc 0.01s\n", tierOut: "PASS hc probes\nPASS keys probe\n",
+			wantLine: "check-linux-terminal: hc 4 pass, 0 fail, 0 skip, 0 warn"},
+		{name: "hc integration run with a skipped test and an ok line: FAIL naming the test, machine deleted", term: "hc", run: true,
+			goOut: "--- SKIP: TestNeedsCore (0.00s)\nok example.com/hc 0.01s\n", tierOut: "PASS hc probes\nPASS keys probe\n",
+			wantLine: "FAIL check-linux-terminal: hc 4 pass, 0 fail, 0 skip, 0 warn; integration skipped: TestNeedsCore", wantFail: true},
+		{name: "hc integration run with no summary: FAIL, machine deleted", term: "hc", run: true,
+			goOut: "no ok line here\n", tierOut: "PASS hc probes\nPASS keys probe\n",
+			wantLine: "FAIL check-linux-terminal: hc 4 pass, 0 fail, 0 skip, 0 warn", wantFail: true},
+		{name: "hc integration run exiting non-zero: FAIL, machine deleted", term: "hc", run: true,
+			goOut: "ok example.com/hc 0.01s\n", goRC: 1, tierOut: "PASS hc probes\nPASS keys probe\n",
+			wantLine: "FAIL check-linux-terminal: hc 4 pass, 0 fail, 0 skip, 0 warn", wantFail: true},
+		{name: "rex clean run: the summary line, green, machine deleted", term: "rex", run: true,
+			tierOut: "PASS rex probes\nPASS keys probe\n", wantLine: "check-linux-terminal: rex 4 pass, 0 fail, 0 skip, 0 warn"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -276,6 +394,70 @@ func TestCheckLinuxTerminalWiring(t *testing.T) {
 			curlLog := filepath.Join(root, "curl.log")
 			if _, err := os.Stat(curlLog); !os.IsNotExist(err) {
 				t.Fatalf("precondition: the stub curl already ran: %v", err)
+			}
+
+			if c.run {
+				checkLinuxGuestRun(t, root, c.goOut, c.goRC, c.tierOut, c.tierRC)
+				if outImg, failedImg := checkLinuxMake(t, root, "linux-machine-image"); failedImg {
+					t.Fatalf("precondition: linux-machine-image is red:\n%s", outImg)
+				}
+				if built := strings.TrimSpace(readFile(t, filepath.Join(root, "image.name"))); !strings.HasPrefix(built, "obor-check-linux-machine:1.27.5-") {
+					t.Fatalf("precondition: the built machine image %q names no toolchain and fingerprint", built)
+				}
+				target := c.target
+				if target == "" {
+					target = "check-linux-terminal"
+				}
+				var vars []string
+				if target == "check-linux-terminal" {
+					vars = []string{"TERMINAL=" + c.term}
+				}
+				out, failed := checkLinuxMakeArgs(t, root, target, vars...)
+				calls, curlCalls := readFileOr(log), readFileOr(curlLog)
+				if c.wantFail {
+					if !failed {
+						t.Fatalf("%s run is green, want the FAIL line %q:\n%s", target, c.wantLine, out)
+					}
+				} else if failed {
+					t.Fatalf("%s clean run is red:\n%s", target, out)
+				}
+				if !strings.Contains(out, c.wantLine) {
+					t.Errorf("the output %q lacks the line %q", out, c.wantLine)
+				}
+				if !c.wantFail && lastLine(out) != c.wantLine {
+					t.Errorf("the last line %q, want the summary %q:\n%s", lastLine(out), c.wantLine, out)
+				}
+				// The runs' own output is printed before the summary line.
+				for _, src := range []string{c.goOut, c.tierOut} {
+					printed := src
+					if i := strings.IndexByte(printed, '\n'); i >= 0 {
+						printed = printed[:i]
+					}
+					if printed != "" && !strings.Contains(out, printed) {
+						t.Errorf("the run's output %q is not printed:\n%s", printed, out)
+					}
+				}
+				wantCalls := []string{"machine create --home-mount none", "machine delete"}
+				switch {
+				case target == "check-linux-machine":
+					wantCalls = append(wantCalls, "go test -tags integration -count=1 -v ./internal/service ./internal/osnotify ./internal/sysproc")
+					if curlCalls != "" {
+						t.Errorf("the machine run fetched %q: it fetches nothing", curlCalls)
+					}
+				case c.term == "hc":
+					wantCalls = append(wantCalls, "KIND=hc", "KIND=keys TERMINAL=hc",
+						"go test -tags integration -count=1 -v ./internal/hc",
+						"releases.herdr.dev/core/0.1.23/manifest.json", "herdr-core-linux-")
+				case c.term == "rex":
+					wantCalls = append(wantCalls, "KIND=rex", "KIND=keys TERMINAL=rex",
+						"blob.superlogical.com/api/releases/rex/stable", "rex-linux-")
+				}
+				for _, want := range wantCalls {
+					if !strings.Contains(calls, want) && !strings.Contains(curlCalls, want) {
+						t.Errorf("the container and curl calls lack %q:\ncontainer:\n%s\ncurl:\n%s", want, calls, curlCalls)
+					}
+				}
+				return
 			}
 
 			out, failed := checkLinuxMakeArgs(t, root, "check-linux-terminal", "TERMINAL="+c.term)
