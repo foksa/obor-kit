@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/osnotify"
 	"obor/internal/store"
 )
 
@@ -92,7 +93,7 @@ type Options struct {
 	ReadDir func(dir string) ([]os.DirEntry, error)
 	// Notify shows the owner a notification (port.Terminal.Notify: the terminal's toast or the OS one); nil: panes'
 	// own Notifier when it has one, else none.
-	Notify func(ctx context.Context, title, body string) error
+	Notify func(ctx context.Context, n osnotify.Note) error
 	// Env is the environment the serve-start claim sweep reads its kinds' database paths from (HOME and the
 	// kinds' own data dir variables; claims.go). Nil: no sweep (cmd/obor serve sets it from its own
 	// environment, the owner's: the sweep must never read another environment's database by accident).

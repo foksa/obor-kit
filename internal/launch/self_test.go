@@ -13,6 +13,7 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/launch"
+	"obor/internal/osnotify"
 	"obor/internal/testkit"
 )
 
@@ -217,10 +218,12 @@ func TestScheduledFailureReachesTheOwner(t *testing.T) {
 	x := setup(t, absentKind("claude"), testkit.Set("agents.roles", `{"reviewer":"opus"}`))
 	x.shell("w1:p3", "pj-rev", x.lane)
 	var notes []string
+	var got []osnotify.Note
 	out, ok, _ := x.self("w1:p3", true, launch.Request{Agent: "pj-rev", Pane: "w1:p3", Fresh: true}, false,
 		func(l *launch.Launcher) {
-			l.Notify = func(_ context.Context, title, body string) error {
-				notes = append(notes, title+" | "+body)
+			l.Notify = func(_ context.Context, n osnotify.Note) error {
+				notes = append(notes, n.Title+" | "+n.Body)
+				got = append(got, n)
 				return nil
 			}
 		})
@@ -233,6 +236,14 @@ func TestScheduledFailureReachesTheOwner(t *testing.T) {
 	contains(t, notes[0], "pj-rev", "names the agent")
 	contains(t, notes[0], want, "names the FAIL line")
 	contains(t, notes[0], log, "names the log")
+	wantNote := osnotify.Note{
+		Key:    "proj/scheduled-failed/pj-rev/restart",
+		Group:  "proj",
+		Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: "proj", ID: "pj-rev"},
+	}
+	if len(got) != 1 || got[0].Key != wantNote.Key || got[0].Group != wantNote.Group || got[0].Target != wantNote.Target {
+		t.Errorf("note %+v, want key %q, group %q, target %+v", got, wantNote.Key, wantNote.Group, wantNote.Target)
+	}
 	if w := x.calls("Write"); len(w) != 0 {
 		t.Fatalf("nothing typed into the pane: %q", w)
 	}
@@ -244,8 +255,8 @@ func TestScheduledTrustDialog(t *testing.T) {
 	t.Parallel()
 	const dialog = "> You are in /x\n  Do you trust the files in this folder?\n  Trust this folder? 1. Yes  2. No\n"
 	notes := func(l *launch.Launcher, got *[]string) {
-		l.Notify = func(_ context.Context, title, body string) error {
-			*got = append(*got, title+" | "+body)
+		l.Notify = func(_ context.Context, n osnotify.Note) error {
+			*got = append(*got, n.Title+" | "+n.Body)
 			return nil
 		}
 	}

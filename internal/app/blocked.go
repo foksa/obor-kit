@@ -16,6 +16,7 @@ import (
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
+	"obor/internal/osnotify"
 )
 
 // ruleBlocked is the blocked agent's rule: its key in the rule pass.
@@ -75,9 +76,15 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (in
 	if dialog != agents.DialogQuestion {
 		body = cmp.Or(w.pane.pane.Note, firstLine(lines))
 	}
-	title := "obor: " + p.name + ": " + w.agent + " waits on you"
+	note := osnotify.Note{
+		Key:    fmt.Sprintf("%s/blocked/%s/%d", p.name, w.agent, w.since),
+		Group:  p.name,
+		Title:  "obor: " + p.name + ": " + w.agent + " waits on you",
+		Body:   body,
+		Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: p.name, ID: w.agent},
+	}
 	return w.since, action{after: func(ctx context.Context) {
-		a.toast(ctx, p, title, body)
+		a.toast(ctx, p, note)
 		a.mu.Lock()
 		a.blocked[w.agent] = w.since
 		a.mu.Unlock()

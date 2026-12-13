@@ -1,6 +1,6 @@
 // Package osnotify shows a desktop notification for a terminal that has none of its own (internal/hc, internal/rex):
 // on macOS a notification from osascript; on another platform none. Alert is a macOS alert, for a command with no
-// terminal to print to.
+// terminal to print to. A Note also carries the page it is about (Target): what a click should open.
 package osnotify
 
 import (
@@ -12,16 +12,45 @@ import (
 	"strings"
 )
 
+// TargetKind is what a note is about, the closed set of pages a click can open: a task, an agent or the project
+// (TargetNone: obor web's "/" — the start page; the zero value).
+type TargetKind string
+
+const (
+	TargetNone    TargetKind = ""
+	TargetTask    TargetKind = "task"
+	TargetAgent   TargetKind = "agent"
+	TargetProject TargetKind = "project"
+)
+
+// Target is the page a note is about: its kind, the project, and its subject (a task id for TargetTask, an agent
+// name for TargetAgent; "" for TargetProject and TargetNone).
+type Target struct {
+	Kind    TargetKind
+	Project string
+	ID      string
+}
+
+// Note is one notification for the owner. A later note with the same Key replaces this one ("": replaces
+// nothing); Group is the project, whose notes group together.
+type Note struct {
+	Key    string
+	Group  string
+	Title  string
+	Body   string
+	Target Target
+}
+
 // Notifier shows a notification. Post is its seam (nil: osascript); GOOS names the platform it acts for ("": this
 // one).
 type Notifier struct {
-	Post func(ctx context.Context, title, body string) error
+	Post func(ctx context.Context, n Note) error
 	GOOS string
 }
 
-// Show posts title and body, bounded by ctx; its error is why nothing showed: another platform than darwin, or
-// osascript's own message.
-func (n Notifier) Show(ctx context.Context, title, body string) error {
+// Show posts n, bounded by ctx; its error is why nothing showed: another platform than darwin, or osascript's own
+// message.
+func (n Notifier) Show(ctx context.Context, note Note) error {
 	if cmp.Or(n.GOOS, runtime.GOOS) != "darwin" {
 		return errors.New("no notifications outside macOS")
 	}
@@ -29,7 +58,7 @@ func (n Notifier) Show(ctx context.Context, title, body string) error {
 	if post == nil {
 		post = osascript
 	}
-	if err := post(ctx, title, body); err != nil {
+	if err := post(ctx, note); err != nil {
 		return errors.New("osascript: " + err.Error())
 	}
 	return nil
@@ -45,8 +74,8 @@ const (
 func Alert(ctx context.Context, title, body string) error { return runScript(ctx, alert, title, body) }
 
 // osascript posts the notification.
-func osascript(ctx context.Context, title, body string) error {
-	return runScript(ctx, notification, title, body)
+func osascript(ctx context.Context, n Note) error {
+	return runScript(ctx, notification, n.Title, n.Body)
 }
 
 // scriptArgs is osascript's arguments for the one-line script do: the title and body follow it after `--`, so a title

@@ -9,6 +9,7 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/wire"
 	"obor/internal/config"
+	"obor/internal/osnotify"
 	"strings"
 	"time"
 )
@@ -320,9 +321,19 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 	if !due {
 		return 0, action{}, false
 	}
-	title, body := "obor: "+p.name+" is idle", strings.TrimPrefix(idleLine(n.last), "[obor] ")
+	keyText := fmt.Sprintf("%s/idle/%d", p.name, key)
+	if w.holds(n.end) { // the owner-wait's reminder: its own key, apart from the idle key's ping
+		keyText = fmt.Sprintf("%s/idle-owner-wait/%d", p.name, w.seq)
+	}
+	note := osnotify.Note{
+		Key:    keyText,
+		Group:  p.name,
+		Title:  "obor: " + p.name + " is idle",
+		Body:   strings.TrimPrefix(idleLine(n.last), "[obor] "),
+		Target: osnotify.Target{Kind: osnotify.TargetProject, Project: p.name},
+	}
 	return key, action{line: idleLine(n.last) + " (again, " + describe.Age(now.Sub(since)) + ")",
-		call: func(ctx context.Context) error { return a.notify(ctx, p, title, body) }}, true
+		call: func(ctx context.Context) error { return a.notify(ctx, p, note) }}, true
 }
 
 // idlePing decides the ping at now: the seq its line is keyed by (the rule's did key, so each goes once) and when its
@@ -438,7 +449,13 @@ func (a *App) idleCall(c wire.IdleReq) (string, error) {
 	}
 	if d.Owner {
 		ctx, cancel := context.WithTimeout(context.Background(), ownerToastWait)
-		a.toast(ctx, p, "obor: "+p.name+" waits on you", why)
+		a.toast(ctx, p, osnotify.Note{
+			Key:    fmt.Sprintf("%s/owner-wait/%d", p.name, now.UnixNano()),
+			Group:  p.name,
+			Title:  "obor: " + p.name + " waits on you",
+			Body:   why,
+			Target: osnotify.Target{Kind: osnotify.TargetProject, Project: p.name},
+		})
 		cancel()
 	}
 	return d.Reply, nil

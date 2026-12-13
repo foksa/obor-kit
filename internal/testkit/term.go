@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/osnotify"
 )
 
 // The operations Term logs, as the port names them.
@@ -426,8 +427,8 @@ func (p termPanes) Snapshot(context.Context) (port.Snapshot, error) {
 }
 
 // Notify logs a notification.
-func (p termPanes) Notify(_ context.Context, title, body string) error {
-	return p.t.call(Call{Op: OpNotify, Title: title, Body: body})
+func (p termPanes) Notify(_ context.Context, n osnotify.Note) error {
+	return p.t.call(Call{Op: OpNotify, Title: n.Title, Body: n.Body})
 }
 
 // send queues ev on the live stream (under mu; none live: dropped, the next snapshot has the change).

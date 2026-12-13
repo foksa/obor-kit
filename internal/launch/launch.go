@@ -60,6 +60,7 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/background"
 	"obor/internal/config"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/roles"
 	"obor/internal/store"
@@ -145,7 +146,7 @@ type Launcher struct {
 	Where func(ctx context.Context, req wire.WhereReq) (wire.WhereReply, error)
 	// Notify shows the owner a notification (port.Terminal.Notify: herdr's toast, hc's and rex's OS one):
 	// the failure of a scheduled run names the agent, its FAIL line and its log there. nil: none.
-	Notify func(ctx context.Context, title, body string) error
+	Notify func(ctx context.Context, n osnotify.Note) error
 }
 
 // Request is one `obor restart` (the core's port.Launch: Launcher is a port.Launcher).
