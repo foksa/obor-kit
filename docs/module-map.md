@@ -38,6 +38,14 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   nothing needs (the names no code writes, and
   `launch.log`/`restart-<agent>.log` 14 days unwritten; a task's step logs are serve's), `flakes.jsonl`'s
   entries older than the 7 days `obor flakes` reads, and stop-failure entries).
+- `settings`: the machine settings file (`Path(env)`: `project.StateHome(env)/settings.json`, absolute) and the
+  notification decision. `Load(env)`: a missing file is the zero settings; unknown v1 keys are warnings and the
+  known keys apply, any other failure (bad JSON, another version, a value mistyped or out of range) is an error.
+  `Decide(s, project, kind, now, leadRuns)`: a kind off (the project's explicit value, else the machine's, else
+  its default — off for `idle` and `lead_asks`), a muted project, or a `needs_you` while the lead runs with
+  `lead_handles_needs` on (the default) drops a note, quiet hours hold it (except `restart_failed`);
+  `QuietAt(s, now)` gives the local quiet
+  period's start and end (DST gap and fold defined there). Read at each decision, written by nobody yet.
 - `config`: effective config. `config.Load(root) (*Config, error)` (every command's, serve's: an unknown key is ignored
   with a warning); `LoadReader` (obor status, obor stop/start, web: the warning returned);
   `LoadForValidate` (obor config validate, the one strict place: a FAIL line per unknown key); `Validate` (removed keys
@@ -75,6 +83,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   isolation, cmd/obor's terminal rows).
 - `osnotify`: the notification chain's osascript backend (`Notifier.Show`: osascript on macOS, a reason elsewhere);
   the chain itself (desktop backends, then the terminal's own toast, then osascript) is built in `cmd/obor`.
+  `Note.Kind` is the closed set of note kinds the settings file keys on (`KindNeedsYou`, `KindDialog`,
+  `KindLeadAsks`, `KindIdle`, `KindRestartFailed`); the spool and platform backends ignore it.
   `Alert`: a macOS alert, for `obor web open --alert`.
 - `inbox`: the one post into an agent's session inbox, `app.Poster`: `Poster{Root, Kinds}.Post` reads the project's
   record for the agent's slot, takes the pane's kind's lines from it (or the kind sends with it) and writes them to

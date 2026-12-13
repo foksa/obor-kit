@@ -119,6 +119,40 @@ func TestStopWakeAcrossRestarts(t *testing.T) {
 	})
 }
 
+// Serve down over the alarm's due time: the alarm fact is created on the first pass after the
+// restart (its first wake + wakeAlarm fell while serve was down), the lead's line still goes, and
+// the owner's note does not (the worker alarm's catch-up check, notifyDue).
+func TestStopWakeAlarmAcrossRestartNoCatchUpNote(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r, reason := limitStop(t, "rate_limit", resetIn(time.Hour))
+		r.later(time.Hour + 2*time.Minute)
+		r.waitFor("the wake", func() bool { return r.wakes() == 1 })
+		if n := r.alarms(); n != 0 {
+			t.Fatalf("precondition: %d alarm notes before the outage, want none", n)
+		}
+		r.stop()
+		r.clock.Add(2 * time.Hour) // over the alarm's due time (the wake + 30m), serve down
+		r.start()
+		r.waitFor("the alarm fact", func() bool { return r.stopIn(reason+stillStopped) == 1 })
+		leadLines := func() int {
+			n := 0
+			for _, p := range r.inbox.posted() {
+				if strings.HasPrefix(p, "pj-lead: [obor] needs-you T-1") && strings.Contains(p, stillStopped) {
+					n++
+				}
+			}
+			return n
+		}
+		r.waitFor("the lead's alarm line", func() bool { return leadLines() == 1 })
+		r.passes()
+		r.later(5 * time.Minute)
+		if n, m := r.alarms(), leadLines(); n != 0 || m != 1 {
+			t.Errorf("%d alarm notes, %d lead lines; want 0, 1 (no catch-up note)", n, m)
+		}
+	})
+}
+
 // The woken worker's next turn ends its stop (its hook's turn request): no alarm, no more wakes.
 func TestStopWakeNewTurnNoAlarm(t *testing.T) {
 	t.Parallel()

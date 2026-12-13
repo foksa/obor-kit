@@ -1,0 +1,494 @@
+// Package settings is the machine-wide settings file (~/.obor/settings.json, version 1) and the
+// notification decision: which kinds of owner note show, for which project, at what time. The file is
+// read here only; nothing in this package writes it.
+package settings
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"obor/internal/config"
+	"obor/internal/osnotify"
+	"obor/internal/project"
+)
+
+// Settings is the settings file's shape, version 1. Its field comments are the reference for each key.
+// A key this package does not know is dropped with a warning, and the known keys apply; a file that
+// does not parse (bad JSON, another version, a value of the wrong type or out of range) is an error
+// and applies nothing.
+type Settings struct {
+	// Version is the shape of this file: 1 (absent, or null, means 1; another version is refused).
+	Version *int `json:"version,omitempty"`
+	// Notifications is `notifications`: what the owner is shown.
+	Notifications Notifications `json:"notifications,omitzero"`
+}
+
+// Notifications is `notifications`.
+type Notifications struct {
+	// Kinds is kinds.<kind>: whether notes of that kind show, by kind. Absent is on, except idle and
+	// lead_asks, which are off unless set: the owner asked for neither by default (a project that sits
+	// idle, a lead that asks him a question it can usually answer itself). A project's explicit value
+	// (Projects.<name>.Kinds) wins over this one's.
+	Kinds map[osnotify.Kind]bool `json:"kinds,omitempty"`
+	// LeadHandlesNeeds is lead_handles_needs: whether a needs_you note is dropped while the project's
+	// lead agent runs (he is the one who acts on a needs-you, and is at his pane). Absent is true.
+	LeadHandlesNeeds *bool `json:"lead_handles_needs,omitempty"`
+	// WaitDelay is wait_delay: seconds a dialog or lead-asks state must last before its note goes
+	// (0..3600). Absent is 60 seconds, the trial default the settings page starts from.
+	WaitDelay *int `json:"wait_delay,omitempty"`
+	// Quiet is quiet: the quiet hours (absent: none).
+	Quiet *Quiet `json:"quiet,omitempty"`
+	// Projects is projects.<name>: a project's mute and its kinds, keyed by the registry's name
+	// (project.NameAt).
+	Projects map[string]Project `json:"projects,omitempty"`
+}
+
+// Quiet is `notifications.quiet`: a daily quiet period in local time.
+type Quiet struct {
+	// Enabled is whether the hours are on. Absent (the object exists) is on.
+	Enabled *bool `json:"enabled,omitempty"`
+	// From is the period's start, local "HH:MM" (config.ParseClock). It is required when the object
+	// exists, as To is, and the two differ.
+	From string `json:"from,omitempty"`
+	// To is the period's end, local "HH:MM", exclusive. A To before From crosses midnight: the period
+	// that starts on one day ends the next.
+	To string `json:"to,omitempty"`
+}
+
+// Project is `notifications.projects.<name>`.
+type Project struct {
+	// Mute is "on" (muted until unmuted) or an RFC 3339 time (muted until then; a time passed is no
+	// mute). Absent is not muted.
+	Mute string `json:"mute,omitempty"`
+	// Kinds is the project's kinds.<kind>, kept explicit even when it equals the machine's: a value
+	// here wins over Notifications.Kinds for this project.
+	Kinds map[osnotify.Kind]bool `json:"kinds,omitempty"`
+}
+
+// Path is the settings file for env: project.StateHome(env)/settings.json, absolute. An env with no
+// absolute state home (an empty HOME and no OBOR_STATE_HOME override) is an error.
+func Path(env project.Env) (string, error) {
+	home := project.StateHome(env)
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("obor: settings path: HOME is unset and OBOR_STATE_HOME does not give an absolute path (%q)", home)
+	}
+	return filepath.Join(home, "settings.json"), nil
+}
+
+// Load reads the settings file for env. A missing file is the zero Settings (the defaults Decide
+// applies: idle and lead_asks off, every other kind on, the default delay, no quiet hours, no mute,
+// the lead handling needs-yous) and no error. Unknown v1 keys are returned in warnings
+// (one line each, sorted) and dropped; the known keys apply. Any other failure (bad JSON, a version
+// other than 1, a value of the wrong type, a wait_delay out of 0..3600, a quiet clock that does not
+// parse or two equal clocks, a mute that is neither "on" nor an RFC 3339 time) is an error and the
+// returned Settings is the zero one.
+func Load(env project.Env) (Settings, []string, error) {
+	path, err := Path(env)
+	if err != nil {
+		return Settings{}, nil, err
+	}
+	b, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return Settings{}, nil, nil
+	case err != nil:
+		return Settings{}, nil, fmt.Errorf("obor: cannot read %s: %v", path, err)
+	case !json.Valid(b):
+		return Settings{}, nil, fmt.Errorf("obor: %s is not valid JSON", path)
+	}
+	top, err := members(path, "", json.RawMessage(b))
+	if err != nil {
+		return Settings{}, nil, err
+	}
+	var s Settings
+	var warnings []string
+	for key, raw := range top {
+		switch key {
+		case "version":
+			if string(bytes.TrimSpace(raw)) == "null" {
+				continue
+			}
+			var v int
+			if err := strict(raw, &v); err != nil {
+				return Settings{}, nil, typeErr(path, key, err)
+			}
+			s.Version = &v
+			if v != 1 {
+				return Settings{}, nil, fmt.Errorf("obor: %s: version %d (only version 1 is supported)", path, v)
+			}
+		case "notifications":
+			if string(bytes.TrimSpace(raw)) == "null" {
+				continue
+			}
+			n, err := parseNotifications(path, raw, &warnings)
+			if err != nil {
+				return Settings{}, nil, err
+			}
+			s.Notifications = n
+		default:
+			warnings = append(warnings, unknown(key))
+		}
+	}
+	sort.Strings(warnings)
+	return s, warnings, nil
+}
+
+// unknown is the warning for a dropped key at its dotted path.
+func unknown(at string) string { return fmt.Sprintf("unknown key %q ignored", at) }
+
+// parseNotifications decodes one notifications object.
+func parseNotifications(path string, raw json.RawMessage, warnings *[]string) (Notifications, error) {
+	var n Notifications
+	ms, err := members(path, "notifications", raw)
+	if err != nil {
+		return Notifications{}, err
+	}
+	for key, v := range ms {
+		switch key {
+		case "kinds":
+			kinds, err := parseKinds(path, "notifications.kinds", v, warnings)
+			if err != nil {
+				return Notifications{}, err
+			}
+			n.Kinds = kinds
+		case "lead_handles_needs":
+			var handles *bool
+			if err := strict(v, &handles); err != nil {
+				return Notifications{}, typeErr(path, "notifications.lead_handles_needs", err)
+			}
+			n.LeadHandlesNeeds = handles
+		case "wait_delay":
+			var delay *int
+			if err := strict(v, &delay); err != nil {
+				return Notifications{}, typeErr(path, "notifications.wait_delay", err)
+			}
+			if delay != nil && (*delay < 0 || *delay > 3600) {
+				return Notifications{}, fmt.Errorf("obor: %s: notifications.wait_delay %d out of range 0..3600", path, *delay)
+			}
+			n.WaitDelay = delay
+		case "quiet":
+			if string(bytes.TrimSpace(v)) == "null" {
+				continue
+			}
+			q, err := parseQuiet(path, v, warnings)
+			if err != nil {
+				return Notifications{}, err
+			}
+			n.Quiet = q
+		case "projects":
+			ps, err := parseProjects(path, v, warnings)
+			if err != nil {
+				return Notifications{}, err
+			}
+			n.Projects = ps
+		default:
+			*warnings = append(*warnings, unknown("notifications."+key))
+		}
+	}
+	return n, nil
+}
+
+// parseQuiet decodes one quiet object and checks its clocks.
+func parseQuiet(path string, raw json.RawMessage, warnings *[]string) (*Quiet, error) {
+	q := &Quiet{}
+	ms, err := members(path, "notifications.quiet", raw)
+	if err != nil {
+		return nil, err
+	}
+	for key, v := range ms {
+		switch key {
+		case "enabled":
+			var enabled *bool
+			if err := strict(v, &enabled); err != nil {
+				return nil, typeErr(path, "notifications.quiet.enabled", err)
+			}
+			q.Enabled = enabled
+		case "from":
+			if err := strict(v, &q.From); err != nil {
+				return nil, typeErr(path, "notifications.quiet.from", err)
+			}
+		case "to":
+			if err := strict(v, &q.To); err != nil {
+				return nil, typeErr(path, "notifications.quiet.to", err)
+			}
+		default:
+			*warnings = append(*warnings, unknown("notifications.quiet."+key))
+		}
+	}
+	if _, _, ok := config.ParseClock(q.From); !ok {
+		return nil, fmt.Errorf("obor: %s: notifications.quiet.from %q is not a HH:MM time", path, q.From)
+	}
+	if _, _, ok := config.ParseClock(q.To); !ok {
+		return nil, fmt.Errorf("obor: %s: notifications.quiet.to %q is not a HH:MM time", path, q.To)
+	}
+	if q.From == q.To {
+		return nil, fmt.Errorf("obor: %s: notifications.quiet.from and notifications.quiet.to must differ (both %q)", path, q.From)
+	}
+	return q, nil
+}
+
+// parseProjects decodes the projects object.
+func parseProjects(path string, raw json.RawMessage, warnings *[]string) (map[string]Project, error) {
+	var out map[string]Project
+	ms, err := members(path, "notifications.projects", raw)
+	if err != nil {
+		return nil, err
+	}
+	for name, v := range ms {
+		at := "notifications.projects." + name
+		entry, err := parseProject(path, at, v, warnings)
+		if err != nil {
+			return nil, err
+		}
+		if out == nil {
+			out = map[string]Project{}
+		}
+		out[name] = entry
+	}
+	return out, nil
+}
+
+// parseProject decodes one project's object and checks its mute.
+func parseProject(path, at string, raw json.RawMessage, warnings *[]string) (Project, error) {
+	var p Project
+	ms, err := members(path, at, raw)
+	if err != nil {
+		return Project{}, err
+	}
+	for key, v := range ms {
+		switch key {
+		case "mute":
+			if err := strict(v, &p.Mute); err != nil {
+				return Project{}, typeErr(path, at+".mute", err)
+			}
+		case "kinds":
+			kinds, err := parseKinds(path, at+".kinds", v, warnings)
+			if err != nil {
+				return Project{}, err
+			}
+			p.Kinds = kinds
+		default:
+			*warnings = append(*warnings, unknown(at+"."+key))
+		}
+	}
+	if p.Mute != "" && p.Mute != "on" {
+		if _, err := time.Parse(time.RFC3339, p.Mute); err != nil {
+			return Project{}, fmt.Errorf("obor: %s: %s.mute %q is neither \"on\" nor an RFC 3339 time", path, at, p.Mute)
+		}
+	}
+	return p, nil
+}
+
+// parseKinds decodes one kinds object at prefix. An unknown kind name is a warning and is dropped.
+func parseKinds(path, prefix string, raw json.RawMessage, warnings *[]string) (map[osnotify.Kind]bool, error) {
+	var out map[osnotify.Kind]bool
+	ms, err := members(path, prefix, raw)
+	if err != nil {
+		return nil, err
+	}
+	for name, v := range ms {
+		kind := osnotify.Kind(name)
+		if !kind.Valid() {
+			*warnings = append(*warnings, unknown(prefix+"."+name))
+			continue
+		}
+		var on bool
+		if err := strict(v, &on); err != nil {
+			return nil, typeErr(path, prefix+"."+name, err)
+		}
+		if out == nil {
+			out = map[osnotify.Kind]bool{}
+		}
+		out[kind] = on
+	}
+	return out, nil
+}
+
+// members is raw as an object's members (null is no members); a non-object is a type error at key.
+func members(path, key string, raw json.RawMessage) (map[string]json.RawMessage, error) {
+	if string(bytes.TrimSpace(raw)) == "null" {
+		return nil, nil
+	}
+	var ms map[string]json.RawMessage
+	if err := strict(raw, &ms); err != nil {
+		return nil, typeErr(path, key, err)
+	}
+	return ms, nil
+}
+
+// typeErr names a decode failure at path's key, without encoding/json's prefix.
+func typeErr(path, key string, err error) error {
+	msg := strings.TrimPrefix(err.Error(), "json: ")
+	if key == "" {
+		return fmt.Errorf("obor: %s: %s", path, msg)
+	}
+	return fmt.Errorf("obor: %s: %s: %s", path, key, msg)
+}
+
+// strict decodes one JSON value into v.
+func strict(b []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errors.New("trailing data after the JSON value")
+	}
+	return nil
+}
+
+// Outcome is Decide's answer for one note.
+type Outcome string
+
+// The outcomes: shown, or not shown — dropped (the kind is off, or the project is muted) or held
+// (quiet hours; the quiet summary of a later task reports what is still in force then).
+const (
+	OutcomeShown   Outcome = "shown"
+	OutcomeDropped Outcome = "dropped"
+	OutcomeHeld    Outcome = "held"
+)
+
+// Decide is the one decision at the moment a note would go: the kind off for this project (the
+// project's explicit value, else the machine's, else the kind's default) drops it; the project
+// muted now drops it; a needs_you note while the project's lead runs (leadRuns, the lead agent
+// identified) is dropped when lead_handles_needs is on — he is lined about it already, and at his
+// pane; quiet hours now hold it, except a restart_failed note, which goes through quiet hours (it
+// has no morning recap); otherwise it shows. The returned reason is the log line for a note that
+// does not show ("off in settings", "muted", "the lead handles it", "quiet hours"; "" when shown).
+// A project with no entry uses the machine's kinds only. dialog, lead_asks and restart_failed are
+// unaffected by the lead check.
+func Decide(s Settings, project string, kind osnotify.Kind, now time.Time, leadRuns bool) (Outcome, string) {
+	if !kindOn(s, project, kind) {
+		return OutcomeDropped, "off in settings"
+	}
+	if mutedAt(s, project, now) {
+		return OutcomeDropped, "muted"
+	}
+	if kind == osnotify.KindNeedsYou && leadRuns && leadHandlesNeeds(s) {
+		return OutcomeDropped, "the lead handles it"
+	}
+	if on, _, _ := QuietAt(s, now); on && kind != osnotify.KindRestartFailed {
+		return OutcomeHeld, "quiet hours"
+	}
+	return OutcomeShown, ""
+}
+
+// leadHandlesNeeds is notifications.lead_handles_needs (absent: true).
+func leadHandlesNeeds(s Settings) bool {
+	return s.Notifications.LeadHandlesNeeds == nil || *s.Notifications.LeadHandlesNeeds
+}
+
+// kindOn is whether kind shows for project: the project's explicit value, else the machine's, else
+// the kind's default (on, except idle and lead_asks, which are off unless set).
+func kindOn(s Settings, project string, kind osnotify.Kind) bool {
+	if p, ok := s.Notifications.Projects[project]; ok {
+		if on, ok := p.Kinds[kind]; ok {
+			return on
+		}
+	}
+	if on, ok := s.Notifications.Kinds[kind]; ok {
+		return on
+	}
+	return kind != osnotify.KindIdle && kind != osnotify.KindLeadAsks
+}
+
+// mutedAt is whether project is muted at now: its mute is "on", or an RFC 3339 time still ahead.
+func mutedAt(s Settings, project string, now time.Time) bool {
+	p, ok := s.Notifications.Projects[project]
+	if !ok {
+		return false
+	}
+	if p.Mute == "on" {
+		return true
+	}
+	until, err := time.Parse(time.RFC3339, p.Mute)
+	return err == nil && now.Before(until)
+}
+
+// QuietAt is the quiet period at now, in now's location: on reports whether now is in [start, end),
+// and start and end bound the period now is in. Off reports the next period's start and end. No
+// quiet object, a disabled one, equal or unparsable clocks: off with zero start and end.
+//
+// A period starts each day at From and ends at To; a To before From crosses midnight (the period
+// starting today ends tomorrow). From and To are wall times resolved in now's location (see
+// resolveWall): on a spring-forward day a wall time in the gap resolves to the transition instant,
+// the first instant at or after it; on a fall-back day an ambiguous wall time resolves to its first
+// occurrence. Membership is by instant, so a period is one continuous interval across a transition.
+func QuietAt(s Settings, now time.Time) (on bool, start, end time.Time) {
+	q := s.Notifications.Quiet
+	if q == nil || q.Enabled != nil && !*q.Enabled {
+		return false, time.Time{}, time.Time{}
+	}
+	fh, fm, fok := config.ParseClock(q.From)
+	th, tm, tok := config.ParseClock(q.To)
+	if !fok || !tok || fh*60+fm == th*60+tm {
+		return false, time.Time{}, time.Time{}
+	}
+	loc := now.Location()
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	var nextStart, nextEnd time.Time
+	for _, offset := range []int{-1, 0, 1} {
+		d := day.AddDate(0, 0, offset)
+		st := resolveWall(d, fh, fm, loc)
+		endDay := d
+		if th*60+tm < fh*60+fm {
+			endDay = d.AddDate(0, 0, 1)
+		}
+		en := resolveWall(endDay, th, tm, loc)
+		if !en.After(st) {
+			continue // a period the gap swallowed whole: no instant is in it
+		}
+		if !now.Before(st) && now.Before(en) {
+			return true, st, en
+		}
+		if st.After(now) && (nextStart.IsZero() || st.Before(nextStart)) {
+			nextStart, nextEnd = st, en
+		}
+	}
+	return false, nextStart, nextEnd
+}
+
+// resolveWall is the instant of the wall time hh:mm on day d in loc. A wall time that occurs twice
+// (a fall-back hour) resolves to its first occurrence, as time.Date does. A wall time in a
+// spring-forward gap occurs never: it resolves to the transition instant, the first instant whose
+// wall time is at or after it (found by searching the seconds before time.Date's shifted answer).
+func resolveWall(day time.Time, hh, mm int, loc *time.Location) time.Time {
+	c := time.Date(day.Year(), day.Month(), day.Day(), hh, mm, 0, 0, loc)
+	if c.Hour() == hh && c.Minute() == mm {
+		return c
+	}
+	target := wallKey(day.Year(), day.Month(), day.Day(), hh, mm, 0)
+	lo, hi := c.Add(-4*time.Hour).Unix(), c.Add(4*time.Hour).Unix()
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if wallKeyOf(time.Unix(mid, 0).In(loc)) >= target {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return time.Unix(hi, 0).In(loc)
+}
+
+// wallKeyOf is t's wall time in its location as one increasing number.
+func wallKeyOf(t time.Time) int64 {
+	return wallKey(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second())
+}
+
+// wallKey packs a wall date and time of day into one increasing number.
+func wallKey(y int, m time.Month, d, hh, mm, ss int) int64 {
+	v := int64(y)
+	v = v*100 + int64(m)
+	v = v*100 + int64(d)
+	v = v*100 + int64(hh)
+	v = v*100 + int64(mm)
+	return v*100 + int64(ss)
+}

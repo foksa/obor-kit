@@ -37,7 +37,7 @@ const (
 )
 
 var layerOf = map[string]string{
-	"internal/project": base, "internal/config": base, "internal/roles": base, "internal/spec": base,
+	"internal/project": base, "internal/config": base, "internal/settings": base, "internal/roles": base, "internal/spec": base,
 	"internal/run": base, "internal/version": base, "internal/store": base, "internal/selfexec": base,
 	"internal/sysproc": base,
 	"internal/help":    base, "internal/background": base, "internal/progstatus": base, "internal/linestream": base,
@@ -135,6 +135,11 @@ func TestBoundaryRules(t *testing.T) {
 		want     bool
 	}{
 		{"internal/app", "internal/config", true},
+		{"internal/app", "internal/settings", true},
+		{"internal/settings", "internal/osnotify", true},
+		{"internal/settings", "internal/project", true},
+		{"internal/settings", "internal/app", false},
+		{"cmd/obor", "internal/settings", true},
 		{"internal/app", "internal/herdr", false},
 		{"internal/app", "internal/checks", false},
 		{"internal/app/store", "internal/app", true},

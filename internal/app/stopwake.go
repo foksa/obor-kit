@@ -161,6 +161,19 @@ func (p *proj) foldWake(r event.Record) {
 	}
 }
 
+// workerAlarmStale reports whether r's owner note is a worker's usage-limit alarm whose due time
+// (its first wake plus wakeAlarm) fell before the serve that started at since: the alarm fact may be
+// created on that serve's first pass after an outage, and its note is stale then, as the role alarm's
+// is (stopAlarmRule). The lead's line for it still goes (needsRule). Under mu.
+func (p *proj) workerAlarmStale(r event.Record, since time.Time) bool {
+	d := r.Fact()
+	if d.Cause != causeStopped || !strings.HasSuffix(d.Reason, stillStopped) {
+		return false
+	}
+	woke := p.folded.woke[r.Task]
+	return !woke.IsZero() && !notifyDue(woke.Add(wakeAlarm), since)
+}
+
 // alarmed: task's stop in force has had its alarm.
 func (p *proj) alarmed(task string) bool {
 	for _, f := range p.folded.active[task] {
@@ -303,6 +316,7 @@ func stopAlarmRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 	note := osnotify.Note{
 		Key:    fmt.Sprintf("%s/stopalarm/%s/%d", p.name, agent, s.Seq),
 		Group:  p.name,
+		Kind:   osnotify.KindNeedsYou,
 		Title:  "obor: " + p.name + " needs you",
 		Body:   strings.TrimPrefix(s.Line, "[obor] ") + stillStopped,
 		Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: p.name, ID: agent},

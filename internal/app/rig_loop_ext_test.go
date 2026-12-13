@@ -13,6 +13,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
+	"obor/internal/settings"
 	"obor/internal/store"
 	"obor/internal/testkit"
 	"os"
@@ -144,6 +145,9 @@ type loopRig struct {
 	// env is Options.Env, the environment the serve-start claim sweep reads its kinds' database paths from
 	// (nil: no sweep); set before start
 	env func(string) string
+	// settings is Options.Settings, the injected machine-settings loader (nil: the zero policy, so rig
+	// rows that set none read no real file); set before start, its answer may change during the test
+	settings func() (settings.Settings, []string, error)
 	// exit is Options.Exit, the socket's exit request (nil: none); set before start
 	exit func()
 	// inbox is the loop's Inbox: the lead's lines posted, kept across restarts. The worker pj-l-01 and the
@@ -464,7 +468,7 @@ func (r *loopRig) launch() {
 	}
 	r.app = app.New(app.Options{Root: r.p.Root, Tick: tick, Retry: 5 * time.Millisecond, RetryMax: 40 * time.Millisecond,
 		StepRetry: retry, StepRetryMax: retryMax, DriveWait: r.driveWait,
-		Now: r.clock.Now, Out: r.out, Inboxed: r.inbox.recorded, Exit: r.exit, Binary: r.binary, Follow: tick, Env: r.env,
+		Now: r.clock.Now, Out: r.out, Inboxed: r.inbox.recorded, Exit: r.exit, Binary: r.binary, Follow: tick, Env: r.env, Settings: r.settings,
 		Activity: activity.New(activity.Options{Home: r.home, Info: at.Info, Procs: quietProcs}), Screen: at.Screen,
 		Refresh: port.Refreshed,
 		Loop: func(root string) (*app.Loop, error) {

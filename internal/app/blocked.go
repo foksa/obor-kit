@@ -79,6 +79,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (in
 	note := osnotify.Note{
 		Key:    fmt.Sprintf("%s/blocked/%s/%d", p.name, w.agent, w.since),
 		Group:  p.name,
+		Kind:   osnotify.KindDialog,
 		Title:  "obor: " + p.name + ": " + w.agent + " waits on you",
 		Body:   body,
 		Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: p.name, ID: w.agent},

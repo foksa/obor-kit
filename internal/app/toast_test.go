@@ -46,14 +46,15 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 		name string
 		run  func(t *testing.T, h *harness) string // drives the rule; returns the note's key, read from the facts it is built from
 		want osnotify.Target
+		kind osnotify.Kind
 		note int // which shown note is this rule's (the owner-wait's own note precedes its reminder's)
 	}{
-		{name: "a needs-you of a task", run: needs("T-1", "blocked"),
-			want: osnotify.Target{Kind: osnotify.TargetTask, Project: "pj", ID: "T-1"}},
+		{name: "a needs-you of a task, blocked at a dialog", run: needs("T-1", "blocked"),
+			want: osnotify.Target{Kind: osnotify.TargetTask, Project: "pj", ID: "T-1"}, kind: osnotify.KindDialog},
 		{name: "a needs-you of the nightly pseudo-task", run: needs(event.NightlyTask, "nightly check failed"),
-			want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}},
+			want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindNeedsYou},
 		{name: "a needs-you of the loop pseudo-task", run: needs(event.LoopTask, "loop: config.json: boom"),
-			want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}},
+			want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindNeedsYou},
 		{name: "a blocked agent", run: func(t *testing.T, h *harness) string {
 			h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Label: "pj-lead",
 				Agent: "claude", Status: "blocked", Note: "permission: approve Bash"})
@@ -64,13 +65,13 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 			since := h.a.obs["w1:p3"].since.UnixNano()
 			h.a.mu.Unlock()
 			return fmt.Sprintf("pj/blocked/pj-lead/%d", since)
-		}, want: osnotify.Target{Kind: osnotify.TargetAgent, Project: "pj", ID: "pj-lead"}},
+		}, want: osnotify.Target{Kind: osnotify.TargetAgent, Project: "pj", ID: "pj-lead"}, kind: osnotify.KindDialog},
 		{name: "a stopped role agent's alarm", run: func(t *testing.T, h *harness) string {
 			stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now)
 			h.now = h.now.Add(30 * time.Minute)
 			pass(h, []rule{{name: ruleStopAlarm, when: stopAlarmRule}})
 			return "pj/stopalarm/pj-rev/9"
-		}, want: osnotify.Target{Kind: osnotify.TargetAgent, Project: "pj", ID: "pj-rev"}},
+		}, want: osnotify.Target{Kind: osnotify.TargetAgent, Project: "pj", ID: "pj-rev"}, kind: osnotify.KindNeedsYou},
 		{name: "the idle ping", run: func(t *testing.T, h *harness) string {
 			leadPaneRunning(t, h)
 			merged(t, h)
@@ -79,7 +80,7 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 			passAfter(idlePingAfter)(h, rules)
 			end, _ := lastFact(t, h.root, "T-1", event.StepMerged)
 			return fmt.Sprintf("pj/idle/%d", end)
-		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}},
+		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindIdle},
 		{name: "the owner-wait's reminder", run: func(t *testing.T, h *harness) string {
 			leadPaneRunning(t, h)
 			merged(t, h)
@@ -99,7 +100,7 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 				t.Fatalf("precondition: owner-waits %v, want one", waits)
 			}
 			return fmt.Sprintf("pj/idle-owner-wait/%d", waits[0])
-		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, note: 1},
+		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindIdle, note: 1},
 		{name: "the owner-wait", run: func(t *testing.T, h *harness) string {
 			at := h.now
 			if got, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, "o1"), Owner: true, Why: "the API key"}); err != nil ||
@@ -107,7 +108,7 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 				t.Fatalf("obor idle --owner: %q, %v", got, err)
 			}
 			return fmt.Sprintf("pj/owner-wait/%d", at.UnixNano())
-		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}},
+		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindLeadAsks},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -117,8 +118,8 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 				t.Fatalf("notes %+v, want note %d shown", h.panes.fullNotes, c.note)
 			}
 			n := h.panes.fullNotes[c.note]
-			if n.Target != c.want || n.Key != key || n.Group != "pj" || n.Title == "" || n.Body == "" {
-				t.Errorf("note %+v, want target %+v, key %q, group pj, with its title and body", n, c.want, key)
+			if n.Target != c.want || n.Key != key || n.Group != "pj" || n.Kind != c.kind || n.Title == "" || n.Body == "" {
+				t.Errorf("note %+v, want target %+v, kind %q, key %q, group pj, with its title and body", n, c.want, c.kind, key)
 			}
 			if len(h.panes.notes) == 0 {
 				t.Error("no shown note recorded as title and body")
