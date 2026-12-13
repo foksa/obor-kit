@@ -44,7 +44,7 @@ type Service struct {
 	Root   string   // the project's main checkout: the job's working directory
 	Kit    string   // the obor kit: serve through ~/.obor/bin/obor when executable, else <Kit>/bin/obor (programArgs)
 	Home   string   // the user's home: the manager's files live under it
-	UID    int      // the caller's user id (the manager's domain)
+	UID    int      // the caller's user id (the manager's domain; 0: the process's own, resolved by the backend)
 	GOOS   string   // runtime.GOOS: the backend is chosen by it
 	Path   string   // the caller's PATH (a manager's own has no claude, codex, herdr or jq)
 	FNMDir string   // the caller's FNM_DIR ("" : <Home>/.local/share/fnm; for the job definition's PATH)
@@ -57,7 +57,7 @@ type Service struct {
 type Web struct {
 	Kit    string   // the obor kit: web through ~/.obor/bin/obor when executable, else <Kit>/bin/obor (programArgs)
 	Home   string   // the user's home: the manager's files live under it, the log in <Home>/.obor
-	UID    int      // the caller's user id (the manager's domain)
+	UID    int      // the caller's user id (the manager's domain; 0: the process's own, resolved by the backend)
 	GOOS   string   // runtime.GOOS: the backend is chosen by it
 	Path   string   // the caller's PATH
 	FNMDir string   // the caller's FNM_DIR ("" : <Home>/.local/share/fnm; for the job definition's PATH)
@@ -67,14 +67,23 @@ type Web struct {
 func (s Service) backend() backend { return backendFor(s.GOOS) }
 func (w Web) backend() backend     { return backendFor(w.GOOS) }
 
+// selfUID is uid, or the process's own user id when uid is 0: callers need not name their uid; the backend
+// that needs the manager's domain resolves it here.
+func selfUID(uid int) int {
+	if uid != 0 {
+		return uid
+	}
+	return os.Getuid()
+}
+
 func (s Service) job() job {
 	return job{id: s.Label(), verb: "serve", name: s.Name, root: s.Root, checkOwner: true,
-		home: s.Home, uid: s.UID, def: s.agent(), log: s.LogPath(), before: s.rotateLog,
+		home: s.Home, uid: selfUID(s.UID), def: s.agent(), log: s.LogPath(), before: s.rotateLog,
 		retry: "obor serve install", fnmDir: s.FNMDir}
 }
 
 func (w Web) job() job {
-	return job{id: w.Label(), verb: "web", home: w.Home, uid: w.UID, def: w.agent(), log: w.LogPath(),
+	return job{id: w.Label(), verb: "web", home: w.Home, uid: selfUID(w.UID), def: w.agent(), log: w.LogPath(),
 		retry: "obor web open", fnmDir: w.FNMDir}
 }
 
@@ -123,32 +132,6 @@ func (s Service) Label() string { return "obor.serve." + s.Name }
 
 // Label is the web job's manager name: one per machine.
 func (w Web) Label() string { return "obor.web" }
-
-// PlistPath is the job's launchd plist path. Adapter for callers that still name plists; new callers use File,
-// Installed and Inspect.
-func (s Service) PlistPath() string { return launchdBackend{}.file(s.job()) }
-
-// PlistPath is the web job's launchd plist path. Adapter, as Service.PlistPath.
-func (w Web) PlistPath() string { return launchdBackend{}.file(w.job()) }
-
-// Plist is the job's launchd plist: obor serve in the project, started at load, kept alive, its output in
-// LogPath, the caller's PATH and the terminal's own variables (Env). Adapter for callers that still render
-// plists; the backend writes it at install.
-func (s Service) Plist() []byte { return s.agent().plist() }
-
-// Plist is the web job's launchd plist: as Service.Plist, from the user's home.
-func (w Web) Plist() []byte { return w.agent().plist() }
-
-// PID is the job's process in the flat form: loaded says the manager knows the job, pid its running process
-// (0: none now). Where the manager cannot be asked it reads as not loaded; Inspect keeps that case apart.
-func (s Service) PID(ctx context.Context) (pid int, loaded bool) {
-	return s.backend().pid(ctx, s.job())
-}
-
-// PID is the web job's process: as Service.PID.
-func (w Web) PID(ctx context.Context) (pid int, loaded bool) {
-	return w.backend().pid(ctx, w.job())
-}
 
 // ServeLog is the project's serve log (its stdout and stderr): .obor/state/logs/serve.log, by the check logs.
 func ServeLog(root string) string {
@@ -218,14 +201,6 @@ func RotateServeLog(root string) error {
 	}
 	return os.Truncate(log, 0)
 }
-
-// Current: the definition on disk is the one Install would write now (a PATH difference alone is current,
-// unless the installed PATH still holds a per-shell fnm entry) and the manager has the job loaded (init's
-// rerun and start leave such a job alone instead of restarting its serve).
-func (s Service) Current(ctx context.Context) bool { return s.Inspect(ctx).Current }
-
-// Current: as Service.Current, for the web job.
-func (w Web) Current(ctx context.Context) bool { return w.Inspect(ctx).Current }
 
 // Install installs the job's definition and loads it, refusing another project's job and a manager that could
 // not be asked first.

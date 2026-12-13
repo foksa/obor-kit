@@ -42,7 +42,7 @@
 //	        checks; a kind installs nothing user-global.
 //
 //	rename --name N --prefix P  rename the project and its agents (config, the herdr
-//	        workspace); refused while its serve LaunchAgent is installed: see rename.go.
+//	        workspace); refused while its serve job's definition is installed: see rename.go.
 //
 //	show  the setup table, read-only: per difficulty level each model ref, in order, with its kind, model id
 //	        and effort; the lanes; the roles' models; whether the owner confirmed it; the terminal's note on a version
@@ -87,9 +87,10 @@ type Setup struct {
 	Serve func(ctx context.Context, cfg *config.Config) (state, line string, err error)
 	// Down is what obor uninstall asks of the running project (cmd/obor passes it; nil: obor uninstall fails).
 	Down *Teardown
-	// Installed is the plist of cfg's serve LaunchAgent when it is installed (cmd/obor passes the service adapter's;
-	// nil: none is): obor setup rename refuses while it is.
-	Installed func(cfg *config.Config) (plist string, ok bool)
+	// Installed is the definition file of cfg's serve job when it is installed (cmd/obor passes the service
+	// adapter's state read; nil: none is): obor setup rename refuses while it is, and an error (the manager
+	// could not be asked) refuses it too.
+	Installed func(ctx context.Context, cfg *config.Config) (file string, ok bool, err error)
 	// Install is the machine for the doctor's install checks (agents.InstallChecker); nil: this one
 	// (installHost).
 	Install func() agents.InstallHost

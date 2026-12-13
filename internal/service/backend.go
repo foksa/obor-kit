@@ -25,7 +25,6 @@ type backend interface {
 	available() bool   // a manager is there
 	file(j job) string // the job's installed definition file
 	inspect(ctx context.Context, j job) State
-	pid(ctx context.Context, j job) (pid int, loaded bool)
 	install(ctx context.Context, j job) (string, error)
 	restart(ctx context.Context, j job) (string, error)
 	uninstall(ctx context.Context, j job) (string, error)
@@ -68,7 +67,6 @@ func (noneBackend) file(job) string { return "" }
 func (noneBackend) inspect(context.Context, job) State {
 	return State{}
 }
-func (noneBackend) pid(context.Context, job) (int, bool) { return 0, false }
 func (noneBackend) install(context.Context, job) (string, error) {
 	return Elsewhere, nil
 }

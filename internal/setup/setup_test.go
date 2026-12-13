@@ -60,8 +60,8 @@ type fx struct {
 	open func(pids []int) []string
 	// serve is Setup.Serve (obor init's serve install; nil: none)
 	serve func(context.Context, *config.Config) (string, string, error)
-	// installed is Setup.Installed (the serve LaunchAgent's plist when installed; nil: none is)
-	installed func(*config.Config) (string, bool)
+	// installed is Setup.Installed (the serve job's definition file when installed; nil: none is)
+	installed func(context.Context, *config.Config) (string, bool, error)
 	// install is Setup.Install (the machine of the doctor's install checks; nil: an empty one, so a test never reads
 	// this machine's CLIs)
 	install func() agents.InstallHost

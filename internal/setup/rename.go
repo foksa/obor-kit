@@ -1,7 +1,8 @@
 package setup
 
 // `obor setup rename --name N --prefix P`: rename a project and its agents. Refused before any step while the
-// project's serve LaunchAgent is installed under the old name (its label would outlive the rename). Steps 0, 1, 4, 5 in order, each one `OK <n> <name>: …` (`(already)` when there was
+// project's serve job's definition is installed under the old name (its label would outlive the rename), and
+// while the service manager cannot be asked whether it is. Steps 0, 1, 4, 5 in order, each one `OK <n> <name>: …` (`(already)` when there was
 // nothing to do) or the one `FAIL <n> <name>: …` that stops the run; a rerun after the fix is the repair path. The
 // project's history is never rewritten. The inbox records are keyed by slot in the project: nothing to move.
 //
@@ -72,8 +73,12 @@ func (s *Setup) renameCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	if s.Installed != nil {
-		if plist, ok := s.Installed(s.cfg); ok {
-			return project.Failf("the serve LaunchAgent %s is installed under the old name: run `obor serve uninstall` first, then obor setup rename again", plist)
+		file, ok, err := s.Installed(ctx, s.cfg)
+		if err != nil {
+			return project.Failf("%v: obor setup rename refused (nothing changed)", err)
+		}
+		if ok {
+			return project.Failf("the serve job %s is installed under the old name: run `obor serve uninstall` first, then obor setup rename again", file)
 		}
 	}
 	r := &renamer{Setup: s, name: name, prefix: prefix, oldName: s.cfg.Name(), oldPrefix: s.cfg.Prefix()}

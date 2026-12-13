@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"time"
@@ -17,46 +18,69 @@ import (
 	"obor/internal/service"
 )
 
-// serviceOf is the launchd agent of cfg's project: labelled by its config name (else its root's base, as
-// serve names it), running the kit's serve through ~/.obor/bin/obor when it is executable (else the kit's
-// bin/obor directly), with the caller's PATH and the terminal's variables.
+// serviceOf is the project's serve job: labelled by its config name (else its root's base, as serve names it),
+// running the kit's serve through ~/.obor/bin/obor when it is executable (else the kit's bin/obor directly), with
+// the caller's PATH and the terminal's variables.
 func serviceOf(cfg *config.Config, env project.Env) service.Service {
 	name := cfg.ProjectName()
 	return service.Service{Name: name, Root: cfg.Root, Kit: project.KitRoot(env), Home: env.Get("HOME"),
-		UID: os.Getuid(), GOOS: runtime.GOOS, Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
+		GOOS: runtime.GOOS, Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
 }
 
-// webOf is the machine's obor web launchd agent: one per user, labelled obor.web, running the kit's web through
+// webOf is the machine's obor web job: one per user, labelled obor.web, running the kit's web through
 // ~/.obor/bin/obor when it is executable (else the kit's bin/obor directly) from the user's home with the
 // caller's PATH and the terminal's variables.
 func webOf(cfg *config.Config, env project.Env) service.Web {
-	return service.Web{Kit: project.KitRoot(env), Home: env.Get("HOME"), UID: os.Getuid(), GOOS: runtime.GOOS,
+	return service.Web{Kit: project.KitRoot(env), Home: env.Get("HOME"), GOOS: runtime.GOOS,
 		Path: env.Get("PATH"), FNMDir: env.Get("FNM_DIR"), Env: terminalEnv(cfg, env)}
 }
 
-// launchdAgent is a launchd agent this binary asks about: serve's Service and the machine's Web both answer a pid.
-type launchdAgent interface {
-	PID(ctx context.Context) (int, bool)
+// jobState is a service job this binary asks about: serve's Service and the machine's Web both report a State.
+type jobState interface {
+	Inspect(ctx context.Context) service.State
 }
 
-// launched is whether launchd has a's label loaded with pid: the process is that agent's own run.
-func launched(ctx context.Context, a launchdAgent, pid int) bool {
-	lpid, loaded := a.PID(ctx)
-	return loaded && lpid == pid
+// launched is whether a's manager has its job loaded with pid: the process is that job's own run. A manager
+// that could not be asked has not launched it (as far as this read can tell).
+func launched(ctx context.Context, a jobState, pid int) bool {
+	st := a.Inspect(ctx)
+	return !st.CouldNotAsk && st.Loaded && st.PID == pid
 }
 
-// installUnloadedWeb installs the machine's obor web agent when launchd does not have obor.web loaded (no plist, or one
-// left unloaded), with Install's line. A loaded agent is left alone whatever its plist holds (""): a serve start or a
-// click on the obor app never replaces a page that runs on another environment's PATH and variables.
+// couldNotAsk is a caller mutation's refusal when the job's State says the manager could not be asked: the
+// read proves nothing, so nothing is installed, stopped or uninstalled on it.
+func couldNotAsk(manager, label string, err error) error {
+	return fmt.Errorf("could not ask %s about %s: %w", manager, label, err)
+}
+
+// otherOwner is the refusal when st's installed definition names another root than root: the job is another
+// project's, and no caller stops or overwrites it. "" owner (no definition, or an unread one its Err names)
+// is the backend verbs' check to make.
+func otherOwner(st service.State, root, name string) error {
+	if st.Owner != "" && filepath.Clean(st.Owner) != filepath.Clean(root) {
+		return fmt.Errorf("%s runs obor serve for %s, not %s: two projects named %q (rename one: config name)",
+			st.File, st.Owner, root, name)
+	}
+	return nil
+}
+
+// installUnloadedWeb installs the machine's obor web job when its manager does not have it loaded (no
+// definition, or one left unloaded), with Install's line. A loaded job is left alone whatever its definition
+// holds (""): a serve start or a click on the obor app never replaces a page that runs on another
+// environment's PATH and variables. A manager that could not be asked refuses the install.
 func installUnloadedWeb(ctx context.Context, w service.Web) (string, error) {
-	if _, loaded := w.PID(ctx); loaded {
+	st := w.Inspect(ctx)
+	switch {
+	case st.CouldNotAsk:
+		return "", couldNotAsk(w.Manager(), w.Label(), st.Err)
+	case st.Loaded:
 		return "", nil
 	}
 	return w.Install(ctx)
 }
 
-// webAtServeStart is installUnloadedWeb when serve runs under launchd (its label holds pid). One line says what
-// happened; a failure never ends serve.
+// webAtServeStart is installUnloadedWeb when serve runs under its manager (the manager's job holds pid). One
+// line says what happened; a failure never ends serve.
 func webAtServeStart(ctx context.Context, s service.Service, w service.Web, pid int, log io.Writer) {
 	if !s.Supported() || !w.Supported() {
 		return
@@ -75,8 +99,8 @@ func webAtServeStart(ctx context.Context, s service.Service, w service.Web, pid 
 }
 
 // missingAppLine is the one line `obor serve install` prints when the obor app is not installed in s's home:
-// the plists then carry no AssociatedBundleIdentifiers, so Login Items names no app. "" when the app is there
-// or the host has no launchd.
+// the job definitions then carry no AssociatedBundleIdentifiers, so Login Items names no app. "" when the app
+// is there or the host has no service manager. (The line itself names the definitions as plists: launchd's.)
 func missingAppLine(s service.Service) string {
 	if !s.Supported() || service.AppInstalled(s.Home) {
 		return ""
@@ -85,18 +109,26 @@ func missingAppLine(s service.Service) string {
 		service.AppPath(s.Home))
 }
 
-// installWeb is the explicit install's web line — `obor serve install` and `obor init`: the machine's web agent is
+// installWeb is the explicit install's web line — `obor serve install` and `obor init`: the machine's web job is
 // installed or refreshed when it is missing or stale, with its line when it did; "" when it is current or the host has
-// no launchd. Only an explicit install refreshes a loaded agent (installUnloadedWeb leaves one alone).
+// no service manager. Only an explicit install refreshes a loaded job (installUnloadedWeb leaves one alone); a
+// manager that could not be asked refuses the refresh.
 func installWeb(ctx context.Context, w service.Web) (string, error) {
-	if !w.Supported() || w.Current(ctx) {
+	if !w.Supported() {
+		return "", nil
+	}
+	st := w.Inspect(ctx)
+	switch {
+	case st.CouldNotAsk:
+		return "", couldNotAsk(w.Manager(), w.Label(), st.Err)
+	case st.Current:
 		return "", nil
 	}
 	return w.Install(ctx)
 }
 
 // serveService is `obor serve install|uninstall|restart` for the project around cwd: its line, or FAIL. Install
-// says so when a serve already runs in a pane (launchd's waits on the flock until that one is stopped).
+// says so when a serve already runs in a pane (the manager's waits on the flock until that one is stopped).
 func serveService(verb, cwd string, env project.Env) int {
 	repo, err := project.Find(cwd)
 	if err != nil || !configured(repo.Root) {
@@ -117,7 +149,7 @@ func serveService(verb, cwd string, env project.Env) int {
 		_, err := wire.Ask(ask, wire.SocketPath(cfg.Root))
 		stop()
 		if pid := servePID(cfg.Root); err == nil && pid != 0 {
-			if lpid, _ := s.PID(ctx); lpid != pid {
+			if st := s.Inspect(ctx); !st.CouldNotAsk && st.PID != pid {
 				pane = pid
 			}
 		}
@@ -135,7 +167,7 @@ func serveService(verb, cwd string, env project.Env) int {
 		errf("FAIL obor serve %s: %v", verb, err)
 		return 1
 	}
-	// The machine's page agent: install brings it (and refreshes a stale plist), uninstall takes it with the
+	// The machine's page job: install brings it (and refreshes a stale definition), uninstall takes it with the
 	// machine's last serve agent. A current agent is left alone, so a reinstall does not restart the page.
 	web := webOf(cfg, env)
 	webLine := ""
@@ -151,9 +183,9 @@ func serveService(verb, cwd string, env project.Env) int {
 		errf("FAIL obor serve %s: obor.web: %v", verb, err)
 		return 1
 	}
-	// launchd's restart returns when it has started the new serve; that one replays its log before it binds its
+	// The manager's restart returns when it has started the new serve; that one replays its log before it binds its
 	// socket, so a caller that asks it at once finds no serve. Wait for its answer. A serve in a pane
-	// is not waited for: install's launchd one waits on the pane's flock, nothing new answers yet.
+	// is not waited for: install's managed one waits on the pane's flock, nothing new answers yet.
 	ready := false
 	if s.Supported() && pane == 0 && (verb == "install" || verb == "restart") {
 		d := serveWait(env)
@@ -161,8 +193,8 @@ func serveService(verb, cwd string, env project.Env) int {
 			d = min(d, time.Until(dl)) // service.Deadline is the whole verb's
 		}
 		if err := waitServe(ctx, cfg.Root, d); err != nil {
-			errf("FAIL obor serve %s: launchd restarted it but serve did not answer in %s (obor status; its log: %s)",
-				verb, d.Round(time.Millisecond), s.LogPath())
+			errf("FAIL obor serve %s: %s restarted it but serve did not answer in %s (obor status; its log: %s)",
+				verb, s.Manager(), d.Round(time.Millisecond), s.LogPath())
 			return 1
 		}
 		ready = true
@@ -180,7 +212,7 @@ func serveService(verb, cwd string, env project.Env) int {
 		fmt.Fprintln(out, "serve ready")
 	}
 	if pane != 0 {
-		fmt.Fprintf(out, "obor serve runs in a pane (pid %d): stop it there; launchd's serve takes over once it is gone\n", pane)
+		fmt.Fprintf(out, "obor serve runs in a pane (pid %d): stop it there; %s's serve takes over once it is gone\n", pane, s.Manager())
 	}
 	return 0
 }
@@ -238,20 +270,18 @@ func servePID(root string) int {
 
 // serveRestarter is serve's self-restart (app.Loop.Restart) on a new obor binary. It ends serve the way a
 // signal does — end.stop cancels the daemon's context, running gates end their process groups, serve returns — and
-// then: launchd's serve exits 0 and launchd's KeepAlive starts the plist's program — ~/.obor/bin/obor, which
-// execs the kit's shim (`obor from <kit> serve`), which runs the kit binary (a plist written before that file
-// existed starts the shim directly) — the pid survives these execs, so launched and this restarter still match
-// the agent; any other serve (in a pane, on Linux, launchd's agent not installed) execs the kit's shim itself,
-// same pid, same pane (serve, after its end). Not `launchctl kickstart -k` on itself: that signal is not known
-// to be a TERM (a SIGKILL would orphan a gate's process groups), while a graceful exit is the path launchd
-// restarts anyway. A kit without its shim is an error, nothing ended: restart it by hand then.
+// then: a managed serve exits 0 and its manager's keep-alive starts the job's program again — ~/.obor/bin/obor,
+// which execs the kit's shim (`obor from <kit> serve`), which runs the kit binary (a definition written before
+// that file existed starts the shim directly) — the pid survives these execs, so launched and this restarter
+// still match the job; any other serve (in a pane, on a host with no service manager, the job not installed)
+// execs the kit's shim itself, same pid, same pane (serve, after its end). Not the manager's restart of itself:
+// that signal is not known to be a TERM (a SIGKILL would orphan a gate's process groups), while a graceful exit
+// is the path the manager restarts anyway. A kit without its shim is an error, nothing ended: restart it by hand.
 func serveRestarter(cfg *config.Config, env project.Env, end *serveEnd) func(context.Context) error {
 	return func(ctx context.Context) error {
-		if s := serviceOf(cfg, env); s.Supported() {
-			if pid, loaded := s.PID(ctx); loaded && pid == os.Getpid() {
-				end.stop()
-				return nil
-			}
+		if s := serviceOf(cfg, env); s.Supported() && launched(ctx, s, os.Getpid()) {
+			end.stop()
+			return nil
 		}
 		shim := selfexec.Shim(project.KitRoot(env))
 		if fi, err := os.Stat(shim); err != nil || fi.Mode()&0o111 == 0 {

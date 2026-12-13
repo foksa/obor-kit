@@ -34,7 +34,7 @@ import (
 )
 
 // serveCmd is `obor serve` (the app; one per project, run in it; the merge loop), `obor serve
-// install|uninstall|restart` (its launchd agent) and `dump`.
+// install|uninstall|restart` (its service job) and `dump`.
 func serveCmd(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -86,7 +86,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 		return 1
 	}
 	defer lock.Unlock()
-	// serve's own rotation, so a new build's re-exec counts as much as an install or restart. launchd's fd
+	// serve's own rotation, so a new build's re-exec counts as much as an install or restart. The manager's fd
 	// is opened with O_APPEND: the truncate keeps it on this file and its next write lands at 0. A failure is one
 	// line, not the end of serve: serving the project is not the rotation's to refuse.
 	if err := service.RotateServeLog(root); err != nil {
@@ -105,7 +105,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	if _, err := project.Register(root, env); err != nil {
 		fmt.Fprintf(flushWriter{}, "obor serve: the machine's project list is not updated (%v)\n", err)
 	}
-	// The machine's page agent comes with serve when an upgrade's first launchd serve starts it: obor serve has
+	// The machine's page job comes with serve when an upgrade's first managed serve starts it: obor serve has
 	// no other step to give it, and a loaded current obor.web is left as it is.
 	if cfgErr == nil {
 		webAtServeStart(ctx, serviceOf(cfg, env), webOf(cfg, env), os.Getpid(), flushWriter{})
@@ -152,7 +152,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	if !end.exec.Load() {
 		return 0
 	}
-	// The self-restart of a serve launchd does not run (a pane, Linux): it has ended as at a signal, and now
+	// The self-restart of a serve its manager does not run (a pane, or a host with none): it has ended as at a signal, and now
 	// the same pid execs the kit's shim, which runs the binary it picks now. The flock goes with the exec (Go's files
 	// are close-on-exec); the socket is removed here, and a new serve removes a leftover once it holds the lock.
 	ln.Close()
@@ -170,7 +170,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 var serveTick time.Duration
 
 // serveEnd is how serve ends for its self-restart: stop ends it as a signal does; exec, set by the
-// restart, has serve exec the kit's shim once it has ended (a serve launchd does not restart).
+// restart, has serve exec the kit's shim once it has ended (a serve its manager does not restart).
 type serveEnd struct {
 	stop context.CancelFunc
 	exec atomic.Bool

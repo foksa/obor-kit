@@ -194,8 +194,8 @@ func serveTerminal(cfg *config.Config, t port.Terminal) port.Terminal {
 	return k.Serve(t)
 }
 
-// terminalEnv is the terminal's environment for a serve launchd starts: the adapter's own variables, read from the
-// caller's env (the plist carries the ones set). A kind obor does not know has none.
+// terminalEnv is the terminal's environment for a managed serve: the adapter's own variables, read from the
+// caller's env (the job definition carries the ones set). A kind obor does not know has none.
 func terminalEnv(cfg *config.Config, env project.Env) []service.EnvVar {
 	k, _ := kindOf(cfg)
 	var out []service.EnvVar

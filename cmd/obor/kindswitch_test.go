@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"runtime"
+	"strings"
 	"testing"
 
 	"obor/internal/app"
@@ -189,6 +191,31 @@ func TestLivePanesCountsAProgramWithNoStatus(t *testing.T) {
 	if _, err := livePanes(context.Background(), cfg, term.Control(), term.Table()); err == nil ||
 		err.Error() != "pane t3 (pj-lead): its processes not read: terminal.get: timed out" {
 		t.Errorf("a failed process read: %v, want the error naming the pane", err)
+	}
+}
+
+// serveAround with a manager that could not be asked: the move is refused before apply runs — nothing is
+// recorded, the job is neither uninstalled nor reinstalled, on a state nobody read.
+func TestServeAroundRefusesWhenTheManagerCouldNotBeAsked(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd's serve: darwin only")
+	}
+	x := newSwitchFx(t)
+	cfg, err := config.Load(x.p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeLaunchctl(t)
+	unaskableLaunchctl(t)
+	applied := false
+	err = serveAround(context.Background(), cfg, x.p.Env("PATH="+os.Getenv("PATH")), &x.out,
+		func() error { applied = true; return nil })
+	if err == nil || !strings.Contains(err.Error(), "could not ask launchd about obor.serve.proj") {
+		t.Fatalf("serveAround: %v, want the could-not-ask refusal", err)
+	}
+	if applied || x.p.Exists(".obor/state/terminal-kind") {
+		t.Errorf("applied %v, terminal-kind there %v: want nothing changed", applied,
+			x.p.Exists(".obor/state/terminal-kind"))
 	}
 }
 

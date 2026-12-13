@@ -166,16 +166,22 @@ func pausedThenCleared(t *testing.T, f *sleepServe, out *bytes.Buffer) {
 	}
 }
 
-// launchdServe makes serve launchd's (darwin; the fake launchctl answers pid 4242) or, with pid not 4242, one in a pane:
-// its plist installed and loaded, serve.flock naming pid (not held: the process exits once asked).
+// serveDefinition is a serve job's installed definition naming root: the one fact a test's fake manager
+// needs from it (the owner check reads the WorkingDirectory a launchd definition carries).
+func serveDefinition(root string) []byte {
+	return []byte("<key>WorkingDirectory</key>\n\t<string>" + root + "</string>\n")
+}
+
+// launchdServe makes serve the manager's (darwin; the fake launchctl answers pid 4242) or, with pid not 4242, one in a pane:
+// its definition installed and loaded, serve.flock naming pid (not held: the process exits once asked).
 func launchdServe(t *testing.T, s *sleeper, state string, pid string) service.Service {
 	t.Helper()
 	svc := serviceOf(s.Cfg, s.Env)
 	if svc.Supported() {
-		if err := os.MkdirAll(filepath.Dir(svc.PlistPath()), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(svc.File()), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(svc.PlistPath(), svc.Plist(), 0o644); err != nil {
+		if err := os.WriteFile(svc.File(), serveDefinition(s.Cfg.Root), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(state, nil, 0o644); err != nil {
@@ -368,19 +374,19 @@ func TestStopUninstallsAnInstalledAgentThatIsNotLoaded(t *testing.T) {
 		t.Fatal("precondition: serve.flock not held")
 	}
 	svc := serviceOf(s.Cfg, s.Env)
-	if err := os.MkdirAll(filepath.Dir(svc.PlistPath()), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(svc.File()), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(svc.PlistPath(), svc.Plist(), 0o644); err != nil {
+	if err := os.WriteFile(svc.File(), serveDefinition(s.Cfg.Root), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, loaded := svc.PID(context.Background()); loaded {
+	if svc.Inspect(context.Background()).Loaded {
 		t.Fatal("precondition: the agent is loaded; this test wants an installed, unloaded one")
 	}
 	if rc := s.stop(context.Background()); rc != 0 {
 		t.Fatalf("exit %d\n%s", rc, out)
 	}
-	if _, err := os.Stat(svc.PlistPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(svc.File()); !os.IsNotExist(err) {
 		t.Errorf("the installed agent's plist left: %v", err)
 	}
 	for _, w := range []string{"serve: UNINSTALLED " + svc.Label(), "serve: EXITING (pid 999)", "STOPPED proj"} {
@@ -435,6 +441,51 @@ func TestStopRefusesAServeThatStaysUp(t *testing.T) {
 	}
 	if _, ok := project.RootOf("proj", s.Env); !ok {
 		t.Error("the project left the machine's list")
+	}
+}
+
+// obor stop's serve end with a manager that could not be asked: refused before anything is stopped — serve's
+// exit is not asked, its flock still held, the error naming the unaskable manager.
+func TestStopServeRefusesWhenTheManagerCouldNotBeAsked(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd's serve: darwin only")
+	}
+	_, s, _, _, f := sleepFx(t)
+	held := paneServe(t, s, f, true)
+	if !held.Held() {
+		t.Fatal("precondition: serve.flock not held")
+	}
+	unaskableLaunchctl(t)
+	err := s.stopServe(context.Background(), caller(s.Env, s.Cwd, s.Cfg))
+	if err == nil || !strings.Contains(err.Error(), "could not ask launchd about obor.serve.proj") {
+		t.Fatalf("stopServe: %v, want the could-not-ask refusal", err)
+	}
+	if len(f.calls) != 0 || !held.Held() {
+		t.Errorf("calls %q, held %v: want nothing asked, serve still holding its flock", f.calls, held.Held())
+	}
+}
+
+// obor stop's serve end with serve's definition naming another project's root (two projects of one name): the
+// owner check refuses before the job is uninstalled — no bootout, serve's exit not asked.
+func TestStopServeRefusesAnotherProjectsDefinition(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd's serve: darwin only")
+	}
+	_, s, _, _, f := sleepFx(t)
+	log, state := fakeLaunchctl(t)
+	svc := launchdServe(t, s, state, "4242")
+	if err := os.WriteFile(svc.File(), serveDefinition("/elsewhere/proj"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := s.stopServe(context.Background(), caller(s.Env, s.Cwd, s.Cfg))
+	if err == nil || !strings.Contains(err.Error(), "runs obor serve for /elsewhere/proj, not "+s.Cfg.Root) {
+		t.Fatalf("stopServe: %v, want the other-owner refusal", err)
+	}
+	if b, _ := os.ReadFile(log); strings.Contains(string(b), "bootout") {
+		t.Errorf("launchctl was told to boot out another project's job:\n%s", b)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("serve's exit was asked: %q", f.calls)
 	}
 }
 
@@ -643,7 +694,7 @@ func TestStopStepsAndStart(t *testing.T) {
 	}
 	listedStopped(t, s.Env, p.Root)
 	b, _ := os.ReadFile(log)
-	if _, err := os.Stat(svc.PlistPath()); err == nil || !strings.Contains(string(b), "bootout gui/") ||
+	if _, err := os.Stat(svc.File()); err == nil || !strings.Contains(string(b), "bootout gui/") ||
 		!strings.Contains(out.String(), "serve: down (pid 4242: serve.flock and serve.sock released)") {
 		t.Errorf("launchd's serve not uninstalled and confirmed down: plist %v, calls\n%s\n%s", err, b, out)
 	}
@@ -676,9 +727,8 @@ func TestStopStepsAndStart(t *testing.T) {
 	if root, ok := project.RootOf("proj", s.Env); !ok || root != project.Physical(p.Root) {
 		t.Errorf("start: project list has %q, %v", root, ok)
 	}
-	plist, _ := os.ReadFile(svc.PlistPath())
 	calls, _ := os.ReadFile(log)
-	if string(plist) != string(svc.Plist()) || !strings.Contains(string(calls), "bootstrap gui/") {
+	if !svc.Inspect(context.Background()).Current || !strings.Contains(string(calls), "bootstrap gui/") {
 		t.Errorf("start: launchd agent not installed\n%s", calls)
 	}
 	if f.paused != nil || len(f.calls) != 1 || f.calls[0] != "pause --clear" || !strings.Contains(out.String(), "pause: PAUSE CLEARED") {
@@ -702,14 +752,14 @@ func TestStartLeavesPathOnlyServeAlone(t *testing.T) {
 	if _, err := svc.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, loaded := svc.PID(ctx); !loaded {
+	if !svc.Inspect(ctx).Loaded {
 		t.Fatal("precondition: the agent is loaded")
 	}
 	s.Env = p.Env("PATH=/opt/bin:/usr/bin")
-	if moved := serviceOf(s.Cfg, s.Env); !moved.Current(ctx) {
+	if moved := serviceOf(s.Cfg, s.Env); !moved.Inspect(ctx).Current {
 		t.Fatal("precondition: the agent differing only in PATH is current")
-	} else if b, _ := os.ReadFile(svc.PlistPath()); string(b) == string(moved.Plist()) {
-		t.Fatal("precondition: the plist on disk differs from the new PATH's only in PATH: it is the same")
+	} else if b, _ := os.ReadFile(svc.File()); strings.Contains(string(b), "<string>/opt/bin:/usr/bin</string>") {
+		t.Fatal("precondition: the definition on disk does not hold the first shell's PATH: it holds the new shell's")
 	}
 	before, _ := os.ReadFile(log)
 	out.Reset()
@@ -745,22 +795,22 @@ func TestStartReinstallsServeWithPerShellFnmPATH(t *testing.T) {
 	if _, err := svc.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, loaded := svc.PID(ctx); !loaded {
+	if !svc.Inspect(ctx).Loaded {
 		t.Fatal("precondition: the agent is loaded")
 	}
-	if !svc.Current(ctx) {
+	if !svc.Inspect(ctx).Current {
 		t.Fatal("precondition: current after the install")
 	}
 	multi := filepath.Join(svc.Home, ".local", "state", "fnm_multishells", "1_2", "bin")
-	installed := mustRead(t, svc.PlistPath())
+	installed := mustRead(t, svc.File())
 	stale := strings.Replace(installed, "<string>/usr/bin</string>", "<string>"+multi+":/usr/bin</string>", 1)
 	if stale == installed || !strings.Contains(stale, "fnm_multishells/1_2/bin") {
 		t.Fatalf("precondition: the installed plist's PATH holds the per-shell entry:\n%s", stale)
 	}
-	if err := os.WriteFile(svc.PlistPath(), []byte(stale), 0o644); err != nil {
+	if err := os.WriteFile(svc.File(), []byte(stale), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if svc.Current(ctx) {
+	if svc.Inspect(ctx).Current {
 		t.Fatal("precondition: a per-shell PATH is not current")
 	}
 	before, _ := os.ReadFile(log)
@@ -775,8 +825,8 @@ func TestStartReinstallsServeWithPerShellFnmPATH(t *testing.T) {
 	if added := string(after[len(before):]); strings.Count(added, "bootstrap gui/") != 1 {
 		t.Errorf("start bootstrapped the agent %d times, want once:\n%s", strings.Count(added, "bootstrap gui/"), added)
 	}
-	if b, _ := os.ReadFile(svc.PlistPath()); string(b) != string(svc.Plist()) || strings.Contains(string(b), "fnm_multishells") {
-		t.Errorf("the plist after start:\n%s", b)
+	if b, _ := os.ReadFile(svc.File()); strings.Contains(string(b), "fnm_multishells") || !svc.Inspect(ctx).Current {
+		t.Errorf("the definition after start:\n%s", b)
 	}
 	before, _ = os.ReadFile(log)
 	out.Reset()

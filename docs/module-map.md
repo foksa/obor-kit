@@ -416,10 +416,12 @@ on a file missing from this table or a listed file that is gone); the entry is t
   to `service`); `obor uninstall` (`uninstall.go`: those steps undone in reverse; serve, the agents and the main
   repo's git through `Setup.Down`, which `cmd/obor/uninstall.go` wires to the stop path, `service` and `checks.GitPruner`;
   the terminal closes the project's panes through `port.TerminalSetup.CloseProject`).
-- `service`: the launchd agents (darwin only, elsewhere each verb says to run `obor serve` yourself): each project's
-  `~/Library/LaunchAgents/obor.serve.<name>.plist` and the machine's `obor.web.plist` (the page), with `launchctl`
-  bootstrap / bootout / kickstart / print for `obor serve install|uninstall|restart` and `obor status`' serve and web
-  lines; systemd unit text and the `systemctl show` state mapping (pure parts, no driver calls them yet).
+- `service`: the service jobs behind a manager backend (launchd on darwin; elsewhere no manager, and each verb says
+  to run `obor serve` yourself): each project's serve job and the machine's web job, read as one `State` (installed
+  definition, current, loaded, pid, owner, could-not-ask) by every caller — install, init, start, stop, uninstall,
+  kind switch, the binary followers, `obor status`' serve and web lines — with `launchctl` bootstrap / bootout /
+  kickstart / print inside the launchd backend (its plists under `~/Library/LaunchAgents/`); systemd unit text and
+  the `systemctl show` state mapping (pure parts, no driver calls them yet).
 
 **view** — `view`: the project's read model. `view.Build(view.Input{Status, Err, Lanes, DB, Now, Events})`
 joins serve's status answer (none when serve is down, with its error), the git lane table (`checks.LaneTable`) and the
