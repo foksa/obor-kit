@@ -5,8 +5,6 @@
 package main
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -167,7 +165,8 @@ func codexStatic() {
 		home = filepath.Join(h, ".codex")
 	}
 	cxS2(filepath.Join(home, "models_cache.json"), ids["CX-S2"])
-	cxS3(filepath.Join(home, "sessions"), ids["CX-S3"])
+	k := kindOf("codex")
+	cxS3(out, filepath.Join(home, "sessions"), ids["CX-S3"], k.Session, k.LastTurn)
 }
 
 // cxS1: the flags and subcommands obor and the guard use, and the -c keys obor sets, in the codex binary.
@@ -276,74 +275,6 @@ func cxS2(cache, where string) {
 	default:
 		report("PASS", "CX-S2", fmt.Sprintf("the catalog's %d models list %d efforts", len(cat), levels), where)
 	}
-}
-
-// cxS3: the newest real rollout: its first line is a session for the driver, LastTurn finds a turn in it, and a
-// token_count's rate_limits window has the fields the driver reads.
-func cxS3(sessions, where string) {
-	var newest string
-	var newestAt time.Time
-	_ = filepath.WalkDir(sessions, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasPrefix(d.Name(), "rollout-") || !strings.HasSuffix(d.Name(), ".jsonl") {
-			return nil
-		}
-		if fi, err := d.Info(); err == nil && fi.ModTime().After(newestAt) {
-			newest, newestAt = p, fi.ModTime()
-		}
-		return nil
-	})
-	if newest == "" {
-		report("SKIP", "CX-S3", "no rollout under "+sessions, where)
-		return
-	}
-	b, err := os.ReadFile(newest)
-	if err != nil {
-		report("FAIL", "CX-S3", err.Error(), where)
-		return
-	}
-	k := kindOf("codex")
-	first, _, _ := bytes.Cut(b, []byte("\n"))
-	s, okSession := k.Session(first)
-	_, okTurn := k.LastTurn(b)
-	window := false
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 1<<20), 64<<20)
-	for sc.Scan() && !window {
-		var l struct {
-			Type    string `json:"type"`
-			Payload struct {
-				Type       string `json:"type"`
-				RateLimits *struct {
-					Primary *struct {
-						UsedPercent *float64 `json:"used_percent"`
-						ResetsAt    *int64   `json:"resets_at"`
-					} `json:"primary"`
-				} `json:"rate_limits"`
-			} `json:"payload"`
-		}
-		if json.Unmarshal(sc.Bytes(), &l) != nil || l.Type != "event_msg" || l.Payload.Type != "token_count" {
-			continue
-		}
-		if r := l.Payload.RateLimits; r != nil && r.Primary != nil && r.Primary.UsedPercent != nil && r.Primary.ResetsAt != nil {
-			window = true
-		}
-	}
-	name := filepath.Base(newest)
-	var bad []string
-	if !okSession {
-		bad = append(bad, "line 1 is no session_meta Session reads")
-	}
-	if !okTurn {
-		bad = append(bad, "LastTurn finds no turn")
-	}
-	if !window {
-		bad = append(bad, "no token_count rate_limits.primary {used_percent, resets_at}")
-	}
-	if len(bad) > 0 {
-		report("FAIL", "CX-S3", "newest rollout "+name+": "+strings.Join(bad, "; "), where)
-		return
-	}
-	report("PASS", "CX-S3", "newest rollout "+name+": session "+s.ID+", a last turn, a rate_limits window", where)
 }
 
 func opencodeStatic() {
