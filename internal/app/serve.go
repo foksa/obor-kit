@@ -56,8 +56,9 @@ func New(opt Options, panes port.Panes, lanes port.Lanes) *App {
 		}
 	}
 	a := &App{opt: opt, panes: panes, lanes: lanes, activity: activityOf(opt.Activity),
-		obs: map[string]*seen{}, blocked: map[string]int64{}, toasts: map[[2]string]bool{},
-		kick: make(chan struct{}, 1), rescan: make(chan struct{}, 1),
+		obs:   map[string]*seen{},
+		notes: notifyState{blocked: map[string]int64{}, toasts: map[[2]string]bool{}},
+		kick:  make(chan struct{}, 1), rescan: make(chan struct{}, 1),
 		scanned: make(chan struct{}, 1), loaded: make(chan struct{})}
 	a.life, a.stop = context.WithCancel(context.Background())
 	a.since = opt.Now()
@@ -68,14 +69,14 @@ func (a *App) logf(format string, args ...any) {
 	fmt.Fprintf(a.opt.Out, "%s %s\n", a.opt.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
 }
 
-// Serve runs until ctx ends: it loads the project at Options.Root (replaying its log), subscribes to herdr, works
+// Serve runs until ctx ends: it loads the project at Options.Root (replaying its log), subscribes to the terminal, works
 // from the stream's snapshot, and subscribes again whenever the stream ends; the watchdogs look every Tick, and each
-// look wakes the merge loop (its own goroutine: a gate takes minutes). Herdr down (at the start, or its socket gone
-// under the stream) never ends it: one line when herdr goes away, subscribes again with a backoff (Retry
+// look wakes the merge loop (its own goroutine: a gate takes minutes). The terminal down (at the start, or its socket gone
+// under the stream) never ends it: one line when the terminal goes away, subscribes again with a backoff (Retry
 // doubling up to RetryMax), one line when it is back, then it works from the fresh snapshot; the socket requests
 // and the merge loop's goroutine go on meanwhile. It returns once the merge loop has stopped and the socket requests
 // in progress, canceled, have ended (their process groups cleaned up). The binary watch (follow.go) has its own timer,
-// herdr connected or not. A stream whose snapshot shows panes of the project that lost their program since serve last
+// the terminal connected or not. A stream whose snapshot shows panes of the project that lost their program since serve last
 // saw them (with a terminal that cannot tell which: the first stream after a lost connection, port.NotRunning, or
 // serve's first when the terminal restarted since serve last connected to it) starts the restore of those panes
 // (restore.go).

@@ -1,11 +1,11 @@
 // Package app is obor's core (docs/module-map.md): the per-project event log, its replay, the watchdogs over the
-// agents herdr reports and the merge loop (loop.go). Adapters reach it through the interfaces it defines: Panes
-// (herdr's events and snapshot), Lanes (which lane holds which task) and the merge loop's Gate, Agents and Prompter.
+// agents the terminal reports and the merge loop (loop.go). Adapters reach it through the interfaces it defines: Panes
+// (the terminal's events and snapshot), Lanes (which lane holds which task) and the merge loop's Gate, Agents and Prompter.
 // The watchdogs only observe: what needs the owner is a rule pass's (rules.go), which toasts the owner and lines the
 // lead.
 //
 // One rule runs through the watchdogs: unknown is never idle. A failed process check, a transcript obor cannot find,
-// a lane table it could not read or a herdr session it has not seen before never becomes an alarm to the owner.
+// a lane table it could not read or a terminal session it has not seen before never becomes an alarm to the owner.
 package app
 
 import (
@@ -45,7 +45,7 @@ type Options struct {
 	Gone  time.Duration // how long a lane's panes may run no agent before its task needs the owner (1 min: a restart)
 	Tick  time.Duration // how often the watchdogs look (30 s)
 	Retry time.Duration // the first wait before subscribing again after a subscribe error (2 s)
-	// RetryMax caps the wait while herdr stays down: it doubles from Retry up to this (5 s)
+	// RetryMax caps the wait while the terminal stays down: it doubles from Retry up to this (5 s)
 	RetryMax time.Duration
 	// StepRetry is the wait before a step whose attempt was not counted is tried again (5 s); it doubles per such
 	// attempt in a row up to StepRetryMax (1 min; cutwait.go).
@@ -70,7 +70,7 @@ type Options struct {
 	// Next: its path and its `version` line; nil: not watched). Asked once per Follow; serve then restarts itself on it
 	// (follow.go).
 	Binary func() (NewBinary, bool)
-	// Follow is how often the binary watch asks Binary (30 s): its own timer, herdr connected or not.
+	// Follow is how often the binary watch asks Binary (30 s): its own timer, the terminal connected or not.
 	Follow time.Duration
 	// Activity is what the agents themselves record of their work, the watchdogs' evidence (internal/activity in
 	// production; nil: nothing known, which is never idle).
@@ -132,32 +132,10 @@ type App struct {
 	p         *proj            // Options.Root's project once loaded (loadProject); nil before
 	obs       map[string]*seen // by pane id: every pane of the last snapshot and the events since
 	skews     map[string]bool  // by agent and version: the wire callers whose obor differs from serve's and were logged
-	// blocked: by agent, the observed moment its pane's status became blocked whose toast went (blockedRule, UnixNano):
-	// one toast per wait. toasts: the delivery results notify logged, by title and outcome: one line each per serve
-	// start. Both are the process's, like obs.
-	blocked map[string]int64
-	toasts  map[[2]string]bool
-	// needsNotes: by needs-you fact seq, the delayed owner note of a needs-you at a dialog (needsNoteRule): the wait
-	// it counts from and whether its note was consumed; pruned once the fact is no longer in force. ownerNoted: the
-	// owner-wait (its seq) whose delayed note was consumed (ownerNoteRule). Both are the process's, like blocked.
-	needsNotes map[int64]needsWait
-	ownerNoted int64
-	// quietEnd: the end of the quiet period the last pass was in (quiet.go; zero: none). It is the
-	// process's only quiet state, like blocked: a pass in a period sets it, the first pass at or
-	// after its end consumes it (the period's summary, or nothing when the list is empty).
-	quietEnd time.Time
-	// wakeDue: the earliest due time of a delayed owner note the current rule pass left waiting (zero: none), which
-	// the wake timer is armed for after the pass (armWake). Under mu. wakeTimer: that timer (nil: disarmed; the
-	// merge loop's goroutine only).
-	wakeDue   time.Time
-	wakeTimer *time.Timer
-	// settings: the last good read of the machine settings in this serve (toast.go: a read that fails
-	// keeps it, and logs its error once per changed error; settingsErr and settingsWarn are the last
-	// error and warnings so logged). Under mu.
-	lastSettings settings.Settings
-	hasSettings  bool
-	settingsErr  string
-	settingsWarn string
+	// notes is the owner's notification state (toast.go's notifyState): the sent marks, the result
+	// log, the quiet period, the wake time and the last good settings. Under mu (its wake timer
+	// excepted: the merge loop's goroutine only).
+	notes notifyState
 	// screens: by pane observation (blockedKey), what its screen showed (blockedRead): the watchdog, the toast
 	// rule and the owner-wait facts share one read of an observation between them (cleared at each check).
 	screensMu sync.Mutex
@@ -205,7 +183,7 @@ type proj struct {
 	log      *event.Log
 	folded   folded
 	// The live state: none of it is rebuilt by a replay; a restart starts it afresh (docs/state-model.md "Not
-	// recorded"), or it is the project's config, a read of the lanes or herdr, or a claim held while a step runs. A fold
+	// recorded"), or it is the project's config, a read of the lanes or the terminal, or a claim held while a step runs. A fold
 	// may reset a live entry its record ends (resume and clear a task's retries, answered its stall timer, a dispatch
 	// or a wait its refused dispatch line).
 	lanes      []port.Lane          // as last read

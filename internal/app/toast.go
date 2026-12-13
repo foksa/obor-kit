@@ -65,13 +65,48 @@ func needsOccurrence(w needsWait, seen bool, fact time.Time, replayed bool, sinc
 	return w
 }
 
+// notifyState is the owner's notification state of this serve process: the sent marks, the delivery
+// result log, the quiet period, the wake time and the last good settings read. One value on App
+// (a.notes), defined here; all of it is the process's live state, never recorded, so a restart starts
+// it afresh. Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
+// only touches outside mu (armWake, loop.go).
+type notifyState struct {
+	// blocked: by agent, the observed moment its pane's status became blocked whose toast went
+	// (blockedRule, UnixNano): one toast per wait.
+	blocked map[string]int64
+	// toasts: the delivery results notify logged, by title and outcome: one line each per serve start.
+	toasts map[[2]string]bool
+	// needsNotes: by needs-you fact seq, the delayed owner note of a needs-you at a dialog
+	// (needsNoteRule): the wait it counts from and whether its note was consumed; pruned once the
+	// fact is no longer in force.
+	needsNotes map[int64]needsWait
+	// ownerNoted: the owner-wait (its seq) whose delayed note was consumed (ownerNoteRule).
+	ownerNoted int64
+	// quietEnd: the end of the quiet period the last pass was in (quiet.go; zero: none). A pass in a
+	// period sets it; the first pass at or after its end consumes it (the period's summary, or
+	// nothing when the list is empty).
+	quietEnd time.Time
+	// wakeDue: the earliest due time of a delayed owner note the current rule pass left waiting
+	// (zero: none), which the wake timer is armed for after the pass (armWake). wakeTimer: that
+	// timer (nil: disarmed; the merge loop's goroutine only, outside mu).
+	wakeDue   time.Time
+	wakeTimer *time.Timer
+	// lastSettings: the last good read of the machine settings in this serve (a read that fails
+	// keeps it, and logs its error once per changed error; settingsErr and settingsWarn are the
+	// last error and warnings so logged).
+	lastSettings settings.Settings
+	hasSettings  bool
+	settingsErr  string
+	settingsWarn string
+}
+
 // noteDue notes due as a delayed owner note's due time the rule pass leaves waiting: the wake timer is armed for the
 // earliest (armWake). A due time not after now (a note due but not this pass's: one action a pass) wakes the loop at
 // once.
 func (a *App) noteDue(due time.Time) {
 	a.mu.Lock()
-	if a.wakeDue.IsZero() || due.Before(a.wakeDue) {
-		a.wakeDue = due
+	if a.notes.wakeDue.IsZero() || due.Before(a.notes.wakeDue) {
+		a.notes.wakeDue = due
 	}
 	a.mu.Unlock()
 }
@@ -144,14 +179,14 @@ func (a *App) showNote(ctx context.Context, p *proj, n osnotify.Note) error {
 func (a *App) logResult(title, result, backend string) {
 	a.mu.Lock()
 	key := [2]string{title, result + " through " + backend}
-	if a.toasts == nil {
-		a.toasts = map[[2]string]bool{}
+	if a.notes.toasts == nil {
+		a.notes.toasts = map[[2]string]bool{}
 	}
-	if a.toasts[key] {
+	if a.notes.toasts[key] {
 		a.mu.Unlock()
 		return
 	}
-	a.toasts[key] = true
+	a.notes.toasts[key] = true
 	a.mu.Unlock()
 	a.logf("notification %q: %s through %s", title, result, backend)
 }
@@ -196,23 +231,23 @@ func (a *App) settingsNow() settings.Settings {
 	var lines []string
 	switch {
 	case err != nil:
-		if a.settingsErr != err.Error() {
-			a.settingsErr = err.Error()
-			if a.hasSettings {
+		if a.notes.settingsErr != err.Error() {
+			a.notes.settingsErr = err.Error()
+			if a.notes.hasSettings {
 				lines = append(lines, "settings: "+err.Error()+"; notifications follow the last good settings")
 			} else {
 				lines = append(lines, "settings: "+err.Error()+"; notifications follow the defaults")
 			}
 		}
 		s = settings.Settings{}
-		if a.hasSettings {
-			s = a.lastSettings
+		if a.notes.hasSettings {
+			s = a.notes.lastSettings
 		}
 	default:
-		a.settingsErr = ""
-		a.lastSettings, a.hasSettings = s, true
-		if w := strings.Join(warns, "; "); w != a.settingsWarn {
-			a.settingsWarn = w
+		a.notes.settingsErr = ""
+		a.notes.lastSettings, a.notes.hasSettings = s, true
+		if w := strings.Join(warns, "; "); w != a.notes.settingsWarn {
+			a.notes.settingsWarn = w
 			if w != "" {
 				lines = append(lines, "settings: "+w)
 			}

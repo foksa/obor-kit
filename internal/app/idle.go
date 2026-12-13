@@ -18,7 +18,7 @@ import (
 // carry it, keyed by the newest record that ended work the pipeline waited on (idleNow's end: a merge, a drop, a
 // finished brief, a verify's end, the last after-merge step, a review request's end): once nothing has been in flight
 // for idleSettle, the lead's line ("[obor] idle: nothing in flight (last: T-xx merged <sha7>) — dispatch next, or obor
-// idle \"<why nothing>\""); idlePingAfter after that line, the ping (the line again) and the owner's herdr
+// idle \"<why nothing>\""); idlePingAfter after that line, the ping (the line again) and the owner's
 // notification. Each goes once per key, neither once the lead acknowledged the key: obor idle "<why>" records fact
 // idle.ack{key, why}. Work in the settle window (a verify the merge loop requests seconds after the last merge, a review
 // request made just then) restarts it; a new end is a new key, with its own line (a long verify's or
@@ -473,14 +473,14 @@ const ruleOwnerNote = "owner.note"
 // ownerNoteRule is the owner's note of an owner-wait (obor idle --owner "<why>"), delayed: it goes once the wait in
 // force (ownerWaitAt) has lasted the settings' wait_delay, keyed by the wait's seq. What ends the wait before that
 // cancels it: the owner's typed prompt, obor prompt to the lead, a plain acknowledgement, a new wait (its own delay
-// and note) or its expiry. Its memory is App.ownerNoted, the wait whose note was consumed (shown, suppressed or
+// and note) or its expiry. Its memory is notes.ownerNoted, the wait whose note was consumed (shown, suppressed or
 // failed), replaced by the next: no fact and no line of its own. A replayed wait whose due time fell before serve's
 // start is consumed unshown (waitDue); one not due yet notes its due time for the wake timer. Its delivery is bounded
 // by noteWait.
 func ownerNoteRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	w, waiting := p.ownerWaitAt(now)
-	done := a.ownerNoted == w.seq
+	done := a.notes.ownerNoted == w.seq
 	replayed := w.seq <= p.replaySeq
 	a.mu.Unlock()
 	if !waiting || done {
@@ -514,7 +514,7 @@ func ownerNoteRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 // ownerNotedSet consumes the delayed note of the owner-wait seq.
 func (a *App) ownerNotedSet(seq int64) {
 	a.mu.Lock()
-	a.ownerNoted = seq
+	a.notes.ownerNoted = seq
 	a.mu.Unlock()
 }
 

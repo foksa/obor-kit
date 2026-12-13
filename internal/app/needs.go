@@ -138,7 +138,7 @@ func atDialogNeeds(r event.Record) bool {
 	return r.Task == event.TrustTask || r.Fact().Reason == "blocked"
 }
 
-// needsWait is the delayed owner note of one needs-you at a dialog (App.needsNotes): when the wait it counts from
+// needsWait is the delayed owner note of one needs-you at a dialog (notes.needsNotes): when the wait it counts from
 // began, whether that is the fact's replayed time (waitDue), the last pane observation tracked for the fact
 // (seen.since, UnixNano, and whether it was blocked; 0 and false for a trust needs-you, whose wait is its fact)
 // and whether the note was consumed.
@@ -151,7 +151,7 @@ type needsWait struct {
 }
 
 // dialogWait is one needs-you fact at a dialog in force with its wait now (dialogWaits): w is its tracked wait
-// (App.needsNotes) stepped by its pane's observation now (needsOccurrence), or a new one counted from the fact's time;
+// (notes.needsNotes) stepped by its pane's observation now (needsOccurrence), or a new one counted from the fact's time;
 // observed is a watchdog fact's pane in the last observation of a connected terminal (none is no evidence: w is the
 // tracked wait as it stands), blocked that observation's status blocked. A trust fact's wait is its fact's: its
 // dialog is its pane's screen, which its readers read outside mu.
@@ -163,7 +163,7 @@ type dialogWait struct {
 }
 
 // dialogWaits is p's needs-you facts at a dialog in force (atDialogNeeds), the oldest first, each with its wait now
-// (under mu): the one read of their waits the delayed note (needsNoteRule, the one writer of App.needsNotes) and the
+// (under mu): the one read of their waits the delayed note (needsNoteRule, the one writer of notes.needsNotes) and the
 // quiet summary (quietItems) take. It writes nothing.
 func (a *App) dialogWaits(p *proj) []dialogWait {
 	fs := p.needsYou()
@@ -174,7 +174,7 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 			continue
 		}
 		fact, replayed := event.RecordTime(r), r.Seq <= p.replaySeq
-		w, seen := a.needsNotes[r.Seq]
+		w, seen := a.notes.needsNotes[r.Seq]
 		d := dialogWait{r: r, w: w}
 		if !seen {
 			d.w = needsWait{began: fact, replayed: replayed}
@@ -201,14 +201,14 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // before the first line is recorded: a blocked observation after a tracked non-blocked one is a live occurrence
 // counted from its since, whatever the fact's replay status; a blocked occurrence first seen blocked counts from the
 // fact's time (its replay status decides stale, waitDue: an occurrence already in progress at startup keeps that
-// handling). Its memory is App.needsNotes, consumed once whether the note shows, is suppressed or fails, pruned
+// handling). Its memory is notes.needsNotes, consumed once whether the note shows, is suppressed or fails, pruned
 // once the fact is no longer in force: no fact and no line of its own. A replayed fact whose due time fell before
 // serve's start is consumed unshown (waitDue). A wait not due yet notes its due time for the wake timer; one due
 // beside this pass's note wakes the loop at once. Key: the fact's seq.
 func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
-	if a.needsNotes == nil {
-		a.needsNotes = map[int64]needsWait{}
+	if a.notes.needsNotes == nil {
+		a.notes.needsNotes = map[int64]needsWait{}
 	}
 	live := map[int64]bool{}
 	var cands []dialogWait
@@ -224,7 +224,7 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 		}
 		// A watchdog fact's observation is tracked while the fact is in force, also while its pane is not
 		// blocked and before its first line: a later blocked observation is a new occurrence (needsOccurrence).
-		a.needsNotes[d.r.Seq] = d.w
+		a.notes.needsNotes[d.r.Seq] = d.w
 		if !trust && !d.blocked {
 			continue // not at its dialog now
 		}
@@ -232,9 +232,9 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 			cands = append(cands, d)
 		}
 	}
-	for seq := range a.needsNotes {
+	for seq := range a.notes.needsNotes {
 		if !live[seq] {
-			delete(a.needsNotes, seq)
+			delete(a.notes.needsNotes, seq)
 		}
 	}
 	a.mu.Unlock()
@@ -271,9 +271,9 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 // needsNoted consumes the delayed note of needs-you fact seq.
 func (a *App) needsNoted(seq int64) {
 	a.mu.Lock()
-	if w, ok := a.needsNotes[seq]; ok {
+	if w, ok := a.notes.needsNotes[seq]; ok {
 		w.done = true
-		a.needsNotes[seq] = w
+		a.notes.needsNotes[seq] = w
 	}
 	a.mu.Unlock()
 }

@@ -59,7 +59,7 @@ func (a *App) blockedWaits(p *proj) []blockedWait {
 }
 
 // blockedRule toasts the owner for the first agent an observation finds blocked that has not been toasted for this
-// wait: keyed by the agent and the moment its status became blocked (App.blocked), so a pass after the first sends
+// wait: keyed by the agent and the moment its status became blocked (notes.blocked), so a pass after the first sends
 // nothing while the status stays blocked, and a status that leaves blocked and comes back is a new wait with its own
 // toast. An agent whose lane holds an open task is skipped: the watchdog's needs-you{blocked} has its own delayed
 // note (needsNoteRule), and so is a pane with a trust needs-you in force, which has one too.
@@ -69,7 +69,7 @@ func (a *App) blockedWaits(p *proj) []blockedWait {
 // settle, which would count from the first agent's key and make a second agent wait again after the first one's toast):
 // younger waits are dropped before the first agent is picked, each noting its due time for the wake timer.
 // The rule has no line, so another agent due waits a pass: each is its own key, and its due time wakes the loop at
-// once. The wait's moment and the toast's record are the process's live state (App.blocked, like the observation in
+// once. The wait's moment and the toast's record are the process's live state (notes.blocked, like the observation in
 // App.obs): a replay that keeps the observation keeps the wait, so an agent still blocked is no second toast. A
 // terminal that is not connected is no evidence: no toast and no due time.
 func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
@@ -80,7 +80,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 	}
 	var waits []blockedWait
 	for _, w := range a.blockedWaits(p) {
-		if p.blockedSkipped(w) || a.blocked[w.agent] == w.since { // skipped, or this wait's toast went
+		if p.blockedSkipped(w) || a.notes.blocked[w.agent] == w.since { // skipped, or this wait's toast went
 			continue
 		}
 		waits = append(waits, w)
@@ -120,7 +120,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 	return w.since, action{after: func(ctx context.Context) {
 		a.toast(ctx, p, note)
 		a.mu.Lock()
-		a.blocked[w.agent] = w.since
+		a.notes.blocked[w.agent] = w.since
 		a.mu.Unlock()
 	}}, true
 }

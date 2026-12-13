@@ -270,19 +270,19 @@ func (a *App) wake() {
 // a note that waits on time: one whose evidence is unknown (a disconnected terminal, a screen that cannot be read)
 // notes no due time, so the timer never spins on it; the next tick or kick looks again.
 func (a *App) armWake(due time.Time) {
-	if a.wakeTimer != nil {
-		a.wakeTimer.Stop()
-		a.wakeTimer = nil
+	if a.notes.wakeTimer != nil {
+		a.notes.wakeTimer.Stop()
+		a.notes.wakeTimer = nil
 	}
 	if due.IsZero() {
 		return
 	}
-	a.wakeTimer = time.AfterFunc(max(due.Sub(a.opt.Now()), 0), a.wake)
+	a.notes.wakeTimer = time.AfterFunc(max(due.Sub(a.opt.Now()), 0), a.wake)
 }
 
 // mergeLoop runs a pass (advance) at each kick until ctx ends; at its end it waits for the scratch effects still running (ctx cut them: their intents stay pending).
-// Every pass counts in a.passes; one that ran connected to one herdr stream from its start to its end also counts in
-// a.onStream: a pass in a resubscribe's gap (a refresh, herdr gone) skipped the project or read its agents as
+// Every pass counts in a.passes; one that ran connected to one terminal stream from its start to its end also counts in
+// a.onStream: a pass in a resubscribe's gap (a refresh, the terminal gone) skipped the project or read its agents as
 // "not connected", so it saw nothing a test set before it.
 func (a *App) mergeLoop(ctx context.Context) {
 	defer a.effects.Wait()
@@ -295,12 +295,12 @@ func (a *App) mergeLoop(ctx context.Context) {
 		}
 		a.mu.Lock()
 		up, stream := a.connected, a.streams
-		a.wakeDue = time.Time{}
+		a.notes.wakeDue = time.Time{}
 		a.mu.Unlock()
 		fx := a.advance(ctx)
 		a.rulePass(ctx, rules, fx)
 		a.mu.Lock()
-		due := a.wakeDue
+		due := a.notes.wakeDue
 		a.mu.Unlock()
 		a.armWake(due)
 		a.mu.Lock()
@@ -317,7 +317,7 @@ func (a *App) mergeLoop(ctx context.Context) {
 // briefs' lines, the deliveries, the role wakes, the lines' needs-you), the worker wakes, the loop's status, then
 // each task driven as far as it goes now, in passOrder (the waiting ones last: a task they wait for may merge in the
 // same pass), a configured lane's missing worktree started off the pass (laneAddPass), then the ticks, then the
-// verify's read (the rule pass and every reader see it). It needs a herdr
+// verify's read (the rule pass and every reader see it). It needs a terminal
 // snapshot (the integrator's pane). It returns the pass's adapters (nil:
 // the pass did not run, or its adapters or checkout failed), the rule pass's (mergeLoop runs it right after: its lines,
 // the done reminder's among them, go out at the next pass's deliveries, which their record wakes).
@@ -567,7 +567,7 @@ func (a *App) shutDown(what string) {
 
 // failed counts err, the failure of mt's step (the failure rule: do): fact failed{step: why}, so a restart keeps the
 // count. The tries-th is needs-you{<step> failed: why}; while it is in force the step is not tried, and obor resume
-// ends it and the count. An attempt cut off by ctx or by the loss of the herdr connection is not counted, nor the
+// ends it and the count. An attempt cut off by ctx or by the loss of the terminal's connection is not counted, nor the
 // terminal's not-found for mt's agent within startSettle of its start (unsettled): while serve runs the step then
 // waits before its next try (uncounted). The task waits either way.
 func (a *App) failed(ctx context.Context, p *proj, mt mtask, step string, err error) bool {
