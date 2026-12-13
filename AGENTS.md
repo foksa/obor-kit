@@ -27,8 +27,9 @@ none of this replaces the task, and "nothing to flag" needs no line.
   `make check` as the gate (the owner approves new ones). `govulncheck` runs in `obor nightly` (`check_milestone`).
   Today the dependencies are the shell parser (`mvdan.cc/sh`), the TOML parser (`github.com/BurntSushi/toml`, for
   the project's `.codex/config.toml`), SQLite (`modernc.org/sqlite`, cgo-free, with its
-  matching `modernc.org/libc` pin) and the official MCP Go SDK (`github.com/modelcontextprotocol/go-sdk`, adopted
-  2026-11-05, with `github.com/google/jsonschema-go` for the tools' schemas). One static binary
+  matching `modernc.org/libc` pin), the official MCP Go SDK (`github.com/modelcontextprotocol/go-sdk`, adopted
+  2026-11-05, with `github.com/google/jsonschema-go` for the tools' schemas) and D-Bus
+  (`github.com/godbus/dbus/v5`, cgo-free, imported only by `internal/osnotify/dbus_linux.go`). One static binary
   (`make build` → `dist/obor`), with the kit's plugin kinds linked into it (`kinds/claude`, `kinds/codex`,
   `kinds/opencode`, `kinds/agy`, `kinds/pi`; no `obor-kind-*` binary is built, shipped or fetched); `bin/obor` is the only bash (bash 3.2
   compatible, macOS).
