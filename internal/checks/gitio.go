@@ -455,7 +455,7 @@ func exit1(err error) (bool, error) {
 }
 
 // call runs git -C dir args… (a lock taken by another git waited for: gitLocked): stdout; an error names the call
-// and git's last stderr line.
+// and git's report line (stderrLine: the lock line, else the last stderr line).
 func (s Scratch) call(dir string, args ...string) (string, error) {
 	out, errOut, err := s.gitLocked(nil, dir, args...)
 	if err != nil {
@@ -464,11 +464,12 @@ func (s Scratch) call(dir string, args ...string) (string, error) {
 	return out, nil
 }
 
-// gitError wraps a failed git call's error (errors.As still finds its *exec.ExitError).
+// gitError wraps a failed git call's error (errors.As still finds its *exec.ExitError): the line it carries is
+// stderrLine's (the lock line naming the lock it could not take, else the last stderr line), as Lane.gitRaw's is.
 func gitError(dir string, args []string, errOut string, err error) error {
 	why := ""
-	if l := lines(errOut); len(l) > 0 {
-		why = ": " + l[len(l)-1]
+	if ls := lines(errOut); len(ls) > 0 {
+		why = ": " + stderrLine(ls)
 	}
 	return fmt.Errorf("git %s in %s: %w%s", args[0], dir, err, why)
 }
