@@ -307,8 +307,8 @@ linux-image:
 	@sh scripts/check-linux image
 
 # check-linux runs CGO_ENABLED=0 make check in a fresh container from that image (scripts/check-linux check)
-# with an init that reaps orphans (--init), as the image's non-root user, on a copy of the current commit
-# copied in (git archive, never a mount of the repo), in a private HOME with no host sockets, no ~/.obor, no credentials and no network. It ends in one
+# with an init that reaps orphans (--init), as the image's non-root user, on a copy of the working tree
+# copied in (never a mount of the repo, no .git), in a private HOME with no host sockets, no ~/.obor, no credentials and no network. It ends in one
 # summary line (check-linux: ...) or a FAIL check-linux line, and removes its container either way. With no
 # image for the current fingerprint it is the one SKIP check-linux line, never a red.
 check-linux:
@@ -326,7 +326,7 @@ linux-machine-image:
 # check-linux-machine runs CGO_ENABLED=0 go test -tags integration in a fresh Container Machine from
 # that image (scripts/check-linux machine, --home-mount none: no host mount, no host sockets, no
 # credentials), with linger enabled for the image's user, as that user with XDG_RUNTIME_DIR set for
-# its session, on a copy of the current commit copied in (git archive, never a mount of the repo), on
+# its session, on a copy of the working tree copied in (never a mount of the repo, no .git), on
 # the packages whose tests need a user manager or a session bus. A skipped test there fails the run
 # and is named in its FAIL line. It ends in one summary line (check-linux-machine: ...) or a FAIL
 # check-linux-machine line, and deletes its machine either way. With no image for the current
@@ -340,8 +340,8 @@ check-linux-machine:
 # for its session. The terminal's pinned release (hc 0.1.23 or Rex 1.0.1) is fetched on this Mac once
 # (checked against its manifest's pinned sha256), copied in and installed to the user's ~/.local/bin; then
 # make conformance TIER=live KIND=<terminal>, make conformance TIER=live KIND=keys TERMINAL=<terminal> and,
-# for hc, the internal/hc integration tests run in the guest on a copy of the current commit (git archive,
-# never a mount of the repo). It ends in one summary line (check-linux-terminal: <terminal>
+# for hc, the internal/hc integration tests run in the guest on a copy of the working tree
+# (never a mount of the repo, no .git). It ends in one summary line (check-linux-terminal: <terminal>
 # <pass/fail/skip/warn counts>) or a FAIL check-linux-terminal line, and deletes its machine either way.
 # With no image for the current fingerprint it is the one SKIP check-linux-terminal line, never a red.
 check-linux-terminal:

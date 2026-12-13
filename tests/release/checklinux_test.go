@@ -3,6 +3,8 @@
 package release
 
 import (
+	"archive/tar"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,19 +14,20 @@ import (
 
 // scripts/check-linux check (make check-linux): with no guest image for the current fingerprint it prints
 // the one SKIP line and stays green (never a red, as scripts/web-deps does); with one it runs
-// CGO_ENABLED=0 make check in a fresh container (the current commit copied in, a non-root user, no network,
+// CGO_ENABLED=0 make check in a fresh container (the working tree copied in, a non-root user, no network,
 // no mount of the repo), prints the run's output and ends in the one check-linux summary line, and removes
 // its container. No real container runs here: a stub container logs its argv, records the image
 // `make linux-image` builds (its -t tag) and answers image inspect only for that image (a missing tag
 // gets the real CLI's "image not found" error, and the container-down marker file makes inspect and
-// list answer "container system is not running"), and answers exec with a passing inner run's output,
+// list answer "container system is not running"), saves the tree tar it is handed by cp (so a test can
+// read the guest copy), and answers exec with a passing inner run's output,
 // on a fixture repo (the tree's Makefile and scripts) whose go.mod pins the toolchain the image name
 // carries and whose go.sum the fingerprint covers.
 
 // checkLinuxFixture is a kit repo for `make check-linux`: repo (the tree's Makefile and VERSION, committed)
 // plus the tree's scripts/check-linux and Containerfile, a go.mod pinning toolchain go1.27.5 and a go.sum,
-// committed so the script's git archive HEAD copies the fixture. It returns the repo root, the stub
-// container's log and its recorded built image.
+// committed so the fixture has the tracked files its working-tree copy carries as-is. It returns the repo
+// root, the stub container's log and its recorded built image.
 func checkLinuxFixture(t *testing.T) (string, string, string) {
 	t.Helper()
 	p := repo(t)
@@ -39,6 +42,7 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 	log := filepath.Join(root, "container.log")
 	state := filepath.Join(root, "image.name")
 	down := filepath.Join(root, "container-down")
+	captured := filepath.Join(root, "guest-tree.tar")
 	writeExec(t, filepath.Join(root, "stub", "container"), "#!/bin/sh\n"+
 		"printf '%s\\n' \"$*\" >> \""+log+"\"\n"+
 		"case \"$1 $2\" in\n"+
@@ -56,6 +60,7 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 		"    if [ -f \""+down+"\" ]; then printf '%s\\n' 'Error: container system is not running' >&2; exit 1; fi\n"+
 		"    img=$(cat \""+state+"\" 2>/dev/null)\n"+
 		"    if [ -n \"$img\" ]; then printf 'NAME TAG DIGEST\\n%s %s d1\\n%s 1.27.5-oldtag d2\\n' \"${img%%:*}\" \"${img##*:}\" \"${img%%:*}\"; fi ;;\n"+
+		"  \"cp \"*) cp \"$2\" \""+captured+"\" ;;\n"+
 		"  exec*) printf '%s\\n' 'ok example.com/fx 0.01s' 'go test: 1 pass, 0 fail' ;;\n"+
 		"esac\n")
 	// A stub curl that only logs: the terminal mode's fetch must not run on its validation or SKIP paths.
@@ -387,6 +392,127 @@ func TestCheckLinuxImageLookup(t *testing.T) {
 			}
 			if !strings.Contains(calls, "image list\n") || strings.Count(calls, "\n") != 2 {
 				t.Errorf("the container calls %q, want the inspect and the list that confirms the system is down", calls)
+			}
+		})
+	}
+}
+
+// guestTreeFiles reads the tar the stub container saved from `container cp`: the regular files'
+// contents by entry name, and every entry name in order.
+func guestTreeFiles(t *testing.T, path string) (map[string]string, []string) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("opening the guest tree tar the stub container saved: %v", err)
+	}
+	defer f.Close()
+	r := tar.NewReader(f)
+	files := map[string]string{}
+	var names []string
+	for {
+		h, err := r.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("reading the guest tree tar %s: %v", path, err)
+		}
+		names = append(names, h.Name)
+		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
+			continue
+		}
+		b, err := io.ReadAll(r)
+		if err != nil {
+			t.Fatalf("reading %q in the guest tree tar %s: %v", h.Name, path, err)
+		}
+		files[h.Name] = string(b)
+	}
+	return files, names
+}
+
+// scripts/check-linux's guest copy (make check-linux, the stub container saves the tar `container cp`
+// is handed): the guest runs the working tree, so an uncommitted change to a tracked file and an
+// untracked file reach it as they are on disk, a tracked file deleted on disk is absent and breaks
+// nothing, and no entry is under .git. Builds the guest image first (the stub records it), mutates
+// the fixture worktree without committing, then runs check-linux.
+func TestCheckLinuxCopiesWorkingTree(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name        string
+		mutate      func(t *testing.T, root string)
+		wantPath    string
+		wantContent string
+		absentPath  string
+	}{
+		{"an uncommitted change to a tracked file reaches the guest copy", func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "VERSION"), "9.9.9\n")
+		}, "VERSION", "9.9.9\n", ""},
+		{"an untracked file reaches the guest copy", func(t *testing.T, root string) {
+			writeFile(t, filepath.Join(root, "untracked.txt"), "untracked\n")
+		}, "untracked.txt", "untracked\n", ""},
+		{"a deleted tracked file is absent from the guest copy and breaks nothing", func(t *testing.T, root string) {
+			if err := os.Remove(filepath.Join(root, "VERSION")); err != nil {
+				t.Fatalf("deleting the tracked VERSION: %v", err)
+			}
+		}, "", "", "VERSION"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			root, _, _ := checkLinuxFixture(t)
+			captured := filepath.Join(root, "guest-tree.tar")
+			// Preconditions: VERSION is the committed fixture file, the untracked name is free, and
+			// no guest tar has been captured yet.
+			if got := readFile(t, filepath.Join(root, "VERSION")); got != "1.2.3\n" {
+				t.Fatalf("precondition: the committed VERSION %q, want %q", got, "1.2.3\n")
+			}
+			if _, err := os.Stat(filepath.Join(root, "untracked.txt")); !os.IsNotExist(err) {
+				t.Fatalf("precondition: untracked.txt already exists: %v", err)
+			}
+			if _, err := os.Stat(captured); !os.IsNotExist(err) {
+				t.Fatalf("precondition: a guest tree tar is already captured: %v", err)
+			}
+			if outImg, failedImg := checkLinuxMake(t, root, "linux-image"); failedImg {
+				t.Fatalf("precondition: linux-image is red:\n%s", outImg)
+			}
+
+			c.mutate(t, root)
+			// Precondition: the mutation is on disk (uncommitted, untracked or deleted), so the
+			// guest copy assertions below cannot pass on an untouched tree.
+			if c.wantPath != "" {
+				if got := readFile(t, filepath.Join(root, c.wantPath)); got != c.wantContent {
+					t.Fatalf("precondition: %s on disk %q, want the mutated %q", c.wantPath, got, c.wantContent)
+				}
+			}
+			if c.absentPath != "" {
+				if _, err := os.Stat(filepath.Join(root, c.absentPath)); !os.IsNotExist(err) {
+					t.Fatalf("precondition: the deleted %s is still on disk: %v", c.absentPath, err)
+				}
+			}
+
+			out, failed := checkLinuxMake(t, root, "check-linux")
+			if failed {
+				t.Fatalf("check-linux on the working tree is red:\n%s", out)
+			}
+			files, names := guestTreeFiles(t, captured)
+			for _, name := range names {
+				for _, part := range strings.Split(name, "/") {
+					if part == ".git" {
+						t.Errorf("the guest copy carries %q, under .git", name)
+					}
+				}
+			}
+			if c.wantPath != "" {
+				got, ok := files[c.wantPath]
+				if !ok {
+					t.Errorf("the guest copy has no %q (entries: %v)", c.wantPath, names)
+				} else if got != c.wantContent {
+					t.Errorf("the guest copy's %q is %q, want the working tree's %q", c.wantPath, got, c.wantContent)
+				}
+			}
+			if c.absentPath != "" {
+				if _, ok := files[c.absentPath]; ok {
+					t.Errorf("the guest copy carries the deleted %q", c.absentPath)
+				}
 			}
 		})
 	}
