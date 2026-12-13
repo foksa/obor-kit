@@ -6,6 +6,7 @@ import type { AgentRow, Attention, ProjectsEntry, Waiting } from "./client/types
 import { api, HIDDEN_GRACE_MS } from "./lib/client";
 import { feed } from "./lib/feed.svelte";
 import { projects as projectsList } from "./lib/projects.svelte";
+import { browserOffset } from "./lib/settings";
 import { can, flush, ownCSS, stubBrowser, withCSS } from "./ui/testkit";
 
 // The shell in jsdom, every read left unanswered: on an agent's console the shell is held to the viewport (it does not
@@ -141,7 +142,7 @@ const project = (name: string, needs_you: number, blocked: string[], waits: stri
   name, root: "/x/" + name, up: true, busy: 0, working: 0, free: 1, needs_you, queue: 0, running: [], roles: [],
   waiting: [...blocked.map((agent) => ({ agent, role: "worker", blocked: true })),
     ...waits.map((agent) => ({ agent, role: "lead", waits: "owner", waits_why: "pick a layout" }))],
-  background: 0, lanes: [], muted: false, mute_until: 0, events: [],
+  background: 0, lanes: [], muted: false, mute_until: 0, zone: "CET", offset: 3600, events: [],
 });
 const row = (p: string, name: string, status: string, more: Partial<AgentRow> = {}): AgentRow =>
   ({ project: p, name, role: "worker", status, can: can({}), ...more });
@@ -298,6 +299,31 @@ describe("the shell's way to an agent", () => {
     box!.form!.requestSubmit();
     await flush();
     expect(location.hash).toBe("#/a/qx/qx-lead");
+  });
+});
+
+describe("the sidebar's muted bell", () => {
+  const muted = (offset: number): ProjectsEntry => {
+    const p = project("pj", 0, []);
+    p.muted = true;
+    p.mute_until_text = "08:00";
+    p.zone = "CET";
+    p.offset = offset;
+    return p;
+  };
+  const bellTitle = (t: Element) => t.querySelector(".side .bell")?.querySelector("title")?.textContent;
+
+  test("where the browser's offset differs from the host's, the bell's title names the host zone", async () => {
+    const t = await shell("#/p/pj", [muted(browserOffset() + 3600)]);
+    expect(t.querySelector(".side .bell"), "precondition: the muted bell shows").not.toBeNull();
+    expect(bellTitle(t)).toBe("notifications muted until 08:00 (host time, CET)");
+    expect(t.querySelector(".side .bell")?.getAttribute("aria-label")).toBe("notifications muted until 08:00 (host time, CET)");
+  });
+
+  test("where the offsets agree, the bell's title names no zone", async () => {
+    const t = await shell("#/p/pj", [muted(browserOffset())]);
+    expect(t.querySelector(".side .bell"), "precondition: the muted bell shows").not.toBeNull();
+    expect(bellTitle(t)).toBe("notifications muted until 08:00");
   });
 });
 

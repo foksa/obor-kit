@@ -367,6 +367,8 @@ export interface ProjectsEntry {
   muted: boolean | null; // notifications muted in the machine settings now (null: the settings file does not load)
   mute_until: number; // its end in Unix seconds (0: no expiry)
   mute_until_text?: string; // its end on the host's clock
+  zone: string; // the host's current zone
+  offset: number; // the host's UTC offset now, in seconds east
   events: Event[];
   error?: string;
 }
