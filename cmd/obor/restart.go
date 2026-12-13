@@ -13,6 +13,7 @@ import (
 	"obor/internal/config"
 	"obor/internal/help"
 	"obor/internal/launch"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/store"
 )
@@ -80,7 +81,11 @@ func restart(args []string) int {
 	}
 	l := &launch.Launcher{Env: project.OSEnv, H: t.Control, Out: out, Cfg: cfg}
 	if t.Panes != nil {
-		l.Notify = t.Notify // a scheduled run's failure reaches the owner, as serve's notifications do
+		notify := t.Notify // a scheduled run's failure reaches the owner, as serve's notifications do
+		l.Notify = func(ctx context.Context, n osnotify.Note) error {
+			_, err := notify(ctx, n)
+			return err
+		}
 	}
 	l.Job = func(ctx context.Context, role, lane string) (string, error) {
 		return serveAgentJob(ctx, cfg, req.Agent, role, lane)

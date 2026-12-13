@@ -1,6 +1,6 @@
-// Package osnotify shows a desktop notification for a terminal that has none of its own (internal/hc, internal/rex):
-// on macOS a notification from osascript; on another platform none. Alert is a macOS alert, for a command with no
-// terminal to print to. A Note also carries the page it is about (Target): what a click should open.
+// Package osnotify shows a desktop notification through osascript on macOS (the last backend of cmd/obor's
+// notification chain); on another platform it answers why none showed. Alert is a macOS alert, for a command with
+// no terminal to print to. A Note also carries the page it is about (Target): what a click should open.
 package osnotify
 
 import (

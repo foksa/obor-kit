@@ -65,9 +65,9 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `OwnerPromptTimeout`). It imports no obor package; every per-terminal table outside the adapters reads it (config's
   kinds, project's pane variables and identity names, the guard's CLI rules and banner, the usage lines, testkit's
   isolation, cmd/obor's terminal rows).
-- `osnotify`: a desktop notification for a terminal that has none of its own (`Notifier.Show`: osascript on macOS,
-  a reason elsewhere); `hc` and `rex` answer `port.Panes.Notify` with it. `Alert`: a macOS alert, for `obor web open
-  --alert`.
+- `osnotify`: the notification chain's osascript backend (`Notifier.Show`: osascript on macOS, a reason elsewhere);
+  the chain itself (desktop backends, then the terminal's own toast, then osascript) is built in `cmd/obor`.
+  `Alert`: a macOS alert, for `obor web open --alert`.
 - `inbox`: the one post into an agent's session inbox, `app.Poster`: `Poster{Root, Kinds}.Post` reads the project's
   record for the agent's slot, takes the pane's kind's lines from it (or the kind sends with it) and writes them to
   its socket, marking the record refused on a refused send or a dead socket. serve's lines and job wakes and the

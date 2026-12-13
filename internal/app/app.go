@@ -91,9 +91,10 @@ type Options struct {
 	// ReadDir is how load reads the state's logs dir once for the tasks it folds as ended (logs.go;
 	// nil: os.ReadDir).
 	ReadDir func(dir string) ([]os.DirEntry, error)
-	// Notify shows the owner a notification (port.Terminal.Notify: the terminal's toast or the OS one); nil: panes'
-	// own Notifier when it has one, else none.
-	Notify func(ctx context.Context, n osnotify.Note) error
+	// Notify shows the owner a notification and names the backend that showed it (port.Terminal.Notify);
+	// a "" backend names the project's terminal (the default from panes' own Notifier); nil with panes that
+	// have no Notifier: no notification path.
+	Notify func(ctx context.Context, n osnotify.Note) (backend string, err error)
 	// Env is the environment the serve-start claim sweep reads its kinds' database paths from (HOME and the
 	// kinds' own data dir variables; claims.go). Nil: no sweep (cmd/obor serve sets it from its own
 	// environment, the owner's: the sweep must never read another environment's database by accident).

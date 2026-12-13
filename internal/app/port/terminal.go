@@ -606,18 +606,16 @@ func (p Process) Program() string {
 	return s[strings.LastIndex(s, "/")+1:]
 }
 
-// Toast is a terminal's toast: p's own Notify when the adapter has one, else the OS notification osnotify shows, its
-// failure a NotShown naming the terminal. A terminal is built with it (Terminal.Notify).
-func Toast(name string, p Panes) func(ctx context.Context, n osnotify.Note) error {
+// Toast is a terminal's own toast: p's Notify when the adapter has one (own true), else a function that answers a
+// NotShown naming the terminal (own false). The OS notification is not here: cmd/obor's notification chain puts
+// this toast between the platform's desktop backends and osascript.
+func Toast(name string, p Panes) (func(ctx context.Context, n osnotify.Note) error, bool) {
 	if n, ok := p.(Notifier); ok {
-		return n.Notify
+		return n.Notify, true
 	}
-	return func(ctx context.Context, note osnotify.Note) error {
-		if err := (osnotify.Notifier{}).Show(ctx, note); err != nil {
-			return &NotShown{Reason: name + ": " + err.Error()}
-		}
-		return nil
-	}
+	return func(context.Context, osnotify.Note) error {
+		return &NotShown{Reason: name + ": no notification of its own"}
+	}, false
 }
 
 // NoteOf is the note a terminal without one of its own gets: one snapshot's Note.

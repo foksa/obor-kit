@@ -144,7 +144,7 @@ type Launcher struct {
 	// (Locate); nil: the where request to Cfg.Root's serve. An error is serve that cannot tell (wire.Absent: not
 	// running).
 	Where func(ctx context.Context, req wire.WhereReq) (wire.WhereReply, error)
-	// Notify shows the owner a notification (port.Terminal.Notify: herdr's toast, hc's and rex's OS one):
+	// Notify shows the owner a notification (the terminal's chain, its backend left unnamed here):
 	// the failure of a scheduled run names the agent, its FAIL line and its log there. nil: none.
 	Notify func(ctx context.Context, n osnotify.Note) error
 }
