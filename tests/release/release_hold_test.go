@@ -409,7 +409,7 @@ func TestReleaseAppSourceHistory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newReleaseFixture(t)
-			writeFile(t, filepath.Join(f.Root, "macos/main.c"), "int main(void) { return 1; }\n")
+			writeFile(t, filepath.Join(f.Root, "macos/main.m"), "int main(void) { return 1; }\n")
 			f.Git(f.Root, "commit", "-qam", "change app source")
 			if tc.resigned {
 				writeFile(t, filepath.Join(f.Root, "macos/obor.app/Contents/MacOS/obor-app"), "rebuilt sealed executable\n")
@@ -426,7 +426,7 @@ func TestReleaseAppSourceHistory(t *testing.T) {
 			}
 			head := f.Git(f.Root, "rev-parse", "HEAD")
 			out, failed := f.releaseSigned(t, "1.2.4")
-			if !failed || !strings.Contains(out, "FAIL macos/main.c") ||
+			if !failed || !strings.Contains(out, "FAIL macos/main.m") ||
 				!strings.Contains(out, "the owner runs sh scripts/sign app --force, the lead commits macos/obor.app") {
 				t.Fatalf("expected refusal naming both steps:\n%s", out)
 			}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -15,17 +16,17 @@ import (
 	"obor/internal/web"
 )
 
-// scripts/sign app on the obor app (macos/): cc, codesign, xcrun and ditto are stubs on PATH (no keychain, no
-// network, no real signing): the cc stub writes the bundle's executable, the codesign stub seals a bundle by
+// scripts/sign app on the obor app (macos/): clang, codesign, xcrun and ditto are stubs on PATH (no keychain, no
+// network, no real signing): the clang stub writes the bundle's executable, the codesign stub seals a bundle by
 // writing its Contents/_CodeSignature/CodeResources with the identifier its Info.plist names and answers -dv from
 // it, the ditto stub writes the bundle's file list as the zip, and the xcrun stub's notarytool answers with a
 // status held in its state dir while its stapler writes and validates Contents/CodeResources.
 
-// appSign is one sign-app fixture: a repo root holding macos/main.c and the bundle's Info.plist and
+// appSign is one sign-app fixture: a repo root holding macos/main.m and the bundle's Info.plist and
 // Resources/obor.icns from the kit tree.
 type appSign struct {
 	root  string // the fixture repo (sign app's cwd)
-	bin   string // the stubs: cc, codesign, xcrun, ditto
+	bin   string // the stubs: clang, codesign, xcrun, ditto
 	state string // status (the notarytool submit's answer, default Accepted), submits (a counter), zipped
 	log   string // one line per stub call
 	tmp   string // TMPDIR for the run's temp zip and copy
@@ -46,7 +47,7 @@ func newAppSign(t *testing.T, sealed bool) *appSign {
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(a.root, "macos", "main.c"), string(treeFile(t, "macos/main.c")))
+	writeFile(t, filepath.Join(a.root, "macos", "main.m"), string(treeFile(t, "macos/main.m")))
 	writeFile(t, filepath.Join(a.root, "macos", "obor.app", "Contents", "Info.plist"),
 		string(treeFile(t, "macos/obor.app/Contents/Info.plist")))
 	writeFile(t, filepath.Join(a.root, "macos", "obor.app", "Contents", "Resources", "obor.icns"),
@@ -57,13 +58,13 @@ func newAppSign(t *testing.T, sealed bool) *appSign {
 			"signed:dev.foksa.obor.app\n")
 		writeFile(t, filepath.Join(a.root, "macos", "obor.app", "Contents", "CodeResources"), "stapled ticket\n")
 	}
-	writeExec(t, filepath.Join(a.bin, "cc"), `#!/bin/sh
-echo "cc $*" >> "`+a.log+`"
+	writeExec(t, filepath.Join(a.bin, "clang"), `#!/bin/sh
+echo "clang $*" >> "`+a.log+`"
 out= prev=
 for x in "$@"; do [ "$prev" = -o ] && out=$x; prev=$x; done
-[ -n "$out" ] && [ -f "$x" ] || { echo "cc stub: no output or missing source in: $*" >&2; exit 1; }
+[ -n "$out" ] && [ -f "$x" ] || { echo "clang stub: no output or missing source in: $*" >&2; exit 1; }
 mkdir -p "$(dirname "$out")" || exit 1
-printf 'built by the cc stub from %s\n' "$x" > "$out" || exit 1
+printf 'built by the clang stub from %s\n' "$x" > "$out" || exit 1
 chmod +x "$out"
 `)
 	writeExec(t, filepath.Join(a.bin, "codesign"), `#!/bin/sh
@@ -222,7 +223,7 @@ func (a *appSign) lib(t *testing.T, source string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// unsigned → built, signed, submitted, stapled, the copy verified: one cc of the stub for both architectures, one
+// unsigned → built, signed, submitted, stapled, the copy verified: one clang of the program for both architectures, one
 // codesign of the bundle (no --identifier: it takes CFBundleIdentifier), one submit --wait of the ditto zip (the
 // icon in Resources included), one staple, and a verify of a copy in a temp dir; the bundle then holds its five
 // files and ends "commit … (5 files)".
@@ -238,8 +239,8 @@ func TestSignAppBuildsSignsNotarizesStaplesAndVerifiesACopy(t *testing.T) {
 	if failed {
 		t.Fatalf("sign app on the unsigned app failed:\n%s\ncalls:\n%s", out, strings.Join(a.calls(t, ""), "\n"))
 	}
-	if got := a.calls(t, "cc -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -o macos/obor.app/Contents/MacOS/obor-app macos/main.c"); len(got) != 1 {
-		t.Errorf("cc calls = %v, want one build of the stub for both architectures", got)
+	if got := a.calls(t, "clang -fobjc-arc -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -framework AppKit -framework UserNotifications -o macos/obor.app/Contents/MacOS/obor-app macos/main.m"); len(got) != 1 {
+		t.Errorf("clang calls = %v, want one build of the program for both architectures", got)
 	}
 	signs := a.calls(t, "codesign --force --sign")
 	wantSign := "codesign --force --sign Developer ID Application --options runtime --timestamp macos/obor.app"
@@ -331,7 +332,7 @@ func TestSignAppSealedAppSignsNothing(t *testing.T) {
 	if got := a.calls(t, "xcrun stapler validate macos/obor.app"); len(got) != 1 {
 		t.Errorf("validate calls = %v, want the done evidence's one validate", got)
 	}
-	for _, bad := range []string{"cc -arch", "codesign --force --sign", "notarytool submit", "stapler staple"} {
+	for _, bad := range []string{"clang -fobjc-arc -arch", "codesign --force --sign", "notarytool submit", "stapler staple"} {
 		if got := a.calls(t, bad); len(got) != 0 {
 			t.Errorf("a sealed app went to %q: %v", bad, got)
 		}
@@ -360,8 +361,8 @@ func TestSignAppForceResignsAStapledApp(t *testing.T) {
 	if failed {
 		t.Fatalf("sign app --force on the stapled app failed:\n%s\ncalls:\n%s", out, strings.Join(a.calls(t, ""), "\n"))
 	}
-	if got := a.calls(t, "cc -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -o macos/obor.app/Contents/MacOS/obor-app macos/main.c"); len(got) != 1 {
-		t.Errorf("cc calls = %v, want one rebuild of the stub", got)
+	if got := a.calls(t, "clang -fobjc-arc -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 -framework AppKit -framework UserNotifications -o macos/obor.app/Contents/MacOS/obor-app macos/main.m"); len(got) != 1 {
+		t.Errorf("clang calls = %v, want one rebuild of the program", got)
 	}
 	signs := a.calls(t, "codesign --force --sign")
 	wantSign := "codesign --force --sign Developer ID Application --options runtime --timestamp macos/obor.app"
@@ -400,8 +401,8 @@ func TestSignAppInvalidNotarizationStopsNamingTheLog(t *testing.T) {
 	if strings.Contains(out, "commit macos/obor.app") {
 		t.Errorf("an Invalid notarization still printed the commit line:\n%s", out)
 	}
-	if got := a.calls(t, "cc -arch"); len(got) != 1 {
-		t.Fatalf("precondition: sign app built the stub once: %v", got)
+	if got := a.calls(t, "clang -fobjc-arc -arch"); len(got) != 1 {
+		t.Fatalf("precondition: sign app built the program once: %v", got)
 	}
 	if got := a.calls(t, "codesign --force --sign"); len(got) != 1 {
 		t.Fatalf("precondition: sign app signed once: %v", got)
@@ -483,13 +484,13 @@ func TestAppInfoPlistIdentifierEqualsAppID(t *testing.T) {
 	}
 }
 
-// macos/main.c runs a verb the binary has, with the flag its usage names, and holds no address or port of obor web: the
+// macos/main.m runs a verb the binary has, with the flag its usage names, and holds no address or port of obor web: the
 // signed app and obor cannot drift apart.
 func TestAppMainRunsOborWebOpen(t *testing.T) {
 	t.Parallel()
-	src := string(treeFile(t, "macos/main.c"))
-	if want := `"from", kit, "web", "open", "--alert", (char *)NULL`; !strings.Contains(src, want) {
-		t.Errorf("macos/main.c does not run obor with %s:\n%s", want, src)
+	src := string(treeFile(t, "macos/main.m"))
+	if want := `@"from", kit, @"web", @"open", @"--alert"`; !strings.Contains(src, want) {
+		t.Errorf("macos/main.m does not run obor with %s:\n%s", want, src)
 	}
 	if usage := help.Usage("web open"); !strings.Contains(usage, "obor web open [--alert]") {
 		t.Errorf("obor web open's usage %q does not take --alert", usage)
@@ -505,7 +506,52 @@ func TestAppMainRunsOborWebOpen(t *testing.T) {
 	}
 	for _, bad := range []string{port, "127.0.0.1", "localhost"} {
 		if strings.Contains(src, bad) {
-			t.Errorf("macos/main.c names obor web's address (%s):\n%s", bad, src)
+			t.Errorf("macos/main.m names obor web's address (%s):\n%s", bad, src)
 		}
+	}
+}
+
+// The app answers the notification hand-off: the plist declares the obor URL scheme and OborNotify = 1 (an integer;
+// the sender uses the app only when both are there) and keeps LSUIElement; the source reads only the contract's
+// spool, with O_NOFOLLOW.
+func TestAppInfoPlistDeclaresNotifyAndURLScheme(t *testing.T) {
+	t.Parallel()
+	text := string(treeFile(t, "macos/obor.app/Contents/Info.plist"))
+	for _, want := range []string{
+		"<key>OborNotify</key>\n\t<integer>1</integer>",
+		"<key>CFBundleURLSchemes</key>\n\t\t\t<array>\n\t\t\t\t<string>obor</string>",
+		"<key>LSUIElement</key>\n\t<true/>",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Info.plist lacks %q:\n%s", want, text)
+		}
+	}
+	src := string(treeFile(t, "macos/main.m"))
+	for _, want := range []string{"O_NOFOLLOW", "obor://notify?v=1&id=", ".obor/notify", "status.json", "requestAuthorizationWithOptions"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("macos/main.m lacks %q", want)
+		}
+	}
+}
+
+// macos/main.m compiles with clang against AppKit and UserNotifications (no signing; macOS only: the frameworks are
+// not elsewhere).
+func TestAppMainCompiles(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" {
+		t.Skipf("AppKit is a macOS framework (GOOS %s)", runtime.GOOS)
+	}
+	src, err := filepath.Abs(filepath.Join("..", "..", "macos", "main.m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(src); err != nil {
+		t.Fatalf("precondition: %v", err)
+	}
+	out := filepath.Join(t.TempDir(), "obor-app")
+	b, err := exec.Command("clang", "-fobjc-arc", "-fsyntax-only", "-Werror=implicit-function-declaration", "-mmacosx-version-min=13.0",
+		"-framework", "AppKit", "-framework", "UserNotifications", "-o", out, src).CombinedOutput()
+	if err != nil {
+		t.Errorf("clang could not compile macos/main.m: %v\n%s", err, b)
 	}
 }
