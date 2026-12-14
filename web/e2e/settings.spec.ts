@@ -1,6 +1,6 @@
 // The Settings page against obor web's own settings routes (the scripted backend keeps the file in a temp state home,
 // and /e2e/settings writes it by hand as an editor would): a switch saves and survives a reload, a save on a revision a
-// hand edit made stale shows the conflict line, and a file that does not load makes the page read only.
+// hand edit made stale shows the conflict line, and a file that does not load shows the error card and no controls.
 import { backend, expect, scripted, test } from "./kit";
 import type { APIRequestContext, Page } from "@playwright/test";
 
@@ -56,20 +56,18 @@ test("a save on a revision a hand edit made stale shows the conflict line and th
   expect(JSON.parse(await fileText(request))).toEqual({ notifications: { wait_delay: 300 } });
 });
 
-test("a file that does not load shows its error and makes the page read only", async ({ page, request }) => {
+test("a file that does not load shows the error card and no controls", async ({ page, request }) => {
   await scripted(request, "chat");
   await file(request, '{"notifications": {"wait_delay": }\n');
   await page.goto(`${backend()}/#/settings`);
   const card = page.getByRole("region", { name: "Notifications" });
   await expect(card).toContainText("settings.json does not load");
   await expect(card).toContainText("is not valid JSON");
-  await expect(card).toContainText("the page is read only");
-  for (const name of ["Something needs you", "A project is idle", "Quiet hours"]) {
-    await expect(page.getByRole("switch", { name })).toBeDisabled();
-  }
-  await expect(page.getByRole("checkbox", { name: /only when no lead is running/ })).toBeDisabled();
-  await expect(page.getByRole("radio", { name: "1 min" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: /^Mute .*…$/ }).first()).toBeDisabled();
+  await expect(card).toContainText("Fix the file by hand");
+  await expect(page.getByRole("switch")).toHaveCount(0);
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Mute .*…$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send a test note" }), "the test note is allowed while the file is bad").toBeEnabled();
   expect(await fileText(request)).toBe('{"notifications": {"wait_delay": }\n');
 });
