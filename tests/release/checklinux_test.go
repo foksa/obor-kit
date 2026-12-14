@@ -699,3 +699,61 @@ func TestCheckLinuxCopiesWorkingTree(t *testing.T) {
 		})
 	}
 }
+
+// scripts/check-linux's guest copy (make check-linux, the stub container saves the tar `container cp`
+// is handed): a tracked file carrying an extended attribute reaches the guest with no AppleDouble
+// ._ entry beside it — stage_tree runs its tar with COPYFILE_DISABLE=1, so macOS bsdtar writes no
+// ._ entry for the attribute (GNU tar ignores the variable). Builds the guest image first (the stub
+// records it), sets the attribute on the fixture's tracked VERSION without committing, then runs
+// check-linux. Skipped where xattr is missing.
+func TestCheckLinuxStageTreeNoAppleDouble(t *testing.T) {
+	t.Parallel()
+	xattrBin, err := exec.LookPath("xattr")
+	if err != nil {
+		t.Skipf("no xattr on PATH: %v", err)
+	}
+	root, _, _ := checkLinuxFixture(t)
+	captured := filepath.Join(root, "guest-tree.tar")
+	// Preconditions: VERSION is the committed fixture file and no guest tar has been captured yet.
+	if got := readFile(t, filepath.Join(root, "VERSION")); got != "1.2.3\n" {
+		t.Fatalf("precondition: the committed VERSION %q, want %q", got, "1.2.3\n")
+	}
+	if _, err := os.Stat(captured); !os.IsNotExist(err) {
+		t.Fatalf("precondition: a guest tree tar is already captured: %v", err)
+	}
+	if outImg, failedImg := checkLinuxMake(t, root, "linux-image"); failedImg {
+		t.Fatalf("precondition: linux-image is red:\n%s", outImg)
+	}
+
+	versionPath := filepath.Join(root, "VERSION")
+	if out, err := exec.Command(xattrBin, "-w", "user.obor-test", "probe", versionPath).CombinedOutput(); err != nil {
+		t.Fatalf("precondition: setting the xattr on VERSION failed: %v\n%s", err, out)
+	}
+	// Precondition: the attribute is on the tracked file, so a tar honouring it could write the
+	// AppleDouble entry this test refuses.
+	attrs, err := exec.Command(xattrBin, "-l", versionPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("precondition: listing VERSION's xattrs failed: %v\n%s", err, attrs)
+	}
+	if !strings.Contains(string(attrs), "user.obor-test") {
+		t.Fatalf("precondition: VERSION carries xattrs %q, want user.obor-test among them", attrs)
+	}
+
+	out, failed := checkLinuxMake(t, root, "check-linux")
+	if failed {
+		t.Fatalf("check-linux on the working tree is red:\n%s", out)
+	}
+	files, names := guestTreeFiles(t, captured)
+	if got, ok := files["VERSION"]; !ok {
+		t.Errorf("the guest copy has no VERSION (entries: %v)", names)
+	} else if got != "1.2.3\n" {
+		t.Errorf("the guest copy's VERSION is %q, want %q", got, "1.2.3\n")
+	}
+	for _, name := range names {
+		for _, part := range strings.Split(name, "/") {
+			if strings.HasPrefix(part, "._") {
+				t.Errorf("the guest copy carries the AppleDouble entry %q beside its file", name)
+			}
+		}
+	}
+}

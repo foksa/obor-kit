@@ -128,12 +128,14 @@ sha256_file() {
 # untracked-not-ignored files git ls-files names, skipping paths that are deleted or no
 # longer a file or link on disk. The NUL list keeps names with spaces or newlines whole
 # (xargs batches them to a sh loop, BSD and GNU xargs alike), and tar reads that filtered
-# list with --null -T. ls-files never names .git, so no .git reaches the guest. The
-# caller's stderr carries a failure's output.
+# list with --null -T. ls-files never names .git, so no .git reaches the guest.
+# COPYFILE_DISABLE=1 keeps macOS bsdtar from writing an AppleDouble ._ entry for a file
+# carrying an extended attribute (GNU tar ignores the variable). The caller's stderr
+# carries a failure's output.
 stage_tree() {
   git ls-files -z --cached --others --exclude-standard > "$1.list" || return 1
   xargs -0 sh -c 'for f; do if [ -f "$f" ] || [ -L "$f" ]; then printf "%s\0" "$f"; fi; done' sh < "$1.list" > "$1.keep" || return 1
-  tar -cf "$1" --null -T "$1.keep"
+  COPYFILE_DISABLE=1 tar -cf "$1" --null -T "$1.keep"
 }
 
 # container_image_present <image>: reports whether the image is there. No container command, or the
