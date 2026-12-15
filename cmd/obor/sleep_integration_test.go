@@ -126,9 +126,9 @@ func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 	}
 }
 
-// A held lane with a clean task branch (a commit on task/T-01, a clean worktree) is kept on both entry paths, with
-// one line naming its task, while the unheld clean lane beside it is removed by real git.
-func TestStopFreeKeepsHeldCleanTaskBranchOnBothEntryPaths(t *testing.T) {
+// With an open task (a commit on task/T-01, a clean worktree, its dispatch in the log) every lane stays on both entry
+// paths, clean or not, with one line naming the task, while a clean stray registered worktree is removed by real git.
+func TestStopFreeKeepsEveryLaneWithAnOpenTaskOnBothEntryPaths(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		running bool
@@ -142,13 +142,17 @@ func TestStopFreeKeepsHeldCleanTaskBranchOnBothEntryPaths(t *testing.T) {
 			p.Config(testkit.Set("agents.roles.integrator", ""))
 			p.Commit(held)
 			p.Dispatched("L-01")
-			if status := p.Git(held, "status", "--porcelain"); status != "" {
-				t.Fatalf("precondition: the held lane is not clean: %q", status)
+			for _, dir := range []string{held, unheld} {
+				if status := p.Git(dir, "status", "--porcelain"); status != "" {
+					t.Fatalf("precondition: the lane %s is not clean: %q", dir, status)
+				}
 			}
 			cfg, warn, err := config.LoadReader(p.Root)
 			if err != nil || warn != "" {
 				t.Fatal(err, warn)
 			}
+			stray := filepath.Join(cfg.LanesDir(), "stray")
+			p.Git(p.Root, "worktree", "add", "-q", "--detach", stray, "main")
 			fk := p.Herdr()
 			srv := herdrtest.Serve(t, fk)
 			out := &bytes.Buffer{}
@@ -163,14 +167,17 @@ func TestStopFreeKeepsHeldCleanTaskBranchOnBothEntryPaths(t *testing.T) {
 			if rc := s.stop(context.Background()); rc != 0 {
 				t.Fatalf("stop --free: exit %d\n%s", rc, out)
 			}
-			if _, err := os.Stat(held); err != nil {
-				t.Errorf("the held lane went: %v", err)
+			for _, dir := range []string{held, unheld} {
+				if _, err := os.Stat(dir); err != nil {
+					t.Errorf("the lane %s went: %v", dir, err)
+				}
 			}
-			if _, err := os.Stat(unheld); !os.IsNotExist(err) {
-				t.Errorf("the unheld clean lane was not removed: %v", err)
+			if _, err := os.Stat(stray); !os.IsNotExist(err) {
+				t.Errorf("the clean stray worktree was not removed: %v", err)
 			}
-			if !strings.Contains(out.String(), "free: "+held+": kept (task T-01 holds the lane; ignored ") {
-				t.Errorf("the held lane's line naming T-01:\n%s", out)
+			if !strings.Contains(out.String(), "free: lanes kept: open tasks T-01 (") ||
+				!strings.Contains(out.String(), "free: "+unheld+": kept (open tasks hold the lanes; ignored ") {
+				t.Errorf("the line naming T-01 and the kept lanes:\n%s", out)
 			}
 			if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1],
 				"free: total freed ") || !strings.Contains(lines[len(lines)-1], "(1 worktrees)") {

@@ -71,7 +71,7 @@ var Commands = []Command{
 	{"pause", `obor pause [--model <name>] [--for <dur>] "<why>" | obor pause [--model <name>] --clear`,
 		"stop dispatching (quota, waiting on you), or stop using one model; --clear ends it", "project"},
 	{"stop", `obor stop ["<why>"] [--force] [--free [--dry-run]]`,
-		"put the project to sleep: its agents stop, serve handles the sessions those stops made disposable (up to 2 min; what is left, the next obor start deletes) and goes; files, config and its entry in the machine's project list stay (obor projects leaves a stopped project out); --force keeps open tasks open; --free removes the project's clean worktrees under lanes.dir after it stops, keeping dirty ones and showing each one's ignored-file size and the total freed (--dry-run lists the same lines and removes nothing)", "project"},
+		"put the project to sleep: its agents stop, serve handles the sessions those stops made disposable (up to 2 min; what is left, the next obor start deletes) and goes; files, config and its entry in the machine's project list stay (obor projects leaves a stopped project out); --force keeps open tasks open; --free removes the project's clean worktrees under lanes.dir after it stops, keeping dirty ones and, while any task is open, every lane, and showing each one's ignored-file size and the total freed (--dry-run lists the same lines and removes nothing)", "project"},
 	{"start", "obor start", "wake a stopped project", "project"},
 	{"projects", "obor projects",
 		"the obor projects this machine knows, with serve up or down", "project"},
