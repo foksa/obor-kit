@@ -5,8 +5,8 @@ package main
 // obor web's page ("web"); Linux has no such step. The step resolves the target's project by its name
 // (~/.obor/projects.json), the project's configured terminal and the pane (an agent's by its label, a project's by its
 // lead's, a task's by its lane's agent while the task holds a lane), then asks the terminal's adapter to focus it
-// (port.PaneOps.Focus) and runs `open -b` of the app it names. A failure, an adapter that cannot focus, or no answer
-// within clickFocusWait opens the page as without the step, after one line that says why (never an alert).
+// (port.PaneOps.Focus) and runs `open -b` of the app it names. A failure or no answer within clickFocusWait opens
+// the page as without the step, after one line that says why (never an alert).
 
 import (
 	"context"
@@ -110,10 +110,7 @@ func (c clickFocus) focusPane(ctx context.Context, t webTarget) error {
 		return fmt.Errorf("the pane of %s: %w", agent, err)
 	}
 	bundle, err := h.Focus(ctx, pane)
-	switch {
-	case port.Unsupported(err):
-		return err // the terminal's own words: <kind> cannot focus a pane
-	case err != nil:
+	if err != nil {
 		return fmt.Errorf("focus %s: %w", pane, err)
 	}
 	if bundle == "" {

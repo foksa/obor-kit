@@ -471,7 +471,7 @@ func (f *term) Prompt(ctx context.Context, id, text string, clear bool) (bool, e
 
 // Focus is no focus: launch focuses no pane.
 func (f *term) Focus(context.Context, string) (string, error) {
-	return "", port.FocusUnsupported("term")
+	return "", nil
 }
 
 // Start is the terminal's agent start, as OnStart and StartBusy script it.
