@@ -100,7 +100,8 @@ with the owner; nothing is removed until he says so.
   `RemovePaths`/`under` (`internal/agents/deletesession.go`): one helper; take with the next change there.
 - (owner 12-15, `docs/research/worktree-disk.md` B) **node_modules clone in lanes.setup**: sent to foksa-dev and
   city-defender (city queued) 12-15. litrpg-site, tunnel-game, multiply-game are stopped: send the same change to their
-  lead when the owner starts one, before its lanes are re-added.
+  lead when the owner starts one, before its lanes are re-added; foksa-dev's tested form is the model (its 87d76bb: clone,
+  `npm install --prefer-offline`, touch `node_modules/.package-lock.json`; ready compares the lockfile with it). foksa-dev done 12-15.
 - (owner 12-08) **The Docs page stays** (an easy way to read AGENTS.md and the like) but is "a mess of files": the owner
   wants it to become a structured source of knowledge, or part of the workflow, rather than a set of pages. The owner works out
   the shape while using obor in other projects; nothing to build until the owner brings it.
