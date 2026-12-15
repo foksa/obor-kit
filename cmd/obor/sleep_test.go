@@ -646,8 +646,8 @@ func TestStopFreePrintsSizeBeforeRemovalAndFailureAfter(t *testing.T) {
 	})
 }
 
-// When git's removal fails after dropping the worktree's registration (macOS wrote .DS_Store mid-delete), the
-// folder git left is removed, saying how many files were left, and the next worktree is still handled.
+// When git's removal fails after dropping the worktree's registration, the folder git left is removed, saying how
+// many files were left, and the next worktree is still handled.
 func TestStopFreeRemovesFolderGitUnregistered(t *testing.T) {
 	p, s, out := freeCase(t, false)
 	l1, l2 := p.LaneDir("L-01"), p.LaneDir("L-02")
@@ -681,7 +681,7 @@ func TestStopFreeRemovesFolderGitUnregistered(t *testing.T) {
 	if _, err := os.Stat(l2); !os.IsNotExist(err) {
 		t.Errorf("the next worktree %s was not handled: %v", l2, err)
 	}
-	if !strings.Contains(out.String(), "free: "+l1+": removed (git left 1 files, macOS wrote .DS_Store)\n") {
+	if !strings.Contains(out.String(), "free: "+l1+": removed (git left 1 files)\n") {
 		t.Errorf("the leftover-removal line:\n%s", out)
 	}
 	if !strings.Contains(out.String(), "free: "+l2+": removed\n") {
@@ -727,43 +727,90 @@ func TestStopFreeFailureWhileGitStillListsGoesOn(t *testing.T) {
 	}
 }
 
-// An emptied lanes.dir is removed when it holds nothing but .DS_Store, and kept when it holds any other file.
+// An emptied real lanes.dir is removed when it holds nothing but a regular .DS_Store file; it is kept when it
+// holds another file or .DS_Store is a directory, and a symlinked lanes.dir is kept with its target untouched.
 func TestStopFreeRemovesOnlyDSStoreLanesDir(t *testing.T) {
 	for _, c := range []struct {
 		name  string
-		other bool
-	}{{"only .DS_Store", false}, {"another file", true}} {
-		t.Run(c.name, func(t *testing.T) {
-			p, s, out := freeCase(t, false)
-			l1, l2, lanes := p.LaneDir("L-01"), p.LaneDir("L-02"), filepath.Dir(p.LaneDir("L-01"))
+		setup func(t *testing.T, lanes string)
+		gone  bool
+	}{
+		{"only .DS_Store file", func(t *testing.T, lanes string) {
+			if err := os.WriteFile(filepath.Join(lanes, ".DS_Store"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+		{"another file", func(t *testing.T, lanes string) {
 			for _, name := range []string{".DS_Store", "notes.txt"} {
-				if name == "notes.txt" && !c.other {
-					continue
-				}
 				if err := os.WriteFile(filepath.Join(lanes, name), []byte("x"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
+		}, false},
+		{".DS_Store is a directory", func(t *testing.T, lanes string) {
+			if err := os.MkdirAll(filepath.Join(lanes, ".DS_Store"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, s, out := freeCase(t, false)
+			l1, l2, lanes := p.LaneDir("L-01"), p.LaneDir("L-02"), filepath.Dir(p.LaneDir("L-01"))
+			c.setup(t, lanes)
 			pr := &freeGitFake{trees: []port.PruneTree{{Dir: l1}, {Dir: l2}}}
 			s.Pruner = pr
 			if rc := s.stop(context.Background()); rc != 0 {
 				t.Fatalf("stop --free: exit %d\n%s", rc, out)
 			}
 			_, err := os.Stat(lanes)
-			if !c.other {
+			if c.gone {
 				if !os.IsNotExist(err) {
 					t.Errorf("lanes.dir %s still there with only .DS_Store: %v", lanes, err)
 				}
 				return
 			}
 			if err != nil {
-				t.Errorf("lanes.dir %s went though it holds notes.txt: %v", lanes, err)
+				t.Errorf("lanes.dir %s went though it must be kept: %v", lanes, err)
 			}
-			if _, err := os.Stat(filepath.Join(lanes, "notes.txt")); err != nil {
-				t.Errorf("lanes.dir's notes.txt was touched: %v", err)
+			if c.name == "another file" {
+				if _, err := os.Stat(filepath.Join(lanes, "notes.txt")); err != nil {
+					t.Errorf("lanes.dir's notes.txt was touched: %v", err)
+				}
+			}
+			if c.name == ".DS_Store is a directory" {
+				if info, err := os.Stat(filepath.Join(lanes, ".DS_Store")); err != nil || !info.IsDir() {
+					t.Errorf("lanes.dir's .DS_Store directory was touched: %v, %v", info, err)
+				}
 			}
 		})
 	}
+	t.Run("lanes.dir is a symlink", func(t *testing.T) {
+		p, s, out := freeCase(t, false)
+		l1, l2, lanes := p.LaneDir("L-01"), p.LaneDir("L-02"), filepath.Dir(p.LaneDir("L-01"))
+		if err := os.RemoveAll(lanes); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(p.Base, "real-lanes")
+		if err := os.MkdirAll(target, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(target, ".DS_Store"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, lanes); err != nil {
+			t.Fatal(err)
+		}
+		s.Pruner = &freeGitFake{trees: []port.PruneTree{{Dir: l1}, {Dir: l2}}}
+		if rc := s.stop(context.Background()); rc != 0 {
+			t.Fatalf("stop --free: exit %d\n%s", rc, out)
+		}
+		if fi, err := os.Lstat(lanes); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("symlinked lanes.dir %s was not kept as a symlink: %v", lanes, err)
+		}
+		if _, err := os.Stat(filepath.Join(target, ".DS_Store")); err != nil {
+			t.Errorf("symlinked lanes.dir's target was touched: %v", err)
+		}
+	})
 }
 
 // nothingDone: no marker, the project still registered, no agent stopped, no pause left in force.

@@ -126,6 +126,56 @@ func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 	}
 }
 
+// A clean worktree of another repository at a configured lane path is not this project's registered worktree: obor
+// stop --free leaves it untouched and the other repository still lists it.
+func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
+	p := testkit.New(t)
+	lane := p.LaneDir("L-01")
+	if err := os.MkdirAll(filepath.Dir(lane), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	foreign := filepath.Join(p.Base, "foreign")
+	if err := os.MkdirAll(foreign, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.Git(foreign, "init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(foreign, "README"), []byte("foreign\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.Git(foreign, "add", "README")
+	p.Git(foreign, "commit", "-q", "-m", "init")
+	p.Git(foreign, "worktree", "add", "-q", "--detach", lane, "main")
+	p.Config(testkit.Set("lanes.count", 1), testkit.Set("agents.roles.integrator", ""))
+	cfg, warn, err := config.LoadReader(p.Root)
+	if err != nil || warn != "" {
+		t.Fatal(err, warn)
+	}
+	if lanes := cfg.Lanes(); len(lanes) != 1 || lanes[0].Dir != lane {
+		t.Fatalf("precondition: configured lanes = %+v, want L-01 at %s", lanes, lane)
+	}
+	if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	fk := p.Herdr()
+	srv := herdrtest.Serve(t, fk)
+	out := &bytes.Buffer{}
+	f := &sleepServe{root: p.Root, up: true}
+	s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
+		H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Free: true, Wait: 100 * time.Millisecond}
+	if rc := s.stop(context.Background()); rc != 0 {
+		t.Fatalf("stop --free: exit %d\n%s", rc, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(lane, "README")); err != nil || string(b) != "foreign\n" {
+		t.Errorf("the foreign worktree %s was touched: %q, %v", lane, b, err)
+	}
+	if list := p.Git(foreign, "worktree", "list", "--porcelain"); !strings.Contains(list, "worktree "+lane+"\n") {
+		t.Errorf("the foreign repository no longer lists %s:\n%s", lane, list)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.Contains(lines[len(lines)-1], "(0 worktrees)") {
+		t.Errorf("last line %q, want no worktrees freed", lines[len(lines)-1])
+	}
+}
+
 // With an open task (a commit on task/T-01, a clean worktree, its dispatch in the log) every lane stays on both entry
 // paths, clean or not, with one line naming the task, while a clean stray registered worktree is removed by real git.
 func TestStopFreeKeepsEveryLaneWithAnOpenTaskOnBothEntryPaths(t *testing.T) {
