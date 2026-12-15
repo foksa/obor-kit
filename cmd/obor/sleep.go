@@ -30,6 +30,7 @@ import (
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/service"
+	"obor/internal/store"
 )
 
 const (
@@ -41,9 +42,12 @@ const (
 type busyTask struct{ Task, Lane, State string }
 
 // freeGit is the worktree side of obor stop --free: the main repo's registered worktrees, the clean check, the
-// ignored bytes that go with a worktree, and its removal. GitPruner is the real one; tests fake it.
+// ignored bytes that go with a worktree, the lane's state for port.FreeState, and its removal. GitPruner is the real
+// one; tests fake it.
 type freeGit interface {
 	Trees(ctx context.Context) ([]port.PruneTree, error)
+	Head(ctx context.Context, dir string) (string, error)
+	Merged(ctx context.Context, dir string) bool
 	Dirt(ctx context.Context, dir string) (string, error)
 	IgnoredBytes(ctx context.Context, dir string) (int64, error)
 	RemoveTree(ctx context.Context, dir string) error
@@ -245,9 +249,12 @@ func (s *sleeper) stop(ctx context.Context) int {
 
 // free is obor stop --free: after the project is stopped, remove every clean worktree of this repo under lanes.dir
 // (the configured lanes, role worktrees, merge, merge-nightly, and any other registered worktree there), keeping
-// dirty ones with their reason, and printing the ignored bytes that go with each removal and the total freed (or
-// would free, with DryRun: nothing removed). A live serve or an agent still running for the project refuses it:
-// stop's own steps ended both, so seeing one here is a race. Branches, config and the store are never touched.
+// dirty ones with their reason and any lane port.FreeState calls working with its task, and printing the ignored
+// bytes that go with each removal and the total freed (or would free, with DryRun: nothing removed). Each removed
+// worktree's path, total and ignored size print before its removal, its success or failure on its own line
+// afterward. An unreadable lanes state or lane HEAD refuses it without removing that lane (the table read fails
+// before anything is removed). A live serve or an agent still running for the project refuses it: stop's own steps
+// ended both, so seeing one here is a race. Branches, config and the store are never touched.
 func (s *sleeper) free(ctx context.Context) int {
 	root := s.Cfg.Root
 	fail := func(format string, a ...any) int {
@@ -281,6 +288,10 @@ func (s *sleeper) free(ctx context.Context) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	rows, err := store.ReadLanesAt(root)
+	if err != nil {
+		return fail("the lanes state not read (%v): cannot tell which lanes tasks hold; nothing removed", err)
+	}
 	var freed int64
 	removed := 0
 	for _, dir := range cands {
@@ -300,6 +311,21 @@ func (s *sleeper) free(ctx context.Context) int {
 		if err != nil {
 			return fail("%s: ignored files not measured: %v", dir, err)
 		}
+		if row, ok := rows[laneDirName(s.Cfg, dir)]; ok && row.Task != "" {
+			head, err := g.Head(ctx, dir)
+			if err != nil {
+				return fail("%s: lane HEAD not read (%v): cannot tell whether %s holds it; nothing further removed",
+					dir, err, row.Task)
+			}
+			state := port.FreeState(&row, head, dirt != "", func() bool { return g.Merged(ctx, dir) })
+			switch state {
+			case port.LaneUnknown:
+				return fail("%s: lane state unknown: cannot tell whether %s holds it; nothing further removed", dir, row.Task)
+			case port.LaneWorking:
+				s.say("free: %s: kept (task %s holds the lane; ignored %s)", dir, row.Task, humanSize(ignored))
+				continue
+			}
+		}
 		if dirt != "" {
 			s.say("free: %s: kept (%s; ignored %s)", dir, dirt, humanSize(ignored))
 			continue
@@ -311,10 +337,11 @@ func (s *sleeper) free(ctx context.Context) int {
 		if s.DryRun {
 			s.say("free: %s: would remove %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
 		} else {
+			s.say("free: %s: removing %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
 			if err := g.RemoveTree(ctx, dir); err != nil {
 				return fail("%s: not removed: %v", dir, err)
 			}
-			s.say("free: %s: removed %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
+			s.say("free: %s: removed", dir)
 		}
 		freed += size
 		removed++
@@ -325,6 +352,16 @@ func (s *sleeper) free(ctx context.Context) int {
 		s.say("free: total freed %s (%d worktrees)", humanSize(freed), removed)
 	}
 	return 0
+}
+
+// laneDirName is the lane a worktree dir directly under lanes.dir is named for ("" for any other path).
+func laneDirName(cfg *config.Config, dir string) string {
+	rel, err := filepath.Rel(project.Physical(cfg.LanesDir()), project.Physical(dir))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) ||
+		strings.ContainsRune(rel, filepath.Separator) {
+		return ""
+	}
+	return rel
 }
 
 // freeCandidates is the worktrees obor stop --free considers: every configured lane, every role worktree, merge,

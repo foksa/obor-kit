@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
@@ -70,8 +71,9 @@ func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 			t.Errorf("%s still there after stop --free: %v", dir, err)
 		}
 	}
-	if !strings.Contains(out.String(), "free: "+l1+": removed ") || !strings.Contains(out.String(), "ignored 2.0 KiB") {
-		t.Errorf("L-01's freed line with its ignored size:\n%s", out)
+	if !strings.Contains(out.String(), "free: "+l1+": removed\n") ||
+		!strings.Contains(out.String(), "free: "+l1+": removing ") || !strings.Contains(out.String(), "ignored 2.0 KiB") {
+		t.Errorf("L-01's freed lines with its ignored size:\n%s", out)
 	}
 	if !strings.Contains(out.String(), "free: "+l3+": kept (dirty") {
 		t.Errorf("L-03's kept line:\n%s", out)
@@ -121,5 +123,59 @@ func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 	_ = cmd.Process.Signal(syscall.SIGTERM)
 	if err := cmd.Wait(); err != nil {
 		t.Errorf("serve after TERM: %v\n%s", err, serveOut.String())
+	}
+}
+
+// A held lane with a clean task branch (a commit on task/T-01, a clean worktree) is kept on both entry paths, with
+// one line naming its task, while the unheld clean lane beside it is removed by real git.
+func TestStopFreeKeepsHeldCleanTaskBranchOnBothEntryPaths(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		running bool
+	}{
+		{"running --force --free", true},
+		{"already stopped --free", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := testkit.New(t)
+			held, unheld := p.Lane("L-01", "task/T-01"), p.Lane("L-02", "")
+			p.Config(testkit.Set("agents.roles.integrator", ""))
+			p.Commit(held)
+			p.Dispatched("L-01")
+			if status := p.Git(held, "status", "--porcelain"); status != "" {
+				t.Fatalf("precondition: the held lane is not clean: %q", status)
+			}
+			cfg, warn, err := config.LoadReader(p.Root)
+			if err != nil || warn != "" {
+				t.Fatal(err, warn)
+			}
+			fk := p.Herdr()
+			srv := herdrtest.Serve(t, fk)
+			out := &bytes.Buffer{}
+			f := &sleepServe{root: p.Root, up: true, tasks: []wire.TaskStatus{{Task: "T-01", Lane: "L-01", State: "working"}}}
+			s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
+				H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Free: true, Force: true, Wait: 100 * time.Millisecond}
+			if c.running {
+				paneServe(t, s, f, true)
+			} else if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
+				t.Fatal(err)
+			}
+			if rc := s.stop(context.Background()); rc != 0 {
+				t.Fatalf("stop --free: exit %d\n%s", rc, out)
+			}
+			if _, err := os.Stat(held); err != nil {
+				t.Errorf("the held lane went: %v", err)
+			}
+			if _, err := os.Stat(unheld); !os.IsNotExist(err) {
+				t.Errorf("the unheld clean lane was not removed: %v", err)
+			}
+			if !strings.Contains(out.String(), "free: "+held+": kept (task T-01 holds the lane; ignored ") {
+				t.Errorf("the held lane's line naming T-01:\n%s", out)
+			}
+			if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1],
+				"free: total freed ") || !strings.Contains(lines[len(lines)-1], "(1 worktrees)") {
+				t.Errorf("last line %q, want the total freed for one worktree", lines[len(lines)-1])
+			}
+		})
 	}
 }
