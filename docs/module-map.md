@@ -240,6 +240,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `needs.go` | the needs-you lines: a line waiting too long, the rule that lines the lead about each needs-you in force, the facts `obor status` reads | `needsRule` |
 | `nightly.go` | the nightly run | `App.nightly` |
 | `nightlygreen.go` | the lead's line for a GREEN full check's new or changed non-gating failure | `nightlyGreenRule` |
+| `opentasks.go` | the tasks the event log has not ended, read offline with the merge loop's own fold (`obor stop --free`'s lane rule) | `OpenTasks` |
 | `openwork.go` | whether a role agent has work open, the restore's question before it restarts the agent's pane | `App.OpenWork` |
 | `ownerprompt.go` | the owner's own prompt (`obor prompt`, `obor web`) typed untagged into the lead's, a role agent's or a drive agent's pane, its own refusals' codes, its fact, the lead's owner-wait ended | `App.ownerPromptCall` |
 | `ownerwrite.go` | the one admission rule of the owner's writes to an agent (prompt, interrupt, answer, start) from the CLI (`obor answer` among them) and obor web: the call's preamble, the agent's role class, the role table and the web's switch (`wire.Controls`, `wire.WebControls`), and the refusal of the agent as serve resolves its pane | `admit` |
