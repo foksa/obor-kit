@@ -209,6 +209,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `callclaim.go` | a call in flight: one request per call id runs the call, a repeat with the same id waits for and answers with its reply or refusal | `App.joinCall` |
 | `cfg.go` | where the core reads the project's config: `Loop.Cfg` for a pass and the verbs that take a Loop, `proj.cfgNow` at the other entries | `proj.cfgNow` |
 | `claims.go` | the serve-start backstop sweep: at serve's first connect, each kind that keeps a resumable claim in its own database (`agents.ClaimReleaser`) releases the claims of this project's recorded sessions for it whose agent has no live pane, and says how many claimed sessions no fact of this project recorded (left) | `App.releaseOrphanClaims` |
+| `clickfocus.go` | a desktop note's click in serve: the target's agent (an agent's own name, the lead, a task's lane agent) resolved and its pane focused through `Loop.Focus`, the reply the bundle id to raise | `App.clickFocusCall` |
 | `configset.go` | the owner's setup edit from obor web, through the `ConfigFile` port | `App.configCall` |
 | `cutwait.go` | a wait that is cut (uncounted waits, `cutWaits`, `cutEnd`) | `App.uncounted` |
 | `deliver.go` | the lines' delivery pass over `app/outbox`'s state: `deliver`, `route`, `deliverLine`, `deliverLead` | `App.deliver` |
