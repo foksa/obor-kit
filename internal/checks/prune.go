@@ -3,6 +3,7 @@ package checks
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,6 +128,53 @@ func (g GitPruner) Dirt(ctx context.Context, dir string) (string, error) {
 		return "commits no branch holds (up to " + short(sha) + ")", nil
 	}
 	return "", nil
+}
+
+// IgnoredBytes is the size of dir's ignored files: what git clean -X would take. Untracked files that are not
+// ignored do not count (they are work, and Dirt keeps the worktree for them); symlinks count as the link itself, not
+// what they point at.
+func (g GitPruner) IgnoredBytes(ctx context.Context, dir string) (int64, error) {
+	out, err := project.GitCtx(ctx, dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, p := range strings.Split(out, "\x00") {
+		if p == "" {
+			continue
+		}
+		path := filepath.Join(dir, filepath.FromSlash(p))
+		fi, err := os.Lstat(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return 0, err
+		}
+		switch {
+		case fi.Mode().IsRegular() || fi.Mode()&os.ModeSymlink != 0:
+			total += fi.Size()
+		case fi.IsDir():
+			err := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if !d.Type().IsRegular() {
+					return nil
+				}
+				info, err := d.Info()
+				if err != nil {
+					return err
+				}
+				total += info.Size()
+				return nil
+			})
+			if err != nil {
+				return 0, err
+			}
+		}
+	}
+	return total, nil
 }
 
 // RemoveTree is git worktree remove --force of a worktree Dirt found clean (the force is for obor's own links, which

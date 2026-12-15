@@ -17,6 +17,7 @@ import (
 
 	"obor/internal/app"
 	"obor/internal/app/event"
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/herdr"
@@ -30,6 +31,26 @@ import (
 type stopCall struct {
 	agent, pane string
 	force       bool
+}
+
+// freeGitFake is freeGit over test dirs: dirt and ignored sizes are maps, RemoveTree removes the dir.
+type freeGitFake struct {
+	trees   []port.PruneTree
+	dirt    map[string]string
+	ignored map[string]int64
+	removed []string
+}
+
+func (f *freeGitFake) Trees(context.Context) ([]port.PruneTree, error) { return f.trees, nil }
+func (f *freeGitFake) Dirt(_ context.Context, dir string) (string, error) {
+	return f.dirt[dir], nil
+}
+func (f *freeGitFake) IgnoredBytes(_ context.Context, dir string) (int64, error) {
+	return f.ignored[dir], nil
+}
+func (f *freeGitFake) RemoveTree(_ context.Context, dir string) error {
+	f.removed = append(f.removed, dir)
+	return os.RemoveAll(dir)
 }
 
 // sleepServe is serve as a sleeper sees it: up or down, its open tasks and its pause; each request recorded (method,
@@ -128,6 +149,207 @@ func sleepFx(t *testing.T) (p *testkit.Project, s *sleeper, out *bytes.Buffer, s
 			return "STOPPED " + agent + " (pane " + pane + ")", nil
 		}}
 	return p, s, out, stops, f
+}
+
+// obor stop --free on an already-stopped project: --dry-run lists every worktree under lanes.dir (lanes, roles,
+// merge, merge-nightly, a stray registered tree), keeps the dirty one with its reason and shows each one's ignored
+// bytes, removing nothing; --free removes the clean ones, leaves the dirty lane, the main checkout, a worktree outside
+// lanes.dir and the stop's marker untouched, and ends with the total freed. The last line in the dry run is the total
+// it would free.
+func TestStopFreeDryRunAndFree(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	for _, lane := range []string{"L-01", "L-02"} {
+		p.PlainLane(lane, "")
+	}
+	p.Config()
+	cfg, warn, err := config.LoadReader(p.Root)
+	if err != nil || warn != "" {
+		t.Fatal(err, warn)
+	}
+	merge, nightly := p.Worktree(p.LaneDir("merge"), ""), p.Worktree(p.LaneDir("merge-nightly"), "")
+	stray := p.Worktree(p.LaneDir("nightly"), "")
+	outside := p.Worktree(filepath.Join(p.Base, "elsewhere", "personal"), "")
+	mainSentinel := p.Write("main-sentinel", "stays\n")
+	dirtyFile := p.Write(filepath.Join(p.LaneDir("L-02"), "dirty.txt"), "work\n")
+	if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	out := &bytes.Buffer{}
+	pr := &freeGitFake{trees: []port.PruneTree{{Dir: p.Root}}, dirt: map[string]string{
+		p.LaneDir("L-02"): "dirty (1 paths, as dirty.txt)",
+	}, ignored: map[string]int64{
+		p.LaneDir("L-01"): 2048, p.LaneDir("L-02"): 512, merge: 3072, nightly: 4096, stray: 1024,
+		p.LaneDir("reviewer"): 1024, p.LaneDir("deep_dive"): 1024, p.LaneDir("integrator"): 1024,
+	}}
+	clean := []string{p.LaneDir("L-01"), p.LaneDir("reviewer"), p.LaneDir("deep_dive"), p.LaneDir("integrator"), merge,
+		nightly, stray}
+	for _, dir := range clean {
+		pr.trees = append(pr.trees, port.PruneTree{Dir: dir})
+	}
+	pr.trees = append(pr.trees, port.PruneTree{Dir: p.LaneDir("L-02")}, port.PruneTree{Dir: outside})
+	var wantTotal int64
+	for _, dir := range clean {
+		n, err := dirBytes(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantTotal += n
+	}
+	f := &sleepServe{root: p.Root, up: true}
+	s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
+		H: &herdr.Socket{Path: herdrtest.Serve(t, p.Herdr()).Path}, Ask: f.ask, Call: f.call, Pruner: pr,
+		Free: true, DryRun: true, Wait: 100 * time.Millisecond}
+	ctx := context.Background()
+
+	if rc := s.stop(ctx); rc != 0 {
+		t.Fatalf("stop --free --dry-run: exit %d\n%s", rc, out)
+	}
+	if len(pr.removed) != 0 {
+		t.Errorf("dry run removed %q", pr.removed)
+	}
+	for _, dir := range clean {
+		if _, err := os.Stat(dir); err != nil {
+			t.Errorf("dry run removed %s: %v", dir, err)
+		}
+		if !strings.Contains(out.String(), "free: "+dir+": would remove ") {
+			t.Errorf("no would-remove line for %s:\n%s", dir, out)
+		}
+	}
+	if !strings.Contains(out.String(), "free: "+p.LaneDir("L-02")+": kept (dirty (1 paths, as dirty.txt); ignored 512 B)") {
+		t.Errorf("the dirty lane's kept line:\n%s", out)
+	}
+	if !strings.Contains(out.String(), "ignored 2.0 KiB") || !strings.Contains(out.String(), "ignored 4.0 KiB") {
+		t.Errorf("the ignored size lines:\n%s", out)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1],
+		"free: total would free "+humanSize(wantTotal)) {
+		t.Errorf("last line %q, want the total would free", lines[len(lines)-1])
+	}
+	if strings.Contains(out.String(), "free: "+outside+":") || strings.Contains(out.String(), "free: "+p.Root+":") {
+		t.Errorf("the outside worktree or main checkout is listed:\n%s", out)
+	}
+
+	out.Reset()
+	s.DryRun = false
+	if rc := s.stop(ctx); rc != 0 {
+		t.Fatalf("stop --free: exit %d\n%s", rc, out)
+	}
+	if len(pr.removed) != len(clean) {
+		t.Errorf("removed %q, want the %d clean worktrees", pr.removed, len(clean))
+	}
+	for _, dir := range clean {
+		if !slices.Contains(pr.removed, dir) {
+			t.Errorf("removed %q, missing %s", pr.removed, dir)
+		}
+	}
+	for _, dir := range clean {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("%s still there: %v", dir, err)
+		}
+		if !strings.Contains(out.String(), "free: "+dir+": removed ") {
+			t.Errorf("no removed line for %s:\n%s", dir, out)
+		}
+	}
+	if _, err := os.Stat(dirtyFile); err != nil {
+		t.Errorf("the dirty lane or its file went: %v", err)
+	}
+	if !strings.Contains(out.String(), "free: "+p.LaneDir("L-02")+": kept (dirty (1 paths, as dirty.txt); ignored 512 B)") {
+		t.Errorf("the dirty lane's kept line:\n%s", out)
+	}
+	if !strings.Contains(out.String(), "free: "+nightly+": removed ") ||
+		!strings.Contains(out.String(), "ignored 4.0 KiB") {
+		t.Errorf("the nightly's line:\n%s", out)
+	}
+	for _, kept := range []string{mainSentinel, outside, project.StoppedFile(p.Root)} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("%s was touched: %v", kept, err)
+		}
+	}
+	if slices.Contains(pr.removed, p.Root) || slices.Contains(pr.removed, outside) {
+		t.Errorf("removed the main checkout or an outside worktree: %q", pr.removed)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1],
+		"free: total freed "+humanSize(wantTotal)) {
+		t.Errorf("last line %q, want the total freed", lines[len(lines)-1])
+	}
+}
+
+// obor stop --free refuses on a project that races back to life: a live serve (its flock held), a live agent of the
+// project, or a terminal whose panes cannot be listed; nothing is removed in any case.
+func TestStopFreeRefusesALiveServeOrAgent(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.PlainLane("L-01", "")
+	p.Config()
+	cfg, warn, err := config.LoadReader(p.Root)
+	if err != nil || warn != "" {
+		t.Fatal(err, warn)
+	}
+	if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	fk := p.Herdr()
+	srv := herdrtest.Serve(t, fk)
+	out := &bytes.Buffer{}
+	pr := &freeGitFake{trees: []port.PruneTree{{Dir: p.LaneDir("L-01")}}}
+	f := &sleepServe{root: p.Root, up: true}
+	s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
+		H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Pruner: pr, Free: true, Wait: 100 * time.Millisecond}
+	ctx := context.Background()
+
+	held := project.NewLock(app.FlockFile(p.Root))
+	if ok, err := held.Try(); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if rc := s.stop(ctx); rc != 1 || !strings.Contains(out.String(), "FAIL free: obor serve is running for "+p.Root) {
+		t.Errorf("live serve: exit %d\n%s", rc, out)
+	}
+	if err := held.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if len(pr.removed) != 0 {
+		t.Errorf("a live serve: removed %q", pr.removed)
+	}
+
+	out.Reset()
+	fk.Agent("w1:p1", "pj-l-01", "working", p.LaneDir("L-01")).Label = "pj-l-01"
+	if rc := s.stop(ctx); rc != 1 || !strings.Contains(out.String(), "FAIL free: agent pj-l-01 still runs in pane w1:p1") {
+		t.Errorf("live agent: exit %d\n%s", rc, out)
+	}
+	if len(pr.removed) != 0 {
+		t.Errorf("a live agent: removed %q", pr.removed)
+	}
+
+	out.Reset()
+	s.H = &herdr.Socket{Path: filepath.Join(t.TempDir(), "none.sock")}
+	if rc := s.stop(ctx); rc != 1 || !strings.Contains(out.String(), "FAIL free: the terminal's panes not listed") {
+		t.Errorf("terminal down: exit %d\n%s", rc, out)
+	}
+	if _, err := os.Stat(p.LaneDir("L-01")); err != nil {
+		t.Errorf("L-01 went: %v", err)
+	}
+}
+
+// obor stop --free on a running project stops it first, then frees its clean worktrees: the marker, serve's exit and
+// the total freed last.
+func TestStopFreeStopsThenFrees(t *testing.T) {
+	p, s, out, _, f := sleepFx(t)
+	paneServe(t, s, f, true)
+	pr := &freeGitFake{trees: []port.PruneTree{{Dir: p.LaneDir("L-01")}}, ignored: map[string]int64{p.LaneDir("L-01"): 1024}}
+	s.Pruner, s.Free = pr, true
+	if rc := s.stop(context.Background()); rc != 0 {
+		t.Fatalf("stop --free: exit %d\n%s", rc, out)
+	}
+	if !project.Stopped(p.Root) || !slices.Contains(pr.removed, p.LaneDir("L-01")) {
+		t.Errorf("marker %v, removed %q: want stopped and L-01 removed", project.Stopped(p.Root), pr.removed)
+	}
+	if !strings.Contains(out.String(), "ignored 1.0 KiB") {
+		t.Errorf("free's lines:\n%s", out)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1], "free: total freed ") {
+		t.Errorf("last line %q, want the total freed", lines[len(lines)-1])
+	}
 }
 
 // nothingDone: no marker, the project still registered, no agent stopped, no pause left in force.

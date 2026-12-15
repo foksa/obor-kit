@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ import (
 	"obor/internal/app"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/checks"
 	"obor/internal/config"
 	"obor/internal/help"
 	"obor/internal/launch"
@@ -38,6 +40,15 @@ const (
 // busyTask is a task in progress: a working, gating or merging lane, or a waiting dispatch (no lane).
 type busyTask struct{ Task, Lane, State string }
 
+// freeGit is the worktree side of obor stop --free: the main repo's registered worktrees, the clean check, the
+// ignored bytes that go with a worktree, and its removal. GitPruner is the real one; tests fake it.
+type freeGit interface {
+	Trees(ctx context.Context) ([]port.PruneTree, error)
+	Dirt(ctx context.Context, dir string) (string, error)
+	IgnoredBytes(ctx context.Context, dir string) (int64, error)
+	RemoveTree(ctx context.Context, dir string) error
+}
+
 // sleeper is one obor stop or obor start in the project of Cfg, run from Cwd; the funcs are its outside systems
 // (tests fake them).
 type sleeper struct {
@@ -47,23 +58,26 @@ type sleeper struct {
 	Out io.Writer
 	H   port.PaneControl // the terminal's: the project's agent panes
 	// Ask is serve's status, Call one request to serve (a pause; nil: the project's socket); Stop stops one agent
-	// (nil: launch.Launcher.Stop).
-	Ask  func(ctx context.Context) (wire.Status, error)
-	Call func(ctx context.Context, r wire.Req) (string, error)
-	Stop func(ctx context.Context, agent, pane string, force bool) (string, error)
-	Now  func() time.Time
+	// (nil: launch.Launcher.Stop). Pruner is the worktrees' git (nil: checks.GitPruner).
+	Ask    func(ctx context.Context) (wire.Status, error)
+	Call   func(ctx context.Context, r wire.Req) (string, error)
+	Stop   func(ctx context.Context, agent, pane string, force bool) (string, error)
+	Pruner freeGit
+	Now    func() time.Time
 	// Wait bounds the wait for serve to go down (stop) or to answer (start); 0: 30 s. SessionsWait bounds stop's
 	// wait for serve's session deletes (awaitDeletes); 0: sessionsWait.
 	Wait         time.Duration
 	SessionsWait time.Duration
 	Force        bool
+	Free         bool
+	DryRun       bool
 	Why          string
 }
 
 func (s *sleeper) say(format string, a ...any) { fmt.Fprintf(s.Out, format+"\n", a...) }
 
-// stopCmd is `obor stop ["<why>"] [--force]` in a project: its steps, one line each, then STOPPED <name> (or FAIL,
-// exit 1).
+// stopCmd is `obor stop ["<why>"] [--force] [--free [--dry-run]]` in a project: its steps, one line each, then
+// STOPPED <name> (or FAIL, exit 1); with --free the worktrees' lines and the total freed (or would free) come last.
 func stopCmd(args []string) int {
 	s := &sleeper{Env: project.OSEnv, Out: out, Why: "obor stop"}
 	why := ""
@@ -71,12 +85,20 @@ func stopCmd(args []string) int {
 		switch {
 		case a == "--force":
 			s.Force = true
+		case a == "--free":
+			s.Free = true
+		case a == "--dry-run":
+			s.DryRun = true
 		case strings.HasPrefix(a, "-") || why != "":
 			fmt.Fprintln(out, "FAIL "+help.Usage("stop"))
 			return 1
 		default:
 			why = a
 		}
+	}
+	if s.DryRun && !s.Free {
+		fmt.Fprintln(out, "FAIL "+help.Usage("stop"))
+		return 1
 	}
 	if why != "" {
 		s.Why = why
@@ -147,6 +169,9 @@ func (s *sleeper) stop(ctx context.Context) int {
 	}
 	if project.Stopped(root) {
 		s.say("STOPPED %s (already: %s; obor start wakes it)", s.name(), project.StoppedFile(root))
+		if s.Free {
+			return s.free(ctx)
+		}
 		return 0
 	}
 	ps, err := s.status(ctx)
@@ -210,8 +235,184 @@ func (s *sleeper) stop(ctx context.Context) int {
 		return 1
 	}
 	s.say("marker: %s written", project.StoppedFile(root))
+	if s.Free {
+		s.say("STOPPED %s (obor start wakes it)", s.name())
+		return s.free(ctx)
+	}
 	s.say("STOPPED %s (files stay; obor start wakes it)", s.name())
 	return 0
+}
+
+// free is obor stop --free: after the project is stopped, remove every clean worktree of this repo under lanes.dir
+// (the configured lanes, role worktrees, merge, merge-nightly, and any other registered worktree there), keeping
+// dirty ones with their reason, and printing the ignored bytes that go with each removal and the total freed (or
+// would free, with DryRun: nothing removed). A live serve or an agent still running for the project refuses it:
+// stop's own steps ended both, so seeing one here is a race. Branches, config and the store are never touched.
+func (s *sleeper) free(ctx context.Context) int {
+	root := s.Cfg.Root
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(s.Out, "FAIL free: "+format+"\n", a...)
+		return 1
+	}
+	if project.NewLock(app.FlockFile(root)).Held() || answers(wire.SocketPath(root)) {
+		return fail("obor serve is running for %s: obor stop first", root)
+	}
+	if s.H == nil {
+		return fail("the terminal's panes not listed: no terminal")
+	}
+	panes, err := s.H.Panes(ctx)
+	if err != nil {
+		return fail("the terminal's panes not listed (%v): cannot tell whether an agent still runs", err)
+	}
+	ownPane, _ := project.PaneOf(s.Cfg, s.Env)
+	repo, _ := project.Find(s.Cwd)
+	ownAgent := project.Self(repo, s.Cfg, s.Env)
+	for _, p := range panes {
+		if !projectAgent(s.Cfg, p) || p.ID == ownPane || ownAgent != "" && p.Label == ownAgent {
+			continue
+		}
+		return fail("agent %s still runs in pane %s: obor stop it first", p.Label, p.ID)
+	}
+	g := s.Pruner
+	if g == nil {
+		g = checks.GitPruner{Cfg: s.Cfg}
+	}
+	cands, err := s.freeCandidates(ctx, g)
+	if err != nil {
+		return fail("%v", err)
+	}
+	var freed int64
+	removed := 0
+	for _, dir := range cands {
+		if fi, err := os.Stat(dir); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return fail("%s: %v", dir, err)
+		} else if !fi.IsDir() {
+			continue
+		}
+		dirt, err := g.Dirt(ctx, dir)
+		if err != nil {
+			return fail("%s: %v", dir, err)
+		}
+		ignored, err := g.IgnoredBytes(ctx, dir)
+		if err != nil {
+			return fail("%s: ignored files not measured: %v", dir, err)
+		}
+		if dirt != "" {
+			s.say("free: %s: kept (%s; ignored %s)", dir, dirt, humanSize(ignored))
+			continue
+		}
+		size, err := dirBytes(dir)
+		if err != nil {
+			return fail("%s: size not measured: %v", dir, err)
+		}
+		if s.DryRun {
+			s.say("free: %s: would remove %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
+		} else {
+			if err := g.RemoveTree(ctx, dir); err != nil {
+				return fail("%s: not removed: %v", dir, err)
+			}
+			s.say("free: %s: removed %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
+		}
+		freed += size
+		removed++
+	}
+	if s.DryRun {
+		s.say("free: total would free %s (%d worktrees)", humanSize(freed), removed)
+	} else {
+		s.say("free: total freed %s (%d worktrees)", humanSize(freed), removed)
+	}
+	return 0
+}
+
+// freeCandidates is the worktrees obor stop --free considers: every configured lane, every role worktree, merge,
+// merge-nightly, and every other registered worktree of this repository under lanes.dir. Never the main checkout,
+// never a path outside lanes.dir.
+func (s *sleeper) freeCandidates(ctx context.Context, g freeGit) ([]string, error) {
+	trees, err := g.Trees(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("git worktrees not listed: %v", err)
+	}
+	lanes, main := project.Physical(s.Cfg.LanesDir()), project.Physical(s.Cfg.Root)
+	var out []string
+	seen := map[string]bool{}
+	take := func(dir string) bool {
+		if dir == "" {
+			return false
+		}
+		p := project.Physical(dir)
+		if p == main || !underDir(p, lanes) || seen[p] {
+			return false
+		}
+		seen[p] = true
+		return true
+	}
+	for _, l := range s.Cfg.Lanes() {
+		if take(l.Dir) {
+			out = append(out, l.Dir)
+		}
+	}
+	for _, dir := range s.Cfg.RoleWorktrees() {
+		if take(dir) {
+			out = append(out, dir)
+		}
+	}
+	for _, dir := range []string{s.Cfg.ScratchDir(), s.Cfg.ScratchDir() + "-nightly"} {
+		if take(dir) {
+			out = append(out, dir)
+		}
+	}
+	var extra []string
+	for _, t := range trees {
+		if take(t.Dir) {
+			extra = append(extra, t.Dir)
+		}
+	}
+	slices.Sort(extra)
+	return append(out, extra...), nil
+}
+
+// underDir reports whether dir is strictly inside base (both absolute). Symlinks are resolved where they exist.
+func underDir(dir, base string) bool {
+	p, b := project.Physical(dir), project.Physical(base)
+	rel, err := filepath.Rel(b, p)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// dirBytes is the apparent size of the regular files in dir, like du: symlinks count as links, never their targets.
+func dirBytes(dir string) (int64, error) {
+	var total int64
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		total += info.Size()
+		return nil
+	})
+	return total, err
+}
+
+// humanSize is n bytes in B, KiB, MiB or GiB, one decimal place above bytes.
+func humanSize(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1f GiB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KiB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
 }
 
 // start is obor start's steps: the marker moved aside (serve may start now; a rerun finds it there), serve's

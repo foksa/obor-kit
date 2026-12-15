@@ -12,6 +12,7 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/config"
+	"obor/internal/testkit"
 )
 
 // GitPruner on a real repo: the branches under task/ with their tips, git's refusal of a branch checked out in a
@@ -147,5 +148,26 @@ func TestPruneTreesDropsOnlyTheSelectedRegistrations(t *testing.T) {
 	}
 	if failed := g.PruneTrees(ctx, []string{filepath.Join(lanes, "L-77")}); len(failed) != 1 {
 		t.Errorf("an unregistered dir: failures %v, want one", failed)
+	}
+}
+
+// IgnoredBytes sums dir's ignored files, nested ones too, and leaves out untracked files git does not ignore (those
+// are work, and Dirt keeps the worktree for them).
+func TestGitPrunerIgnoredBytes(t *testing.T) {
+	t.Parallel()
+	p := testkit.New(t)
+	p.Config()
+	p.Write(".git/info/exclude", p.Read(".git/info/exclude")+"\n/ignored.bin\n/build/\n")
+	p.Write("ignored.bin", strings.Repeat("i", 2048))
+	p.Write("build/nested/out.bin", strings.Repeat("b", 1024))
+	p.Write("work.txt", strings.Repeat("w", 512))
+	if out := p.Git(p.Root, "status", "--porcelain"); !strings.Contains(out, "work.txt") ||
+		strings.Contains(out, "ignored.bin") || strings.Contains(out, "build/") {
+		t.Fatalf("precondition: work.txt untracked and both ignored files hidden:\n%s", out)
+	}
+	g, ctx := GitPruner{Cfg: p.Cfg()}, context.Background()
+	got, err := g.IgnoredBytes(ctx, p.Root)
+	if err != nil || got != 3072 {
+		t.Errorf("IgnoredBytes = %d, %v; want 3072 (the two ignored files, not work.txt)", got, err)
 	}
 }
