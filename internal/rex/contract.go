@@ -56,7 +56,8 @@ var (
 // binding names, which block.event's key events would need as physical key codes). No schema has them; the live tier
 // runs both, and the owner script of a Fit (fit.go: `rex do`, a client that stays attached to the session).
 var CLI = []string{"events --all --json", "send-key -s <session> -b <block> <key>...",
-	"do -s <session> --for <duration> -e <lua> --args <json>"}
+	"do -s <session> --for <duration> -e <lua> --args <json>",
+	"client ls --json", "-C <client> do session.select session_id=<session>", "focus <block>"}
 
 // Read is every result field the client reads, by method and the path to the object that holds it ("" the result
 // itself; "records[]" each element of records). TestSchemaHasRead checks it against the same copy; Session, Block,
