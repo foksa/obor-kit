@@ -24,6 +24,7 @@ import (
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
 	"obor/internal/service"
+	"obor/internal/store"
 	"obor/internal/testkit"
 )
 
@@ -33,12 +34,10 @@ type stopCall struct {
 	force       bool
 }
 
-// freeGitFake is freeGit over test dirs: head, merged, dirt, ignored sizes and removal failures are maps, RemoveTree
-// removes the dir unless it fails; onRemove runs at the removal call.
+// freeGitFake is freeGit over test dirs: dirt, ignored sizes and removal failures are maps, RemoveTree removes the dir
+// unless it fails; onRemove runs at the removal call.
 type freeGitFake struct {
 	trees     []port.PruneTree
-	head      map[string]string
-	merged    map[string]bool
 	dirt      map[string]string
 	ignored   map[string]int64
 	removeErr map[string]error
@@ -47,10 +46,6 @@ type freeGitFake struct {
 }
 
 func (f *freeGitFake) Trees(context.Context) ([]port.PruneTree, error) { return f.trees, nil }
-func (f *freeGitFake) Head(_ context.Context, dir string) (string, error) {
-	return f.head[dir], nil
-}
-func (f *freeGitFake) Merged(_ context.Context, dir string) bool { return f.merged[dir] }
 func (f *freeGitFake) Dirt(_ context.Context, dir string) (string, error) {
 	return f.dirt[dir], nil
 }
@@ -398,86 +393,143 @@ func freeCase(t *testing.T, running bool) (*testkit.Project, *sleeper, *bytes.Bu
 	return p, s, out
 }
 
-// obor stop --free keeps a lane an open task holds, naming the task, on both entry paths (a running project's
-// --force --free, and --free on the project stopped after --force), and removes the unheld clean lane beside it.
-func TestStopFreeKeepsHeldLaneOnBothEntryPaths(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		running bool
+// logFact is one fact of a task in the project's event log, as serve records it (attempt 1).
+type logFact struct{ task, step, data string }
+
+// appendFacts appends facts to the project's event log in order.
+func appendFacts(t *testing.T, root string, facts ...logFact) {
+	t.Helper()
+	db, err := store.OpenRW(event.DBFile(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	log, _, err := event.OpenLog(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range facts {
+		if _, err := log.Append(event.Record{Task: f.task, Attempt: 1, Step: f.step, Kind: event.KindFact,
+			Data: []byte(f.data)}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// obor stop --free frees the lanes only while the project has no open task (the event log's fold, not the lanes
+// table), on both entry paths: the clean lanes go with none dispatched ever or with every task merged or dropped;
+// every lane stays, one line naming the open tasks, with a task whose lane row is prepared, a dispatch whose prepare
+// failed (no row), and a reused lane whose older task landed while the new dispatch is open. A worktree that is no
+// lane goes by cleanliness in every case.
+func TestStopFreeFreesLanesOnlyWithNoOpenTask(t *testing.T) {
+	dispatch := func(task, lane string) logFact { return logFact{task, "dispatch", `{"lane":"` + lane + `"}`} }
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, p *testkit.Project)
+		open  string // the open tasks the one line names ("": none open, the lanes go)
 	}{
-		{"running --force --free", true},
-		{"already stopped --free", false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			p, s, out := freeCase(t, c.running)
-			held, unheld := p.LaneDir("L-01"), p.LaneDir("L-02")
+		{"no task ever dispatched", func(*testing.T, *testkit.Project) {}, ""},
+		{"all tasks merged or dropped", func(t *testing.T, p *testkit.Project) {
+			appendFacts(t, p.Root, dispatch("T-01", "L-01"), logFact{"T-01", "merged", `{"head":"abc"}`},
+				dispatch("T-02", "L-02"), logFact{"T-02", "dropped", `{}`})
+		}, ""},
+		{"a task with a prepared lane row on a clean branch", func(t *testing.T, p *testkit.Project) {
 			p.State("L-01", map[string]any{"task": "T-01", "branch": "task/T-01"})
-			pr := &freeGitFake{
-				trees:   []port.PruneTree{{Dir: held}, {Dir: unheld}},
-				ignored: map[string]int64{held: 1024, unheld: 2048},
+			appendFacts(t, p.Root, dispatch("T-01", "L-01"))
+		}, "T-01"},
+		{"a dispatch whose prepare failed (no lane row)", func(t *testing.T, p *testkit.Project) {
+			if _, ok := p.Row("L-01"); ok {
+				t.Fatal("precondition: L-01 has a lane row")
 			}
-			s.Pruner = pr
-			if rc := s.stop(context.Background()); rc != 0 {
-				t.Fatalf("stop --free: exit %d\n%s", rc, out)
-			}
-			if _, err := os.Stat(held); err != nil {
-				t.Errorf("the held lane went: %v", err)
-			}
-			if _, err := os.Stat(unheld); !os.IsNotExist(err) {
-				t.Errorf("the unheld clean lane was not removed: %v", err)
-			}
-			if !strings.Contains(out.String(), "free: "+held+": kept (task T-01 holds the lane; ignored 1.0 KiB)") {
-				t.Errorf("the held lane's line naming T-01:\n%s", out)
-			}
-			if !slices.Contains(pr.removed, unheld) || slices.Contains(pr.removed, held) {
-				t.Errorf("removed %q: want the unheld lane only", pr.removed)
-			}
-			if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1],
-				"free: total freed ") || !strings.Contains(lines[len(lines)-1], "(1 worktrees)") {
-				t.Errorf("last line %q, want the total freed for one worktree", lines[len(lines)-1])
-			}
-		})
+			appendFacts(t, p.Root, dispatch("T-01", "L-01"))
+		}, "T-01"},
+		{"a reused lane with an older landed row and a new open dispatch", func(t *testing.T, p *testkit.Project) {
+			p.State("L-01", map[string]any{"task": "T-00", "branch": "task/T-00", "head": "old", "landed": true})
+			appendFacts(t, p.Root, dispatch("T-00", "L-01"), logFact{"T-00", "merged", `{"head":"old"}`},
+				dispatch("T-09", "L-01"))
+		}, "T-09"},
+	}
+	for _, c := range cases {
+		for _, path := range []struct {
+			name    string
+			running bool
+		}{{"running --force --free", true}, {"already stopped --free", false}} {
+			t.Run(c.name+"/"+path.name, func(t *testing.T) {
+				p, s, out := freeCase(t, path.running)
+				l1, l2, stray := p.LaneDir("L-01"), p.LaneDir("L-02"), p.LaneDir("stray")
+				if err := os.MkdirAll(stray, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				c.setup(t, p)
+				pr := &freeGitFake{trees: []port.PruneTree{{Dir: l1}, {Dir: l2}, {Dir: stray}},
+					ignored: map[string]int64{l1: 1024}}
+				s.Pruner = pr
+				if rc := s.stop(context.Background()); rc != 0 {
+					t.Fatalf("stop --free: exit %d\n%s", rc, out)
+				}
+				if !slices.Contains(pr.removed, stray) {
+					t.Errorf("removed %q: want the clean non-lane worktree removed", pr.removed)
+				}
+				if c.open == "" {
+					if !slices.Contains(pr.removed, l1) || !slices.Contains(pr.removed, l2) ||
+						strings.Contains(out.String(), "lanes kept") {
+						t.Errorf("no task is open: removed %q, want both lanes\n%s", pr.removed, out)
+					}
+					return
+				}
+				if slices.Contains(pr.removed, l1) || slices.Contains(pr.removed, l2) || len(pr.removed) != 1 {
+					t.Errorf("removed %q: want the stray worktree only", pr.removed)
+				}
+				for _, dir := range []string{l1, l2} {
+					if _, err := os.Stat(dir); err != nil {
+						t.Errorf("the lane %s went: %v", dir, err)
+					}
+				}
+				if got := strings.Count(out.String(), "free: lanes kept: open tasks "+c.open+" ("); got != 1 {
+					t.Errorf("the line naming the open tasks %q appeared %d times:\n%s", c.open, got, out)
+				}
+				if !strings.Contains(out.String(), "free: "+l1+": kept (open tasks hold the lanes; ignored 1.0 KiB)") {
+					t.Errorf("the kept lane's line:\n%s", out)
+				}
+			})
+		}
 	}
 }
 
-// obor stop --free keeps a lane whose task row is landed but whose clean HEAD moved past the landed head and is not
-// in the target's history (port.FreeState calls it working), naming its task; the unheld clean lane beside it goes.
-func TestStopFreeKeepsLandedLaneWithMovedHead(t *testing.T) {
+// obor stop --free --dry-run decides as --free does: with an open task it says the lanes are kept and would remove
+// the clean non-lane worktree, removing nothing.
+func TestStopFreeDryRunWithAnOpenTaskKeepsLanes(t *testing.T) {
 	p, s, out := freeCase(t, false)
-	held, unheld := p.LaneDir("L-01"), p.LaneDir("L-02")
-	p.State("L-01", map[string]any{"task": "T-01", "branch": "task/T-01", "head": "old-sha", "landed": true})
-	pr := &freeGitFake{
-		trees:   []port.PruneTree{{Dir: held}, {Dir: unheld}},
-		head:    map[string]string{held: "new-sha"},
-		merged:  map[string]bool{held: false},
-		ignored: map[string]int64{held: 1024, unheld: 2048},
+	l1, l2, stray := p.LaneDir("L-01"), p.LaneDir("L-02"), p.LaneDir("stray")
+	if err := os.MkdirAll(stray, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	s.Pruner = pr
-	row, ok := p.Row("L-01")
-	if !ok || !row.Landed || row.Head != "old-sha" || pr.head[held] == row.Head || pr.merged[held] {
-		t.Fatalf("precondition: row %+v, head %q, merged %v: want landed with a moved, unmerged HEAD", row, pr.head[held],
-			pr.merged[held])
-	}
+	appendFacts(t, p.Root, logFact{"T-01", "dispatch", `{"lane":"L-01"}`})
+	pr := &freeGitFake{trees: []port.PruneTree{{Dir: l1}, {Dir: l2}, {Dir: stray}}}
+	s.Pruner, s.DryRun = pr, true
 	if rc := s.stop(context.Background()); rc != 0 {
-		t.Fatalf("stop --free: exit %d\n%s", rc, out)
+		t.Fatalf("stop --free --dry-run: exit %d\n%s", rc, out)
 	}
-	if _, err := os.Stat(held); err != nil {
-		t.Errorf("the landed lane with a moved HEAD went: %v", err)
+	for _, want := range []string{"free: lanes kept: open tasks T-01 (", "free: " + l1 + ": kept (open tasks hold the lanes",
+		"free: " + l2 + ": kept (open tasks hold the lanes", "free: " + stray + ": would remove ",
+		"free: total would free "} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
 	}
-	if _, err := os.Stat(unheld); !os.IsNotExist(err) {
-		t.Errorf("the unheld clean lane was not removed: %v", err)
+	if len(pr.removed) != 0 {
+		t.Errorf("a dry run removed %q", pr.removed)
 	}
-	if !strings.Contains(out.String(), "free: "+held+": kept (task T-01 holds the lane; ignored 1.0 KiB)") {
-		t.Errorf("the kept lane's line naming T-01:\n%s", out)
-	}
-	if slices.Contains(pr.removed, held) || !slices.Contains(pr.removed, unheld) {
-		t.Errorf("removed %q: want the unheld lane only", pr.removed)
+	for _, dir := range []string{l1, l2, stray} {
+		if _, err := os.Stat(dir); err != nil {
+			t.Errorf("a dry run took %s: %v", dir, err)
+		}
 	}
 }
 
-// obor stop --free with an unreadable lanes state fails closed on both entry paths: nothing is removed and the FAIL
-// line names why.
-func TestStopFreeUnreadableLanesStateRemovesNothing(t *testing.T) {
+// obor stop --free with an unreadable event log fails closed on both entry paths: nothing is removed, lanes or
+// not, and the FAIL line names why.
+func TestStopFreeUnreadableLogRemovesNothing(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		running bool
@@ -487,25 +539,28 @@ func TestStopFreeUnreadableLanesStateRemovesNothing(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			p, s, out := freeCase(t, c.running)
-			pr := &freeGitFake{trees: []port.PruneTree{{Dir: p.LaneDir("L-01")}, {Dir: p.LaneDir("L-02")}}}
+			stray := p.LaneDir("stray")
+			if err := os.MkdirAll(stray, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			pr := &freeGitFake{trees: []port.PruneTree{{Dir: p.LaneDir("L-01")}, {Dir: p.LaneDir("L-02")}, {Dir: stray}}}
 			s.Pruner = pr
 			p.Write(".obor/state/obor.db", "not a sqlite database\n")
 			if rc := s.stop(context.Background()); rc != 1 ||
-				!strings.Contains(out.String(), "FAIL free: the lanes state not read (") ||
+				!strings.Contains(out.String(), "FAIL free: the event log not read (") ||
 				!strings.Contains(out.String(), "nothing removed") {
 				t.Errorf("exit %d\n%s", rc, out)
 			}
 			if len(pr.removed) != 0 {
-				t.Errorf("an unreadable lanes state removed %q", pr.removed)
+				t.Errorf("an unreadable log removed %q", pr.removed)
 			}
-			for _, lane := range []string{"L-01", "L-02"} {
-				if _, err := os.Stat(p.LaneDir(lane)); err != nil {
-					t.Errorf("%s went: %v", lane, err)
+			for _, dir := range []string{p.LaneDir("L-01"), p.LaneDir("L-02"), stray} {
+				if _, err := os.Stat(dir); err != nil {
+					t.Errorf("%s went: %v", dir, err)
 				}
-			}
-			if strings.Contains(out.String(), "free: "+p.LaneDir("L-01")+":") ||
-				strings.Contains(out.String(), "free: "+p.LaneDir("L-02")+":") {
-				t.Errorf("a worktree line came out despite the unreadable state:\n%s", out)
+				if strings.Contains(out.String(), "free: "+dir+":") {
+					t.Errorf("a worktree line came out despite the unreadable log:\n%s", out)
+				}
 			}
 		})
 	}

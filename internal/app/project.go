@@ -93,13 +93,8 @@ func (a *App) openLog(root string) (*event.Log, []event.Record, error) {
 // foldRecord folds one record into p: the watchdog facts, the integrator's jobs and the merge loop's tasks. An ended
 // task's intent settled as nothing (settleEnded) has no outcome to fold.
 func (p *proj) foldRecord(r event.Record) {
-	if notRunResult(r) {
+	if notRunResult(r) || p.lateSubmission(r) {
 		return
-	}
-	if r.Kind == event.KindFact && r.Step == event.StepSubmitted {
-		if mt := p.folded.loop[r.Task]; mt != nil && (states[mt.state].ended || mt.state == stDropping) {
-			return // a late submission cannot reopen a task or reclaim its old lane
-		}
 	}
 	if r.Kind == event.KindFact {
 		p.fold(r)
@@ -135,6 +130,15 @@ func (p *proj) foldRecord(r event.Record) {
 	if p.folded.lr.live {
 		_ = p.syncLanes() // a failed write is tried again (the check's pass logs it)
 	}
+}
+
+// lateSubmission: r submits a task that is ended or being dropped: it cannot reopen the task or reclaim its old lane.
+func (p *proj) lateSubmission(r event.Record) bool {
+	if r.Kind != event.KindFact || r.Step != event.StepSubmitted {
+		return false
+	}
+	mt := p.folded.loop[r.Task]
+	return mt != nil && (states[mt.state].ended || mt.state == stDropping)
 }
 
 // fold folds a watchdog fact (a merge-loop needs-you is the loop's: foldLoop); one of a closed task is discarded
