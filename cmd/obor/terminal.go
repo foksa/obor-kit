@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,22 +38,25 @@ import (
 // blocked-pane rule, an agent its terminal reads idle or done at its dialog reads blocked, and Named answers.
 type terminalKind struct {
 	terminals.Descriptor
-	Build func(env project.Env, kinds func() agents.Kinds) port.Terminal
+	Build func(root string, env project.Env, kinds func() agents.Kinds) port.Terminal
 	Serve func(t port.Terminal) port.Terminal
+	// Record, when set, records the host app of a start at root in env, beside the terminal kind.
+	Record func(root string, env project.Env) error
 }
 
 // terminalRows are each terminal's build, by its name (terminals.All), and serve's hook where it has one.
 var terminalRows = []terminalKind{{
 	Descriptor: terminals.Herdr,
-	Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
-		s := &herdr.Socket{Path: herdr.SocketPath(env)}
+	Build: func(root string, env project.Env, kinds func() agents.Kinds) port.Terminal {
+		s := &herdr.Socket{Path: herdr.SocketPath(env), Root: root}
 		p := herdr.Panes{S: s}
 		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
 			Note: port.NoteOf(p), Stream: s, Size: s}
 	},
+	Record: herdr.RecordApp,
 }, {
 	Descriptor: terminals.HC,
-	Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
+	Build: func(_ string, env project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := hc.New(env)
 		cl.Kinds = kinds
 		p := hc.Panes{C: cl}
@@ -69,7 +73,7 @@ var terminalRows = []terminalKind{{
 	},
 }, {
 	Descriptor: terminals.Rex,
-	Build: func(_ project.Env, kinds func() agents.Kinds) port.Terminal {
+	Build: func(_ string, _ project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := &rex.Client{Kinds: kinds}
 		p := rex.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
@@ -196,7 +200,26 @@ func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds) 
 	if !ok {
 		return port.Terminal{}, unknownTerminal(cfg)
 	}
-	return k.Build(env, kinds), nil
+	root := ""
+	if cfg != nil {
+		root = cfg.Root
+	}
+	return k.Build(root, env, kinds), nil
+}
+
+// recordHostApp records the host app of a start of cfg's project in env when its terminal kind records one (herdr:
+// the bundle id from __CFBundleIdentifier, beside the terminal kind). A failure is one line, never fails the start.
+func recordHostApp(cfg *config.Config, env project.Env, out io.Writer) {
+	if cfg == nil {
+		return
+	}
+	k, ok := kindOf(cfg)
+	if !ok || k.Record == nil {
+		return
+	}
+	if err := k.Record(cfg.Root, env); err != nil {
+		fmt.Fprintf(out, "obor: host app not recorded: %v\n", err)
+	}
 }
 
 // serveTerminal is t as serve watches it: the row's Serve hook where it has one (hc's core hold), else t.

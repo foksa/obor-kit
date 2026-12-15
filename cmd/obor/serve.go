@@ -99,6 +99,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	cfg, cfgErr := config.Load(root)
 	if cfgErr == nil {
 		kinds.refresh(cfg, flushWriter{})
+		recordHostApp(cfg, env, flushWriter{})
 	}
 	kinds.use(cfg.Kinds())
 	// The machine's list of obor projects by name: obor send and obor projects read it. A failure is one line,

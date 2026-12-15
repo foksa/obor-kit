@@ -27,7 +27,7 @@ import (
 // pane.wait_for_output, pane.layout and pane.read from F's panes, plays agent.prompt and agent.send_keys on them
 // (Pane.OnPrompt, Prompts, Draft, Submitted, OnEnter; a "fail-typed" prompt is typed, then its connection drops
 // unanswered; OnEnter "fail" refuses an Enter), pane.send_input, pane.send_text (Pane.Raw), pane.send_keys,
-// pane.scroll (Pane.Offset; no pane.scroll_changed, as herdr), pane.rename, agent.rename,
+// pane.scroll (Pane.Offset; no pane.scroll_changed, as herdr), pane.rename, agent.rename, agent.focus,
 // agent.start, pane.split, tab.create, tab.close, tab.list and notification.show, and takes events.subscribe (a pane_id that F
 // has not is pane_not_found); every other method answers what Reply, Fail or Once scripted (a scripted failure comes
 // first, then a scripted answer).
@@ -853,6 +853,18 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 			return ok(map[string]any{"type": "pane_info", "pane": pane.paneJSON()}), nil
 		}
 		return ok(map[string]any{"type": "ok"}), nil
+	case "agent.focus":
+		var p struct {
+			Target string `json:"target"`
+		}
+		_ = json.Unmarshal(params, &p)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		a := f.agentPane(p.Target)
+		if a == nil {
+			return fail("agent_not_found", "agent target "+p.Target+" not found"), nil
+		}
+		return ok(map[string]any{"type": "agent_focused", "pane_id": a.ID}), nil
 	case "agent.rename":
 		var p struct {
 			Target string  `json:"target"`

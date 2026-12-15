@@ -9,6 +9,7 @@ var Sent = map[string][]string{
 	"session.snapshot":  nil,
 	"agent.list":        nil,
 	"agent.get":         {"target"},
+	"agent.focus":       {"target"},
 	"agent.wait":        {"target", "until", "timeout_ms"},
 	"agent.prompt":      {"target", "text"},
 	"agent.send_keys":   {"target", "keys"},

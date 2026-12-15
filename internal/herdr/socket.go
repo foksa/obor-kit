@@ -168,6 +168,8 @@ func SocketPath(env project.Env) string {
 type Socket struct {
 	Path    string
 	Timeout time.Duration // per request (default 10 s); slow requests take their own bound
+	// Root is the project whose state dir holds the host app bundle id recorded at start (AppFile, Focus).
+	Root string
 	// Conn, when set, opens each connection in place of dialing Path: a herdr served in memory (herdrtest.ServeMem),
 	// whose connections a testing/synctest bubble can wait on (a unix socket's it cannot). Production leaves it
 	// nil.
