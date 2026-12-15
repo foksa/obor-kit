@@ -15,8 +15,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **In flight:** nothing. All lanes free; advisor, reviewer, deep dive stopped.
 - **Next steps:** (1) the owner tries Settings in v0.60 (trial defaults it rests on: 60 s delay, quiet hours in v1,
   per-project kinds editor, a mute ends in silence; T-2211's fail-closed name); (2) the plan's "Later" list
-  (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave; (3) **12-15: ember's
-  free tier ends** (see Later candidates), bring the owner the choice.
+  (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave; (3) done 12-15: ember out,
+  deepseek first (`docs/decisions.md`).
 - **Ask the owner:** agents and their credentials in the Linux guest (live agent tiers): not without the owner's
   word. Rex's server licence: none found online.
 - **Disk is tight:** ~15 GiB free last measured; another `needs-you disk` → `make -s trim-go-cache` and stale
