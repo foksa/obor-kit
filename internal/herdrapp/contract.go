@@ -9,9 +9,10 @@ import (
 // Commands is every command this client sends in `herdr-app do` and, for each, the arguments it puts in it: the one
 // list of what obor depends on in herdr-app's command surface. TestContract checks it against the committed copy of
 // `herdr-app commands` (herdrapptest/testdata/herdr-app-0.1.16.commands.json, the version MinVersion names); a call
-// that sends a new command or argument adds it here in the same change. The CLI's verbs beside them are `ls`, `do
-// <command> <json>`, `commands` and `--version`.
+// that sends a new command or argument adds it here in the same change. The CLI's verbs beside them are `ls`,
+// `status`, `do <command> <json>`, `commands`, `--version` and bare `herdr-app` to open or raise the window.
 var Commands = map[string][]string{
+	"agent.focus":  {"terminal"},
 	"space.new":    {"name", "folder"},
 	"space.rename": {"id", "name"},
 	"space.close":  {"id", "confirmed"},

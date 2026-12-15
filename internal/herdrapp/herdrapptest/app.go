@@ -39,6 +39,7 @@ type App struct {
 	spaces  []Space
 	calls   [][]string
 	seq     int
+	focused string                                 // the terminal the last agent.focus named
 	start   func(space, tab, folder string) string // the terminal core a new tab's terminal starts on
 }
 
@@ -106,6 +107,13 @@ func (a *App) Up() {
 	a.down = false
 }
 
+// Focused is the terminal address the last agent.focus named ("" when none did).
+func (a *App) Focused() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.focused
+}
+
 // Fail makes command answer msg as its {"error": …} reply, exit 1; a call that would change the window changes
 // nothing.
 func (a *App) Fail(command, msg string) {
@@ -128,13 +136,22 @@ func (a *App) Run(_ context.Context, args []string) (herdrapp.Reply, error) {
 	defer a.mu.Unlock()
 	a.calls = append(a.calls, slices.Clone(args))
 	if len(args) == 0 {
-		return usage(), nil
+		a.down = false
+		return ok(""), nil
 	}
 	switch args[0] {
 	case "--version":
 		return ok("herdr-app " + a.version + "\n"), nil
 	case "commands":
 		return ok(string(Contract())), nil
+	case "status":
+		if a.down {
+			return a.noWindow(), nil
+		}
+		if msg, ok := a.fails["status"]; ok {
+			return failed(msg), nil
+		}
+		return ok(a.status()), nil
 	case "ls":
 		if a.down {
 			return a.noWindow(), nil
@@ -147,9 +164,28 @@ func (a *App) Run(_ context.Context, args []string) (herdrapp.Reply, error) {
 		if len(args) < 2 {
 			return usage(), nil
 		}
-		return ok(a.do(args[1], args[2:])), nil
+		return a.do(args[1], args[2:]), nil
 	}
 	return usage(), nil
+}
+
+// status is `herdr-app status`'s answer: what the window shows as far as the fake keeps it.
+func (a *App) status() string {
+	out := struct {
+		Space       string   `json:"space"`
+		Tab         string   `json:"tab"`
+		FocusedPane string   `json:"focused_pane"`
+		Agent       string   `json:"agent"`
+		Errors      []string `json:"errors"`
+	}{Agent: a.focused, Errors: []string{}}
+	if len(a.spaces) > 0 {
+		out.Space = a.spaces[0].ID
+		if len(a.spaces[0].Tabs) > 0 {
+			out.Tab = a.spaces[0].Tabs[0].ID
+		}
+	}
+	b, _ := json.Marshal(out)
+	return string(b) + "\n"
 }
 
 // list is `herdr-app ls`' answer: spaces, their tabs and terminals.
@@ -197,68 +233,75 @@ func (a *App) list() string {
 }
 
 // do is one `herdr-app do <command> '<json>'` answer.
-func (a *App) do(command string, rest []string) string {
+func (a *App) do(command string, rest []string) herdrapp.Reply {
 	if msg, ok := a.fails[command]; ok {
-		return errorReply(msg)
+		return failed(msg)
 	}
 	arg := map[string]any{}
 	if len(rest) > 0 {
 		if err := json.Unmarshal([]byte(rest[0]), &arg); err != nil {
-			return errorReply("bad arguments: " + err.Error())
+			return failed("bad arguments: " + err.Error())
 		}
 	}
 	str := func(k string) string { s, _ := arg[k].(string); return s }
 	switch command {
+	case "agent.focus":
+		terminal := str("terminal")
+		if terminal == "" {
+			return failed("agent.focus needs a terminal")
+		}
+		a.focused = terminal
+		return ok("{}\n")
 	case "space.new":
 		id := a.nextID("sp")
 		tab := Tab{ID: a.nextID("tb"), Name: "1"}
 		a.spaces = append(a.spaces, Space{ID: id, Name: str("name"), Folder: str("folder"), Tabs: []Tab{tab}})
-		return fmt.Sprintf(`{"space":%q,"tab":%q,"terminal":%q}`, id, tab.ID, a.terminal(id, tab.ID, str("folder")))
+		return ok(fmt.Sprintf(`{"space":%q,"tab":%q,"terminal":%q}`, id, tab.ID, a.terminal(id, tab.ID, str("folder"))))
 	case "space.rename":
 		s := a.space(str("id"))
 		if s == nil {
-			return errorReply("no space " + str("id"))
+			return failed("no space " + str("id"))
 		}
 		s.Name = str("name")
-		return fmt.Sprintf(`{"space":%q}`, s.ID)
+		return ok(fmt.Sprintf(`{"space":%q}`, s.ID))
 	case "space.close":
 		for i := range a.spaces {
 			if a.spaces[i].ID == str("id") {
 				a.spaces = append(a.spaces[:i], a.spaces[i+1:]...)
-				return fmt.Sprintf(`{"space":%q}`, str("id"))
+				return ok(fmt.Sprintf(`{"space":%q}`, str("id")))
 			}
 		}
-		return errorReply("no space " + str("id"))
+		return failed("no space " + str("id"))
 	case "tab.close":
 		for i := range a.spaces {
 			for j := range a.spaces[i].Tabs {
 				if a.spaces[i].Tabs[j].ID == str("id") {
 					a.spaces[i].Tabs = append(a.spaces[i].Tabs[:j], a.spaces[i].Tabs[j+1:]...)
-					return fmt.Sprintf(`{"tab":%q}`, str("id"))
+					return ok(fmt.Sprintf(`{"tab":%q}`, str("id")))
 				}
 			}
 		}
-		return errorReply("no tab " + str("id"))
+		return failed("no tab " + str("id"))
 	case "tab.new":
 		s := a.space(str("space"))
 		if s == nil {
-			return errorReply("no space " + str("space"))
+			return failed("no space " + str("space"))
 		}
 		tab := Tab{ID: a.nextID("tb"), Name: str("name")}
 		s.Tabs = append(s.Tabs, tab)
-		return fmt.Sprintf(`{"tab":%q,"terminal":%q}`, tab.ID, a.terminal(s.ID, tab.ID, cmp.Or(str("folder"), s.Folder)))
+		return ok(fmt.Sprintf(`{"tab":%q,"terminal":%q}`, tab.ID, a.terminal(s.ID, tab.ID, cmp.Or(str("folder"), s.Folder))))
 	case "tab.rename":
 		for i := range a.spaces {
 			for j := range a.spaces[i].Tabs {
 				if a.spaces[i].Tabs[j].ID == str("id") {
 					a.spaces[i].Tabs[j].Name = str("name")
-					return fmt.Sprintf(`{"tab":%q}`, str("id"))
+					return ok(fmt.Sprintf(`{"tab":%q}`, str("id")))
 				}
 			}
 		}
-		return errorReply("no tab " + str("id"))
+		return failed("no tab " + str("id"))
 	}
-	return errorReply("unknown command " + command)
+	return failed("unknown command " + command)
 }
 
 // terminal starts a new tab's first terminal, under the lock: its address ("t1" with no core bridged).
@@ -307,6 +350,11 @@ func (a *App) noWindow() herdrapp.Reply {
 func (a *App) home() string { return "/tmp/herdr-app-test" }
 
 func ok(stdout string) herdrapp.Reply { return herdrapp.Reply{Stdout: stdout} }
+
+// failed is a command's `{"error": …}` reply with exit 1, as herdr-app gives.
+func failed(msg string) herdrapp.Reply {
+	return herdrapp.Reply{Stdout: errorReply(msg), Code: 1}
+}
 
 func usage() herdrapp.Reply {
 	return herdrapp.Reply{Stderr: "herdr-app: usage: herdr-app ls | herdr-app commands | herdr-app status | " +

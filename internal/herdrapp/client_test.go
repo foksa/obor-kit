@@ -303,6 +303,47 @@ func TestDrift(t *testing.T) {
 	}
 }
 
+// The window calls a click uses: Status answers when a window is open and is port.NotRunning with the window closed;
+// Open opens the closed window (bare herdr-app), after which Status answers; AgentFocus sends do agent.focus with the
+// terminal address and records it. An empty terminal refuses before any call and a nonzero agent.focus reply is an
+// error.
+func TestWindowFocusCalls(t *testing.T) {
+	app := herdrapptest.New()
+	c, ctx := app.Client(), context.Background()
+	if err := c.Status(ctx); err != nil {
+		t.Fatalf("Status with the window open = %v", err)
+	}
+	app.Down()
+	if err := c.Status(ctx); !port.NotRunning(err) {
+		t.Errorf("Status with the window closed = %v, want NotRunning", err)
+	}
+	if err := c.Open(ctx); err != nil {
+		t.Fatalf("Open = %v", err)
+	}
+	if err := c.Status(ctx); err != nil {
+		t.Errorf("Status after Open = %v", err)
+	}
+	if err := c.AgentFocus(ctx, "t7"); err != nil {
+		t.Fatalf("AgentFocus = %v", err)
+	}
+	if got := app.Focused(); got != "t7" {
+		t.Errorf("Focused = %q, want t7", got)
+	}
+	calls := app.Calls()
+	if last := calls[len(calls)-1]; !reflect.DeepEqual(last, []string{"do", "agent.focus", `{"terminal":"t7"}`}) {
+		t.Errorf("last call = %q, want do agent.focus with terminal t7", last)
+	}
+	before := len(calls)
+	if err := c.AgentFocus(ctx, ""); err == nil || len(app.Calls()) != before {
+		t.Errorf("AgentFocus of an empty terminal = %v after %d calls, want an error and no call", err,
+			len(app.Calls())-before)
+	}
+	app.Fail("agent.focus", "terminal t7 is gone")
+	if err := c.AgentFocus(ctx, "t7"); err == nil || !strings.Contains(err.Error(), "terminal t7 is gone") {
+		t.Errorf("AgentFocus of a nonzero reply = %v, want its error", err)
+	}
+}
+
 // NewTab makes a tab though the space has one of that name (its terminal's folder passed, the terminal the app
 // printed in the answer); RenameSpace renames the local space named old and says
 // false for a window with none.

@@ -1,8 +1,9 @@
 // Package herdrapp is obor's client of the herdr-app window (`herdr-app`), the surface that shows hc's terminals: it
-// runs the CLI's documented commands (`herdr-app ls`, `herdr-app do <command> '<json>'`, `herdr-app commands`,
-// `herdr-app --version`) as a subprocess, never its socket and never the app itself. A space is a place to work, a tab
-// a piece of work in it; obor places a terminal by the labels herdr.space and herdr.tab (docs/research/hc-probes.md
-// P7). A window that is not there is typed: the caller places by labels later and never starts the app.
+// runs the CLI's documented commands (`herdr-app ls`, `herdr-app status`, `herdr-app do <command> '<json>'`,
+// `herdr-app commands`, `herdr-app --version`, and bare `herdr-app` to open or raise the window) as a subprocess,
+// never its socket. A space is a place to work, a tab a piece of work in it; obor places a terminal by the labels
+// herdr.space and herdr.tab (docs/research/hc-probes.md P7). A window that is not there is typed: layout callers place
+// by labels later and never start the app; hc's click Focus opens it explicitly with Open.
 //
 // Every failure is an *Error: the CLI's `{"error": …}` reply, a command that printed no id, a version too old, or no
 // window answering (which port.NotRunning reads as Unavailable).
@@ -26,6 +27,9 @@ import (
 // MinVersion is the oldest herdr-app obor drives: the commands and arguments of its command list, and the labels a
 // terminal carries into the window.
 const MinVersion = "0.1.16"
+
+// BundleID is Herdr.app's macOS bundle identifier: the app a click brings forward after hc focuses a pane.
+const BundleID = "dev.herdr.app"
 
 // The labels herdr-app reads on an hc terminal: the space and tab it shows it in. The ids are local to the machine.
 const (
@@ -106,18 +110,22 @@ func (c *Client) exec(ctx context.Context, args []string) (Reply, error) {
 	err := cmd.Run()
 	cleanup()
 	r := Reply{Stdout: stdout.String(), Stderr: stderr.String()}
+	op := "herdr-app"
+	if len(args) > 0 {
+		op = args[0]
+	}
 	switch {
 	case err == nil:
 		return r, nil
 	case ctx.Err() != nil:
-		return Reply{}, &Error{Op: args[0], Msg: "timed out"}
+		return Reply{}, &Error{Op: op, Msg: "timed out"}
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		r.Code = ee.ExitCode()
 		return r, nil
 	}
-	return Reply{}, &Error{Op: args[0], Msg: err.Error()}
+	return Reply{}, &Error{Op: op, Msg: err.Error()}
 }
 
 // call is run with the failure a caller sees: the CLI's no-window answer is the gone error, any other answer is
