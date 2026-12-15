@@ -17,8 +17,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **In flight:** nothing (T-2226 merged 558e82f).
 - **Next steps:** (1) the owner tries Settings in v0.60 (trial defaults it rests on: 60 s delay, quiet hours in v1,
   per-project kinds editor, a mute ends in silence; T-2211's fail-closed name); (2) the plan's "Later" list
-  (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave; (3) check foksa-dev's and
-  city-defender's replies on the node_modules clone.
+  (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave.
 - **Ask the owner:** agents and their credentials in the Linux guest (live agent tiers): not without the owner's
   word. Rex's server licence: none found online.
 - **Disk:** 36 GiB free on 12-15 after the frees; another `needs-you disk` → `make -s trim-go-cache` and stale
@@ -101,7 +100,7 @@ with the owner; nothing is removed until he says so.
 - (owner 12-15, `docs/research/worktree-disk.md` B) **node_modules clone in lanes.setup**: sent to foksa-dev and
   city-defender (city queued) 12-15. litrpg-site, tunnel-game, multiply-game are stopped: send the same change to their
   lead when the owner starts one, before its lanes are re-added; foksa-dev's tested form is the model (its 87d76bb: clone,
-  `npm install --prefer-offline`, touch `node_modules/.package-lock.json`; ready compares the lockfile with it). foksa-dev done 12-15.
+  `npm install --prefer-offline`, touch `node_modules/.package-lock.json`; ready compares the lockfile with it). foksa-dev and city-defender done 12-15.
 - (owner 12-08) **The Docs page stays** (an easy way to read AGENTS.md and the like) but is "a mess of files": the owner
   wants it to become a structured source of knowledge, or part of the workflow, rather than a set of pages. The owner works out
   the shape while using obor in other projects; nothing to build until the owner brings it.
