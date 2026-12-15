@@ -7,19 +7,21 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-13 late (lead; previous Handoff: `git show 54a9e015b:BACKLOG.md`). **v0.60.0 shipped and installed**
-  (Settings page + notification defaults; the v0.60 quality wave from three deep dives, `docs/plan/v0.60-quality.md`:
-  T-2202..T-2214, fixes T-2215; RV-414..RV-417 closed, RV-417 #1 accepted). The owner re-signed obor.app (T-2214
-  touched a comment in `macos/main.m`: any `macos/` change needs `sh scripts/sign app --force` before `make release`).
-  The Settings page was run end to end in Chrome by the lead before release (mute, bell, broken file, kind switch).
-- **In flight:** nothing. All lanes free; advisor, reviewer, deep dive stopped.
+- 2026-12-15 (lead). **v0.61.0 shipped and installed**: `obor stop --free` (T-2219, fixes T-2221..T-2224; RV-418 two
+  rounds, RV-419 one, both approved) and the nightly removes `merge-nightly` after its run (T-2220); nightly fixes
+  T-2217/T-2218. v0.60.0 (Settings, 12-13) before it. Disk work from `docs/research/worktree-disk.md` (owner chose all
+  four cuts): the three stopped projects freed (~10 GiB); axis-alies links `.maps` (its lead, done); node_modules clone in
+  `lanes.setup` sent to foksa-dev and city-defender (city queued), the stopped projects get it at their next start.
+  macOS writes `.DS_Store` into folders being deleted and across the checkout (Finder): it broke `make release` once
+  (skill tests) → T-2226.
+- **In flight:** T-2226 (skill tests skip hidden entries).
 - **Next steps:** (1) the owner tries Settings in v0.60 (trial defaults it rests on: 60 s delay, quiet hours in v1,
   per-project kinds editor, a mute ends in silence; T-2211's fail-closed name); (2) the plan's "Later" list
-  (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave; (3) done 12-15: ember out,
-  deepseek first (`docs/decisions.md`).
+  (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave; (3) check foksa-dev's and
+  city-defender's replies on the node_modules clone.
 - **Ask the owner:** agents and their credentials in the Linux guest (live agent tiers): not without the owner's
   word. Rex's server licence: none found online.
-- **Disk is tight:** ~15 GiB free last measured; another `needs-you disk` → `make -s trim-go-cache` and stale
+- **Disk:** 36 GiB free on 12-15 after the frees; another `needs-you disk` → `make -s trim-go-cache` and stale
   `container image list` tags, and tell the owner.
 - Unchanged (see `git show 61e6b79ae:BACKLOG.md`): the phone mod pane, `obor web --listen 100.67.51.2:8788` by hand,
   never probe launchd/sfltool, cleanup list B open (B11 decided: reset), foksa.dev post with foksa-dev's lead.
