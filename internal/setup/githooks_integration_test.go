@@ -568,6 +568,9 @@ func TestGithooks(t *testing.T) {
 			entries, _ := os.ReadDir(filepath.Join(kit, "githooks"))
 			var names []string
 			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
 				names = append(names, e.Name())
 				if fi, err := e.Info(); err == nil && !e.IsDir() && fi.Mode()&0o111 == 0 {
 					t.Errorf("%s is not executable", e.Name())
@@ -579,6 +582,9 @@ func TestGithooks(t *testing.T) {
 			entries, _ = os.ReadDir(filepath.Join(kit, "githooks", "chain"))
 			names = nil
 			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), ".") {
+					continue
+				}
 				names = append(names, e.Name())
 				if fi, err := e.Info(); err == nil && fi.Mode()&0o111 == 0 {
 					t.Errorf("chain/%s is not executable", e.Name())
