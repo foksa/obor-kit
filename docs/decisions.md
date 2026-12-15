@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-15 (owner): **deepseek first again for medium and simple** (ember's free tier ended 12-15): ember is out of
+  `agents.difficulty`; the order is deepseek (`opencode-go/deepseek-v4.1-flash`, OpenCode's picker names it "DeepSeek
+  V4.1 Flash 1214"), then sonnet, then opus. The `ember` model entry stays for a `--model ember` run.
 - 2026-12-13 (owner): **v0.60 quality wave** from three deep dives (`docs/plan/v0.60-quality.md`, the advisor's plan
   verified against the code): delete the scratch notification probe (`macos/probe/`, T-2214); **reset** the suite's
   `full_s` time caps from one measurement (T-2212; cleanup item B11's "drop" is not taken); **three deep dives only
