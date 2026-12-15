@@ -47,7 +47,8 @@ type NotifyInfo struct {
 // warnings, whether it is unreadable, its sparse values, the defaults Decide applies, every listed
 // project's row (stopped included: its mute and its effective kinds), the entries left behind for no
 // listed project, the quiet hours now, the host's zone and its UTC offset now, the host-resolved
-// mute choices and the desktop backend.
+// mute choices, the desktop backend and whether a click on a note follows notifications.click here
+// (Server.ClickFocus).
 //
 // A file that does not load is Unreadable, and the answer then carries no effective value:
 // Settings, Defaults, LeftBehind, Quiet and MuteChoices are null and each project row is its name
@@ -71,6 +72,7 @@ type SettingsAnswer struct {
 	Offset      int                 `json:"offset"`
 	MuteChoices []MuteChoice        `json:"mute_choices"`
 	Notify      NotifyInfo          `json:"notify"`
+	ClickFocus  bool                `json:"click_focus"`
 }
 
 // SettingsProject is one listed project in the settings answer: its name, whether it is stopped,
@@ -153,6 +155,7 @@ func (s *Server) settingsAnswer() SettingsAnswer {
 	ans := SettingsAnswer{
 		Path: path, Rev: rev, Error: errText, Warnings: warns, Unreadable: lerr != nil,
 		Projects: []SettingsProject{}, Zone: zone, Offset: offset, Notify: s.notifyInfo(now),
+		ClickFocus: s.ClickFocus,
 	}
 	listed := s.listed()
 	for _, p := range listed {

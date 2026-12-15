@@ -121,6 +121,9 @@ type Server struct {
 	// through it and GET /api/settings reports its passive state (nil: none; cmd/obor wires the
 	// platform's).
 	Desktop DesktopNotifier
+	// ClickFocus is whether a click on this machine's notes follows notifications.click (macOS, where the obor app
+	// runs obor web open on a click): GET /api/settings says so and the Settings page shows the choice only then.
+	ClickFocus bool
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
 	// Log receives obor web's own lines: a stream's one line about a read that fails, with its error, when a failure

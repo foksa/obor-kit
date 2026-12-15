@@ -1,12 +1,12 @@
 <script lang="ts">
   // The Settings page: what belongs to this machine rather than to a project, saved at once to its settings file
   // (~/.obor/settings.json). Its section is notifications: whether the desktop backend takes notes (and a test note),
-  // each kind on or off, the wait before a "waits on you" note, quiet hours, and per project a mute or kinds that
-  // differ. Each change saves the whole document on the revision the page read (lib/settingsave); a file that does not
-  // load, or holds a key obor does not know, makes the page read only; one that does not load shows no value at all
-  // (each serve keeps the last settings it read). Go decides every effective value, mute end and whether quiet hours
-  // hold now, and words every end on the host's clock; the page presents its answer (lib/settings), naming the host's
-  // zone where the browser's differs.
+  // each kind on or off, the wait before a "waits on you" note, what a click on a note opens (macOS), quiet hours, and
+  // per project a mute or kinds that differ. Each change saves the whole document on the revision the page read
+  // (lib/settingsave); a file that does not load, or holds a key obor does not know, makes the page read only; one that
+  // does not load shows no value at all (each serve keeps the last settings it read). Go decides every effective value,
+  // mute end and whether quiet hours hold now, and words every end on the host's clock; the page presents its answer
+  // (lib/settings), naming the host's zone where the browser's differs.
   import { onDestroy, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox";
@@ -14,13 +14,13 @@
   import { Live } from "../lib/live.svelte";
   import { api } from "../lib/client";
   import {
-    browserOffset, choiceOptions, clockText, DELAYED, delayChip, delayOf, delayOptions, headCard, heldText, hostZone,
-    KIND_TEXT, KINDS, kindsDiffer, kindsText, leadHandlesOf, machineKind, muteChoiceText, muteText, projectChoice, quietOf,
-    readOnlyReason, removeProject, setDelay, setKind, setLeadHandles, setMute, setProjectKind, setQuiet, testText,
-    type Edit,
+    browserOffset, choiceOptions, clickOf, CLICKS, clockText, DELAYED, delayChip, delayOf, delayOptions, headCard,
+    heldText, hostZone, KIND_TEXT, KINDS, kindsDiffer, kindsText, leadHandlesOf, machineKind, muteChoiceText, muteText,
+    projectChoice, quietOf, readOnlyReason, removeProject, setClick, setDelay, setKind, setLeadHandles, setMute,
+    setProjectKind, setQuiet, testText, type Edit,
   } from "../lib/settings";
   import { Saver, type SaveState } from "../lib/settingsave";
-  import type { NoteKind, SettingsAnswer } from "../client/types";
+  import type { Click, NoteKind, SettingsAnswer } from "../client/types";
   import Toggle from "../ui/Toggle.svelte";
   import Segmented from "../ui/Segmented.svelte";
   import QuietHours from "../ui/QuietHours.svelte";
@@ -55,6 +55,7 @@
   const zone = $derived(a ? hostZone(a, browserOffset()) : "");
   const example = $derived(a?.projects[0]?.name || "<project>");
   const delay = $derived(doc && defs ? delayOf(doc, defs) : 0);
+  const click = $derived(doc && defs ? clickOf(doc, defs) : "terminal");
   const quiet = $derived(doc ? quietOf(doc) : null);
   const choices = $derived(a?.mute_choices ?? []);
 
@@ -172,6 +173,17 @@
         <span class="muted small">A note goes only if the agent still waits this long. Answer it sooner, at the pane or in obor web, and no note goes.</span>
       </div>
     </section>
+
+    {#if a.click_focus}
+    <section class="sec" aria-labelledby="click-h">
+      <div class="sh"><h2 class="lbl" id="click-h">A click on a note opens</h2><span class="muted small">the note's agent, task or project</span></div>
+      <div class="card pad delay">
+        <Segmented label="A click on a note opens" options={CLICKS} value={click} disabled={locked}
+          onchange={(v) => change(setClick(v as Click))} />
+        <span class="muted small">Falls back to obor web when the terminal cannot be focused.</span>
+      </div>
+    </section>
+    {/if}
 
     <section class="sec" aria-labelledby="quiet-h">
       <div class="sh"><h2 class="lbl" id="quiet-h">Quiet hours</h2><span class="muted small">every day, in every project · a failed restart still shows</span></div>

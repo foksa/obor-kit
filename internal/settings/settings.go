@@ -47,6 +47,10 @@ type Notifications struct {
 	// WaitDelay is wait_delay: seconds a dialog or lead-asks state must last before its note goes
 	// (0..3600). Absent is 60 seconds, the trial default the settings page starts from.
 	WaitDelay *int `json:"wait_delay,omitempty"`
+	// Click is click: what a click on a desktop note opens on macOS, "terminal" (the target's pane in its
+	// terminal, obor web when that pane cannot be focused) or "web" (obor web's page). Absent is
+	// "terminal". Linux ignores it.
+	Click string `json:"click,omitempty"`
 	// Quiet is quiet: the quiet hours (absent: none).
 	Quiet *Quiet `json:"quiet,omitempty"`
 	// Projects is projects.<name>: a project's mute and its kinds, keyed by the registry's name
@@ -91,8 +95,9 @@ func Path(env project.Env) (string, error) {
 // delay, no quiet hours, no mute, the lead handling needs-yous) and no error. Unknown v1 keys are
 // returned in warnings (one line each, sorted) and dropped; the known keys apply. Any other failure
 // (bad JSON, a value of the wrong type, or a value Validate refuses: another version, a wait_delay
-// out of 0..3600, a quiet clock that does not parse or two equal clocks, a mute that is neither
-// "on" nor an RFC 3339 time) is an error and the returned Settings is the zero one.
+// out of 0..3600, a click other than "terminal" or "web", a quiet clock that does not parse or two
+// equal clocks, a mute that is neither "on" nor an RFC 3339 time) is an error and the returned
+// Settings is the zero one.
 func Load(env project.Env) (Settings, []string, error) {
 	s, warnings, _, err := Read(env)
 	return s, warnings, err
@@ -222,8 +227,9 @@ func Save(env project.Env, base string, s Settings) (string, error) {
 }
 
 // Validate is whether s is a document the settings file takes, as Load reads one: version 1 (absent
-// is 1), every kind name a known kind, a wait_delay in 0..3600, quiet clocks that parse and differ,
-// a project mute "on" or an RFC 3339 time, and no empty project name. Its error names the key.
+// is 1), every kind name a known kind, a wait_delay in 0..3600, a click "terminal" or "web", quiet
+// clocks that parse and differ, a project mute "on" or an RFC 3339 time, and no empty project name.
+// Its error names the key.
 func Validate(s Settings) error {
 	if s.Version != nil && *s.Version != 1 {
 		return fmt.Errorf("version %d (only version 1 is supported)", *s.Version)
@@ -234,6 +240,9 @@ func Validate(s Settings) error {
 	}
 	if n.WaitDelay != nil && (*n.WaitDelay < 0 || *n.WaitDelay > 3600) {
 		return fmt.Errorf("notifications.wait_delay %d out of range 0..3600", *n.WaitDelay)
+	}
+	if n.Click != "" && n.Click != ClickTerminal && n.Click != ClickWeb {
+		return fmt.Errorf("notifications.click %q is neither %q nor %q", n.Click, ClickTerminal, ClickWeb)
 	}
 	if n.Quiet != nil {
 		if _, _, ok := config.ParseClock(n.Quiet.From); !ok {
@@ -280,10 +289,10 @@ func validateKinds(at string, kinds map[osnotify.Kind]bool) error {
 }
 
 // Defaults is the machine policy Decide applies when the file sets nothing: every kind on except
-// idle and lead_asks, the lead handling needs-yous, a 60 second wait delay. As a sparse document it
-// can stand beside a file's own values. The kinds, the lead rule and the delay are read through
-// kindOn, leadHandlesNeeds and Delay over the zero settings, so the defaults cannot drift from
-// the decision.
+// idle and lead_asks, the lead handling needs-yous, a 60 second wait delay, a click opening the
+// terminal. As a sparse document it can stand beside a file's own values. The kinds, the lead rule,
+// the delay and the click are read through kindOn, leadHandlesNeeds, Delay and Click over the zero
+// settings, so the defaults cannot drift from the decision.
 func Defaults() Settings {
 	version := 1
 	delay := int(Delay(Settings{}) / time.Second)
@@ -298,6 +307,7 @@ func Defaults() Settings {
 			Kinds:            kinds,
 			LeadHandlesNeeds: &handles,
 			WaitDelay:        &delay,
+			Click:            Click(Settings{}),
 		},
 	}
 }
@@ -353,6 +363,14 @@ func parseNotifications(path string, raw json.RawMessage, warnings *[]string) (N
 				return Notifications{}, typeErr(path, "notifications.wait_delay", err)
 			}
 			n.WaitDelay = delay
+		case "click":
+			var click *string
+			if err := strict(v, &click); err != nil {
+				return Notifications{}, typeErr(path, "notifications.click", err)
+			}
+			if click != nil {
+				n.Click = *click
+			}
 		case "quiet":
 			if string(bytes.TrimSpace(v)) == "null" {
 				continue
@@ -561,6 +579,20 @@ func Decide(s Settings, project string, kind osnotify.Kind, now time.Time, leadR
 		return OutcomeHeld, "quiet hours"
 	}
 	return OutcomeShown, ""
+}
+
+// The values of notifications.click: what a click on a desktop note opens on macOS.
+const (
+	ClickTerminal = "terminal" // the target's pane in its terminal, obor web when it cannot be focused
+	ClickWeb      = "web"      // obor web's page of the target
+)
+
+// Click is notifications.click: ClickTerminal or ClickWeb (absent: ClickTerminal).
+func Click(s Settings) string {
+	if s.Notifications.Click == "" {
+		return ClickTerminal
+	}
+	return s.Notifications.Click
 }
 
 // leadHandlesNeeds is notifications.lead_handles_needs (absent: true).

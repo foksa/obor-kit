@@ -34,6 +34,7 @@ const (
 	OpNamed       = "named"        // PaneControl.Named
 	OpPrompt      = "prompt"       // Prompter.Prompt
 	OpStart       = "start"        // PaneOps.Start
+	OpFocus       = "focus"        // PaneOps.Focus
 )
 
 // Call is one call the terminal got: its operation and its arguments (Text: a write's, a prompt's or a rename's text;
@@ -94,7 +95,12 @@ type Term struct {
 	before func(Call) error
 	// promptDelay is how long a Prompt's send takes before it answers (0: at once); SetPromptDelay.
 	promptDelay time.Duration
+	// focusApp is the bundle id a Focus answers ("": nothing to raise); SetFocusApp.
+	focusApp string
 }
+
+// SetFocusApp is the bundle id Focus answers from now on ("": nothing to raise).
+func (t *Term) SetFocusApp(bundle string) { t.mu.Lock(); t.focusApp = bundle; t.mu.Unlock() }
 
 // NewTerm is an empty terminal.
 func NewTerm() *Term {
@@ -571,6 +577,19 @@ func (c TermControl) Named(_ context.Context, name string) (port.Pane, error) {
 		}
 	}
 	return port.Pane{}, &TermError{Msg: "no agent named " + name, Missing: true, Answer: true}
+}
+
+// Focus is the focus of a pane in the table: the bundle id SetFocusApp set.
+func (c TermControl) Focus(_ context.Context, pane string) (string, error) {
+	if err := c.call(Call{Op: OpFocus, Pane: pane}); err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, err := c.pane(pane); err != nil {
+		return "", err
+	}
+	return c.focusApp, nil
 }
 
 // Start runs s's agent in its pane, as an Edit (no event): the pane's agent is s.Kind, idle, under the name s.Label.

@@ -69,6 +69,7 @@ func (c *fakeOps) Start(_ context.Context, a AgentStart) (Pane, error) {
 	c.starts = append(c.starts, a)
 	return Pane{ID: a.Pane}, nil
 }
+func (c *fakeOps) Focus(context.Context, string) (string, error) { return "", FocusUnsupported("fake") }
 
 // ownNamer is an adapter with a name registry of its own: Named reports found rather than scanning its panes.
 type ownNamer struct {

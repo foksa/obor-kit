@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -71,7 +72,7 @@ func webCmd(args []string) int {
 	desk := desktopOf(project.OSEnv, nil)
 	defer func() { _ = desk.Close() }()
 	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Term: webTerm(project.OSEnv),
-		Env: project.OSEnv, Desktop: webDesktop(desk), Listen: ln.Addr().String()}
+		Env: project.OSEnv, Desktop: webDesktop(desk), ClickFocus: runtime.GOOS == "darwin", Listen: ln.Addr().String()}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if !tailscaleAtStart(ctx, ws, tailscaleName, flushWriter{}) {

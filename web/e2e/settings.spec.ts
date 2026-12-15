@@ -1,6 +1,7 @@
 // The Settings page against obor web's own settings routes (the scripted backend keeps the file in a temp state home,
 // and /e2e/settings writes it by hand as an editor would): a switch saves and survives a reload, a save on a revision a
-// hand edit made stale shows the conflict line, and a file that does not load shows the error card and no controls.
+// hand edit made stale shows the conflict line, a file that does not load shows the error card and no controls, and the
+// click choice saves its key (the backend answers as macOS does: clicks follow it).
 import { backend, expect, scripted, test } from "./kit";
 import type { APIRequestContext, Page } from "@playwright/test";
 
@@ -70,4 +71,13 @@ test("a file that does not load shows the error card and no controls", async ({ 
   await expect(page.getByRole("button", { name: /^Mute .*…$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Send a test note" }), "the test note is allowed while the file is bad").toBeEnabled();
   expect(await fileText(request)).toBe('{"notifications": {"wait_delay": }\n');
+});
+
+test("the click choice saves obor web to the file", async ({ page, request }) => {
+  await open(page);
+  const terminal = page.getByRole("radio", { name: "the terminal" });
+  await expect(terminal, "the precondition: the terminal by default with no file").toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "obor web" }).click();
+  await expect(page.getByText(/^Saved \d\d:\d\d$/)).toBeVisible();
+  expect(JSON.parse(await fileText(request))).toEqual({ version: 1, notifications: { click: "web" } });
 });

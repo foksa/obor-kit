@@ -5,7 +5,7 @@
 // host's clock; only the browser's own events (a save, a test note) read on the browser's. Nothing here decides when a
 // note goes.
 import type {
-  LeftBehindProject, MuteChoice, NoteKind, NotifyInfo, ProjectNotes, Settings, SettingsAnswer, SettingsProjectState,
+  Click, LeftBehindProject, MuteChoice, NoteKind, NotifyInfo, ProjectNotes, Settings, SettingsAnswer, SettingsProjectState,
   SettingsTestAnswer,
 } from "../client/types";
 
@@ -66,6 +66,14 @@ export function leadHandlesOf(s: Settings, d: Settings): boolean {
 export function delayOf(s: Settings, d: Settings): number {
   return notesOf(s).wait_delay ?? notesOf(d).wait_delay ?? 0;
 }
+
+// clickOf is what a click on a note opens (macOS): the file's choice, else Go's default.
+export function clickOf(s: Settings, d: Settings): Click {
+  return notesOf(s).click ?? notesOf(d).click ?? "terminal";
+}
+
+// CLICKS are the click choice's segments (value, text).
+export const CLICKS: [Click, string][] = [["terminal", "the terminal"], ["web", "obor web"]];
 
 // QUIET_START is the period a first switch-on of quiet hours proposes (the file has no times yet).
 export const QUIET_START = { from: "22:00", to: "08:00" };
@@ -262,6 +270,7 @@ const project = (n: NonNullable<Settings["notifications"]>, name: string): Proje
 export const setKind = (kind: NoteKind, on: boolean): Edit => (s) => change(s, (n) => { (n.kinds ??= {})[kind] = on; });
 export const setLeadHandles = (on: boolean): Edit => (s) => change(s, (n) => { n.lead_handles_needs = on; });
 export const setDelay = (sec: number): Edit => (s) => change(s, (n) => { n.wait_delay = sec; });
+export const setClick = (click: Click): Edit => (s) => change(s, (n) => { n.click = click; });
 // setQuiet keeps the times whether the hours are on or off.
 export const setQuiet = (q: { enabled: boolean; from: string; to: string }): Edit => (s) =>
   change(s, (n) => { n.quiet = { enabled: q.enabled, from: q.from, to: q.to }; });

@@ -6,7 +6,8 @@ import Settings from "./Settings.svelte";
 import { flush, json, stubBrowser } from "../ui/testkit";
 
 // The Settings page in jsdom on a stubbed /api/settings: a file that does not load shows its error card and no control
-// or value, and the host's zone is named where the browser's offset differs.
+// or value, the host's zone is named where the browser's offset differs, and the click choice shows only where a click
+// on a note follows it (macOS).
 
 beforeAll(() => stubBrowser());
 
@@ -20,7 +21,7 @@ afterEach(() => {
 const DEFS = {
   notifications: {
     kinds: { needs_you: true, dialog: true, lead_asks: false, idle: false, restart_failed: true },
-    lead_handles_needs: true, wait_delay: 60,
+    lead_handles_needs: true, wait_delay: 60, click: "terminal" as const,
   },
 };
 
@@ -28,7 +29,7 @@ const answer = (a: Partial<SettingsAnswer>): SettingsAnswer => ({
   path: "/home/o/.obor/settings.json", rev: "r1", warnings: [], unreadable: false, settings: {}, defaults: DEFS,
   projects: [{ name: "pj", stopped: false, state: { muted: false, mute_until: 0, kinds: DEFS.notifications.kinds } }],
   left_behind: [], quiet: { now: false }, zone: "CET", offset: browserOffset(), mute_choices: [],
-  notify: { backend: "app", capable: true }, ...a,
+  notify: { backend: "app", capable: true }, click_focus: true, ...a,
 });
 
 async function render(a: SettingsAnswer) {
@@ -89,5 +90,21 @@ describe("the Settings page", () => {
     const t = await render(answer({}));
     expect(t.querySelector("#quiet-h"), "precondition: the quiet hours show").not.toBeNull();
     expect(t.textContent).not.toContain("host time");
+  });
+
+  test("the click choice: on macOS its two segments, the terminal checked by default; elsewhere no row", async () => {
+    const t = await render(answer({}));
+    expect(t.querySelector("#delay-h"), "precondition: the controls show").not.toBeNull();
+    const group = t.querySelector('[aria-label="A click on a note opens"]');
+    expect(group, "the row shows where clicks follow it").not.toBeNull();
+    const radios = [...group!.querySelectorAll('[role="radio"]')];
+    expect(radios.map((r) => r.textContent?.trim())).toEqual(["the terminal", "obor web"]);
+    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    expect(t.textContent).toContain("Falls back to obor web when the terminal cannot be focused.");
+    cleanup?.();
+    const linux = await render(answer({ click_focus: false }));
+    expect(linux.querySelector("#delay-h"), "precondition: the controls show").not.toBeNull();
+    expect(linux.querySelector("#click-h")).toBeNull();
+    expect(linux.querySelector('[aria-label="A click on a note opens"]')).toBeNull();
   });
 });
