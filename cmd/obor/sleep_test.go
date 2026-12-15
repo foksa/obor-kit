@@ -646,6 +646,126 @@ func TestStopFreePrintsSizeBeforeRemovalAndFailureAfter(t *testing.T) {
 	})
 }
 
+// When git's removal fails after dropping the worktree's registration (macOS wrote .DS_Store mid-delete), the
+// folder git left is removed, saying how many files were left, and the next worktree is still handled.
+func TestStopFreeRemovesFolderGitUnregistered(t *testing.T) {
+	p, s, out := freeCase(t, false)
+	l1, l2 := p.LaneDir("L-01"), p.LaneDir("L-02")
+	pr := &freeGitFake{
+		trees:     []port.PruneTree{{Dir: l1}, {Dir: l2}},
+		removeErr: map[string]error{l1: errors.New("Directory not empty")},
+	}
+	pr.onRemove = func(dir string) {
+		if dir != l1 {
+			return
+		}
+		// git removed the files it knew and dropped the registration, then .DS_Store appeared.
+		if err := os.RemoveAll(l1); err != nil {
+			t.Error(err)
+		}
+		if err := os.MkdirAll(l1, 0o755); err != nil {
+			t.Error(err)
+		}
+		if err := os.WriteFile(filepath.Join(l1, ".DS_Store"), []byte("x"), 0o644); err != nil {
+			t.Error(err)
+		}
+		pr.trees = slices.DeleteFunc(pr.trees, func(tr port.PruneTree) bool { return tr.Dir == l1 })
+	}
+	s.Pruner = pr
+	if rc := s.stop(context.Background()); rc != 0 {
+		t.Fatalf("stop --free: exit %d\n%s", rc, out)
+	}
+	if _, err := os.Stat(l1); !os.IsNotExist(err) {
+		t.Errorf("git's leftover folder %s was not removed: %v", l1, err)
+	}
+	if _, err := os.Stat(l2); !os.IsNotExist(err) {
+		t.Errorf("the next worktree %s was not handled: %v", l2, err)
+	}
+	if !strings.Contains(out.String(), "free: "+l1+": removed (git left 1 files, macOS wrote .DS_Store)\n") {
+		t.Errorf("the leftover-removal line:\n%s", out)
+	}
+	if !strings.Contains(out.String(), "free: "+l2+": removed\n") {
+		t.Errorf("the next worktree's removed line:\n%s", out)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.Contains(lines[len(lines)-1], "(2 worktrees)") {
+		t.Errorf("last line %q, want both worktrees counted", lines[len(lines)-1])
+	}
+}
+
+// A failed removal git still lists keeps the folder with one failure line, goes on to the next worktree, counts
+// only what went and exits nonzero.
+func TestStopFreeFailureWhileGitStillListsGoesOn(t *testing.T) {
+	p, s, out := freeCase(t, false)
+	l1, l2 := p.LaneDir("L-01"), p.LaneDir("L-02")
+	wantSize, err := dirBytes(l2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := &freeGitFake{
+		trees:     []port.PruneTree{{Dir: l1}, {Dir: l2}},
+		removeErr: map[string]error{l1: errors.New("Directory not empty")},
+	}
+	s.Pruner = pr
+	if rc := s.stop(context.Background()); rc != 1 {
+		t.Fatalf("stop --free: exit %d, want nonzero\n%s", rc, out)
+	}
+	if _, err := os.Stat(l1); err != nil {
+		t.Errorf("the listed worktree %s was removed: %v", l1, err)
+	}
+	if _, err := os.Stat(l2); !os.IsNotExist(err) {
+		t.Errorf("the next worktree %s was not handled: %v", l2, err)
+	}
+	if !strings.Contains(out.String(), "FAIL free: "+l1+": not removed: Directory not empty\n") {
+		t.Errorf("the failure line:\n%s", out)
+	}
+	if !strings.Contains(out.String(), "free: "+l2+": removed\n") {
+		t.Errorf("the next worktree's removed line:\n%s", out)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); lines[len(lines)-1] !=
+		"free: total freed "+humanSize(wantSize)+" (1 worktrees)" {
+		t.Errorf("last line %q, want only the removed worktree counted", lines[len(lines)-1])
+	}
+}
+
+// An emptied lanes.dir is removed when it holds nothing but .DS_Store, and kept when it holds any other file.
+func TestStopFreeRemovesOnlyDSStoreLanesDir(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		other bool
+	}{{"only .DS_Store", false}, {"another file", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			p, s, out := freeCase(t, false)
+			l1, l2, lanes := p.LaneDir("L-01"), p.LaneDir("L-02"), filepath.Dir(p.LaneDir("L-01"))
+			for _, name := range []string{".DS_Store", "notes.txt"} {
+				if name == "notes.txt" && !c.other {
+					continue
+				}
+				if err := os.WriteFile(filepath.Join(lanes, name), []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pr := &freeGitFake{trees: []port.PruneTree{{Dir: l1}, {Dir: l2}}}
+			s.Pruner = pr
+			if rc := s.stop(context.Background()); rc != 0 {
+				t.Fatalf("stop --free: exit %d\n%s", rc, out)
+			}
+			_, err := os.Stat(lanes)
+			if !c.other {
+				if !os.IsNotExist(err) {
+					t.Errorf("lanes.dir %s still there with only .DS_Store: %v", lanes, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Errorf("lanes.dir %s went though it holds notes.txt: %v", lanes, err)
+			}
+			if _, err := os.Stat(filepath.Join(lanes, "notes.txt")); err != nil {
+				t.Errorf("lanes.dir's notes.txt was touched: %v", err)
+			}
+		})
+	}
+}
+
 // nothingDone: no marker, the project still registered, no agent stopped, no pause left in force.
 func nothingDone(t *testing.T, p *testkit.Project, s *sleeper, stops []stopCall, f *sleepServe) {
 	t.Helper()
