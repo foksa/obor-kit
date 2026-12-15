@@ -877,7 +877,10 @@ proves the skipped code can't depend on the changed code (e.g. an import-directi
   `prune: N branches (oldest merge <date>)`; never `--unmerged`, never worktrees) and runs `nightly.also_run` in order, after the gates (each a `commands.<name>` that is no
   gating command; non-gating, one report line — its last output line — never RED, a nonzero exit a `WARN` line,
   and every `WARN`/`SKIP`/`FAIL` line it printed below it); writes `state/last-full-check`
-  (`<sha> <epoch> GREEN|RED <summary>`); prints `NIGHTLY GREEN …` / `NIGHTLY RED …` last. `nightly.at` is its
+  (`<sha> <epoch> GREEN|RED <summary>`); removes the nightly worktree once `full-check.json` and `last-full-check` are
+  written, still under the nightly lock (`git worktree remove --force`; a removal failure is one `WARN` detail line,
+  never RED; an interrupted run leaves the worktree for the next run to reset, and the next run adds it when missing);
+  prints `NIGHTLY GREEN …` / `NIGHTLY RED …` last. `nightly.at` is its
   switch: set (`"HH:MM"`), serve runs it every night at that time, whatever merged since (it runs more than
   the merge gate); unset, never. The lead or the owner switches it with `obor nightly on HH:MM` / `obor nightly off`
   (serve's `config_set`: one commit on main; counts from serve's next pass, no restart; a run in progress is not

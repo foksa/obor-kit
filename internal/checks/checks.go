@@ -8,8 +8,8 @@
 // it in its WARN line.
 //
 // nightly runs in its own worktree, <lanes.dir>/merge-nightly, one at a time per project
-// (.obor/state/nightly.flock). Result line (printed last) and exit code: NIGHTLY GREEN 0 | RED 3 | FAIL 1. A signal
-// (INT, TERM, HUP) ends a run with 130, 143, 129.
+// (.obor/state/nightly.flock), and removes the worktree when the run completes. Result line (printed last) and exit
+// code: NIGHTLY GREEN 0 | RED 3 | FAIL 1. A signal (INT, TERM, HUP) ends a run with 130, 143, 129.
 package checks
 
 import (
