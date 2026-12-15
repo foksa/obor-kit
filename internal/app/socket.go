@@ -161,6 +161,7 @@ func (a *App) handlers() map[string]handler {
 		wire.MethodInterrupt:    handle(timed(a, a.interruptCall)),
 		wire.MethodAnswer:       handle(timed(a, a.answerCall)),
 		wire.MethodAgentStart:   handle(timed(a, a.agentStartCall)),
+		wire.MethodClickFocus:   handle(timedFor(a, wire.ClickFocusWait, a.clickFocusCall)),
 	}
 }
 

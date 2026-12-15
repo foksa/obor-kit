@@ -1040,12 +1040,18 @@ macOS the note's terminal pane (the click, below).
 - **The delay:** a `dialog` or `lead_asks` note goes only once its wait has lasted `wait_delay` (default 60 s) and
   still holds.
 - **The click** (macOS; `click`, default `terminal`): `obor web open --target` (the obor app's click, and serve's own)
-  first resolves the note's project by its name (`~/.obor/projects.json`), the project's configured terminal and the
-  pane (an agent's by its label, a project's lead's, a task's lane agent while the task holds a lane), asks the
-  terminal's adapter to focus it (`port.PaneOps.Focus`: the terminal's own API, the app to raise) and runs
-  `open -b <bundle id>`. Any failure (the terminal not running, the pane gone, Rex's
-  Remote Control off) or no answer within 3 s opens obor web's page as
-  with `web`, after one log line naming why (never an alert). `web` opens the page at once; Linux ignores the key.
+  resolves the note's project by its name (`~/.obor/projects.json`) and asks that project's running serve to focus the
+  target: one socket call, `click_focus` (`wire.ClickFocusReq`: the target's kind and id), sent once. The click runs in
+  a bare process (obor.app starts it with no shell `PATH` and none of the terminal's variables) and builds no terminal
+  and reads no `PATH` or terminal variable; serve holds the project's terminal environment. Serve resolves the agent (an
+  agent target's own name, the project's lead, a task's lane agent while the task holds a lane that has not landed),
+  finds its pane by its label and asks the terminal's adapter to focus it (`port.PaneOps.Focus`: the terminal's own
+  API), and answers the bundle id of the app to raise; the click then runs `open -b <bundle id>`. Serve builds the
+  terminal for this step so that it starts no terminal server: Rex's client passes `--autostart=false` on every call of
+  the step, the pane list included. Any failure (no serve running for the project, the terminal not running, the pane
+  gone, Rex's Remote Control off) or no answer within 3 s (the bound of the call, serve's own work, and the click's wait,
+  `settings.Load` aside) opens obor web's page as with `web`, after one log line naming why (never an alert). `web` opens
+  the page at once and asks no serve; Linux ignores the key.
 - **Quiet hours:** every day; at their end one note per project lists what fell due inside them and is still open.
 - **The file:** `~/.obor/settings.json` (machine-wide; per-project mute and kinds keyed by the registry's name),
   edited on obor web's Settings page or by hand; the lead may write it, the guard denies every other role. A file that

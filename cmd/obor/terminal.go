@@ -40,6 +40,9 @@ type terminalKind struct {
 	terminals.Descriptor
 	Build func(root string, env project.Env, kinds func() agents.Kinds) port.Terminal
 	Serve func(t port.Terminal) port.Terminal
+	// Click, when set, is Build for a notification click's step: a terminal that starts no server of its own for it
+	// (nil: Build's does none).
+	Click func(root string, env project.Env, kinds func() agents.Kinds) port.Terminal
 	// Record, when set, records the host app of a start at root in env, beside the terminal kind.
 	Record func(root string, env project.Env) error
 }
@@ -73,13 +76,20 @@ var terminalRows = []terminalKind{{
 	},
 }, {
 	Descriptor: terminals.Rex,
-	Build: func(_ string, _ project.Env, kinds func() agents.Kinds) port.Terminal {
-		cl := &rex.Client{Kinds: kinds}
+	Build:      rexBuild(false),
+	Click:      rexBuild(true),
+}}
+
+// rexBuild is Rex's terminal build; noAutostart passes --autostart=false on every call of its client (rex.Client.NoAutostart):
+// a call to a server that does not run fails instead of starting one.
+func rexBuild(noAutostart bool) func(string, project.Env, func() agents.Kinds) port.Terminal {
+	return func(_ string, _ project.Env, kinds func() agents.Kinds) port.Terminal {
+		cl := &rex.Client{Kinds: kinds, NoAutostart: noAutostart}
 		p := rex.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
 			Note: p.Note, Stream: cl, Size: cl}
-	},
-}}
+	}
+}
 
 // notifyBackend is one way a note reaches the owner: its name, as the serve log names it, and how it shows one.
 // skipDenied marks the backend a denied desktop answer ends the chain before (osascript, which would show the
@@ -196,6 +206,11 @@ func terminal(cfg *config.Config, env project.Env) (port.Terminal, error) {
 // terminalOn is terminal with kinds as the adapter's kinds (serve's, which follow its last pass's config
 // (kindCache)).
 func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds) (port.Terminal, error) {
+	return buildTerminal(cfg, env, kinds, false)
+}
+
+// buildTerminal is cfg's terminal kind built for env: its Click build when click is set and the kind has one, else Build.
+func buildTerminal(cfg *config.Config, env project.Env, kinds func() agents.Kinds, click bool) (port.Terminal, error) {
 	k, ok := kindOf(cfg)
 	if !ok {
 		return port.Terminal{}, unknownTerminal(cfg)
@@ -204,7 +219,16 @@ func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds) 
 	if cfg != nil {
 		root = cfg.Root
 	}
+	if click && k.Click != nil {
+		return k.Click(root, env, kinds), nil
+	}
 	return k.Build(root, env, kinds), nil
+}
+
+// clickTerminalOn is the terminal a notification click's step focuses a pane in: terminalOn's, its Click build where the
+// kind has one, so no call of the step starts a terminal server.
+func clickTerminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds) (port.Terminal, error) {
+	return buildTerminal(cfg, env, kinds, true)
 }
 
 // recordHostApp records the host app of a start of cfg's project in env when its terminal kind records one (herdr:

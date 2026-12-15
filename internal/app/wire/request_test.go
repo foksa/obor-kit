@@ -135,6 +135,9 @@ var goldenRequests = []requestLine{
 	// agent_start is a method this release's serve answers: as where's, its row is the union's line with its own fields.
 	{&AgentStartReq{Envelope: env, Source: PromptWeb, Fresh: true},
 		`{"method":"agent_start","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","source":"web","fresh":true}}`, []droppedKey{dropTask}},
+	// click_focus is a method this release's serve answers: as where's, its row is the union's line with its own fields.
+	{&ClickFocusReq{Envelope: env, Kind: "t", ID: "T-1"},
+		`{"method":"click_focus","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","kind":"t","id":"T-1"}}`, []droppedKey{dropTask}},
 }
 
 // callerRequests is the same oracle for the requests a real caller builds with the fields it sets: the MCP
@@ -274,7 +277,7 @@ func TestRequestLinesDropOnlyUnreadKeys(t *testing.T) {
 		MethodConfig,
 		MethodBackup, MethodSend, MethodBrief, MethodStopped, MethodTurn, MethodRestartJob, MethodExit, MethodDrive,
 		MethodLand, MethodTellLead, MethodIdle, MethodReviewClose, MethodEvents, MethodJobNext, MethodTaskDone, MethodMergePreview,
-		MethodWhere, MethodPrune, MethodLeadLines, MethodInbox, MethodInterrupt, MethodOwnerPrompt, MethodAgentStart} {
+		MethodWhere, MethodPrune, MethodLeadLines, MethodInbox, MethodInterrupt, MethodOwnerPrompt, MethodAgentStart, MethodClickFocus} {
 		if !methods[m] {
 			t.Errorf("no golden row for %s", m)
 		}
