@@ -33,12 +33,15 @@ type stopCall struct {
 	force       bool
 }
 
-// freeGitFake is freeGit over test dirs: dirt and ignored sizes are maps, RemoveTree removes the dir.
+// freeGitFake is freeGit over test dirs: dirt, ignored sizes and removal failures are maps, RemoveTree removes the
+// dir unless it fails; onRemove runs at the removal call.
 type freeGitFake struct {
-	trees   []port.PruneTree
-	dirt    map[string]string
-	ignored map[string]int64
-	removed []string
+	trees     []port.PruneTree
+	dirt      map[string]string
+	ignored   map[string]int64
+	removeErr map[string]error
+	onRemove  func(dir string)
+	removed   []string
 }
 
 func (f *freeGitFake) Trees(context.Context) ([]port.PruneTree, error) { return f.trees, nil }
@@ -49,6 +52,12 @@ func (f *freeGitFake) IgnoredBytes(_ context.Context, dir string) (int64, error)
 	return f.ignored[dir], nil
 }
 func (f *freeGitFake) RemoveTree(_ context.Context, dir string) error {
+	if f.onRemove != nil {
+		f.onRemove(dir)
+	}
+	if err := f.removeErr[dir]; err != nil {
+		return err
+	}
 	f.removed = append(f.removed, dir)
 	return os.RemoveAll(dir)
 }
@@ -247,8 +256,9 @@ func TestStopFreeDryRunAndFree(t *testing.T) {
 		if _, err := os.Stat(dir); !os.IsNotExist(err) {
 			t.Errorf("%s still there: %v", dir, err)
 		}
-		if !strings.Contains(out.String(), "free: "+dir+": removed ") {
-			t.Errorf("no removed line for %s:\n%s", dir, out)
+		if !strings.Contains(out.String(), "free: "+dir+": removing ") ||
+			!strings.Contains(out.String(), "free: "+dir+": removed\n") {
+			t.Errorf("no removing and removed lines for %s:\n%s", dir, out)
 		}
 	}
 	if _, err := os.Stat(dirtyFile); err != nil {
@@ -257,7 +267,7 @@ func TestStopFreeDryRunAndFree(t *testing.T) {
 	if !strings.Contains(out.String(), "free: "+p.LaneDir("L-02")+": kept (dirty (1 paths, as dirty.txt); ignored 512 B)") {
 		t.Errorf("the dirty lane's kept line:\n%s", out)
 	}
-	if !strings.Contains(out.String(), "free: "+nightly+": removed ") ||
+	if !strings.Contains(out.String(), "free: "+nightly+": removed\n") ||
 		!strings.Contains(out.String(), "ignored 4.0 KiB") {
 		t.Errorf("the nightly's line:\n%s", out)
 	}
@@ -350,6 +360,194 @@ func TestStopFreeStopsThenFrees(t *testing.T) {
 	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1], "free: total freed ") {
 		t.Errorf("last line %q, want the total freed", lines[len(lines)-1])
 	}
+}
+
+// freeCase is a plain project with clean-looking lanes L-01 and L-02 and a sleeper for obor stop --force --free
+// (running: serve in a pane, one open task on L-01) or for obor stop --free on the stopped project (marker written).
+func freeCase(t *testing.T, running bool) (*testkit.Project, *sleeper, *bytes.Buffer) {
+	t.Helper()
+	p := testkit.NewPlain(t)
+	p.PlainLane("L-01", "")
+	p.PlainLane("L-02", "")
+	p.Config()
+	cfg, warn, err := config.LoadReader(p.Root)
+	if err != nil || warn != "" {
+		t.Fatal(err, warn)
+	}
+	for _, dir := range cfg.RoleWorktrees() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := &bytes.Buffer{}
+	f := &sleepServe{root: p.Root, up: true, tasks: []wire.TaskStatus{{Task: "T-01", Lane: "L-01", State: "working"}}}
+	s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
+		H: &herdr.Socket{Path: herdrtest.Serve(t, p.Herdr()).Path}, Ask: f.ask, Call: f.call,
+		Free: true, Force: true, Wait: 100 * time.Millisecond}
+	if running {
+		paneServe(t, s, f, true)
+	} else if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	return p, s, out
+}
+
+// obor stop --free keeps a lane an open task holds, naming the task, on both entry paths (a running project's
+// --force --free, and --free on the project stopped after --force), and removes the unheld clean lane beside it.
+func TestStopFreeKeepsHeldLaneOnBothEntryPaths(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		running bool
+	}{
+		{"running --force --free", true},
+		{"already stopped --free", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, s, out := freeCase(t, c.running)
+			held, unheld := p.LaneDir("L-01"), p.LaneDir("L-02")
+			p.State("L-01", map[string]any{"task": "T-01", "branch": "task/T-01"})
+			pr := &freeGitFake{
+				trees:   []port.PruneTree{{Dir: held}, {Dir: unheld}},
+				ignored: map[string]int64{held: 1024, unheld: 2048},
+			}
+			s.Pruner = pr
+			if rc := s.stop(context.Background()); rc != 0 {
+				t.Fatalf("stop --free: exit %d\n%s", rc, out)
+			}
+			if _, err := os.Stat(held); err != nil {
+				t.Errorf("the held lane went: %v", err)
+			}
+			if _, err := os.Stat(unheld); !os.IsNotExist(err) {
+				t.Errorf("the unheld clean lane was not removed: %v", err)
+			}
+			if !strings.Contains(out.String(), "free: "+held+": kept (open task T-01; ignored 1.0 KiB)") {
+				t.Errorf("the held lane's line naming T-01:\n%s", out)
+			}
+			if !slices.Contains(pr.removed, unheld) || slices.Contains(pr.removed, held) {
+				t.Errorf("removed %q: want the unheld lane only", pr.removed)
+			}
+			if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1],
+				"free: total freed ") || !strings.Contains(lines[len(lines)-1], "(1 worktrees)") {
+				t.Errorf("last line %q, want the total freed for one worktree", lines[len(lines)-1])
+			}
+		})
+	}
+}
+
+// obor stop --free with an unreadable lanes state fails closed on both entry paths: nothing is removed and the FAIL
+// line names why.
+func TestStopFreeUnreadableLanesStateRemovesNothing(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		running bool
+	}{
+		{"running --force --free", true},
+		{"already stopped --free", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, s, out := freeCase(t, c.running)
+			pr := &freeGitFake{trees: []port.PruneTree{{Dir: p.LaneDir("L-01")}, {Dir: p.LaneDir("L-02")}}}
+			s.Pruner = pr
+			p.Write(".obor/state/obor.db", "not a sqlite database\n")
+			if rc := s.stop(context.Background()); rc != 1 ||
+				!strings.Contains(out.String(), "FAIL free: the lanes state not read (") ||
+				!strings.Contains(out.String(), "nothing removed") {
+				t.Errorf("exit %d\n%s", rc, out)
+			}
+			if len(pr.removed) != 0 {
+				t.Errorf("an unreadable lanes state removed %q", pr.removed)
+			}
+			for _, lane := range []string{"L-01", "L-02"} {
+				if _, err := os.Stat(p.LaneDir(lane)); err != nil {
+					t.Errorf("%s went: %v", lane, err)
+				}
+			}
+			if strings.Contains(out.String(), "free: "+p.LaneDir("L-01")+":") ||
+				strings.Contains(out.String(), "free: "+p.LaneDir("L-02")+":") {
+				t.Errorf("a worktree line came out despite the unreadable state:\n%s", out)
+			}
+		})
+	}
+}
+
+// Against the fake remover, a worktree's path, total and ignored size print before RemoveTree, its removed line
+// after it, and a failed removal prints its failure line after the size line; the total freed stays last.
+func TestStopFreePrintsSizeBeforeRemovalAndFailureAfter(t *testing.T) {
+	t.Run("removed", func(t *testing.T) {
+		p, s, out := freeCase(t, false)
+		if err := os.RemoveAll(p.LaneDir("L-02")); err != nil {
+			t.Fatal(err)
+		}
+		dir := p.LaneDir("L-01")
+		if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("12345"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		size, err := dirBytes(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pr := &freeGitFake{trees: []port.PruneTree{{Dir: dir}}, ignored: map[string]int64{dir: 2048}}
+		var atRemove string
+		pr.onRemove = func(got string) {
+			if got != dir {
+				t.Errorf("RemoveTree(%q), want %q", got, dir)
+			}
+			atRemove = out.String()
+		}
+		s.Pruner = pr
+		if rc := s.stop(context.Background()); rc != 0 {
+			t.Fatalf("stop --free: exit %d\n%s", rc, out)
+		}
+		want := fmt.Sprintf("free: %s: removing %s (ignored 2.0 KiB)", dir, humanSize(size))
+		if !strings.Contains(atRemove, want) {
+			t.Errorf("at RemoveTree the size line %q was not printed:\n%s", want, atRemove)
+		}
+		if strings.Contains(atRemove, "free: "+dir+": removed") {
+			t.Errorf("the removed line printed before RemoveTree:\n%s", atRemove)
+		}
+		if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), "free: "+dir+": removed\n") {
+			t.Errorf("the size and removed lines:\n%s", out)
+		}
+		if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); lines[len(lines)-1] !=
+			"free: total freed "+humanSize(size)+" (1 worktrees)" {
+			t.Errorf("last line %q, want the total freed", lines[len(lines)-1])
+		}
+	})
+	t.Run("failure", func(t *testing.T) {
+		p, s, out := freeCase(t, false)
+		if err := os.RemoveAll(p.LaneDir("L-02")); err != nil {
+			t.Fatal(err)
+		}
+		dir := p.LaneDir("L-01")
+		pr := &freeGitFake{
+			trees:     []port.PruneTree{{Dir: dir}},
+			ignored:   map[string]int64{dir: 2048},
+			removeErr: map[string]error{dir: errors.New("disk busy")},
+		}
+		var atRemove string
+		pr.onRemove = func(string) { atRemove = out.String() }
+		s.Pruner = pr
+		if rc := s.stop(context.Background()); rc != 1 {
+			t.Fatalf("stop --free: exit %d\n%s", rc, out)
+		}
+		if !strings.Contains(atRemove, "free: "+dir+": removing ") || !strings.Contains(atRemove, "ignored 2.0 KiB") {
+			t.Errorf("at RemoveTree the size line was not printed:\n%s", atRemove)
+		}
+		want := "FAIL free: " + dir + ": not removed: disk busy"
+		if strings.Contains(atRemove, want) {
+			t.Errorf("the failure line printed before RemoveTree:\n%s", atRemove)
+		}
+		before, after, ok := strings.Cut(out.String(), want)
+		if !ok || !strings.Contains(before, "free: "+dir+": removing ") || strings.Contains(after, want) {
+			t.Errorf("the failure line %q did not follow the size line:\n%s", want, out)
+		}
+		if strings.Contains(out.String(), "free: "+dir+": removed\n") {
+			t.Errorf("a failed removal printed a removed line:\n%s", out)
+		}
+		if _, err := os.Stat(dir); err != nil {
+			t.Errorf("the failed removal took the dir: %v", err)
+		}
+	})
 }
 
 // nothingDone: no marker, the project still registered, no agent stopped, no pause left in force.

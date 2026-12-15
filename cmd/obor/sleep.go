@@ -30,6 +30,7 @@ import (
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/service"
+	"obor/internal/store"
 )
 
 const (
@@ -245,9 +246,11 @@ func (s *sleeper) stop(ctx context.Context) int {
 
 // free is obor stop --free: after the project is stopped, remove every clean worktree of this repo under lanes.dir
 // (the configured lanes, role worktrees, merge, merge-nightly, and any other registered worktree there), keeping
-// dirty ones with their reason, and printing the ignored bytes that go with each removal and the total freed (or
-// would free, with DryRun: nothing removed). A live serve or an agent still running for the project refuses it:
-// stop's own steps ended both, so seeing one here is a race. Branches, config and the store are never touched.
+// dirty ones with their reason and any lane an open task holds with its task, and printing the ignored bytes that go
+// with each removal and the total freed (or would free, with DryRun: nothing removed). Each removed worktree's path,
+// total and ignored size print before its removal, its success or failure on its own line afterward. An unreadable
+// lanes state refuses it before anything is removed. A live serve or an agent still running for the project refuses
+// it: stop's own steps ended both, so seeing one here is a race. Branches, config and the store are never touched.
 func (s *sleeper) free(ctx context.Context) int {
 	root := s.Cfg.Root
 	fail := func(format string, a ...any) int {
@@ -281,6 +284,10 @@ func (s *sleeper) free(ctx context.Context) int {
 	if err != nil {
 		return fail("%v", err)
 	}
+	held, err := heldLanes(root)
+	if err != nil {
+		return fail("the lanes state not read (%v): cannot tell which lanes open tasks hold; nothing removed", err)
+	}
 	var freed int64
 	removed := 0
 	for _, dir := range cands {
@@ -290,6 +297,14 @@ func (s *sleeper) free(ctx context.Context) int {
 			}
 			return fail("%s: %v", dir, err)
 		} else if !fi.IsDir() {
+			continue
+		}
+		if task := held[laneDirName(s.Cfg, dir)]; task != "" {
+			ignored, err := g.IgnoredBytes(ctx, dir)
+			if err != nil {
+				return fail("%s: ignored files not measured: %v", dir, err)
+			}
+			s.say("free: %s: kept (open task %s; ignored %s)", dir, task, humanSize(ignored))
 			continue
 		}
 		dirt, err := g.Dirt(ctx, dir)
@@ -311,10 +326,11 @@ func (s *sleeper) free(ctx context.Context) int {
 		if s.DryRun {
 			s.say("free: %s: would remove %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
 		} else {
+			s.say("free: %s: removing %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
 			if err := g.RemoveTree(ctx, dir); err != nil {
 				return fail("%s: not removed: %v", dir, err)
 			}
-			s.say("free: %s: removed %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
+			s.say("free: %s: removed", dir)
 		}
 		freed += size
 		removed++
@@ -325,6 +341,32 @@ func (s *sleeper) free(ctx context.Context) int {
 		s.say("free: total freed %s (%d worktrees)", humanSize(freed), removed)
 	}
 	return 0
+}
+
+// heldLanes is each lane an open task holds from the store's lanes table: a row whose task has not landed (merged
+// or dropped). An unreadable store is an error: free never guesses whether a lane is held.
+func heldLanes(root string) (map[string]string, error) {
+	rows, err := store.ReadLanesAt(root)
+	if err != nil {
+		return nil, err
+	}
+	held := map[string]string{}
+	for lane, row := range rows {
+		if row.Task != "" && !row.Landed {
+			held[lane] = row.Task
+		}
+	}
+	return held, nil
+}
+
+// laneDirName is the lane a worktree dir directly under lanes.dir is named for ("" for any other path).
+func laneDirName(cfg *config.Config, dir string) string {
+	rel, err := filepath.Rel(project.Physical(cfg.LanesDir()), project.Physical(dir))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) ||
+		strings.ContainsRune(rel, filepath.Separator) {
+		return ""
+	}
+	return rel
 }
 
 // freeCandidates is the worktrees obor stop --free considers: every configured lane, every role worktree, merge,
