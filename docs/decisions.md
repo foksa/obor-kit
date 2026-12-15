@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-15 (trial default): **a Mac notification click focuses the project's terminal pane** (owner request via
+  foksa-dev's lead; `docs/research/notify-click-terminal.md`): terminal by default, obor web as the fallback, Settings
+  `notifications.click` switches; herdr's host app recorded at lead/serve start. T-2227..T-2230.
 - 2026-12-15 (owner): **deepseek first again for medium and simple** (ember's free tier ended 12-15): ember is out of
   `agents.difficulty`; the order is deepseek (`opencode-go/deepseek-v4.1-flash`, OpenCode's picker names it "DeepSeek
   V4.1 Flash 1214"), then sonnet, then opus. The `ember` model entry stays for a `--model ember` run.
