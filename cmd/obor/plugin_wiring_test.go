@@ -211,8 +211,18 @@ func TestHooksJSONWiring(t *testing.T) {
 			t.Errorf("%s: the binary has no hook %s (exit %d)", w.event, w.hook, rc)
 		}
 	}
-	if entries, _ := os.ReadDir(filepath.Join(root, "hooks")); len(entries) != 1 || entries[0].Name() != "hooks.json" {
-		t.Errorf("hooks/ holds %v, want only hooks.json", entries)
+	entries, err := os.ReadDir(filepath.Join(root, "hooks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), ".") {
+			names = append(names, e.Name())
+		}
+	}
+	if strings.Join(names, " ") != "hooks.json" {
+		t.Errorf("hooks/ holds %v, want only hooks.json", names)
 	}
 	// the plugin loads no hooks module.
 	if len(h.Modules) != 0 {

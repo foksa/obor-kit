@@ -152,18 +152,40 @@ func skillFileRefs(skillMD string) []string {
 	return out
 }
 
-func skillDirs(t *testing.T) []string {
+// skillDirs is the sorted skill names in dir: its directories whose name does not start with ".".
+func skillDirs(t *testing.T, dir string) []string {
 	t.Helper()
-	es, err := os.ReadDir(filepath.Join(pluginRoot, "skills"))
+	es, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out []string
 	for _, e := range es {
-		out = append(out, e.Name())
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+			out = append(out, e.Name())
+		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// skillDirs lists real skill directories and ignores dot entries (.DS_Store, hidden dirs)
+func TestSkillDirsIgnoresDotEntries(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{
+		"skills/.DS_Store":     "finder",
+		"skills/.hidden/x":     "hidden",
+		"skills/lead/SKILL.md": "---\nname: lead\n---\n",
+	})
+	dir := filepath.Join(root, "skills")
+	es, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(es) != 3 {
+		t.Fatalf("precondition: %d entries in skills/, want 3", len(es))
+	}
+	eqStrings(t, []string{"lead"}, skillDirs(t, dir), "skill dirs: dot entries ignored")
 }
 
 func skillMD(t *testing.T, name string) string {
@@ -193,7 +215,7 @@ func eqStrings(t *testing.T, want, got []string, what string) {
 
 // Every skill file has frontmatter name and description, the lead's too
 func TestSkillFrontmatter(t *testing.T) {
-	names := skillDirs(t)
+	names := skillDirs(t, filepath.Join(pluginRoot, "skills"))
 	if len(names) == 0 {
 		t.Fatal("precondition: no skills")
 	}
@@ -267,7 +289,7 @@ func contains(list []string, s string) bool {
 
 // skills are exactly lead and setup; the removed ones are absent
 func TestSkillsAreExactlyLeadAndSetup(t *testing.T) {
-	eqStrings(t, []string{"lead", "setup"}, skillDirs(t), "skill dirs")
+	eqStrings(t, []string{"lead", "setup"}, skillDirs(t, filepath.Join(pluginRoot, "skills")), "skill dirs")
 	for _, s := range removedSkills {
 		if _, err := os.Stat(filepath.Join(pluginRoot, "skills", s)); err == nil {
 			t.Errorf("removed skill %s still exists", s)
@@ -277,7 +299,7 @@ func TestSkillsAreExactlyLeadAndSetup(t *testing.T) {
 
 // every skill is declared self-chosen or user-invoked
 func TestEverySkillIsDeclaredSelfChosenOrUserInvoked(t *testing.T) {
-	names := skillDirs(t)
+	names := skillDirs(t, filepath.Join(pluginRoot, "skills"))
 	if len(names) == 0 {
 		t.Fatal("precondition: no skills")
 	}
@@ -322,7 +344,7 @@ func TestEveryFileASkillPointsToExists(t *testing.T) {
 			t.Errorf("precondition: the lead skill does not name %s (refs %v)", want, refs)
 		}
 	}
-	for _, d := range skillDirs(t) {
+	for _, d := range skillDirs(t, filepath.Join(pluginRoot, "skills")) {
 		for _, ref := range skillFileRefs(skillMD(t, d)) {
 			if _, err := os.Stat(filepath.Join(pluginRoot, "skills", d, ref)); err != nil {
 				t.Errorf("%s/%s named by the skill does not exist beside it", d, ref)
