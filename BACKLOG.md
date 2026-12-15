@@ -14,7 +14,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   `lanes.setup` sent to foksa-dev and city-defender (city queued), the stopped projects get it at their next start.
   macOS writes `.DS_Store` into folders being deleted and across the checkout (Finder): it broke `make release` once
   (skill tests) → T-2226.
-- **In flight:** T-2226 (skill tests skip hidden entries).
+- **In flight:** nothing (T-2226 merged 558e82f).
 - **Next steps:** (1) the owner tries Settings in v0.60 (trial defaults it rests on: 60 s delay, quiet hours in v1,
   per-project kinds editor, a mute ends in silence; T-2211's fail-closed name); (2) the plan's "Later" list
   (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave; (3) check foksa-dev's and
