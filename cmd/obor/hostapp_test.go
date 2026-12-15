@@ -10,7 +10,8 @@ import (
 )
 
 // obor lead's start records the host app bundle id from __CFBundleIdentifier in the project's state dir beside
-// terminal-kind: a start inside herdr writes it; a start without it keeps the old record.
+// terminal-kind when it runs inside a herdr pane (HERDR_PANE_ID set): a start without the bundle id, or with it but
+// without a herdr pane, keeps the old record.
 func TestLeadRecordsHostApp(t *testing.T) {
 	t.Parallel()
 	x := newLeadFx(t)
@@ -18,19 +19,28 @@ func TestLeadRecordsHostApp(t *testing.T) {
 	if x.p.Exists(herdr.AppFile(x.p.Root)) {
 		t.Fatal("precondition: no host app recorded yet")
 	}
-	x.env = []string{"__CFBundleIdentifier=so.pen.herdr-gpui", "TERM_PROGRAM=herdr"}
+	x.env = []string{"HERDR_PANE_ID=w1:p1", "__CFBundleIdentifier=so.pen.herdr-gpui", "TERM_PROGRAM=herdr"}
 	if out, rc := x.run(t); rc != 0 {
 		t.Fatalf("obor lead: exit %d\n%s", rc, out)
 	}
 	if got := x.p.Read(herdr.AppFile(x.p.Root)); got != "so.pen.herdr-gpui\n" {
 		t.Errorf("host app recorded = %q, want so.pen.herdr-gpui", got)
 	}
-	x.env = []string{"TERM_PROGRAM=herdr"}
+	x.env = []string{"HERDR_PANE_ID=w1:p1", "TERM_PROGRAM=herdr"}
 	if out, rc := x.run(t); rc != 0 {
 		t.Fatalf("obor lead without the bundle id: exit %d\n%s", rc, out)
 	}
 	if got := x.p.Read(herdr.AppFile(x.p.Root)); got != "so.pen.herdr-gpui\n" {
 		t.Errorf("host app after a start without the bundle id = %q, want the old so.pen.herdr-gpui", got)
+	}
+	// Overwrite first so a wrong write shows.
+	x.p.Write(herdr.AppFile(x.p.Root), "com.mitchellh.ghostty\n")
+	x.env = []string{"__CFBundleIdentifier=so.pen.herdr-gpui", "TERM_PROGRAM=herdr"}
+	if out, rc := x.run(t); rc != 0 {
+		t.Fatalf("obor lead outside a herdr pane: exit %d\n%s", rc, out)
+	}
+	if got := x.p.Read(herdr.AppFile(x.p.Root)); got != "com.mitchellh.ghostty\n" {
+		t.Errorf("host app after a start outside a herdr pane = %q, want the old com.mitchellh.ghostty", got)
 	}
 }
 
@@ -46,7 +56,7 @@ func TestRecordHostAppOnHerdrOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	env := p.Env("__CFBundleIdentifier=so.pen.herdr-gpui")
+	env := p.Env("HERDR_PANE_ID=w1:p1", "__CFBundleIdentifier=so.pen.herdr-gpui")
 	recordHostApp(cfg, env, &out)
 	if out.Len() != 0 || p.Exists(herdr.AppFile(p.Root)) {
 		t.Errorf("an hc project recorded a host app: output %q, exists %t", out.String(), p.Exists(herdr.AppFile(p.Root)))

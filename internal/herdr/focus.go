@@ -17,10 +17,13 @@ const appFile = "terminal-app"
 // AppFile is the project at root's recorded host app bundle id: <root>/.obor/state/terminal-app.
 func AppFile(root string) string { return filepath.Join(project.StateDir(root), appFile) }
 
-// RecordApp records the host app of a herdr start in the project at root: the bundle id in env's
-// __CFBundleIdentifier (TERM_PROGRAM is only a hint of the TUI, never a bundle id). An empty id records nothing, so
-// the old record stays.
+// RecordApp records the host app of a start inside a herdr pane in the project at root: the bundle id in env's
+// __CFBundleIdentifier (TERM_PROGRAM is only a hint of the TUI, never a bundle id). Only a start with HERDR_PANE_ID
+// set and non-empty, and a non-empty id, records; anything else records nothing, so the old record stays.
 func RecordApp(root string, env project.Env) error {
+	if env.Get("HERDR_PANE_ID") == "" {
+		return nil
+	}
 	id := strings.TrimSpace(env.Get("__CFBundleIdentifier"))
 	if id == "" {
 		return nil

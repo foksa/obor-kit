@@ -38,7 +38,7 @@ func TestSocketFocus(t *testing.T) {
 	}
 
 	if err := herdr.RecordApp(root, envOf(map[string]string{
-		"__CFBundleIdentifier": "so.pen.herdr-gpui", "TERM_PROGRAM": "herdr",
+		"HERDR_PANE_ID": "w1:p1", "__CFBundleIdentifier": "so.pen.herdr-gpui", "TERM_PROGRAM": "herdr",
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +66,9 @@ func TestSocketFocus(t *testing.T) {
 	}
 }
 
-// RecordApp records __CFBundleIdentifier in the project's state dir beside terminal-kind. TERM_PROGRAM is no bundle
-// id, an empty id records nothing, and a start without an id keeps the old record.
+// RecordApp records __CFBundleIdentifier in the project's state dir beside terminal-kind for a start inside a herdr
+// pane (HERDR_PANE_ID set): a start without the pane variable or without a bundle id records nothing and keeps the
+// old record. TERM_PROGRAM is no bundle id.
 func TestRecordApp(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -77,20 +78,29 @@ func TestRecordApp(t *testing.T) {
 		want string // the file after; "" none
 	}{
 		{"a start inside Sheprd records its bundle id", map[string]string{
-			"__CFBundleIdentifier": "so.pen.herdr-gpui", "TERM_PROGRAM": "herdr"}, "", "so.pen.herdr-gpui\n"},
-		{"a start without an id keeps the old one", map[string]string{"TERM_PROGRAM": "herdr"}, "com.mitchellh.ghostty\n",
-			"com.mitchellh.ghostty\n"},
-		{"TERM_PROGRAM is no bundle id", map[string]string{"TERM_PROGRAM": "ghostty"}, "", ""},
-		{"a new host app replaces the old one", map[string]string{"__CFBundleIdentifier": "com.mitchellh.ghostty"},
-			"so.pen.herdr-gpui\n", "com.mitchellh.ghostty\n"},
+			"HERDR_PANE_ID": "w1:p1", "__CFBundleIdentifier": "so.pen.herdr-gpui", "TERM_PROGRAM": "herdr"}, "",
+			"so.pen.herdr-gpui\n"},
+		{"a start without the bundle id keeps the old one", map[string]string{"HERDR_PANE_ID": "w1:p1",
+			"TERM_PROGRAM": "herdr"}, "com.mitchellh.ghostty\n", "com.mitchellh.ghostty\n"},
+		{"a bundle id without a herdr pane keeps the old one", map[string]string{"__CFBundleIdentifier": "so.pen.herdr-gpui"},
+			"com.mitchellh.ghostty\n", "com.mitchellh.ghostty\n"},
+		{"a bundle id without a herdr pane records nothing", map[string]string{"__CFBundleIdentifier": "so.pen.herdr-gpui"},
+			"", ""},
+		{"TERM_PROGRAM is no bundle id", map[string]string{"HERDR_PANE_ID": "w1:p1", "TERM_PROGRAM": "ghostty"}, "", ""},
+		{"a new host app replaces the old one", map[string]string{"HERDR_PANE_ID": "w1:p1",
+			"__CFBundleIdentifier": "com.mitchellh.ghostty"}, "so.pen.herdr-gpui\n", "com.mitchellh.ghostty\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			if c.old != "" {
-				if err := herdr.RecordApp(root, envOf(map[string]string{"__CFBundleIdentifier": strings.TrimSpace(c.old)})); err != nil {
+				if err := herdr.RecordApp(root, envOf(map[string]string{"HERDR_PANE_ID": "w1:p1",
+					"__CFBundleIdentifier": strings.TrimSpace(c.old)})); err != nil {
 					t.Fatal(err)
+				}
+				if got, err := os.ReadFile(herdr.AppFile(root)); err != nil || string(got) != c.old {
+					t.Fatalf("precondition: old record %q, %v; want %q", got, err, c.old)
 				}
 			}
 			if err := herdr.RecordApp(root, envOf(c.env)); err != nil {
