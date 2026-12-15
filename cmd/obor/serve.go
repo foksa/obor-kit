@@ -234,6 +234,8 @@ func mergeLoop(env project.Env, term port.Terminal, end *serveEnd, kinds *kindCa
 			s := &setup.Setup{Kit: project.KitRoot(env), Dir: repo.Root, Env: env, Out: flushWriter{}}
 			return s.EnsureLane(ctx, lane)
 		}
+		// A desktop note's click: the target's pane focused in the terminal built for it, which starts no server.
+		l.Focus = clickFocuser(cfg, env, kinds.now)
 		dispatchLoop(l, env, cfg)
 		l.Config = configFile{root: repo.Root, main: cfg.MainBranch()}
 		l.Prune = checks.GitPruner{Cfg: cfg}

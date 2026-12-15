@@ -11,104 +11,82 @@ import (
 	"testing/synctest"
 	"time"
 
-	"obor/internal/app/port"
-	"obor/internal/config"
+	"obor/internal/project"
 	"obor/internal/service"
 	"obor/internal/settings"
-	"obor/internal/store"
-	"obor/internal/testkit"
+	terminals "obor/internal/terminal"
 	"obor/internal/web"
 )
 
-// A note's click through obor web open with the terminal step on a fake terminal (testkit.Term): notifications.click
-// terminal on macOS focuses the target's pane (an agent's by its label, a project's lead's, a task's lane agent while
-// the task holds a lane) and raises the app the adapter names, opening no page; a focus error, an adapter that cannot
-// focus, no answer within the wait, a task with no lane and a project this machine does not know open today's page
-// after one line that says why; click web, and Linux, focus nothing and say nothing. The opener itself runs as on
-// Linux (one probe, no launchd); the step's goos is darwin unless a row says otherwise. In a bubble: the timeout row's
-// wait is the fake clock's.
+// A note's click through obor web open with the terminal step asking the project's serve (a fake serve call, which
+// answers the bundle id to raise or why not): notifications.click terminal on macOS has serve focus the target's pane,
+// raises the app serve names (`open -b`) and opens no page; an error serve answers, a raise that fails, no answer within
+// the wait and a project this machine does not know open today's page after one line that says why; click web, and
+// Linux, ask no serve, raise nothing and say nothing. The opener itself runs as on Linux (one probe, no launchd); the
+// step's goos is darwin unless a row says otherwise. In a bubble: the timeout row's wait is the fake clock's.
 func TestClickFocus(t *testing.T) {
 	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config(func(c map[string]any) { c["lanes"].(map[string]any)["count"] = 1 })
-	cfg, err := config.Load(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lane := p.LaneDir("L-01")
-	if cfg.AgentName("lead", "") != "pj-lead" || cfg.LaneAgent("L-01") != "pj-l-01" {
-		t.Fatalf("precondition: the lead %q and L-01's agent %q, want pj-lead and pj-l-01", cfg.AgentName("lead", ""),
-			cfg.LaneAgent("L-01"))
-	}
 	base := "http://" + web.DefaultListen + "/"
-	held := map[string]store.LaneRow{"L-01": {Lane: "L-01", Task: "T-7"}}
-	landed := map[string]store.LaneRow{"L-01": {Lane: "L-01", Task: "T-7", Landed: true}}
 	for _, c := range []struct {
-		name    string
-		goos    string // the step's ("": darwin)
-		click   string // notifications.click as read ("": terminal)
-		target  webTarget
-		lanes   map[string]store.LaneRow
-		focus   error // the fake's Focus answer
-		block   bool  // Focus answers only after the test
-		app     string
-		focused string // the pane Focus got ("": none)
-		raised  string // the bundle id raised ("": none)
-		url     string // the page opened ("": none)
-		why     string // the log line ("": none)
+		name   string
+		goos   string // the step's ("": darwin)
+		click  string // notifications.click as read ("": terminal)
+		target webTarget
+		bundle string // serve's answer
+		serve  error  // serve's error
+		block  bool   // serve answers only after the test
+		raise  error  // what `open -b` answers
+		asked  string // the target serve got, "<kind> <id>" at "/p/proj" ("": serve was not asked)
+		raised string // the bundle id raised ("": none)
+		url    string // the page opened ("": none)
+		why    string // the log line ("": none)
 	}{
-		{name: "an agent: its pane focused, the app raised, no page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
-			app: "dev.herdr.app", focused: "w1:p3", raised: "dev.herdr.app"},
-		{name: "an adapter that names no app: focused, nothing raised, no page",
-			target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"}, focused: "w1:p3"},
-		{name: "a project: the lead's pane", target: webTarget{set: true, kind: "p", project: "proj"},
-			app: "com.superlogical.rex", focused: "w1:p2", raised: "com.superlogical.rex"},
-		{name: "a task that holds a lane: its lane agent's pane", target: webTarget{set: true, kind: "t", project: "proj", id: "T-7"},
-			lanes: held, app: "dev.herdr.app", focused: "w1:p3", raised: "dev.herdr.app"},
-		{name: "a task whose lane landed: the page", target: webTarget{set: true, kind: "t", project: "proj", id: "T-7"},
-			lanes: landed, url: base + "#/t/proj/T-7", why: "task T-7 holds no lane"},
-		{name: "a task with no lane: the page", target: webTarget{set: true, kind: "t", project: "proj", id: "T-8"},
-			lanes: held, url: base + "#/t/proj/T-8", why: "task T-8 holds no lane"},
-		{name: "a focus error: the page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
-			focus: errors.New("pane w1:p3 not found"), focused: "w1:p3", url: base + "#/a/proj/pj-l-01",
+		{name: "an agent: serve focuses it, the app is raised, no page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
+			bundle: "dev.herdr.app", asked: "a pj-l-01", raised: "dev.herdr.app"},
+		{name: "serve names no app: nothing raised, no page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
+			asked: "a pj-l-01"},
+		{name: "a project: the project's own target", target: webTarget{set: true, kind: "p", project: "proj"},
+			bundle: "com.superlogical.rex", asked: "p ", raised: "com.superlogical.rex"},
+		{name: "a task: the task's own target", target: webTarget{set: true, kind: "t", project: "proj", id: "T-7"},
+			bundle: "dev.herdr.app", asked: "t T-7", raised: "dev.herdr.app"},
+		{name: "serve refuses (a task with no lane): the page", target: webTarget{set: true, kind: "t", project: "proj", id: "T-8"},
+			serve: errors.New("task T-8 holds no lane"), asked: "t T-8", url: base + "#/t/proj/T-8", why: "task T-8 holds no lane"},
+		{name: "serve cannot focus: the page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
+			serve: errors.New("focus w1:p3: pane w1:p3 not found"), asked: "a pj-l-01", url: base + "#/a/proj/pj-l-01",
 			why: "focus w1:p3: pane w1:p3 not found"},
+		{name: "no serve runs: the page", target: webTarget{set: true, kind: "p", project: "proj"},
+			serve: errors.New("obor serve is not running (dial unix /p/proj/.obor/state/serve.sock: connect: no such file or directory)"),
+			asked: "p ", url: base + "#/p/proj",
+			why: "obor serve is not running (dial unix /p/proj/.obor/state/serve.sock: connect: no such file or directory)"},
+		{name: "the app cannot be raised: the page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
+			bundle: "dev.herdr.app", raise: errors.New("open -b dev.herdr.app: exit status 1"), asked: "a pj-l-01",
+			raised: "dev.herdr.app", url: base + "#/a/proj/pj-l-01", why: "open -b dev.herdr.app: exit status 1"},
 		{name: "no answer within the wait: the page", target: webTarget{set: true, kind: "p", project: "proj"},
-			block: true, focused: "w1:p2", url: base + "#/p/proj", why: "the terminal did not answer within 3s"},
-		{name: "a project this machine does not know: the page", target: webTarget{set: true, kind: "p", project: "gone"},
+			block: true, asked: "p ", url: base + "#/p/proj", why: "the terminal did not answer within 3s"},
+		{name: "a project this machine does not know: the page, serve not asked", target: webTarget{set: true, kind: "p", project: "gone"},
 			url: base + "#/p/gone", why: `this machine knows no project "gone"`},
-		{name: "click web: no focus, the page, nothing said", click: settings.ClickWeb,
+		{name: "click web: serve not asked, the page, nothing said", click: settings.ClickWeb,
 			target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"}, url: base + "#/a/proj/pj-l-01"},
-		{name: "linux: no focus, the page, nothing said", goos: "linux",
+		{name: "linux: serve not asked, the page, nothing said", goos: "linux",
 			target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"}, url: base + "#/a/proj/pj-l-01"},
-		{name: "no target: no focus, the start page", url: base},
+		{name: "no target: serve not asked, the start page", url: base},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				term := testkit.NewTerm()
-				term.Put(port.Pane{ID: "w1:p2", Label: "pj-lead", Agent: "claude", Cwd: p.Root})
-				term.Put(port.Pane{ID: "w1:p3", Label: "pj-l-01", Agent: "claude", Cwd: lane})
-				term.SetFocusApp(c.app)
 				release := make(chan struct{})
-				term.Before(func(call testkit.Call) error {
-					if call.Op != testkit.OpFocus {
-						return nil
-					}
-					if c.block {
-						<-release
-					}
-					return c.focus
-				})
-				var raised []string
+				var asked, raised []string
 				step := clickFocus{goos: "darwin",
 					click: func() (string, error) { return cmp.Or(c.click, settings.ClickTerminal), nil },
-					root: func(name string) (string, bool) {
-						return p.Root, name == "proj"
+					root:  func(name string) (string, bool) { return "/p/" + name, name == "proj" },
+					serve: func(_ context.Context, root string, tg webTarget) (string, error) {
+						asked = append(asked, root+" "+tg.kind+" "+tg.id)
+						if c.block {
+							<-release
+						}
+						return c.bundle, c.serve
 					},
-					load:  func(string) (*config.Config, error) { return cfg, nil },
-					term:  func(*config.Config) (port.PaneControl, error) { return term.Control(), nil },
-					lanes: func(string) (map[string]store.LaneRow, error) { return c.lanes, nil },
-					raise: func(_ context.Context, bundle string) error { raised = append(raised, bundle); return nil },
+					raise: func(_ context.Context, bundle string) error { raised = append(raised, bundle); return c.raise },
 					wait:  clickFocusWait,
 				}
 				if c.goos != "" {
@@ -127,12 +105,12 @@ func TestClickFocus(t *testing.T) {
 				if rc != 0 || stderr.Len() != 0 {
 					t.Errorf("exit %d, stderr %q; want 0 and no FAIL", rc, &stderr)
 				}
-				var focused []string
-				for _, call := range term.Calls(testkit.OpFocus) {
-					focused = append(focused, call.Pane)
+				var want []string
+				if c.asked != "" {
+					want = []string{"/p/proj " + c.asked}
 				}
-				if want := nonEmpty(c.focused); !slices.Equal(focused, want) {
-					t.Errorf("Focus got %q, want %q", focused, want)
+				if !slices.Equal(asked, want) {
+					t.Errorf("serve was asked %q, want %q", asked, want)
 				}
 				if want := nonEmpty(c.raised); !slices.Equal(raised, want) {
 					t.Errorf("raised %q, want %q", raised, want)
@@ -150,6 +128,72 @@ func TestClickFocus(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// With no serve socket the click's real call to serve answers at once with the error that says so (never a retry
+// until the wait is over): the step is not done, and its why is that error.
+func TestClickFocusNoServe(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	step := clickFocus{goos: "darwin",
+		click: func() (string, error) { return settings.ClickTerminal, nil },
+		root:  func(string) (string, bool) { return root, true },
+		serve: askServe,
+		raise: func(context.Context, string) error { t.Error("nothing is raised without an answer"); return nil },
+		wait:  clickFocusWait,
+	}
+	start := time.Now()
+	done, why := step.focus(context.Background(), webTarget{set: true, kind: "p", project: "proj"})
+	if done || why == nil || !strings.Contains(why.Error(), "obor serve is not running") {
+		t.Errorf("focus = %v, %v; want not done, with the error that serve is not running", done, why)
+	}
+	if took := time.Since(start); took > clickFocusWait/2 {
+		t.Errorf("the step took %s with no socket, want an answer at once", took)
+	}
+}
+
+// The click path reads no PATH and none of the terminals' variables (their pane and socket variables, the session and
+// the XDG directories that move a registry) from its own environment: the bare process obor.app starts has none of
+// them, and the terminal's environment is serve's. It reads what finds the machine's own files (HOME).
+func TestClickFocusReadsNoTerminalEnvironment(t *testing.T) {
+	t.Parallel()
+	forbidden := map[string]bool{"PATH": true}
+	for _, d := range terminals.All {
+		forbidden[d.PaneVar], forbidden[d.Socket] = true, true
+		for _, v := range d.Env {
+			forbidden[v] = true
+		}
+	}
+	delete(forbidden, "")
+	if len(forbidden) < 5 {
+		t.Fatalf("precondition: the forbidden variables are PATH and the terminals', got %v", forbidden)
+	}
+	home := t.TempDir()
+	var read []string
+	env := project.Env(func(key string) (string, bool) {
+		read = append(read, key)
+		if key == "HOME" {
+			return home, true
+		}
+		return "", false
+	})
+	step := clickFocusOf(env, "darwin")
+	step.root = func(string) (string, bool) { return "/p/proj", true } // the registry's own files are not this test's
+	var served, raised int
+	step.serve = func(context.Context, string, webTarget) (string, error) { served++; return "dev.herdr.app", nil }
+	step.raise = func(context.Context, string) error { raised++; return nil }
+	done, why := step.focus(context.Background(), webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"})
+	if !done || why != nil || served != 1 || raised != 1 {
+		t.Fatalf("focus = %v, %v with %d serve calls and %d raises; want done, one of each", done, why, served, raised)
+	}
+	if !slices.Contains(read, "HOME") {
+		t.Fatalf("precondition: the step read the settings file through HOME, read %v", read)
+	}
+	for _, key := range read {
+		if forbidden[key] {
+			t.Errorf("the click path read %s from its own environment", key)
+		}
 	}
 }
 

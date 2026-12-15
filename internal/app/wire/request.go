@@ -597,3 +597,23 @@ type WhereReq struct {
 }
 
 func (WhereReq) Method() string { return MethodWhere }
+
+// ClickFocusWait is the bound of a desktop note's click on serve (ClickFocusReq): the caller's wait and serve's own, so
+// a click that cannot reach its pane by then opens obor web's page instead.
+const ClickFocusWait = 3 * time.Second
+
+// ClickFocusReq is a desktop note's click on macOS (obor web open --target): the target Kind (t a task, a an agent, p
+// a project) and its ID (none for a project). Serve, which holds the project's terminal environment, resolves the
+// target's agent (an agent's own name, the project's lead, the agent of the lane that holds the task and has not
+// landed it), finds its pane and focuses it in the terminal, with no terminal server started for it (Rex's autostart
+// is off for the whole step). Reply: the bundle id of the app that holds the pane's window, for the caller to bring
+// forward ("": nothing to raise). Refused, nothing focused: no served project at Root, a kind or an id that names no
+// agent, a project with no lead, a task that holds no lane, an agent with no pane, the terminal's own refusal. The caller
+// sends it once (wire.Once) and bounds it by ClickFocusWait; a serve that is not running is wire.Absent.
+type ClickFocusReq struct {
+	Envelope
+	Kind string `json:"kind"`
+	ID   string `json:"id,omitempty"`
+}
+
+func (ClickFocusReq) Method() string { return MethodClickFocus }

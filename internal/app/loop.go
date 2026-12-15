@@ -81,6 +81,10 @@ type Loop struct {
 	Config ConfigFile
 	// Prune is the main repo's git for obor prune (gitprune.go; nil: no prune).
 	Prune port.Pruner
+	// Focus is a desktop note's click on agent (clickfocus.go): its pane found and focused in the project's terminal,
+	// built so that no terminal server is started for it, and the bundle id of the app that holds the pane's window
+	// ("": nothing to raise). Nil: a Loop without one (tests): a click is refused.
+	Focus func(ctx context.Context, agent string) (bundle string, err error)
 }
 
 // K is how often a task is sent back before the owner decides (rule 3).
