@@ -96,6 +96,7 @@ func (r leadRun) run(ctx context.Context, args []string) int {
 			return fail("%v", err)
 		}
 	}
+	recordHostApp(cfg, r.env, r.out)
 	if r.t.Control == nil {
 		t, err := terminal(cfg, r.env)
 		if err != nil {
