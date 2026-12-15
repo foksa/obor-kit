@@ -1043,7 +1043,8 @@ macOS the note's terminal pane (the click, below).
   first resolves the note's project by its name (`~/.obor/projects.json`), the project's configured terminal and the
   pane (an agent's by its label, a project's lead's, a task's lane agent while the task holds a lane), asks the
   terminal's adapter to focus it (`port.PaneOps.Focus`: the terminal's own API, the app to raise) and runs
-  `open -b <bundle id>`. Any failure, an adapter that cannot focus, or no answer within 3 s opens obor web's page as
+  `open -b <bundle id>`. Any failure (the terminal not running, the pane gone, Rex's
+  Remote Control off) or no answer within 3 s opens obor web's page as
   with `web`, after one log line naming why (never an alert). `web` opens the page at once; Linux ignores the key.
 - **Quiet hours:** every day; at their end one note per project lists what fell due inside them and is still open.
 - **The file:** `~/.obor/settings.json` (machine-wide; per-project mute and kinds keyed by the registry's name),
