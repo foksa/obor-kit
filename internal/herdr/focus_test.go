@@ -67,7 +67,7 @@ func TestSocketFocus(t *testing.T) {
 }
 
 // RecordApp records __CFBundleIdentifier in the project's state dir beside terminal-kind. TERM_PROGRAM is no bundle
-// id, an empty id or herdr's own server app records nothing, and a start without an id keeps the old record.
+// id, an empty id records nothing, and a start without an id keeps the old record.
 func TestRecordApp(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -81,8 +81,6 @@ func TestRecordApp(t *testing.T) {
 		{"a start without an id keeps the old one", map[string]string{"TERM_PROGRAM": "herdr"}, "com.mitchellh.ghostty\n",
 			"com.mitchellh.ghostty\n"},
 		{"TERM_PROGRAM is no bundle id", map[string]string{"TERM_PROGRAM": "ghostty"}, "", ""},
-		{"herdr's own server app records nothing", map[string]string{"__CFBundleIdentifier": "dev.herdr.core"},
-			"so.pen.herdr-gpui\n", "so.pen.herdr-gpui\n"},
 		{"a new host app replaces the old one", map[string]string{"__CFBundleIdentifier": "com.mitchellh.ghostty"},
 			"so.pen.herdr-gpui\n", "com.mitchellh.ghostty\n"},
 	}

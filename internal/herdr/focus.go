@@ -14,19 +14,15 @@ import (
 // beside terminal-kind (config.KindFile), written at obor lead's and obor serve's start (RecordApp), read by Focus.
 const appFile = "terminal-app"
 
-// serverApp is Herdr Core.app's bundle id, herdr-core's own server app: a start in its environment names no host
-// app to raise.
-const serverApp = "dev.herdr.core"
-
 // AppFile is the project at root's recorded host app bundle id: <root>/.obor/state/terminal-app.
 func AppFile(root string) string { return filepath.Join(project.StateDir(root), appFile) }
 
 // RecordApp records the host app of a herdr start in the project at root: the bundle id in env's
-// __CFBundleIdentifier (TERM_PROGRAM is only a hint of the TUI, never a bundle id). An empty id, or herdr's own
-// server app, records nothing, so the old record stays.
+// __CFBundleIdentifier (TERM_PROGRAM is only a hint of the TUI, never a bundle id). An empty id records nothing, so
+// the old record stays.
 func RecordApp(root string, env project.Env) error {
 	id := strings.TrimSpace(env.Get("__CFBundleIdentifier"))
-	if id == "" || id == serverApp {
+	if id == "" {
 		return nil
 	}
 	if err := os.MkdirAll(project.StateDir(root), 0o755); err != nil {
