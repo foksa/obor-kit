@@ -41,14 +41,49 @@ func TestNightly(t *testing.T) {
 			}
 			x.gone(x.window(), "nightly.flock released")
 			x.gone(filepath.Join(x.slots, "merge-running-proj"), "slot released")
-			x.eq(x.Git(x.nightlyDir(), "branch", "--show-current"), "", "worktree detached")
-			x.eq(x.head(x.nightlyDir()), head, "worktree at the head")
-			x.eq(x.Git(x.nightlyDir(), "status", "--porcelain"), "", "worktree clean")
+			x.gone(x.nightlyDir(), "nightly worktree removed after the run")
+			x.lacks(x.Git(x.Root, "worktree", "list", "--porcelain"), x.nightlyDir(), "nightly worktree unregistered")
 			x.gone(x.scratch, "serve's worktree not created")
 			x.eq(x.Git(x.Root, "status", "--porcelain"), "", "main checkout untouched")
 			for _, name := range []string{"lane_setup", "check", "check_milestone"} {
 				x.gone(x.Path(".obor/state/logs/nightly-"+name+".log"), "no log for a passing "+name)
 			}
+		}},
+		{"a second nightly adds the worktree again and runs; both report the same way", func(t *testing.T) {
+			x := newFx(t, cmd("check", logged("check", "echo 7 pass; echo 0 fail")))
+			head := x.head(x.Root)
+			line := `^NIGHTLY GREEN ` + head[:7] + ` on main \(check 7 pass, 0 fail, [0-9]+s\)$`
+			x.is(x.nightly(), OK, line)
+			x.gone(x.nightlyDir(), "first run's worktree removed")
+			x.is(x.nightly(), OK, line)
+			x.eq(x.Read(filepath.Join(x.Base, "ran")), "check "+head+" merge\ncheck "+head+" merge\n", "ran twice, once per nightly")
+			x.gone(x.nightlyDir(), "second run's worktree removed")
+		}},
+		{"a removal that fails is one WARN detail line; the GREEN verdict and state stand", func(t *testing.T) {
+			x := newFx(t, cmd("check", logged("check", "echo 7 pass; echo 0 fail")))
+			x.Git(x.Root, "worktree", "add", "-q", "--detach", x.nightlyDir(), "main")
+			x.Git(x.Root, "worktree", "lock", x.nightlyDir())
+			head := x.head(x.Root)
+			x.is(x.nightly(), OK, `^NIGHTLY GREEN `+head[:7]+` on main \(check 7 pass, 0 fail, [0-9]+s\)$`)
+			x.contains(x.out.String(), "WARN cannot remove nightly worktree "+x.nightlyDir()+":", "removal warning")
+			x.match(x.Read(".obor/state/last-full-check"), `^`+head+` [0-9]+ GREEN check 7 pass, 0 fail, [0-9]+s\n$`, "state file")
+			x.there(x.nightlyDir(), "a failed removal leaves the worktree")
+		}},
+		{"an interrupted run leaves the worktree for the next run", func(t *testing.T) {
+			x := newFx(t, cmd("check", `touch "$TMP_DIR/started"; sleep 30`))
+			go func() {
+				for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+					if _, err := os.Stat(filepath.Join(x.Base, "started")); err == nil {
+						x.sig <- 130
+						return
+					}
+				}
+			}()
+			if r := x.nightly(); r.Code != 130 {
+				t.Fatalf("result %d %q, want interrupted 130\noutput:\n%s", r.Code, r.Line, x.out.String())
+			}
+			x.there(x.nightlyDir(), "worktree kept when the run is interrupted")
+			x.gone(".obor/state/last-full-check", "no state written")
 		}},
 		// The nightly tests the target's head (owner 11-09), whatever the main checkout has checked out.
 		{"the main checkout off the target: the nightly runs at merge.target_branch's head, untracked junk cleaned", func(t *testing.T) {
@@ -102,7 +137,7 @@ func TestNightly(t *testing.T) {
 			x.is(x.nightly(), OK, `^NIGHTLY GREEN `+head[:7]+` on main `)
 			x.eq(x.Read(filepath.Join(x.Base, "ran")), "check "+head+" merge\n", "ran at the head")
 			x.eq(x.head(x.scratch), held, "serve's worktree untouched")
-			x.eq(x.head(x.nightlyDir()), head, "nightly's worktree reset")
+			x.gone(x.nightlyDir(), "nightly's worktree removed")
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) { t.Parallel(); c.test(t) })

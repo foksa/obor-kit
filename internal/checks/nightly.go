@@ -27,7 +27,9 @@ import (
 // commands.<name>, non-gating — one report line, never RED; a nonzero exit a WARN line). Writes each step's outcome
 // to .obor/state/full-check.json beside the previous check's (ReadFullChecks: serve's nightly reads it), and the
 // summary derived from them to .obor/state/last-full-check "<sha> <epoch> GREEN|RED <summary>" (obor status reads
-// it). A live nightly run of the project is waited for (max DefaultWindowWait).
+// it). After those files are written, a completed run removes its worktree (GitPruner.RemoveTree, still under the
+// nightly lock); a removal failure is one WARN detail line, never RED, and an interrupted run leaves the worktree
+// for the next run to reset. A live nightly run of the project is waited for (max DefaultWindowWait).
 func Nightly(o Options) Result {
 	s, r := open(context.Background(), o, "nightly")
 	if r != nil {
@@ -56,7 +58,19 @@ func (s *session) nightly() *Result {
 	linkLaneLinks(s.Cfg, s.root, s.scratch)
 	// The session's own reset, not gitIO.Clean: that one keeps obor's links, this `clean -fdq` does not, and steps
 	// links them again after it.
-	return s.steps(sha, func() { s.reset(sha) })
+	r := s.steps(sha, func() { s.reset(sha) })
+	if (r.Code == OK || r.Code == Red) && s.interrupted() == 0 {
+		s.removeWorktree()
+	}
+	return r
+}
+
+// removeWorktree removes the nightly worktree after a completed run (full-check.json and last-full-check are
+// written): the next run adds it again. A failure is one WARN detail line, never a RED: the run's verdict stands.
+func (s *session) removeWorktree() {
+	if err := (GitPruner{Cfg: s.Cfg}).RemoveTree(s.ctx, s.scratch); err != nil {
+		s.printLines([]string{fmt.Sprintf("WARN cannot remove nightly worktree %s: %v", s.scratch, err)})
+	}
 }
 
 // steps runs the nightly's commands in s.dir (the checks, the backup, the sweep, nightly.also_run), writes
