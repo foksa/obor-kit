@@ -46,15 +46,26 @@ func recordedApp(root string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// Focus shows pane in herdr's UI (port.PaneOps): herdr's agent.focus for the pane's agent, then the bundle id of the
-// app hosting herdr recorded at the project's start ("" when none was recorded: the pane is focused, nothing raised).
-// No herdr server is an error, never a server started.
+// Focus shows pane in herdr's UI (port.PaneOps): herdr's agent.focus for the pane's agent; a pane with no agent
+// (agent_not_found) is focused by its tab (tab.focus). Then the bundle id of the app hosting herdr recorded at the
+// project's start ("" when none was recorded: the pane is focused, nothing raised). No herdr server is an error, never
+// a server started.
 func (s *Socket) Focus(ctx context.Context, pane string) (string, error) {
 	if s.Root == "" {
 		return "", errors.New("herdr focus: project root is not set")
 	}
 	if err := s.call(ctx, 0, nil, "agent.focus", map[string]any{"target": pane}); err != nil {
-		return "", err
+		var e *Error
+		if !errors.As(err, &e) || e.Code != "agent_not_found" {
+			return "", err
+		}
+		p, perr := s.paneAt(ctx, pane)
+		if perr != nil || p.Tab == "" {
+			return "", err
+		}
+		if err := s.call(ctx, 0, nil, "tab.focus", map[string]any{"tab_id": p.Tab}); err != nil {
+			return "", err
+		}
 	}
 	return recordedApp(s.Root)
 }
