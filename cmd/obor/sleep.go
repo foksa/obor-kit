@@ -298,23 +298,30 @@ func (s *sleeper) free(ctx context.Context) int {
 		lanes[project.Physical(l.Dir)] = true
 	}
 	var freed int64
-	removed := 0
+	removed, failed := 0, false
+	failOne := func(format string, a ...any) {
+		fmt.Fprintf(s.Out, "FAIL free: "+format+"\n", a...)
+		failed = true
+	}
 	for _, dir := range cands {
 		if fi, err := os.Stat(dir); err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
-			return fail("%s: %v", dir, err)
+			failOne("%s: %v", dir, err)
+			continue
 		} else if !fi.IsDir() {
 			continue
 		}
 		dirt, err := g.Dirt(ctx, dir)
 		if err != nil {
-			return fail("%s: %v", dir, err)
+			failOne("%s: %v", dir, err)
+			continue
 		}
 		ignored, err := g.IgnoredBytes(ctx, dir)
 		if err != nil {
-			return fail("%s: ignored files not measured: %v", dir, err)
+			failOne("%s: ignored files not measured: %v", dir, err)
+			continue
 		}
 		if len(open) > 0 && lanes[project.Physical(dir)] {
 			s.say("free: %s: kept (open tasks hold the lanes; ignored %s)", dir, humanSize(ignored))
@@ -326,26 +333,106 @@ func (s *sleeper) free(ctx context.Context) int {
 		}
 		size, err := dirBytes(dir)
 		if err != nil {
-			return fail("%s: size not measured: %v", dir, err)
+			failOne("%s: size not measured: %v", dir, err)
+			continue
 		}
 		if s.DryRun {
 			s.say("free: %s: would remove %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
 		} else {
 			s.say("free: %s: removing %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
-			if err := g.RemoveTree(ctx, dir); err != nil {
-				return fail("%s: not removed: %v", dir, err)
+			line, gone := removeTree(ctx, g, dir)
+			if !gone {
+				failOne("%s: %s", dir, line)
+				continue
 			}
-			s.say("free: %s: removed", dir)
+			s.say("free: %s: %s", dir, line)
 		}
 		freed += size
 		removed++
+	}
+	if !s.DryRun {
+		if gone, err := removeEmptyLanesDir(s.Cfg.LanesDir()); err != nil {
+			failOne("%s: %v", s.Cfg.LanesDir(), err)
+		} else if gone {
+			s.say("free: %s: removed (only .DS_Store was left)", s.Cfg.LanesDir())
+		}
 	}
 	if s.DryRun {
 		s.say("free: total would free %s (%d worktrees)", humanSize(freed), removed)
 	} else {
 		s.say("free: total freed %s (%d worktrees)", humanSize(freed), removed)
 	}
+	if failed {
+		return 1
+	}
 	return 0
+}
+
+// removeTree removes dir with git. When git fails after dropping the worktree's registration (macOS wrote
+// .DS_Store into the folder mid-delete), git leaves the folder behind: remove it if git no longer lists the
+// worktree, saying how many files git left; if git still lists it, keep it and report the failure.
+func removeTree(ctx context.Context, g freeGit, dir string) (line string, gone bool) {
+	err := g.RemoveTree(ctx, dir)
+	if err == nil {
+		return "removed", true
+	}
+	trees, lerr := g.Trees(ctx)
+	if lerr != nil {
+		return fmt.Sprintf("not removed: %v (and git worktrees not listed: %v)", err, lerr), false
+	}
+	for _, t := range trees {
+		if project.Physical(t.Dir) == project.Physical(dir) {
+			return fmt.Sprintf("not removed: %v", err), false
+		}
+	}
+	if _, serr := os.Stat(dir); os.IsNotExist(serr) {
+		return "removed", true
+	} else if serr != nil {
+		return fmt.Sprintf("not removed: %v; its folder: %v", err, serr), false
+	}
+	n, cerr := countFiles(dir)
+	if cerr != nil {
+		return fmt.Sprintf("not removed: %v; files left not counted: %v", err, cerr), false
+	}
+	if rerr := os.RemoveAll(dir); rerr != nil {
+		return fmt.Sprintf("not removed: %v; git's leftovers not removed: %v", err, rerr), false
+	}
+	return fmt.Sprintf("removed (git left %d files, macOS wrote .DS_Store)", n), true
+}
+
+// countFiles is the number of non-directory entries under dir.
+func countFiles(dir string) (int, error) {
+	n := 0
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			n++
+		}
+		return nil
+	})
+	return n, err
+}
+
+// removeEmptyLanesDir removes dir when it holds nothing but .DS_Store (and reports whether it did).
+func removeEmptyLanesDir(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	for _, e := range entries {
+		if e.Name() != ".DS_Store" {
+			return false, nil
+		}
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // freeCandidates is the worktrees obor stop --free considers: every configured lane, every role worktree, merge,
