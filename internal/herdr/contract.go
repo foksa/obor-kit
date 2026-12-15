@@ -29,6 +29,7 @@ var Sent = map[string][]string{
 	"pane.process_info": {"pane_id"},
 	"tab.create":        {"workspace_id", "label", "cwd", "focus", "env"},
 	"tab.close":         {"tab_id"},
+	"tab.focus":         {"tab_id"},
 	"tab.rename":        {"tab_id", "label"},
 	"workspace.create":  {"label", "cwd", "focus"},
 	"workspace.rename":  {"workspace_id", "label"},

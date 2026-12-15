@@ -66,6 +66,112 @@ func TestSocketFocus(t *testing.T) {
 	}
 }
 
+// Focus on a pane with no agent falls back to tab.focus with the pane's tab and answers the recorded host app; any
+// other agent.focus error or a pane with no tab stays the agent.focus error with no tab.focus; a refused tab.focus is an
+// error with no host app.
+func TestSocketFocusPaneWithoutAgent(t *testing.T) {
+	t.Parallel()
+	rootWithApp := func(t *testing.T) string {
+		t.Helper()
+		root := t.TempDir()
+		if err := herdr.RecordApp(root, envOf(map[string]string{
+			"HERDR_PANE_ID": "w1:p2", "__CFBundleIdentifier": "so.pen.herdr-gpui",
+		})); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+
+	t.Run("agent_not_found focuses the pane's tab", func(t *testing.T) {
+		t.Parallel()
+		f := fixture()
+		if !f.Set("w1:p2", func(p *herdrtest.Pane) { p.Tab = "w1:t2" }) {
+			t.Fatal("precondition: fixture shell pane w1:p2 is missing")
+		}
+		srv := herdrtest.Serve(t, f)
+		c := srv.Client()
+		c.Root = rootWithApp(t)
+
+		bundle, err := c.Focus(ctx, "w1:p2")
+		if err != nil || bundle != "so.pen.herdr-gpui" {
+			t.Fatalf("Focus of a pane with no agent = %q, %v; want so.pen.herdr-gpui, nil", bundle, err)
+		}
+		if got, want := lastParams(t, srv, "agent.focus"), `{"target":"w1:p2"}`; got != want {
+			t.Errorf("agent.focus params = %s, want %s", got, want)
+		}
+		if got, want := lastParams(t, srv, "tab.focus"), `{"tab_id":"w1:t2"}`; got != want {
+			t.Errorf("tab.focus params = %s, want %s", got, want)
+		}
+		if n := count(srv, "tab.focus"); n != 1 {
+			t.Errorf("tab.focus sent %d times, want once", n)
+		}
+	})
+
+	t.Run("another agent.focus error sends no tab.focus", func(t *testing.T) {
+		t.Parallel()
+		f := fixture()
+		f.Set("w1:p2", func(p *herdrtest.Pane) { p.Tab = "w1:t2" })
+		srv := herdrtest.Serve(t, f)
+		srv.Fail("agent.focus", "pane_not_available", "pane w1:p2 is not available")
+		c := srv.Client()
+		c.Root = rootWithApp(t)
+
+		bundle, err := c.Focus(ctx, "w1:p2")
+		if err == nil || bundle != "" {
+			t.Fatalf("Focus with another agent.focus error = %q, %v; want an error and no host app", bundle, err)
+		}
+		e := herdrErr(t, err)
+		if e.Op != "agent.focus" || e.Code != "pane_not_available" {
+			t.Errorf("Focus with another agent.focus error = %v, want agent.focus's pane_not_available", err)
+		}
+		if n := count(srv, "tab.focus"); n != 0 {
+			t.Errorf("tab.focus sent %d times, want none", n)
+		}
+	})
+
+	t.Run("a pane with no tab stays the agent_not_found error", func(t *testing.T) {
+		t.Parallel()
+		f := fixture()
+		srv := herdrtest.Serve(t, f)
+		c := srv.Client()
+		c.Root = rootWithApp(t)
+
+		bundle, err := c.Focus(ctx, "w1:p2")
+		if err == nil || bundle != "" {
+			t.Fatalf("Focus of a pane with no tab = %q, %v; want an error and no host app", bundle, err)
+		}
+		e := herdrErr(t, err)
+		if e.Op != "agent.focus" || e.Code != "agent_not_found" {
+			t.Errorf("Focus of a pane with no tab = %v, want agent.focus's agent_not_found", err)
+		}
+		if n := count(srv, "tab.focus"); n != 0 {
+			t.Errorf("tab.focus sent %d times, want none", n)
+		}
+	})
+
+	t.Run("a refused tab.focus is an error", func(t *testing.T) {
+		t.Parallel()
+		f := fixture()
+		f.Set("w1:p2", func(p *herdrtest.Pane) { p.Tab = "w1:t2" })
+		srv := herdrtest.Serve(t, f)
+		srv.Fail("tab.focus", "tab_not_found", "no tab w1:t2")
+		c := srv.Client()
+		c.Root = rootWithApp(t)
+
+		bundle, err := c.Focus(ctx, "w1:p2")
+		if err == nil || bundle != "" {
+			t.Fatalf("Focus with tab.focus refused = %q, %v; want an error and no host app", bundle, err)
+		}
+		e := herdrErr(t, err)
+		if e.Op != "tab.focus" || e.Code != "tab_not_found" {
+			t.Errorf("Focus with tab.focus refused = %v, want tab.focus's tab_not_found", err)
+		}
+		if n := count(srv, "tab.focus"); n != 1 {
+			t.Errorf("tab.focus sent %d times, want once", n)
+		}
+	})
+}
+
 // RecordApp records __CFBundleIdentifier in the project's state dir beside terminal-kind for a start inside a herdr
 // pane (HERDR_PANE_ID set): a start without the pane variable or without a bundle id records nothing and keeps the
 // old record. TERM_PROGRAM is no bundle id.
