@@ -33,10 +33,12 @@ type stopCall struct {
 	force       bool
 }
 
-// freeGitFake is freeGit over test dirs: dirt, ignored sizes and removal failures are maps, RemoveTree removes the
-// dir unless it fails; onRemove runs at the removal call.
+// freeGitFake is freeGit over test dirs: head, merged, dirt, ignored sizes and removal failures are maps, RemoveTree
+// removes the dir unless it fails; onRemove runs at the removal call.
 type freeGitFake struct {
 	trees     []port.PruneTree
+	head      map[string]string
+	merged    map[string]bool
 	dirt      map[string]string
 	ignored   map[string]int64
 	removeErr map[string]error
@@ -45,6 +47,10 @@ type freeGitFake struct {
 }
 
 func (f *freeGitFake) Trees(context.Context) ([]port.PruneTree, error) { return f.trees, nil }
+func (f *freeGitFake) Head(_ context.Context, dir string) (string, error) {
+	return f.head[dir], nil
+}
+func (f *freeGitFake) Merged(_ context.Context, dir string) bool { return f.merged[dir] }
 func (f *freeGitFake) Dirt(_ context.Context, dir string) (string, error) {
 	return f.dirt[dir], nil
 }
@@ -420,7 +426,7 @@ func TestStopFreeKeepsHeldLaneOnBothEntryPaths(t *testing.T) {
 			if _, err := os.Stat(unheld); !os.IsNotExist(err) {
 				t.Errorf("the unheld clean lane was not removed: %v", err)
 			}
-			if !strings.Contains(out.String(), "free: "+held+": kept (open task T-01; ignored 1.0 KiB)") {
+			if !strings.Contains(out.String(), "free: "+held+": kept (task T-01 holds the lane; ignored 1.0 KiB)") {
 				t.Errorf("the held lane's line naming T-01:\n%s", out)
 			}
 			if !slices.Contains(pr.removed, unheld) || slices.Contains(pr.removed, held) {
@@ -431,6 +437,41 @@ func TestStopFreeKeepsHeldLaneOnBothEntryPaths(t *testing.T) {
 				t.Errorf("last line %q, want the total freed for one worktree", lines[len(lines)-1])
 			}
 		})
+	}
+}
+
+// obor stop --free keeps a lane whose task row is landed but whose clean HEAD moved past the landed head and is not
+// in the target's history (port.FreeState calls it working), naming its task; the unheld clean lane beside it goes.
+func TestStopFreeKeepsLandedLaneWithMovedHead(t *testing.T) {
+	p, s, out := freeCase(t, false)
+	held, unheld := p.LaneDir("L-01"), p.LaneDir("L-02")
+	p.State("L-01", map[string]any{"task": "T-01", "branch": "task/T-01", "head": "old-sha", "landed": true})
+	pr := &freeGitFake{
+		trees:   []port.PruneTree{{Dir: held}, {Dir: unheld}},
+		head:    map[string]string{held: "new-sha"},
+		merged:  map[string]bool{held: false},
+		ignored: map[string]int64{held: 1024, unheld: 2048},
+	}
+	s.Pruner = pr
+	row, ok := p.Row("L-01")
+	if !ok || !row.Landed || row.Head != "old-sha" || pr.head[held] == row.Head || pr.merged[held] {
+		t.Fatalf("precondition: row %+v, head %q, merged %v: want landed with a moved, unmerged HEAD", row, pr.head[held],
+			pr.merged[held])
+	}
+	if rc := s.stop(context.Background()); rc != 0 {
+		t.Fatalf("stop --free: exit %d\n%s", rc, out)
+	}
+	if _, err := os.Stat(held); err != nil {
+		t.Errorf("the landed lane with a moved HEAD went: %v", err)
+	}
+	if _, err := os.Stat(unheld); !os.IsNotExist(err) {
+		t.Errorf("the unheld clean lane was not removed: %v", err)
+	}
+	if !strings.Contains(out.String(), "free: "+held+": kept (task T-01 holds the lane; ignored 1.0 KiB)") {
+		t.Errorf("the kept lane's line naming T-01:\n%s", out)
+	}
+	if slices.Contains(pr.removed, held) || !slices.Contains(pr.removed, unheld) {
+		t.Errorf("removed %q: want the unheld lane only", pr.removed)
 	}
 }
 

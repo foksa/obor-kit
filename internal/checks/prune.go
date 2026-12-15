@@ -177,6 +177,19 @@ func (g GitPruner) IgnoredBytes(ctx context.Context, dir string) (int64, error) 
 	return total, nil
 }
 
+// Head is the worktree dir's HEAD sha.
+func (g GitPruner) Head(ctx context.Context, dir string) (string, error) {
+	out, err := project.GitCtx(ctx, dir, "rev-parse", "HEAD")
+	return strings.TrimSpace(out), err
+}
+
+// Merged reports whether dir's HEAD is in the target branch's history (merge.target_branch); git failing proves
+// nothing, so it reports false.
+func (g GitPruner) Merged(ctx context.Context, dir string) bool {
+	_, err := project.GitCtx(ctx, dir, "merge-base", "--is-ancestor", "HEAD", "refs/heads/"+g.Cfg.MainBranch())
+	return err == nil
+}
+
 // RemoveTree is git worktree remove --force of a worktree Dirt found clean (the force is for obor's own links, which
 // git counts as untracked files); a locked worktree stays (it takes two).
 func (g GitPruner) RemoveTree(ctx context.Context, dir string) error {

@@ -169,7 +169,7 @@ func TestStopFreeKeepsHeldCleanTaskBranchOnBothEntryPaths(t *testing.T) {
 			if _, err := os.Stat(unheld); !os.IsNotExist(err) {
 				t.Errorf("the unheld clean lane was not removed: %v", err)
 			}
-			if !strings.Contains(out.String(), "free: "+held+": kept (open task T-01; ignored ") {
+			if !strings.Contains(out.String(), "free: "+held+": kept (task T-01 holds the lane; ignored ") {
 				t.Errorf("the held lane's line naming T-01:\n%s", out)
 			}
 			if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1],
