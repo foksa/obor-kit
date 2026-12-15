@@ -1061,6 +1061,14 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   sessions among them, as the rule alone decides; the rule pass runs under stop's pause) and says `sessions: N
   handled (a failed delete is a line in serve's log)`, or past the bound `sessions: N handled, M left: the next obor
   start deletes them`. N is what left the rule's list, deleted or failed.
+- **`obor stop --free [--dry-run]`** (`cmd/obor/sleep.go`): after the stop, on an already-stopped project too, it
+  removes the project's clean worktrees under `lanes.dir` — every configured lane, every role worktree, `merge`,
+  `merge-nightly` and any other registered worktree of the repo there, never the main checkout or a path outside —
+  through `GitPruner.Dirt` and `GitPruner.RemoveTree`. A dirty worktree is kept with one line naming it and why; each
+  removed (or would-remove) line carries the size of its ignored files (what `git clean -X` would take), `--dry-run`
+  prints the same lines and removes nothing, and the last line is the total freed (or would free). Branches, config
+  and the store stay; a live serve or a live agent of the project refuses it (stop's own steps ended both, so this
+  guards a race). `obor start` brings missing lanes, role worktrees and scratch back by the paths that exist already.
 - **Briefs:** `obor brief <role-agent> "<text>"` records fact `briefed` with a line `[obor <caller>] <text>`
   delivered to the role agent once its pane is idle (a verify into the running session); a stopped one (its labelled
   pane at a shell) is started fresh in that pane with the line as its first prompt. A brief to the reviewer or

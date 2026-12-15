@@ -352,12 +352,18 @@ set` refuses a model the config lacks) puts those models first, then the level's
   idle worker with no job; with no task on the lane it is unchanged.
 
 ## obor stop and obor start
-`obor stop ["<why>"] [--force]` puts the project to sleep: serve paused first, every agent but yours stopped, serve
+`obor stop ["<why>"] [--force] [--free [--dry-run]]` puts the project to sleep: serve paused first, every agent but yours stopped, serve
 ended, the project out of `obor projects`, its hooks standing down (`STOPPED <name>`; files and config stay). A task in
 progress refuses it; `--force` goes on and keeps those tasks open in the log — `obor start` wakes the project and they
-continue there. It refuses from a worker lane, with serve down (start it first), and when the terminal does not
-answer; a serve that is not launchd's (in a pane, or run by hand) is asked to exit over its socket. `obor start`
-installs serve again, registers the project and ends the stop's pause (`STARTED <name>`; agents start on first use).
+continue there. `--free` also removes the project's clean worktrees under `lanes.dir` (configured lanes, role
+worktrees, `merge`, `merge-nightly`, any other registered worktree of the repo there), on an already-stopped project
+too: a dirty worktree is kept with a line naming it and why, each removed worktree's line shows the ignored files that
+go with it, and the last line is the total freed; `--dry-run` prints the same lines and removes nothing. Branches,
+config and the store stay, and `obor start` adds missing lanes, role worktrees and scratch back. It refuses from a
+worker lane, with serve down (start it first), when the terminal does not answer, and (for `--free`) when a serve or
+an agent of the project is still live; a serve that is not launchd's (in a pane, or run by hand) is asked to exit over
+its socket. `obor start` installs serve again, registers the project and ends the stop's pause (`STARTED <name>`;
+agents start on first use).
 
 ## obor uninstall
 `obor uninstall [--dry-run] [--discard] [--purge] [--force]` undoes what `obor init` set up, in reverse order, and
