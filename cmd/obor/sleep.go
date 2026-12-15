@@ -243,8 +243,8 @@ func (s *sleeper) stop(ctx context.Context) int {
 	return 0
 }
 
-// free is obor stop --free: after the project is stopped, remove every clean worktree of this repo under lanes.dir
-// (the configured lanes, role worktrees, merge, merge-nightly, and any other registered worktree there), keeping
+// free is obor stop --free: after the project is stopped, remove every clean registered worktree of this repo under
+// lanes.dir (a configured path that is not this project's registered worktree is left alone), keeping
 // dirty ones with their reason and printing the ignored bytes that go with each removal and the total freed (or
 // would free, with DryRun: nothing removed). The lanes (lanes.count's L-*) are freed only while the project has no
 // open task (app.OpenTasks: dispatched, waiting or in the merge loop, from the event log): with one, every lane is
@@ -282,7 +282,7 @@ func (s *sleeper) free(ctx context.Context) int {
 	if g == nil {
 		g = checks.GitPruner{Cfg: s.Cfg}
 	}
-	cands, err := s.freeCandidates(ctx, g)
+	cands, listed, err := s.freeCandidates(ctx, g)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -340,7 +340,7 @@ func (s *sleeper) free(ctx context.Context) int {
 			s.say("free: %s: would remove %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
 		} else {
 			s.say("free: %s: removing %s (ignored %s)", dir, humanSize(size), humanSize(ignored))
-			line, gone := removeTree(ctx, g, dir)
+			line, gone := removeTree(ctx, g, dir, listed[project.Physical(dir)])
 			if !gone {
 				failOne("%s: %s", dir, line)
 				continue
@@ -368,10 +368,10 @@ func (s *sleeper) free(ctx context.Context) int {
 	return 0
 }
 
-// removeTree removes dir with git. When git fails after dropping the worktree's registration (macOS wrote
-// .DS_Store into the folder mid-delete), git leaves the folder behind: remove it if git no longer lists the
-// worktree, saying how many files git left; if git still lists it, keep it and report the failure.
-func removeTree(ctx context.Context, g freeGit, dir string) (line string, gone bool) {
+// removeTree removes dir with git. When git fails after dropping the worktree's registration, git leaves the
+// folder behind: remove it only when dir was in the worktree list at the start and git no longer lists it, saying
+// how many files git left; if git still lists it, or it was not in the start list, keep it and report the failure.
+func removeTree(ctx context.Context, g freeGit, dir string, wasListed bool) (line string, gone bool) {
 	err := g.RemoveTree(ctx, dir)
 	if err == nil {
 		return "removed", true
@@ -385,6 +385,9 @@ func removeTree(ctx context.Context, g freeGit, dir string) (line string, gone b
 			return fmt.Sprintf("not removed: %v", err), false
 		}
 	}
+	if !wasListed {
+		return fmt.Sprintf("not removed: %v", err), false
+	}
 	if _, serr := os.Stat(dir); os.IsNotExist(serr) {
 		return "removed", true
 	} else if serr != nil {
@@ -397,7 +400,7 @@ func removeTree(ctx context.Context, g freeGit, dir string) (line string, gone b
 	if rerr := os.RemoveAll(dir); rerr != nil {
 		return fmt.Sprintf("not removed: %v; git's leftovers not removed: %v", err, rerr), false
 	}
-	return fmt.Sprintf("removed (git left %d files, macOS wrote .DS_Store)", n), true
+	return fmt.Sprintf("removed (git left %d files)", n), true
 }
 
 // countFiles is the number of non-directory entries under dir.
@@ -415,17 +418,32 @@ func countFiles(dir string) (int, error) {
 	return n, err
 }
 
-// removeEmptyLanesDir removes dir when it holds nothing but .DS_Store (and reports whether it did).
+// removeEmptyLanesDir removes dir when Lstat says it is a real directory (a symlink is kept, its target untouched)
+// holding nothing but a regular .DS_Store file (and reports whether it did).
 func removeEmptyLanesDir(dir string) (bool, error) {
-	entries, err := os.ReadDir(dir)
+	fi, err := os.Lstat(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return false, nil
 		}
 		return false, err
 	}
+	if !fi.IsDir() {
+		return false, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
 	for _, e := range entries {
 		if e.Name() != ".DS_Store" {
+			return false, nil
+		}
+		info, err := e.Info()
+		if err != nil {
+			return false, err
+		}
+		if !info.Mode().IsRegular() {
 			return false, nil
 		}
 	}
@@ -435,51 +453,37 @@ func removeEmptyLanesDir(dir string) (bool, error) {
 	return true, nil
 }
 
-// freeCandidates is the worktrees obor stop --free considers: every configured lane, every role worktree, merge,
-// merge-nightly, and every other registered worktree of this repository under lanes.dir. Never the main checkout,
-// never a path outside lanes.dir.
-func (s *sleeper) freeCandidates(ctx context.Context, g freeGit) ([]string, error) {
+// freeCandidates is the worktrees obor stop --free considers: this project's registered worktrees (Trees, read
+// once at the start) under lanes.dir, never the main checkout, never a path outside lanes.dir. It also returns
+// the start list by physical path (what removeTree's leftover fallback checks). A configured lane, role or merge
+// path that is not registered as this project's worktree is not a candidate.
+func (s *sleeper) freeCandidates(ctx context.Context, g freeGit) ([]string, map[string]bool, error) {
 	trees, err := g.Trees(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("git worktrees not listed: %v", err)
+		return nil, nil, fmt.Errorf("git worktrees not listed: %v", err)
 	}
 	lanes, main := project.Physical(s.Cfg.LanesDir()), project.Physical(s.Cfg.Root)
+	listed := map[string]bool{}
+	for _, t := range trees {
+		if t.Dir != "" {
+			listed[project.Physical(t.Dir)] = true
+		}
+	}
 	var out []string
 	seen := map[string]bool{}
-	take := func(dir string) bool {
-		if dir == "" {
-			return false
+	for _, t := range trees {
+		if t.Dir == "" {
+			continue
 		}
-		p := project.Physical(dir)
+		p := project.Physical(t.Dir)
 		if p == main || !underDir(p, lanes) || seen[p] {
-			return false
+			continue
 		}
 		seen[p] = true
-		return true
+		out = append(out, t.Dir)
 	}
-	for _, l := range s.Cfg.Lanes() {
-		if take(l.Dir) {
-			out = append(out, l.Dir)
-		}
-	}
-	for _, dir := range s.Cfg.RoleWorktrees() {
-		if take(dir) {
-			out = append(out, dir)
-		}
-	}
-	for _, dir := range []string{s.Cfg.ScratchDir(), s.Cfg.ScratchDir() + "-nightly"} {
-		if take(dir) {
-			out = append(out, dir)
-		}
-	}
-	var extra []string
-	for _, t := range trees {
-		if take(t.Dir) {
-			extra = append(extra, t.Dir)
-		}
-	}
-	slices.Sort(extra)
-	return append(out, extra...), nil
+	slices.Sort(out)
+	return out, listed, nil
 }
 
 // underDir reports whether dir is strictly inside base (both absolute). Symlinks are resolved where they exist.
