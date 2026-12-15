@@ -116,6 +116,16 @@ func TestSettingsGETNoFile(t *testing.T) {
 		!d.Kinds[osnotify.KindNeedsYou] || !d.Kinds[osnotify.KindRestartFailed] {
 		t.Errorf("defaults %+v, want idle and lead_asks off, the rest on, 60s, the lead handling needs", d)
 	}
+	if d.Click != settings.ClickTerminal || ans.ClickFocus {
+		t.Errorf("defaults' click %q, click_focus %v; want terminal, and false on a server without ClickFocus", d.Click,
+			ans.ClickFocus)
+	}
+	s.ClickFocus = true
+	var mac SettingsAnswer
+	decode(t, get(t, s.Handler(), "/api/settings"), &mac)
+	if !mac.ClickFocus {
+		t.Errorf("click_focus false on a server with ClickFocus, want true")
+	}
 	if len(ans.Projects) != 3 {
 		t.Fatalf("projects %+v, want pj, a.b and the stopped old", ans.Projects)
 	}

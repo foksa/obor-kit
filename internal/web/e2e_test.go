@@ -130,7 +130,8 @@ func TestE2EBackend(t *testing.T) {
 	// Kit is this checkout: /api/help reads its README, the text the page shows. The settings file lives in a temp state
 	// home and the Settings page lists the scripted projects, never this machine's.
 	s := &Server{Projects: b.list, Build: b.build, Rows: b.rows, Agent: b.detail, Task: b.detail, Call: b.call,
-		Kit: filepath.Join("..", ".."), Term: b.term, StreamPoll: 250 * time.Millisecond, Env: b.env, Listed: b.listed}
+		Kit: filepath.Join("..", ".."), Term: b.term, StreamPoll: 250 * time.Millisecond, Env: b.env, Listed: b.listed,
+		ClickFocus: true}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/e2e/settings", b.settingsAPI)
 	mux.HandleFunc("/e2e/new", b.newAPI)

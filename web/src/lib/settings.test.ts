@@ -1,24 +1,25 @@
 import { describe, expect, it } from "vitest";
 import type { LeftBehindProject, MuteChoice, Settings, SettingsAnswer, SettingsProjectState } from "../client/types";
 import {
-  choiceOptions, delayChip, delayOf, delayOptions, delayText, headCard, heldText, hostZone, kindsText, leadHandlesOf,
-  machineKind, muteChoiceText, muteText, projectChoice, quietOf, readOnlyReason, removeProject, setDelay, setKind,
+  choiceOptions, clickOf, delayChip, delayOf, delayOptions, delayText, headCard, heldText, hostZone, kindsText, leadHandlesOf,
+  machineKind, muteChoiceText, muteText, projectChoice, quietOf, readOnlyReason, removeProject, setClick, setDelay, setKind,
   setLeadHandles, setMute, setProjectKind, setQuiet, testText, timeError,
 } from "./settings";
 
-// The defaults Go sends (settings.Defaults): idle and lead_asks off, the lead handling needs-yous, a 60 s delay.
+// The defaults Go sends (settings.Defaults): idle and lead_asks off, the lead handling needs-yous, a 60 s delay, a click
+// opening the terminal.
 const DEFS: Settings = {
   version: 1,
   notifications: {
     kinds: { needs_you: true, dialog: true, lead_asks: false, idle: false, restart_failed: true },
-    lead_handles_needs: true, wait_delay: 60,
+    lead_handles_needs: true, wait_delay: 60, click: "terminal",
   },
 };
 
 const answer = (a: Partial<SettingsAnswer>): SettingsAnswer => ({
   path: "/home/o/.obor/settings.json", rev: "absent", warnings: [], unreadable: false, settings: {}, defaults: DEFS,
   projects: [], left_behind: [], quiet: { now: false }, zone: "CET", offset: 3600, mute_choices: [],
-  notify: { backend: "app", capable: true }, ...a,
+  notify: { backend: "app", capable: true }, click_focus: true, ...a,
 });
 const row = (p: Partial<SettingsProjectState>): SettingsProjectState => ({
   muted: false, mute_until: 0, kinds: { needs_you: true, dialog: true, lead_asks: false, idle: false, restart_failed: true },
@@ -41,6 +42,13 @@ describe("the shown values: the file's, else Go's default", () => {
   ] as const)("leadHandlesOf and delayOf: %s", (_, s, lead, delay) => {
     expect(leadHandlesOf(s as Settings, DEFS)).toBe(lead);
     expect(delayOf(s as Settings, DEFS)).toBe(delay);
+  });
+
+  it.each([
+    ["absent: the default, the terminal", {}, "terminal"],
+    ["set: the file's", { notifications: { click: "web" } }, "web"],
+  ] as const)("clickOf: %s", (_, s, want) => {
+    expect(clickOf(s as Settings, DEFS)).toBe(want);
   });
 
   it.each([
@@ -189,6 +197,7 @@ describe("edits: the whole sparse document", () => {
     ["setLeadHandles", setLeadHandles(false),
       { version: 1, notifications: { wait_delay: 30, lead_handles_needs: false, projects: { pj: { mute: "on" } } } }],
     ["setDelay", setDelay(0), { version: 1, notifications: { wait_delay: 0, projects: { pj: { mute: "on" } } } }],
+    ["setClick", setClick("web"), { version: 1, notifications: { wait_delay: 30, click: "web", projects: { pj: { mute: "on" } } } }],
     ["setQuiet off keeps its times", setQuiet({ enabled: false, from: "22:00", to: "08:00" }),
       { version: 1, notifications: { wait_delay: 30, quiet: { enabled: false, from: "22:00", to: "08:00" }, projects: { pj: { mute: "on" } } } }],
     ["setMute of another project adds its entry", setMute("b", "2026-12-13T18:00:00+01:00"),

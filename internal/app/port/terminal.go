@@ -64,6 +64,10 @@ type PaneOps interface {
 	// accepted the start (its command ran: the agent may run, at a dialog say). A name the terminal keeps of an
 	// earlier start of it that no live agent holds is the adapter's to clear and retry within s.Bound, said on s.Say.
 	Start(ctx context.Context, s AgentStart) (Pane, error)
+	// Focus shows pane in the terminal's own window through the terminal's own API (a notification click's target)
+	// and returns the bundle id of the app that holds that window, for the caller to bring forward ("": nothing to
+	// raise). A terminal that cannot focus a pane answers an error that matches Unsupported (FocusUnsupported).
+	Focus(ctx context.Context, pane string) (bundleID string, err error)
 }
 
 // Namer is a terminal's own name registry: the pane whose live agent the terminal holds under name, the agent as the
@@ -411,6 +415,22 @@ func Unsent(err error) bool {
 	var e interface{ Unsent() bool }
 	return errors.As(err, &e) && e.Unsent()
 }
+
+// Unsupported: err says the terminal has no such operation (an error in the chain with Unsupported() true): a
+// terminal whose adapter cannot focus a pane, say.
+func Unsupported(err error) bool {
+	var e interface{ Unsupported() bool }
+	return errors.As(err, &e) && e.Unsupported()
+}
+
+// FocusUnsupported is the Focus answer of a terminal that cannot focus a pane (Unsupported), terminal its kind's name.
+func FocusUnsupported(terminal string) error { return &unsupported{terminal + " cannot focus a pane"} }
+
+// unsupported is an operation a terminal does not have (Unsupported).
+type unsupported struct{ msg string }
+
+func (e *unsupported) Error() string     { return e.msg }
+func (e *unsupported) Unsupported() bool { return true }
 
 // NeedsForce: err is a stop without force that refused an agent only a forced stop ends: still working after Escape,
 // or its exit dialog names background tasks (launch's Stop; an error in the chain with NeedsForce() true).

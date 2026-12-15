@@ -774,10 +774,15 @@ export interface Settings {
   notifications?: Notifications;
 }
 
+// Click is what a click on a note opens on macOS (settings.Click): the target's terminal pane, obor web where that pane
+// cannot be focused; or obor web's page.
+export type Click = "terminal" | "web";
+
 export interface Notifications {
   kinds?: NoteKinds;
   lead_handles_needs?: boolean;
   wait_delay?: number; // seconds, 0..3600
+  click?: Click; // what a click on a note opens on macOS (absent: terminal)
   quiet?: Quiet;
   projects?: Record<string, ProjectNotes>; // by the registry's project name
 }
@@ -797,10 +802,10 @@ export interface ProjectNotes {
 
 // SettingsAnswer is GET /api/settings (and a save's answer): the file, its revision, why it is not to be written
 // (error, warnings: unknown keys), whether it does not load, the defaults, every listed project's row, what is left
-// behind, the quiet hours now, the host's zone and its UTC offset now (seconds east), the mute menu's host-resolved ends
-// and the desktop backend. An unreadable file carries no effective value: settings, defaults, left_behind, quiet,
-// mute_choices and each project's state are null (each serve keeps the last settings it read). Every *_text is an end
-// on the host's clock.
+// behind, the quiet hours now, the host's zone and its UTC offset now (seconds east), the mute menu's host-resolved ends,
+// the desktop backend and whether a click on a note follows notifications.click here. An unreadable file carries no
+// effective value: settings, defaults, left_behind, quiet, mute_choices and each project's state are null (each serve
+// keeps the last settings it read). Every *_text is an end on the host's clock.
 export interface SettingsAnswer {
   path: string;
   rev: string; // "absent" for no file
@@ -816,6 +821,7 @@ export interface SettingsAnswer {
   offset: number;
   mute_choices: MuteChoice[] | null;
   notify: NotifyInfo;
+  click_focus: boolean; // a click on a note follows notifications.click on this host (macOS): the page shows the choice
 }
 
 // SettingsProject is a listed project's row: its name, whether it is stopped, and its notes (null: the file does not

@@ -369,6 +369,17 @@ func TestLoad(t *testing.T) {
 			wantErr: "notifications.wait_delay"},
 		{name: "a bad mute", file: strptr(`{"notifications":{"projects":{"proj":{"mute":"tomorrow"}}}}`),
 			wantErr: "notifications.projects.proj.mute"},
+		{name: "a click of web applies",
+			file: strptr(`{"notifications":{"click":"web"}}`),
+			check: func(t *testing.T, s settings.Settings) {
+				if s.Notifications.Click != settings.ClickWeb {
+					t.Errorf("click %q, want web", s.Notifications.Click)
+				}
+			}},
+		{name: "a click that is neither terminal nor web", file: strptr(`{"notifications":{"click":"browser"}}`),
+			wantErr: `notifications.click "browser" is neither "terminal" nor "web"`},
+		{name: "a click of a wrong type", file: strptr(`{"notifications":{"click":true}}`),
+			wantErr: "notifications.click"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -421,6 +432,32 @@ func TestDelay(t *testing.T) {
 		if got := settings.Delay(s); got != c.want {
 			t.Errorf("%s: Delay %s, want %s", c.name, got, c.want)
 		}
+	}
+}
+
+// Click: absent is terminal (Defaults says so too); a set value is its own. A click of web saved is the file's
+// "click":"web" and loads back as web.
+func TestClick(t *testing.T) {
+	t.Parallel()
+	if got := settings.Click(settings.Settings{}); got != settings.ClickTerminal {
+		t.Errorf("Click of no file %q, want terminal", got)
+	}
+	if got := settings.Defaults().Notifications.Click; got != settings.ClickTerminal {
+		t.Errorf("Defaults' click %q, want terminal", got)
+	}
+	state := t.TempDir()
+	env := envWith(state)
+	web := settings.Settings{Notifications: settings.Notifications{Click: settings.ClickWeb}}
+	if _, err := settings.Save(env, settings.AbsentRev, web); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(state, "settings.json"))
+	if err != nil || !strings.Contains(string(b), `"click": "web"`) {
+		t.Fatalf("the file %q (%v), want its click web", b, err)
+	}
+	s, _, err := settings.Load(env)
+	if err != nil || settings.Click(s) != settings.ClickWeb {
+		t.Errorf("Load = click %q, %v; want web", s.Notifications.Click, err)
 	}
 }
 

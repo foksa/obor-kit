@@ -645,6 +645,8 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
   above, waits up to 10 s until `/api/v1/meta` answers as obor web, then opens `http://127.0.0.1:6267/`. A failed
   install, no answer in time or another program on the port opens nothing: one FAIL line that names the cause and
   `~/.obor/web.log`, exit 1; `--alert` (the obor app) shows the line in a macOS alert too.
+  On macOS a `--target` first goes to the target's terminal pane when `notifications.click` says so (Owner
+  notifications, the click).
 - A web agent whose port is held (a hand-started `obor web`) fails to bind, writes one line naming the port and the
   error and exits non-zero; launchd's throttle starts it again. It hunts no free port.
 - `obor status` shows it under serve's: `web: launchd pid <n> · http://127.0.0.1:6267` when launchd runs it, `web:
@@ -1027,7 +1029,8 @@ herdr plugin: serve restores its panes itself ("After a herdr restart" above).
 ## Owner notifications (2026-12-13 — owner; plan `docs/plan/settings.md`)
 Serve (and the detached `obor restart`) tells the owner what needs a person through **owner notes**: the platform's
 desktop backend (macOS: the signed obor.app's spool; Linux: D-Bus), else the terminal's own toast, else the script
-fallback (macOS osascript). The chain is chosen once per owner; a click opens obor web on the note's page.
+fallback (macOS osascript). The chain is chosen once per owner; a click opens obor web on the note's page, or on
+macOS the note's terminal pane (the click, below).
 - **Kinds:** `needs_you`, `dialog` (an agent at a permission prompt, question or trust dialog), `lead_asks`
   (`obor idle --owner`), `idle`, `restart_failed`. Off by default: `idle`, `lead_asks`.
 - **The decision** (`settings.Decide`, one function every path calls, the quiet summary included): kind off → dropped;
@@ -1036,6 +1039,12 @@ fallback (macOS osascript). The chain is chosen once per owner; a click opens ob
   shown, never what the lead is told.
 - **The delay:** a `dialog` or `lead_asks` note goes only once its wait has lasted `wait_delay` (default 60 s) and
   still holds.
+- **The click** (macOS; `click`, default `terminal`): `obor web open --target` (the obor app's click, and serve's own)
+  first resolves the note's project by its name (`~/.obor/projects.json`), the project's configured terminal and the
+  pane (an agent's by its label, a project's lead's, a task's lane agent while the task holds a lane), asks the
+  terminal's adapter to focus it (`port.PaneOps.Focus`: the terminal's own API, the app to raise) and runs
+  `open -b <bundle id>`. Any failure, an adapter that cannot focus, or no answer within 3 s opens obor web's page as
+  with `web`, after one log line naming why (never an alert). `web` opens the page at once; Linux ignores the key.
 - **Quiet hours:** every day; at their end one note per project lists what fell due inside them and is still open.
 - **The file:** `~/.obor/settings.json` (machine-wide; per-project mute and kinds keyed by the registry's name),
   edited on obor web's Settings page or by hand; the lead may write it, the guard denies every other role. A file that

@@ -4,7 +4,9 @@ package main
 // first when it does not run; with none known it opens only a page that already answers, and says to run obor web
 // otherwise. --target opens one page of obor web's own (a task's, an agent's or a project's), built by obor web's
 // route builders from validated fields: no caller-supplied URL, port, file or command reaches the browser. The
-// obor app (macos/main.m) runs it on a click, so it needs no project and its failure can show as an alert.
+// obor app (macos/main.m) runs it on a click, so it needs no project and its failure can show as an alert. On macOS a
+// target's click first focuses its pane in the project's terminal when notifications.click says so (clickfocus.go),
+// and opens the page only when that pane cannot be focused.
 
 import (
 	"context"
@@ -110,6 +112,10 @@ type webOpener struct {
 	probe  func(ctx context.Context) error              // nil: obor web answers; errOtherProgram: something else does; any other: no answer yet
 	open   func(ctx context.Context, url string) error  // the browser
 	alert  func(ctx context.Context, line string) error // nil: no alert (no --alert)
+	// focus is a click's terminal step before the page (clickFocus.focus): done, no page opens; an error, the page
+	// opens after one line on log that says why. nil: no such step.
+	focus func(ctx context.Context, t webTarget) (done bool, why error)
+	log   io.Writer // the focus step's line
 }
 
 // parseWebOpenArgs is `obor web open`'s arguments: [--alert] and [--target <t|a|p> <project> <id>] in either
@@ -142,7 +148,8 @@ func parseWebOpenArgs(args []string) (alert bool, target webTarget, err error) {
 
 // openNotificationTarget is a desktop notification click's opener: `obor web open --alert --target …` done in
 // this process for a note's target (a target of no page opens the start page). It is the web opener's own work
-// (its service check, its probe, its browser), and a failure is one line in serve's log with the error.
+// (its service check, its probe, its browser, the click's terminal step), and a failure is one line in serve's log
+// with the error.
 func openNotificationTarget(ctx context.Context, t osnotify.Target) error {
 	kind, ok := t.Kind.Route()
 	if !ok {
@@ -154,7 +161,8 @@ func openNotificationTarget(ctx context.Context, t osnotify.Target) error {
 	}
 	w := webOf(nil, project.OSEnv)
 	o := webOpener{w: w, target: target, open: openURLFor(w.GOOS),
-		probe: func(ctx context.Context) error { return askWeb(ctx, "http://"+web.DefaultListen) }}
+		probe: func(ctx context.Context) error { return askWeb(ctx, "http://"+web.DefaultListen) },
+		focus: clickFocusOf(project.OSEnv, w.GOOS).focus, log: flushWriter{}}
 	if err := o.openPage(ctx); err != nil {
 		fmt.Fprintf(flushWriter{}, "obor serve: notification click: %s\n", oneLine(err.Error()))
 		return err
@@ -175,7 +183,8 @@ func webOpenCmd(args []string) int {
 	}
 	w := webOf(nil, project.OSEnv)
 	o := webOpener{w: w, target: target, open: openURLFor(w.GOOS),
-		probe: func(ctx context.Context) error { return askWeb(ctx, "http://"+web.DefaultListen) }}
+		probe: func(ctx context.Context) error { return askWeb(ctx, "http://"+web.DefaultListen) },
+		focus: clickFocusOf(project.OSEnv, w.GOOS).focus, log: os.Stderr}
 	if alert {
 		o.alert = func(ctx context.Context, line string) error { return osnotify.Alert(ctx, "obor", line) }
 	}
@@ -204,11 +213,21 @@ func (o webOpener) run(ctx context.Context, stderr io.Writer) int {
 // openPage opens the target's page (the start page with no target). Where a service manager keeps obor web it
 // starts obor web when its manager does not have it and waits for its answer; with none it opens only when obor web
 // answers the bounded /api/v1/meta check, and says to run obor web otherwise. Nothing opens on a refused target,
-// at an address another program answers, or where no opener exists for this GOOS.
+// at an address another program answers, or where no opener exists for this GOOS. A valid target first gets the
+// click's terminal step (focus): a focused pane opens no page, a pane that cannot be focused is one line on log.
 func (o webOpener) openPage(ctx context.Context) error {
 	route, err := o.target.route()
 	if err != nil {
 		return fmt.Errorf("invalid --target: %w", err)
+	}
+	if o.focus != nil {
+		done, why := o.focus(ctx, o.target)
+		if done {
+			return nil
+		}
+		if why != nil {
+			fmt.Fprintf(o.log, "obor web open: the terminal: %s: obor web opens\n", oneLine(why.Error()))
+		}
 	}
 	if _, ok := browserCommand(o.w.GOOS); !ok {
 		return fmt.Errorf("opening a page is not supported on %s", o.w.GOOS)
