@@ -114,6 +114,7 @@ type Fake struct {
 	Workspaces []herdr.Workspace // session.snapshot's workspaces
 	TabLabels  map[string]string // tab id → the label tab.list shows (tab.create's label)
 	made       int               // panes made by pane.split and tab.create
+	focused    string            // the pane the last agent.focus named (session.snapshot's focused_pane_id; "" none)
 	// NewPaneBusy: a pane pane.split or tab.create makes is not an available shell for this long (0: at once).
 	NewPaneBusy time.Duration
 }

@@ -97,7 +97,10 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `TargetKind.Route` is a target's route letter, read by the spool and by the click opener.
   `Note.Kind` is the closed set of note kinds the settings file keys on (`KindNeedsYou`, `KindDialog`,
   `KindLeadAsks`, `KindIdle`, `KindRestartFailed`); the spool and platform backends ignore it.
-  `Alert`: a macOS alert, for `obor web open --alert`.
+  `Alert`: a macOS alert, for `obor web open --alert`. `ReadPresence` (`presence.go`): the Mac's front app, lock and
+  input idle time (`lsappinfo`, `ioreg`, full paths, no environment; none off macOS), and `Presence.Looking`, the
+  owner-at-the-Mac half of serve's "is the owner looking at this pane" (cmd/obor's `lookerOf` adds the terminal's
+  `Focused`).
 - `inbox`: the one post into an agent's session inbox, `app.Poster`: `Poster{Root, Kinds}.Post` reads the project's
   record for the agent's slot, takes the pane's kind's lines from it (or the kind sends with it) and writes them to
   its socket, marking the record refused on a refused send or a dead socket. serve's lines and job wakes and the

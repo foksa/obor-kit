@@ -177,7 +177,7 @@ func (a *App) status() string {
 		FocusedPane string   `json:"focused_pane"`
 		Agent       string   `json:"agent"`
 		Errors      []string `json:"errors"`
-	}{Agent: a.focused, Errors: []string{}}
+	}{Agent: a.focused, FocusedPane: a.paneOf(a.focused), Errors: []string{}}
 	if len(a.spaces) > 0 {
 		out.Space = a.spaces[0].ID
 		if len(a.spaces[0].Tabs) > 0 {
@@ -186,6 +186,19 @@ func (a *App) status() string {
 	}
 	b, _ := json.Marshal(out)
 	return string(b) + "\n"
+}
+
+// paneOf is the pane `ls` lists for terminal ("" when it lists none): a tab's terminal is t<n> in pane p<n>, n its
+// number in its space.
+func (a *App) paneOf(terminal string) string {
+	for _, s := range a.spaces {
+		for i := range s.Tabs {
+			if terminal != "" && terminal == "t"+strconv.Itoa(i+1) {
+				return "p" + strconv.Itoa(i+1)
+			}
+		}
+	}
+	return ""
 }
 
 // list is `herdr-app ls`' answer: spaces, their tabs and terminals.

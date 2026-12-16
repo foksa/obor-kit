@@ -150,6 +150,8 @@ type loopRig struct {
 	settings func() (settings.Settings, []string, error)
 	// exit is Options.Exit, the socket's exit request (nil: none); set before start
 	exit func()
+	// looking is the loop's Looking, whether the owner looks at a pane (nil: nobody looks); set before start
+	looking func(ctx context.Context, pane string) bool
 	// inbox is the loop's Inbox: the lead's lines posted, kept across restarts. The worker pj-l-01 and the
 	// integrator pj-int start with no inbox record, so their job wakes are typed; a test of posted
 	// wakes records them (inbox.record).
@@ -487,7 +489,7 @@ func (r *loopRig) launch() {
 				return nil, err
 			}
 			fx := &app.Loop{Cfg: cfg, Workflow: app.WorkflowOf(r.scratch), Agents: r.agents, Prompter: c, Kit: "../..", Nightly: night, Disk: r.disk,
-				Inbox: r.inbox, Restart: r.restart, Config: r.config, PlaceLane: r.placeLane, PlaceAgent: r.placeAgent}
+				Inbox: r.inbox, Restart: r.restart, Config: r.config, PlaceLane: r.placeLane, PlaceAgent: r.placeAgent, Looking: r.looking}
 			if r.disp != nil {
 				r.disp.loop(fx)
 			}

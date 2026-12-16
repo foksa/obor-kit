@@ -1,8 +1,10 @@
 package app_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -136,12 +138,14 @@ func TestDelayedDialogNoteTwoAgents(t *testing.T) {
 	})
 }
 
-// A worker's dialog needs-you: its line to the lead goes at once; its note waits for the delay and goes only while
-// the worker's pane is still at the dialog (a pane gone ready keeps the fact in force, not the note).
+// A worker's dialog needs-you while the owner looks at its pane: its line to the lead goes at once; its note waits for
+// the delay and goes only while the worker's pane is still at the dialog (a pane gone ready keeps the fact in force,
+// not the note).
 func TestDelayedWorkerDialogNeedsYou(t *testing.T) {
 	t.Parallel()
 	blocked := func(t *testing.T, r *loopRig) {
 		t.Helper()
+		ownerLooks(r)
 		r.start()
 		r.statusEvent("w1:p1", "blocked", "")
 		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
@@ -178,13 +182,98 @@ func TestDelayedWorkerDialogNeedsYou(t *testing.T) {
 	})
 }
 
+// ownerLooks makes the loop's Looking answer true for every pane: the owner looks at it.
+func ownerLooks(r *loopRig) {
+	r.looking = func(context.Context, string) bool { return true }
+}
+
+// A worker's dialog needs-you while nobody looks at its pane: its note goes 5 s after the dialog began, not a second
+// before and not at the settings' delay. Looking is asked about the dialog's pane once the 5 s are up; no Looking, a
+// false answer and an answer past the read's 500 ms bound are each nobody looking.
+func TestWorkerDialogNoteNobodyLooking(t *testing.T) {
+	t.Parallel()
+	const floor = 5 * time.Second
+	for _, c := range []struct {
+		name    string
+		looking func(ctx context.Context, pane string) bool // nil: none
+	}{
+		{name: "no Looking"},
+		{name: "Looking false", looking: func(context.Context, string) bool { return false }},
+		{name: "Looking past its bound", looking: func(ctx context.Context, _ string) bool {
+			<-ctx.Done() // answers only once the bound is over: its true counts as no answer
+			return true
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := delayRig(t, noteDelay)
+				var mu sync.Mutex
+				var asked []string
+				if c.looking != nil {
+					r.looking = func(ctx context.Context, pane string) bool {
+						mu.Lock()
+						asked = append(asked, pane)
+						mu.Unlock()
+						return c.looking(ctx, pane)
+					}
+				}
+				r.start()
+				r.statusEvent("w1:p1", "blocked", "")
+				r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
+				r.clock.Add(floor - time.Second)
+				r.passes() // the wake timer's: no tick runs
+				noNotes(t, r, "a second before the floor")
+				mu.Lock()
+				early := len(asked)
+				mu.Unlock()
+				if early != 0 {
+					t.Errorf("Looking asked %d times before the floor, want none", early)
+				}
+				r.clock.Add(time.Second)
+				r.waitFor("the note at the floor", func() bool { return len(r.notifications()) == 1 })
+				if got := r.notifications()[0]; got.Title != "obor: proj needs you" || got.Body != "T-1 in L-01: blocked" {
+					t.Errorf("note %+v, want the worker's needs-you", got)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if c.looking != nil && (len(asked) == 0 || asked[0] != "w1:p1") {
+					t.Errorf("Looking asked about %q, want the dialog's pane w1:p1", asked)
+				}
+			})
+		})
+	}
+}
+
+// A dialog fact replayed at serve's start keeps the settings' delay whoever looks: its note goes at the fact's time
+// plus the delay, not at the floor and not at once (the last serve may have shown it already).
+func TestWorkerDialogNoteReplayedKeepsDelay(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := delayRig(t, noteDelay)
+		r.start()
+		r.statusEvent("w1:p1", "blocked", "")
+		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
+		r.clock.Add(2 * time.Second)
+		r.stop()
+		r.start() // the fact is replayed, its due time after this start: not stale
+		r.clock.Add(noteDelay - 3*time.Second)
+		r.kickPass() // the fact's time plus 9 s: past the floor, nobody looking
+		noNotes(t, r, "a replayed dialog a second before its delay")
+		r.clock.Add(time.Second)
+		r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
+	})
+}
+
 // A worker blocked again after a restart that found its pane ready: the pane's ready observation is tracked in the
 // new serve, so the new dialog is a live wait counted from its own blocked observation (due at that plus the delay),
-// not from the old fact's time (whose due time fell before the restart and would consume the new wait unshown).
+// not from the old fact's time (whose due time fell before the restart and would consume the new wait unshown). The
+// owner looks at the pane throughout.
 func TestDelayedWorkerDialogNeedsYouAfterRestart(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := delayRig(t, noteDelay)
+		ownerLooks(r)
 		r.start()
 		r.statusEvent("w1:p1", "blocked", "")
 		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
@@ -218,11 +307,12 @@ func TestDelayedWorkerDialogNeedsYouAfterRestart(t *testing.T) {
 // needs-you of the same task (stalled, written before the start) heads the queue in the restarted serve, so its
 // first pass tracks the ready pane before the worker's line is recorded. Blocked again after that, the dialog is
 // a live wait counted from its own blocked observation, not from the (replayed) fact's time. (The older fact's
-// line toasts at once: the blocked dialog's notes are counted by their body.)
+// line toasts at once: the blocked dialog's notes are counted by their body.) The owner looks at the pane throughout.
 func TestDelayedWorkerDialogNeedsYouLineDelayed(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := delayRig(t, noteDelay)
+		ownerLooks(r)
 		blockedNotes := func() []notification {
 			var out []notification
 			for _, n := range r.notifications() {

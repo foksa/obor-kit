@@ -175,3 +175,22 @@ func TestFocus(t *testing.T) {
 		})
 	}
 }
+
+// Rex's Focused is never focused, with Rex's bundle id, and runs no CLI: Rex does not expose the session its app shows.
+func TestFocusedNever(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	ran := filepath.Join(dir, "ran")
+	bin := filepath.Join(dir, "rex")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n: > "+shq(ran)+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cl := &Client{Bin: bin}
+	focused, bundle, err := cl.Focused(ctx, "block:b")
+	if focused || bundle != BundleID || err != nil {
+		t.Errorf("Focused = %v, %q, %v; want false, %s, nil", focused, bundle, err, BundleID)
+	}
+	if _, err := os.Stat(ran); !os.IsNotExist(err) {
+		t.Errorf("the rex CLI ran (%v), want no call", err)
+	}
+}

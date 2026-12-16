@@ -322,6 +322,8 @@ type Snapshot struct {
 	Workspaces []Workspace
 	Panes      []Pane
 	Agents     []Pane
+	// FocusedPane is the pane herdr's server holds focused (focused_pane_id; "" when it names none).
+	FocusedPane string
 }
 
 // Pane is a pane as herdr reports it: the core's Pane, herdr's own place of it (its workspace and tab ids) and the
@@ -376,8 +378,9 @@ func (s *Socket) Snapshot(ctx context.Context) (Snapshot, error) {
 				ID    string  `json:"workspace_id"`
 				Label *string `json:"label"`
 			} `json:"workspaces"`
-			Panes  []Wire `json:"panes"`
-			Agents []Wire `json:"agents"`
+			Panes   []Wire  `json:"panes"`
+			Agents  []Wire  `json:"agents"`
+			Focused *string `json:"focused_pane_id"`
 		} `json:"snapshot"`
 	}
 	if err := s.call(ctx, 0, &r, "session.snapshot", nil); err != nil {
@@ -389,7 +392,7 @@ func (s *Socket) Snapshot(ctx context.Context) (Snapshot, error) {
 	if err := checkProtocol("session.snapshot", r.Snapshot.Version, r.Snapshot.Protocol); err != nil {
 		return Snapshot{}, err
 	}
-	snap := Snapshot{Version: r.Snapshot.Version, Protocol: r.Snapshot.Protocol}
+	snap := Snapshot{Version: r.Snapshot.Version, Protocol: r.Snapshot.Protocol, FocusedPane: str(r.Snapshot.Focused)}
 	for _, w := range r.Snapshot.Workspaces {
 		snap.Workspaces = append(snap.Workspaces, Workspace{ID: w.ID, Label: str(w.Label)})
 	}

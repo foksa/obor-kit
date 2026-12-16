@@ -66,6 +66,44 @@ func TestSocketFocus(t *testing.T) {
 	}
 }
 
+// Focused reads session.snapshot's focused pane: none focused is false; the pane agent.focus last focused is true, any
+// other pane false; each answers the host app recorded for the project ("" none recorded). No herdr server is an error,
+// never a server started.
+func TestSocketFocused(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	srv := herdrtest.Serve(t, fixture())
+	c := srv.Client()
+	c.Root = root
+
+	if focused, bundle, err := c.Focused(ctx, "w1:p1"); focused || bundle != "" || err != nil {
+		t.Errorf("Focused with no pane focused = %v, %q, %v; want false, \"\", nil", focused, bundle, err)
+	}
+	if _, err := c.Focus(ctx, "w1:p1"); err != nil {
+		t.Fatalf("precondition: focus w1:p1: %v", err)
+	}
+	if focused, bundle, err := c.Focused(ctx, "w1:p1"); !focused || bundle != "" || err != nil {
+		t.Errorf("Focused of the focused pane, no host app recorded = %v, %q, %v; want true, \"\", nil", focused, bundle, err)
+	}
+	if err := herdr.RecordApp(root, envOf(map[string]string{
+		"HERDR_PANE_ID": "w1:p1", "__CFBundleIdentifier": "so.pen.herdr-gpui",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if focused, bundle, err := c.Focused(ctx, "w1:p1"); !focused || bundle != "so.pen.herdr-gpui" || err != nil {
+		t.Errorf("Focused of the focused pane = %v, %q, %v; want true, so.pen.herdr-gpui, nil", focused, bundle, err)
+	}
+	if focused, bundle, err := c.Focused(ctx, "w1:p2"); focused || bundle != "so.pen.herdr-gpui" || err != nil {
+		t.Errorf("Focused of another pane = %v, %q, %v; want false, so.pen.herdr-gpui, nil", focused, bundle, err)
+	}
+
+	dead := &herdr.Socket{Path: filepath.Join(t.TempDir(), "herdr.sock"), Root: root}
+	focused, bundle, err := dead.Focused(ctx, "w1:p1")
+	if focused || bundle != "" || err == nil || !port.NotRunning(err) {
+		t.Errorf("Focused with no herdr server = %v, %q, %v; want false, no host app, a NotRunning error", focused, bundle, err)
+	}
+}
+
 // Focus on a pane with no agent falls back to tab.focus with the pane's tab and answers the recorded host app; any
 // other agent.focus error or a pane with no tab stays the agent.focus error with no tab.focus; a refused tab.focus is an
 // error with no host app.

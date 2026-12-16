@@ -68,6 +68,10 @@ type PaneOps interface {
 	// and returns the bundle id of the app that holds that window, for the caller to bring forward ("": nothing to
 	// raise).
 	Focus(ctx context.Context, pane string) (bundleID string, err error)
+	// Focused is whether the terminal holds pane focused now, as its own API reports it, and the bundle id of the app
+	// that holds the terminal's window ("": unknown). It reads, never focuses or starts anything; a terminal that
+	// cannot tell answers false.
+	Focused(ctx context.Context, pane string) (focused bool, bundleID string, err error)
 }
 
 // Namer is a terminal's own name registry: the pane whose live agent the terminal holds under name, the agent as the

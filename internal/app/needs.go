@@ -206,9 +206,11 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // handling). Its memory is notes.needsNotes, consumed once whether the note shows, is suppressed or fails, pruned
 // once the fact is no longer in force: no fact and no line of its own; a key kept in it is withdrawn by the prune
 // (notifyState.needsNotes says when a key is remembered). A replayed fact whose due time fell before serve's start is
-// consumed unshown (waitDue). A wait not due yet notes its due time for the wake timer; one due beside this pass's
-// note wakes the loop at once. Key: the fact's seq.
-func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
+// consumed unshown (waitDue). A lane agent's live wait (floored) is due at dialogFloor instead, unless the owner
+// looks at its pane then (looking, asked once per pane a pass): looking keeps the settings' delay as the backstop. A
+// wait not due yet notes its due time for the wake timer; one due beside this pass's note wakes the loop at once. Key:
+// the fact's seq.
+func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	if a.notes.needsNotes == nil {
 		a.notes.needsNotes = map[int64]needsWait{}
@@ -255,9 +257,20 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 		return 0, action{}, false
 	}
 	delay := a.waitDelay()
+	looked := map[string]bool{} // by pane: the owner looks at it, asked at most once this pass
 	var pick *dialogWait
 	for i, c := range cands {
 		due, st := waitDue(c.w.began, delay, c.w.replayed, a.since, now)
+		if st == noteWaits && floored(fx, c.r, c.w, delay) {
+			due = c.w.began.Add(dialogFloor)
+			if !now.Before(due) && pick == nil {
+				if a.looking(ctx, fx, c.r.Fact().Pane, looked) {
+					due = c.w.began.Add(delay) // looking: wait_delay, the backstop
+				} else {
+					st = noteGoes
+				}
+			}
+		}
 		switch {
 		case st == noteStale:
 			a.needsNoted(c.r.Seq)
@@ -279,6 +292,55 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 		a.needsToast(ctx, p, seq, note)
 		a.needsNoted(seq)
 	}}, true
+}
+
+// dialogFloor is when a lane agent's dialog note is due, counted from its wait's start, while the owner is not looking
+// at its pane (needsNoteRule): a floor, not 0, so a dialog that clears by itself shows no note.
+const dialogFloor = 5 * time.Second
+
+// lookWait bounds one "is the owner looking?" read (Loop.Looking): a read that takes longer counts as not looking.
+const lookWait = 500 * time.Millisecond
+
+// floored: needs-you fact r, its tracked wait w, is due at dialogFloor unless the owner looks at its pane, not at the
+// settings' delay: a lane agent's dialog (the watchdog's, whose fact names its lane, or a trust dialog of an agent fx's
+// config places on a lane) on a live wait (a replayed one keeps waitDue's rule, so a note the last serve showed is not
+// shown again), with a delay longer than the floor.
+func floored(fx *Loop, r event.Record, w needsWait, delay time.Duration) bool {
+	if w.replayed || delay <= dialogFloor {
+		return false
+	}
+	d := r.Fact()
+	if r.Task != event.TrustTask {
+		return d.Lane != ""
+	}
+	if fx == nil || fx.Cfg == nil || d.Agent == "" {
+		return false
+	}
+	info, ok := fx.Cfg.AgentLookup(d.Agent, "")
+	return ok && info.Lane != ""
+}
+
+// looking is whether the owner looks at pane now (fx's Looking, outside mu, bounded by lookWait), asked once per pane
+// in seen. No Looking, an empty pane or a read past the bound is not looking.
+func (a *App) looking(ctx context.Context, fx *Loop, pane string, seen map[string]bool) bool {
+	if fx == nil || fx.Looking == nil || pane == "" {
+		return false
+	}
+	if v, ok := seen[pane]; ok {
+		return v
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookWait)
+	defer cancel()
+	res := make(chan bool, 1) // read here or dropped once the bound is over
+	go func() { res <- fx.Looking(ctx, pane) }()
+	v := false
+	select {
+	case v = <-res:
+		v = v && ctx.Err() == nil // an answer past the bound counts as none
+	case <-ctx.Done():
+	}
+	seen[pane] = v
+	return v
 }
 
 // needsToast shows one needs-you note n of needs-you fact seq, remembering its key when it was shown: a note

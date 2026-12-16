@@ -46,6 +46,25 @@ func recordedApp(root string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
+// Focused is whether herdr's server holds pane focused (session.snapshot's focused_pane_id), and the bundle id of the
+// app hosting herdr recorded at the project's start ("" when none was recorded: the caller cannot tell the app is in
+// front). The focused pane is the server's, one for all its clients. No herdr server is an error, never a server
+// started.
+func (s *Socket) Focused(ctx context.Context, pane string) (bool, string, error) {
+	if s.Root == "" {
+		return false, "", errors.New("herdr focused: project root is not set")
+	}
+	snap, err := s.Snapshot(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	app, err := recordedApp(s.Root)
+	if err != nil {
+		return false, "", err
+	}
+	return pane != "" && snap.FocusedPane == pane, app, nil
+}
+
 // Focus shows pane in herdr's UI (port.PaneOps): herdr's agent.focus for the pane's agent; a pane with no agent
 // (agent_not_found) is focused by its tab (tab.focus). Then the bundle id of the app hosting herdr recorded at the
 // project's start ("" when none was recorded: the pane is focused, nothing raised). No herdr server is an error, never

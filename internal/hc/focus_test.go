@@ -101,6 +101,57 @@ func TestFocus(t *testing.T) {
 	}
 }
 
+// hc's Focused on the fake window: the terminal of the window's focused pane (status' focused_pane, found in ls) is
+// focused, another terminal is not, a window with no focused pane focuses none; each answers Herdr's bundle id. A
+// closed window is a NotRunning error, and Focused never opens it; an empty pane address is refused before any call.
+func TestFocused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	window := func(t *testing.T) (*hc.Client, *herdrapptest.App) {
+		t.Helper()
+		core, app := hctest.New(), herdrapptest.New()
+		app.AddSpace(herdrapptest.Space{ID: "sp1", Name: "proj", Folder: "/w",
+			Tabs: []herdrapptest.Tab{{ID: "tb1", Name: "lead"}, {ID: "tb2", Name: "lanes"}}})
+		cl := core.Client()
+		cl.App = app.Client()
+		return cl, app
+	}
+
+	cl, _ := window(t)
+	if focused, bundle, err := cl.Focused(ctx, "t1"); focused || bundle != herdrapp.BundleID || err != nil {
+		t.Errorf("Focused with no pane focused = %v, %q, %v; want false, %s, nil", focused, bundle, err, herdrapp.BundleID)
+	}
+	if err := cl.App.AgentFocus(ctx, "t2"); err != nil {
+		t.Fatalf("precondition: focus t2: %v", err)
+	}
+	if focused, bundle, err := cl.Focused(ctx, "t2"); !focused || bundle != herdrapp.BundleID || err != nil {
+		t.Errorf("Focused of the focused terminal = %v, %q, %v; want true, %s, nil", focused, bundle, err, herdrapp.BundleID)
+	}
+	if focused, _, err := cl.Focused(ctx, "t1"); focused || err != nil {
+		t.Errorf("Focused of another terminal = %v, %v; want false, nil", focused, err)
+	}
+
+	cl, app := window(t)
+	app.Down()
+	focused, bundle, err := cl.Focused(ctx, "t1")
+	if focused || bundle != "" || !port.NotRunning(err) {
+		t.Errorf("Focused with the window closed = %v, %q, %v; want false, no bundle, a NotRunning error", focused, bundle, err)
+	}
+	for _, c := range callsOf(app) {
+		if c == "" {
+			t.Errorf("Focused opened the window (calls %q)", callsOf(app))
+		}
+	}
+
+	cl, app = window(t)
+	if _, _, err := cl.Focused(ctx, ""); err == nil || !strings.Contains(err.Error(), "needs the pane's hc address") {
+		t.Errorf("Focused of an empty address = %v, want the refusal", err)
+	}
+	if got := callsOf(app); len(got) != 0 {
+		t.Errorf("calls %q for an empty address, want none", got)
+	}
+}
+
 // A window opened by Focus that never answers status ends the wait at the short bound, so T-2227 opens obor web
 // instead. The fake clock makes the bound exact.
 func TestFocusWindowOpensWithinABound(t *testing.T) {
