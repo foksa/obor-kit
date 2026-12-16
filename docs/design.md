@@ -162,19 +162,18 @@ runs it, and `Config.Command` (`internal/config/config.go`) maps the name to it:
 `obor pause --model`. `agents.models.<name>` is the one place a name resolves (`Config.Model`): `kind` required, `id`
 the model id the kind takes, verbatim (`""`: the kind's own choice), so a version or a variant is one more entry
 (`"opus-4.6": {"kind": "claude", "id": "claude-opus-4-6"}`, `"opus-1m": {"kind": "claude", "id": "opus[1m]"}`). The
-name is the project's label: no `:`, `,` or whitespace. A name with no entry is refused; for a name of the upgrade
-list (`config.UpgradeModels`: opus, sonnet, haiku, fable → claude; deepseek → opencode; terra, sol, luna → codex) the
-refusal carries its entry to paste, and `obor setup agents` adds the entry of each such name the levels or roles name
-without one, writing nothing else. `obor init` writes the entries of each kind whose CLI is on PATH from its starter
-list (`internal/setup/models.go`; it changes new projects only). `agents.difficulty` names all three levels (init writes them). A start is its
+name is the project's label: no `:`, `,` or whitespace. A name with no entry is refused, the refusal listing the
+names `agents.models` has. `obor init` alone writes model entries, the entries of each kind whose CLI is on PATH from
+its starter list (`internal/setup/models.go`; it changes new projects only). `agents.difficulty` names all three levels (init writes them). A start is its
 kind's fixed args, only what obor's own wiring needs (codex `--no-daemon`; opencode `--standalone`; pi `--approve`;
 agy `--settings <the start's settings file>`), the model, then `agents.kinds.<kind>.args`, then a custom role's `agents.roles.<name>.args.<kind>` (below); the
 effort is the kind's own flag, checked against the efforts its CLI states (Claude, agy and pi: their `--help` line;
 Codex: per model, `codex debug models`; read once per CLI binary and cached): outside a list obor read it is refused,
 and when obor cannot read one it warns and passes the effort to the CLI (OpenCode states variants only inside its
 server: any passes). No effort list lives in code (owner 12-03). **A setting an agent CLI's release or the owner may change lives in config, never in code** (owner 12-03):
-the permission, approval and sandbox flags (claude `--permission-mode auto`; codex `-s workspace-write -a never` and
-`-c check_for_update_on_startup=false`; opencode `--auto`) are `agents.kinds.<kind>.args`, which `obor init` writes
+the permission, approval and sandbox flags (claude `--permission-mode auto`; codex `-s workspace-write -a never`,
+`-c check_for_update_on_startup=false` and `-c history.persistence=none`; opencode `--auto`; agy
+`--settings '{"agentMode":"auto"}'`) are `agents.kinds.<kind>.args`, which `obor init` writes
 and `obor setup agents` fills when the key is absent (`"args": []` means none and stays).
 `lanes.count` is a count: L-01 … L-NN, every lane pooled (it runs the model its dispatch picks). Every task starts a
 fresh agent in its lane, and its merge stops it; a lane has no settings of its own. There are no caps. Serve adds a
@@ -229,11 +228,13 @@ definition with `"disabled": true` (OpenCode ignores a bare `{"disabled": true}`
 empty, so no server of the user's inline config reaches a lane. OpenCode still reads the user's own config below it,
 so a removal there is by OpenCode's own syntax: `"plugins": ["-<id>"]`. agy: the start's `--settings` file
 (`.obor/state/agy-settings-<lead|trimmed>-<dir hash>.json`, one per kind of start and start dir), which agy lays over
-the user's saved settings by top-level key: each key it names replaces the user's saved value whole, and obor names
-`toolPermission: "always-proceed"` on a lane's start (a worker's or the drive agent's: agy's allow rules cover no
-compound command's every part, so its dialog would ask for a lane's checks; obor's hooks guard every call),
-`agentMode` as the project's `agents.kinds.agy.args` `--settings` gives it (the seed: `"auto"`, every agent, a lead
-too: agy's sandbox runs its commands with no prompt, and its reviewer approves the re-run of one the sandbox refused), `permissions` (the user's list gaining `mcp(obor/*)` and
+the user's saved settings by top-level key: each key it names replaces the user's saved value whole. The project's
+`agents.kinds.agy.args` `--settings` object is folded into that file, its keys passing through as agy settings
+(`agentMode` among them: the seed sets `"auto"` for every agent, a lead too: agy's sandbox runs its commands with no
+prompt, and its reviewer approves the re-run of one the sandbox refused; `"args": []` leaves agy's own mode). obor
+keeps `toolPermission: "always-proceed"` as code's on a lane's start only (a worker's or the drive agent's: agy's
+allow rules cover no compound command's every part, so its dialog would ask for a lane's checks; obor's hooks guard
+every call; a project args' `toolPermission` is refused), `permissions` (the user's list gaining `mcp(obor/*)` and
 `command(obor)`; a trimmed start also `read_file(<kit>/templates)`: obor's hook answers a read "ask", agy's own check
 then asks for a file outside the workspace, and the session start names the role text there; a start with a probe dir
 (`project.ProbeDir`, the reviewer's and the deep dive's) also `read_file(<dir>)` and `write_file(<dir>)`: a probe
@@ -400,9 +401,10 @@ points `core.hooksPath` at `<kit>/githooks`. Every herdr call
 goes through `internal/herdr`, and `pane` / `role` start the agent through `launch.Launcher.Start`, the one
 start `obor restart` uses too. That start is two parts. launch does the work any terminal needs: it waits for the
 pane's shell, types the env and cwd line (its echoed mark read on the pane's screen), labels the pane and, after a
-failed start, looks at the screen for a startup dialog. The terminal starts the agent (`port.AgentStarter`, asked of
-its `PaneControl`; `AgentStart` carries the pane, the agent's name, kind, argv, the env and cwd, the first prompt and
-the bound): it returns once the agent runs, or an error matching `PaneBusy` (launch waits for the shell and starts
+failed start, looks at the screen for a startup dialog. The terminal starts the agent (`port.PaneOps.Start`, part of
+the pane operations every terminal implements; `port.Control` builds the `PaneControl` in front of `Prompt`;
+`AgentStart` carries the pane, the agent's name, kind, argv, the env and cwd, the first prompt and the bound): it
+returns once the agent runs, or an error matching `PaneBusy` (launch waits for the shell and starts
 again within the same bound), `NotReady`, `TimedOut`, `NameHeld` (a race lost: Locate's refusal) or `Accepted` (the
 terminal took the start: a trust dialog then holds a fresh start's agent). herdr's start (`internal/herdr/start.go`)
 is `agent.start`, a name herdr kept with no live agent behind it cleared and retried once, polled until a listing
@@ -553,11 +555,13 @@ attention), `rows.go` (the row), `control.go` (the writes), `term.go` (the Termi
 
 ## Hooks (`hooks/hooks.json`; one entry per event; the Go binary branches on role)
 Each event's command is `OBOR_NO_SELF_HOST=1 bash "${CLAUDE_PLUGIN_ROOT}/bin/obor" hook <name>` (never
-self-hosted into the cwd's checkout); `bin/obor` execs `obor hook <name>` on the first binary (dist/obor, then the
+self-hosted into the cwd's checkout); the installed `~/.obor/kit` link to `~/.obor/kits/<tag>` moves by one rename
+("Stable channel"), so a hook sees the old or new tree, never neither. `bin/obor` execs `obor hook <name>` on the first binary (dist/obor, then the
 installed release; hooks never fetch) whose `obor has hook <name>` exits 0 within 2 s (a stale dist/obor breaks
-every hook; a hanging one's pid is killed). **The kit's binary missing or not answering:** `bin/obor` falls back to a
-cached release under `~/.obor/bin` that `bin/checksums.txt` verifies, the highest version not above the kit's first,
-skipping one whose `has` does not answer, and hands it the hook's event. **No usable binary** (user decision: fail
+every hook; a hanging one's pid is killed). **The kit's binary missing or not answering:** `bin/obor` falls back to the
+newest release binary already in `~/.obor/bin` that `bin/checksums.txt` verifies (at a version not above the kit's
+first), skipping one whose `has` does not answer, says so on stderr, and hands it the hook's event before the repair
+hint. **No usable binary** (user decision: fail
 visibly; the rule lives in `bin/obor`): in an obor project PreToolUse denies Bash / Edit / Write / MultiEdit /
 NotebookEdit with `obor: no usable Go binary in <kit> — run: make -C <kit> build`, except exactly that command (or
 `make build` with cwd = the kit); the other hooks allow with that line on stderr; outside an obor project every hook
@@ -817,7 +821,8 @@ A second layer that doesn't depend on agent hooks (also covers Codex/opencode la
   does not run execs `<kit>/bin/obor serve` after it has ended: same pid, same pane; Go's files are close-on-exec, so
   the flock goes with the exec, and the new serve takes it and removes a leftover socket. Web asks every 30 s: a web
   launchd runs exits 0 for launchd to start the new build, as serve does there; any other web execs `obor web --listen
-  <the address it bound>`, so its URL stays and the page's streams reconnect. `scripts/ship` restarts nothing: its last line says they follow within a minute. A
+  <the address it bound>`, so its URL stays and the page's streams reconnect. `scripts/ship` restarts nothing: its last line says they follow within 30 s when idle, else when their work ends (30
+minutes at most). A
   candidate speaking another herdr protocol restarts into today's warning.
 
 ## Machine-wide check slots (v2.4, 2026-10-08 — axis-alies lead + user; protocol from axis-alies)
@@ -981,8 +986,10 @@ and tests have one split, not tiers.
 
 ## Stable channel (owner 2026-10-30)
 Other projects never run obor from this repo's main checkout (every merge here would change their live tooling).
-They use one kit per machine, `~/.obor/kit`: a link to the newest release tag's installed tree (`~/.obor/kits/<tag>`),
-made and moved by `install.sh` (RELEASING.md), with `obor` linked into `~/.local/bin`. A release is tagged only after
+They use one kit per machine, `~/.obor/kit`: a link to the newest release tag's installed tree (`~/.obor/kits/<tag>`,
+moved by one rename), made by `install.sh` (RELEASING.md), with `obor` linked into `~/.local/bin`. When the kit's
+binary is missing or stale, the no-binary rule runs the newest release binary already in `~/.obor/bin` that
+`bin/checksums.txt` verifies, saying so on stderr before the repair hint ("Hooks"). A release is tagged only after
 its merges are reviewed and verified; adopting leads hear of it by `obor send`. A project's serve picks a new kit up at
 `obor serve restart`.
 
