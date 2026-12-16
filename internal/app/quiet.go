@@ -151,7 +151,7 @@ func quietRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (in
 func (a *App) showQuiet(ctx context.Context, p *proj, n osnotify.Note) {
 	ctx, cancel := context.WithTimeout(ctx, noteWait)
 	defer cancel()
-	_ = a.showNote(ctx, p, n)
+	_, _ = a.showNote(ctx, p, n)
 }
 
 // quietItems is the summary's candidates now, from the note rules' own sources: the needs-you facts

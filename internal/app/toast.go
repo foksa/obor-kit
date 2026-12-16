@@ -61,7 +61,7 @@ func needsOccurrence(w needsWait, seen bool, fact time.Time, replayed bool, sinc
 	case !blocked:
 		w.obs, w.blocked = obs, false
 	case !w.blocked || w.obs != obs:
-		w = needsWait{began: since, obs: obs, blocked: true}
+		w = needsWait{began: since, obs: obs, blocked: true, shown: w.shown}
 	}
 	return w
 }
@@ -77,9 +77,9 @@ type notifyState struct {
 	blocked map[string]int64
 	// toasts: the delivery results notify logged, by title and outcome: one line each per serve start.
 	toasts map[[2]string]bool
-	// needsNotes: by needs-you fact seq, the delayed owner note of a needs-you at a dialog
-	// (needsNoteRule): the wait it counts from and whether its note was consumed; pruned once the
-	// fact is no longer in force.
+	// needsNotes: by needs-you fact seq, the delayed owner note's wait of a needs-you at a dialog
+	// (needsNoteRule), consumed once, and the key of the needs-you note shown for the fact (dialog or
+	// needs_you): a shown key is withdrawn once the fact is no longer in force.
 	needsNotes map[int64]needsWait
 	// ownerNoted: the owner-wait (its seq) whose delayed note was consumed (ownerNoteRule).
 	ownerNoted int64
@@ -138,10 +138,17 @@ func (a *App) toast(ctx context.Context, p *proj, n osnotify.Note) {
 // only a failure (docs/research/owner-notifications.md "Concern"). The result is the action's: a caller that holds a
 // toast's failure as a rule failure (the idle ping's call) gets the error.
 func (a *App) notify(ctx context.Context, p *proj, n osnotify.Note) error {
+	_, err := a.notifyShown(ctx, p, n)
+	return err
+}
+
+// notifyShown is notify with whether the note was shown: it was not suppressed by settings and its delivery
+// succeeded.
+func (a *App) notifyShown(ctx context.Context, p *proj, n osnotify.Note) (bool, error) {
 	if a.opt.Settings != nil {
 		if outcome, reason := a.decideSettings(p, n); outcome != settings.OutcomeShown {
 			a.logResult(n.Title, "not shown: "+reason, p.terminal)
-			return nil // suppressed is a success: the lead's line stands, and no rule fails on it
+			return false, nil // suppressed is a success: the lead's line stands, and no rule fails on it
 		}
 	}
 	return a.showNote(ctx, p, n)
@@ -150,15 +157,17 @@ func (a *App) notify(ctx context.Context, p *proj, n osnotify.Note) error {
 // showNote delivers n through the notification path and logs its result once per title and outcome,
 // with no settings decision of its own: notify's delivery half, and the one path of a note whose kind
 // is none of the settings kinds (the quiet hours' morning summary, quiet.go, whose items already
-// passed settings.Eligible in quietItems).
-func (a *App) showNote(ctx context.Context, p *proj, n osnotify.Note) error {
+// passed settings.Eligible in quietItems). shown is whether a backend took the note.
+func (a *App) showNote(ctx context.Context, p *proj, n osnotify.Note) (bool, error) {
 	var err error
 	var ns *port.NotShown
 	result := "shown"
+	shown := true
 	backend := p.terminal
 	switch {
 	case a.opt.Notify == nil:
 		result = "not shown: no notification path"
+		shown = false
 	default:
 		var shownBy string
 		shownBy, err = a.opt.Notify(ctx, n)
@@ -168,12 +177,14 @@ func (a *App) showNote(ctx context.Context, p *proj, n osnotify.Note) error {
 		switch {
 		case errors.As(err, &ns):
 			result = "not shown: " + ns.Reason
+			shown = false
 		case err != nil:
 			result = "failed: " + err.Error()
+			shown = false
 		}
 	}
 	a.logResult(n.Title, result, backend)
-	return err
+	return shown, err
 }
 
 // logResult logs one delivery result once per title and outcome in this serve's log.

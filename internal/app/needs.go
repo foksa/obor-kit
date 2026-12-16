@@ -122,7 +122,7 @@ func needsRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int6
 		// dialog, whose note is delayed (needsNoteRule)
 		if n == 0 && !atDialogNeeds(r) && !p.workerAlarmStale(r, a.since) {
 			note := needsNote(p, r)
-			act.after = func(ctx context.Context) { a.toast(ctx, p, note) }
+			act.after = func(ctx context.Context) { a.needsToast(ctx, p, r.Seq, note) }
 		}
 		return needsKey(r.Seq, n), act, true
 	}
@@ -138,16 +138,17 @@ func atDialogNeeds(r event.Record) bool {
 	return r.Task == event.TrustTask || r.Fact().Reason == "blocked"
 }
 
-// needsWait is the delayed owner note of one needs-you at a dialog (notes.needsNotes): when the wait it counts from
-// began, whether that is the fact's replayed time (waitDue), the last pane observation tracked for the fact
-// (seen.since, UnixNano, and whether it was blocked; 0 and false for a trust needs-you, whose wait is its fact)
-// and whether the note was consumed.
+// needsWait is the owner-note state of one needs-you fact (notes.needsNotes): when the wait of its delayed dialog
+// note counts from began, whether that is the fact's replayed time (waitDue), the last pane observation tracked for
+// the fact (seen.since, UnixNano, and whether it was blocked; 0 and false for a trust needs-you, whose wait is its
+// fact), whether the note was consumed, and the key of the needs-you note shown for the fact ("" none).
 type needsWait struct {
 	began    time.Time
 	replayed bool
 	obs      int64
 	blocked  bool
 	done     bool
+	shown    string
 }
 
 // dialogWait is one needs-you fact at a dialog in force with its wait now (dialogWaits): w is its tracked wait
@@ -163,8 +164,8 @@ type dialogWait struct {
 }
 
 // dialogWaits is p's needs-you facts at a dialog in force (atDialogNeeds), the oldest first, each with its wait now
-// (under mu): the one read of their waits the delayed note (needsNoteRule, the one writer of notes.needsNotes) and the
-// quiet summary (quietItems) take. It writes nothing.
+// (under mu): the read of their waits the delayed note (needsNoteRule) and the quiet summary (quietItems) take. It
+// writes nothing.
 func (a *App) dialogWaits(p *proj) []dialogWait {
 	fs := p.needsYou()
 	sort.Slice(fs, func(i, j int) bool { return fs[i].Seq < fs[j].Seq })
@@ -202,7 +203,8 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // counted from its since, whatever the fact's replay status; a blocked occurrence first seen blocked counts from the
 // fact's time (its replay status decides stale, waitDue: an occurrence already in progress at startup keeps that
 // handling). Its memory is notes.needsNotes, consumed once whether the note shows, is suppressed or fails, pruned
-// once the fact is no longer in force: no fact and no line of its own. A replayed fact whose due time fell before
+// once the fact is no longer in force: no fact and no line of its own. A shown needs-you note's key is kept there
+// too (needsToast), and its prune withdraws it once the fact leaves force. A replayed fact whose due time fell before
 // serve's start is consumed unshown (waitDue). A wait not due yet notes its due time for the wake timer; one due
 // beside this pass's note wakes the loop at once. Key: the fact's seq.
 func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
@@ -211,9 +213,11 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 		a.notes.needsNotes = map[int64]needsWait{}
 	}
 	live := map[int64]bool{}
+	for _, r := range p.needsYou() {
+		live[r.Seq] = true
+	}
 	var cands []dialogWait
 	for _, d := range a.dialogWaits(p) {
-		live[d.r.Seq] = true
 		_, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(d.r.Seq, 0)}]
 		trust := d.r.Task == event.TrustTask
 		switch {
@@ -232,12 +236,20 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 			cands = append(cands, d)
 		}
 	}
-	for seq := range a.notes.needsNotes {
+	var withdrawn []string
+	for seq, w := range a.notes.needsNotes {
 		if !live[seq] {
+			if w.shown != "" {
+				withdrawn = append(withdrawn, w.shown)
+			}
 			delete(a.notes.needsNotes, seq)
 		}
 	}
 	a.mu.Unlock()
+	sort.Strings(withdrawn)
+	for _, key := range withdrawn {
+		a.withdraw(ctx, key)
+	}
 	if len(cands) == 0 {
 		return 0, action{}, false
 	}
@@ -263,9 +275,37 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time)
 	}
 	seq, note := pick.r.Seq, needsNote(p, pick.r)
 	return seq, action{after: func(ctx context.Context) {
-		a.toast(ctx, p, note)
+		a.needsToast(ctx, p, seq, note)
 		a.needsNoted(seq)
 	}}, true
+}
+
+// needsToast shows one needs-you note n of needs-you fact seq, remembering its key when it was shown: a note
+// suppressed by settings, not shown or failed is not remembered, so it is never withdrawn. The key stays in
+// notes.needsNotes until needsNoteRule's prune withdraws it once the fact leaves force.
+func (a *App) needsToast(ctx context.Context, p *proj, seq int64, n osnotify.Note) {
+	if shown, _ := a.notifyShown(ctx, p, n); !shown {
+		return
+	}
+	a.mu.Lock()
+	if a.notes.needsNotes == nil {
+		a.notes.needsNotes = map[int64]needsWait{}
+	}
+	w := a.notes.needsNotes[seq]
+	w.shown = n.Key
+	a.notes.needsNotes[seq] = w
+	a.mu.Unlock()
+}
+
+// withdraw calls Options.Withdraw for key, fire and forget: the key is already forgotten and an error is one log
+// line.
+func (a *App) withdraw(ctx context.Context, key string) {
+	if a.opt.Withdraw == nil {
+		return
+	}
+	if err := a.opt.Withdraw(ctx, key); err != nil {
+		a.logf("withdraw %q: %v", key, err)
+	}
 }
 
 // needsNoted consumes the delayed note of needs-you fact seq.
