@@ -23,6 +23,3 @@
   `obor setup agents` adds the entry of each name the levels or roles use, naming the frozen `config.UpgradeModels`
   table. Neither exists: the refusal lists the names `agents.models` has, and only `obor init` writes model entries
   (its starter list).
-- docs/design.md (the delay): the worker's-dialog paragraph names only the Mac's unlock, idle, front app and focused
-  terminal pane as looking. A fresh `seen` report from obor web's visible, focused terminal view (`wire.SeenReq`,
-  fresh for 15 s) also counts, from the Mac or the phone, without the Mac's lock state or the terminal in front.
