@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-16 (trial default): **a needs-you note is withdrawn once its needs-you ends** (Mac obor.app and Linux
+  D-Bus; terminal toasts and osascript cannot). The owner's case: a note popped up while they typed that agent's
+  answer, and stayed. Considered and not picked: a dialog whose screen changes restarts its wait. T-2238 (backends),
+  T-2239 (serve).
 - 2026-12-15 (trial default): **a Mac notification click focuses the project's terminal pane** (owner request via
   foksa-dev's lead; `docs/research/notify-click-terminal.md`): terminal by default, obor web as the fallback, Settings
   `notifications.click` switches; herdr's host app recorded at lead/serve start. T-2227..T-2230.
