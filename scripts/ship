@@ -187,19 +187,33 @@ fi
 
 # --- tell the leads
 # The release notes (docs/releases/v<version>.md at the tag) to each project's lead but this kit's: `obor send
-# <project> "obor v<version> is installed. <the notes on one line>"`, one per project of `obor projects`. A send that
-# fails is reported and the rest go out; the failure ends ship after the reminder below, with the repair command.
+# <project> "obor v<version> is installed. <the notes on one line>"`, one per name of `obor projects --names`. The
+# kit's own name is the name `obor projects` gives the project at this checkout's root. A send that fails is reported
+# and the rest go out; the failure ends ship after the reminder below, with the repair command.
 release_notes=$(git show "$tag:docs/releases/$tag.md" 2> /dev/null) || fail "no docs/releases/$tag.md at $tag"
 one=$(printf '%s\n' "$release_notes" | tr -s '[:space:]' ' ' | sed -e 's/^ //' -e 's/ $//')
 [ -n "$one" ] || fail "docs/releases/$tag.md at $tag is empty"
 text="obor $tag is installed. $one"
 this=$(pwd -P)
 projects=$(obor projects) || fail "obor projects failed: cannot tell the leads"
-names=$(printf '%s\n' "$projects" | awk -v own="$this" '$2 != own { print $1 }')
+own=$(printf '%s\n' "$projects" | while IFS= read -r line; do
+  name=${line% serve *}
+  root=" $this"
+  if [ "$name" != "$line" ] && [ "${name%$root}" != "$name" ]; then
+    printf '%s\n' "${name%$root}"
+    break
+  fi
+done)
+[ -n "$own" ] || fail "obor projects lists no project at $this: cannot exclude this kit's lead"
+names=$(obor projects --names) || fail "obor projects --names failed: cannot tell the leads"
 told=0
-for name in $names; do
+while IFS= read -r name; do
+  [ -n "$name" ] || continue
+  [ "$name" != "$own" ] || continue
   obor send "$name" "$text" || told=1
-done
+done <<EOF
+$names
+EOF
 [ "$told" = 0 ] && say "told the leads of this machine's projects"
 
 # Nothing to restart: serve and web watch the kit's binary and exec the new one themselves.
