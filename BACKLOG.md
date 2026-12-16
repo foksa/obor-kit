@@ -7,19 +7,21 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-15 (lead). **v0.62.0 shipped and installed**: a Mac notification click focuses the project's terminal pane
-  (T-2227..T-2232; serve does the focus with its terminal env, web as the fallback; Settings `notifications.click`;
-  trial defaults in `docs/decisions.md` 12-15; RV-420, RV-421 closed). Live-tested by the lead: hc, Rex (Remote Control
-  on), herdr incl. an idle lane (tab focus); herdr raises its app only after a lead's next `obor lead` (recorded then).
-  v0.61.0 before it: `obor stop --free`, the nightly removes `merge-nightly`; the disk cuts from
-  `docs/research/worktree-disk.md` are all done (stopped projects freed, `.maps` linked in axis-alies, node_modules
-  cloned in foksa-dev and city-defender).
+- 2026-12-16 (lead). **v0.63.0 shipped and installed** (owner requests, trial defaults in `docs/decisions.md` 12-16):
+  a lane agent's dialog notifies after 5 s unless the owner is looking (terminal focused pane + front app + unlocked,
+  in-use Mac, or a fresh obor web `seen`; Rex never; `wait_delay` stays the backstop; research
+  `docs/research/notify-focus.md`; T-2243..T-2248); a needs-you note is withdrawn once answered (obor.app, D-Bus;
+  each note's outcome recorded in the log, T-2238..T-2241, T-2245). RV-422..RV-425 closed; four accepted lines
+  (Linux restart withdrawal, macOS first-prompt race, a 5 s-window second occurrence, a one-time upgrade note). The
+  owner tested v0.62's click-to-terminal in another project: works. Also: nightly fixes (race, ETXTBSY, git_procs,
+  CX-S3 passes over Codex Desktop), the six QUESTIONS.md design corrections (T-2249), `make ship` tells a project whose
+  name has spaces (T-2250, after v0.63; "sony video converter" was told by hand).
 - **In flight:** nothing.
-- **Next steps:** (1) the owner tries Settings in v0.60 (trial defaults it rests on: 60 s delay, quiet hours in v1,
-  per-project kinds editor, a mute ends in silence; T-2211's fail-closed name); (2) the plan's "Later" list
-  (`docs/plan/v0.60-quality.md` §2) goes with the next task touching each file, not as a wave. (3) The owner
-  may retire the herdr TUI (12-15: "if there is no new release soon"): if so, the researcher costs moving obor-kit,
-  axis-alies, foksa-dev to hc/Rex and deleting the herdr adapter.
+- **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
+  their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
+  candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
+  open. (4) Possible herdr TUI retirement (owner 12-15): if so, the researcher costs moving obor-kit, axis-alies,
+  foksa-dev to hc/Rex.
 - **Ask the owner:** agents and their credentials in the Linux guest (live agent tiers): not without the owner's
   word. Rex's server licence: none found online.
 - **Disk:** 36 GiB free on 12-15 after the frees; another `needs-you disk` → `make -s trim-go-cache` and stale
