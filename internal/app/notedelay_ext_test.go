@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -216,6 +217,71 @@ func TestWorkerDialogNoteSeenFromWeb(t *testing.T) {
 		if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
 			t.Errorf("note %+v, want the worker's needs-you", got)
 		}
+	})
+}
+
+// A web seen report keeps a worker's dialog note back at the floor, and the rule wakes at the report's expiry with no
+// watchdog tick in between: stale seen (the boundary instant itself is still fresh) and no terminal focus, the note
+// goes then; seen refreshed every 10 s keeps the note back until the settings' backstop.
+func TestWorkerDialogNoteSeenExpiryWake(t *testing.T) {
+	t.Parallel()
+	const delay = 60 * time.Second
+	sendSeen := func(t *testing.T, r *loopRig) {
+		t.Helper()
+		if reply, err := r.ask(&wire.SeenReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-l-01", CallID: "seen"}}); err != nil || reply != "SEEN pj-l-01" {
+			t.Fatalf("seen = %q, %v; want SEEN pj-l-01", reply, err)
+		}
+	}
+	blocked := func(t *testing.T, r *loopRig) {
+		t.Helper()
+		r.tick = 30 * time.Second // the probe's rig: no tick before the expiry
+		r.start()
+		sendSeen(t, r)
+		r.statusEvent("w1:p1", "blocked", "")
+		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
+	}
+	t.Run("no further seen: the note goes at the report's expiry", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, delay)
+			blocked(t, r)
+			r.clock.Add(5 * time.Second)
+			r.passes()
+			noNotes(t, r, "at the floor, with the worker seen 5 s ago")
+			r.clock.Add(10 * time.Second) // the report is exactly seenFreshFor old: still fresh (the inclusive boundary)
+			r.passes()
+			noNotes(t, r, "at the report's freshness boundary")
+			r.clock.Add(time.Second) // past the boundary
+			r.waitFor("the note at the report's expiry", func() bool { return len(r.notifications()) == 1 })
+			if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
+				t.Errorf("note %+v, want the worker's needs-you", got)
+			}
+		})
+	})
+	t.Run("seen refreshed every 10 s: no note until the backstop", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := delayRig(t, delay)
+			blocked(t, r)
+			r.clock.Add(5 * time.Second)
+			r.passes()
+			noNotes(t, r, "at the floor, with the worker seen 5 s ago")
+			for at := 10 * time.Second; at <= 50*time.Second; at += 10 * time.Second {
+				r.clock.Add(5 * time.Second)
+				sendSeen(t, r)
+				r.clock.Add(5 * time.Second)
+				r.passes()
+				noNotes(t, r, fmt.Sprintf("at %s, with the report refreshed at %s", at+5*time.Second, at))
+			}
+			r.clock.Add(4 * time.Second)
+			r.passes()
+			noNotes(t, r, "a second before the backstop")
+			r.clock.Add(time.Second)
+			r.waitFor("the note at the backstop", func() bool { return len(r.notifications()) == 1 })
+			if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
+				t.Errorf("note %+v, want the worker's needs-you", got)
+			}
+		})
 	})
 }
 
