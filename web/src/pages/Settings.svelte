@@ -170,7 +170,7 @@
       <div class="card pad delay">
         <Segmented label="Wait before a waits-on-you note" options={delayOptions(delay)} value={String(delay)} disabled={locked}
           onchange={(v) => change(setDelay(Number(v)))} />
-        <span class="muted small">A note goes only if the agent still waits this long. Answer it sooner, at the pane or in obor web, and no note goes. A worker's dialog notifies after 5 s unless you are looking at its pane.</span>
+        <span class="muted small">A note goes only if the agent still waits that long: answer sooner, at the pane or in obor web, and none goes. A worker's dialog notifies after the shorter of 5 s and this wait, unless you are looking at its pane or its obor web view, when it uses this wait; other agents' dialogs use this wait.</span>
       </div>
     </section>
 
