@@ -353,13 +353,15 @@ type folded struct {
 	waits map[string]event.Waiting
 	// noted: the dialog notes' recorded outcomes (needs.noted facts), by needs-you fact seq (needs.go).
 	noted map[int64]notedNeeds
+	// blockedNoted: the blocked agents' recorded note outcomes not ended (blocked.noted facts), by agent (blocked.go).
+	blockedNoted map[string]event.BlockedNoted
 }
 
 // newFolded is the folded state before the log's first record.
 func newFolded() folded {
 	return folded{active: map[string][]event.Record{}, woke: map[string]time.Time{}, interrupted: map[string]interruptWait{}, calls: map[string]string{},
 		refusals: map[string]string{}, loop: map[string]*mtask{}, starts: map[string]time.Time{}, delivered: map[string]idleEnd{}, watches: map[string]*mergeWatch{}, did: map[event.Of]time.Time{},
-		briefEnds: map[string]idleEnd{}, versions: map[string]versionAt{}, waits: map[string]event.Waiting{}, noted: map[int64]notedNeeds{}, lr: laneRows{rows: map[string]store.LaneRow{}, submitted: map[string]int64{}}}
+		briefEnds: map[string]idleEnd{}, versions: map[string]versionAt{}, waits: map[string]event.Waiting{}, noted: map[int64]notedNeeds{}, blockedNoted: map[string]event.BlockedNoted{}, lr: laneRows{rows: map[string]store.LaneRow{}, submitted: map[string]int64{}}}
 }
 
 // watch is what the watchdogs know of one open task beyond its facts. A new task, a replay and a new lane start one

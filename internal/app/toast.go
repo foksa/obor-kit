@@ -70,23 +70,25 @@ func needsOccurrence(w needsWait, seen bool, fact, since time.Time, blocked bool
 // notifyState is the owner's notification state of this serve process: the sent marks, the delivery
 // result log, the quiet period, the wake time and the last good settings read. One value on App
 // (a.notes), defined here; all of it is the process's live state, so a restart starts it afresh (but
-// what the load reads back into needsNotes from the dialog notes' recorded outcomes, and into blocked
-// from the open waits). Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
+// what the load reads back into needsNotes and blocked from the dialog notes' recorded outcomes, and into
+// blocked from the open waits with none). Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
 // only touches outside mu (armWake, loop.go).
 type notifyState struct {
-	// blocked: by agent, its blocked wait's moment, whether its toast went and the key of the note
-	// shown for it (blockedRule): one toast per wait, the note withdrawn once the wait ends
-	// (endBlockedNotes). The load seeds the open waits of the log (rememberBlockedNotes).
+	// blocked: by agent, its noted wait (blockedNote, blockedRule): one toast per wait, the note
+	// withdrawn once the wait ends (endBlockedNotes). The load seeds the outcomes recorded and not
+	// ended (blocked.noted), and the open waits of the log with none (rememberBlockedNotes).
 	blocked map[string]blockedNote
-	// toasts: the delivery results notify logged, by title and outcome: one line each per serve start.
+	// toasts: the delivery results notify logged, by title and outcome: one line each per serve start
+	// (a dialog note logs each outcome with its key, logResult).
 	toasts map[[2]string]bool
 	// needsNotes: by needs-you fact seq, the delayed owner note's wait of a needs-you at a dialog
 	// (needsNoteRule), its occurrence consumed once, and the key of the needs-you note shown for the fact
 	// (dialog or needs_you; "" none). A key is remembered when the note is shown (needsToast) and at load
 	// (rememberNeedsNotes: a dialog note recorded shown, an ordinary needs-you whose first line is
-	// recorded); it is withdrawn once the fact leaves force, by needsNoteRule's prune, off the rule pass
-	// with noteWait's deadline. The dialog notes' outcomes are recorded (fact needs.noted): the load
-	// reads them back, the rest of this state starts afresh.
+	// recorded); it is withdrawn once the fact leaves force (needsNoteRule's prune) or a watchdog
+	// fact's pane is observed out of its dialog, off the rule pass with noteWait's deadline. The dialog notes'
+	// outcomes are recorded (fact needs.noted): the load reads them back, the rest of this state starts
+	// afresh.
 	needsNotes map[int64]needsWait
 	// ownerNoted: the owner-wait (its seq) whose delayed note was consumed (ownerNoteRule).
 	ownerNoted int64
@@ -139,7 +141,7 @@ func (a *App) toast(ctx context.Context, p *proj, n osnotify.Note) {
 	_ = a.notify(ctx, p, n)
 }
 
-// notify is the one owner notification path, and logs its delivery result once per title and outcome in this serve's
+// notify is the one owner notification path, and logs its delivery result (logResult) in this serve's
 // log: a toast that was shown says so, and through the backend Notify names (the project's terminal when it names
 // none: the panes' own notifier of the default), so a silent or in-app-only toast is visible in serve.log and not
 // only a failure (docs/research/owner-notifications.md "Concern"). The result is the action's: a caller that holds a
@@ -154,7 +156,7 @@ func (a *App) notify(ctx context.Context, p *proj, n osnotify.Note) error {
 func (a *App) notifyOutcome(ctx context.Context, p *proj, n osnotify.Note) (string, error) {
 	if a.opt.Settings != nil {
 		if outcome, reason := a.decideSettings(p, n); outcome != settings.OutcomeShown {
-			a.logResult(n.Title, "not shown: "+reason, p.terminal)
+			a.logResult(n, "not shown: "+reason, p.terminal)
 			return event.NotedSuppressed, nil // a success: the lead's line stands, and no rule fails on it
 		}
 	}
@@ -164,7 +166,7 @@ func (a *App) notifyOutcome(ctx context.Context, p *proj, n osnotify.Note) (stri
 	return event.NotedShown, nil
 }
 
-// showNote delivers n through the notification path and logs its result once per title and outcome,
+// showNote delivers n through the notification path and logs its result (logResult),
 // with no settings decision of its own: notify's delivery half, and the one path of a note whose kind
 // is none of the settings kinds (the quiet hours' morning summary, quiet.go, whose items already
 // passed settings.Eligible in quietItems). shown is whether a backend took the note.
@@ -193,12 +195,18 @@ func (a *App) showNote(ctx context.Context, p *proj, n osnotify.Note) (bool, err
 			shown = false
 		}
 	}
-	a.logResult(n.Title, result, backend)
+	a.logResult(n, result, backend)
 	return shown, err
 }
 
-// logResult logs one delivery result once per title and outcome in this serve's log.
-func (a *App) logResult(title, result, backend string) {
+// logResult logs one delivery result of note n: a dialog note's every outcome, one line each naming its key (two notes
+// with one title are two lines); any other kind's once per title and outcome in this serve's log.
+func (a *App) logResult(n osnotify.Note, result, backend string) {
+	title := n.Title
+	if n.Kind == osnotify.KindDialog {
+		a.logf("notification %q (%s): %s through %s", title, n.Key, result, backend)
+		return
+	}
 	a.mu.Lock()
 	key := [2]string{title, result + " through " + backend}
 	if a.notes.toasts == nil {

@@ -129,6 +129,7 @@ func (p *proj) foldRecord(r event.Record) {
 	p.foldVersion(r)
 	p.foldOwnerWaiting(r)
 	p.foldNeedsNoted(r)
+	p.foldBlockedNoted(r)
 	p.foldWake(r)
 	if p.folded.lr.live {
 		_ = p.syncLanes() // a failed write is tried again (the check's pass logs it)
