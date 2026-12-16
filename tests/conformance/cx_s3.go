@@ -16,17 +16,17 @@ import (
 	"obor/internal/agents"
 )
 
-// cxS3: the newest rollout that is no child's: its first line is a session for the driver (session reads it), lastTurn
-// finds a turn in it, and a token_count's rate_limits window has the fields the driver reads. session and lastTurn are
-// the codex kind's readers.
+// cxS3: the newest rollout of a session obor runs (a cli one): its first line is a session for the driver (session
+// reads it), lastTurn finds a turn in it, and a token_count's rate_limits window has the fields the driver reads.
+// session and lastTurn are the codex kind's readers.
 func cxS3(r *run, sessions, where string, session func(first []byte) (agents.Session, bool), lastTurn func(tail []byte) (agents.Turn, bool)) {
-	chosen, any := newestNonChildRollout(sessions)
+	chosen, any := newestCLIRollout(sessions)
 	switch {
 	case !any:
 		r.report("SKIP", "CX-S3", "no rollout under "+sessions, where)
 		return
 	case chosen == "":
-		r.report("SKIP", "CX-S3", "only child rollouts under "+sessions, where)
+		r.report("SKIP", "CX-S3", "no cli rollout under "+sessions, where)
 		return
 	}
 	b, err := os.ReadFile(chosen)
@@ -78,10 +78,11 @@ func cxS3(r *run, sessions, where string, session func(first []byte) (agents.Ses
 	r.report("PASS", "CX-S3", "newest rollout "+name+": session "+s.ID+", a last turn, a rate_limits window", where)
 }
 
-// newestNonChildRollout is sessions' newest rollout that is no child's, newest first by file time, reading only a
-// candidate's first line and stopping at the first that is no child's. any reports whether sessions holds a rollout
-// at all: "" with any true means every rollout there is a child's.
-func newestNonChildRollout(sessions string) (chosen string, any bool) {
+// newestCLIRollout is sessions' newest rollout of a session obor runs (source "cli", no parent_thread_id), newest
+// first by file time, reading only a candidate's first line and stopping at the first such rollout. any reports
+// whether sessions holds a rollout at all: "" with any true means every rollout there is a child's or another
+// session's (Codex Desktop's, say).
+func newestCLIRollout(sessions string) (chosen string, any bool) {
 	type candidate struct {
 		path string
 		at   time.Time
@@ -104,7 +105,7 @@ func newestNonChildRollout(sessions string) (chosen string, any bool) {
 	})
 	for _, c := range cands {
 		first, ok := agents.FirstLine(c.path)
-		if ok && childRollout(first) {
+		if ok && skipRollout(first) {
 			continue
 		}
 		return c.path, true
@@ -112,10 +113,12 @@ func newestNonChildRollout(sessions string) (chosen string, any bool) {
 	return "", len(cands) > 0
 }
 
-// childRollout reports whether a rollout first line is a child's session_meta: its source is an object with subagent
-// (a spawn_agent subagent's, the approvals guardian's), or its payload names a parent_thread_id. A line that is no
-// session_meta, or whose source has another shape, is no child's here: the check reads that rollout and FAILs it.
-func childRollout(first string) bool {
+// skipRollout reports whether a rollout first line is a session obor does not run: a child's (its source is an
+// object with subagent, a spawn_agent subagent's or the approvals guardian's, or its payload names a
+// parent_thread_id) or another session's (its source is a plain string other than "cli", as Codex Desktop's
+// "vscode" is). A line that is no session_meta, or whose source has another shape, is not skipped: the check reads
+// that rollout and FAILs it.
+func skipRollout(first string) bool {
 	var l struct {
 		Type    string `json:"type"`
 		Payload struct {
@@ -129,10 +132,14 @@ func childRollout(first string) bool {
 	if l.Payload.ParentThreadID != "" {
 		return true
 	}
-	var source map[string]json.RawMessage
-	if json.Unmarshal(l.Payload.Source, &source) != nil {
+	var source string
+	if json.Unmarshal(l.Payload.Source, &source) == nil {
+		return source != "cli"
+	}
+	var subagent map[string]json.RawMessage
+	if json.Unmarshal(l.Payload.Source, &subagent) != nil {
 		return false
 	}
-	_, ok := source["subagent"]
+	_, ok := subagent["subagent"]
 	return ok
 }
