@@ -825,12 +825,16 @@ case "$1 $2" in
 esac
 `)
 	writeFile(t, s.verfile, "v1.2.3\n")
-	// obor: its version line, `obor projects` (this kit and two others) and `obor send` of the release notes;
-	// axis-alies' send fails while send-broken exists.
+	// obor: its version line, `obor projects` and `obor projects --names` (this kit and two others, one with spaces
+	// in its name and path) and `obor send` of the release notes; axis-alies' send fails while send-broken exists.
 	s.sent = filepath.Join(f.Base, "sent")
 	writeExec(t, filepath.Join(f.Root, "stub", "obor"), `#!/bin/bash
+if [ "$1" = projects ] && [ "$2" = --names ]; then
+  printf '%s\n' "kit" "axis-alies" "other" "sony video converter"
+  exit 0
+fi
 if [ "$1" = projects ]; then
-  printf '%s\n' "kit $(pwd -P) serve up" "axis-alies /nowhere/axis-alies serve down" "other /nowhere/other serve down"
+  printf '%s\n' "kit $(pwd -P) serve up" "axis-alies /nowhere/axis-alies serve down" "other /nowhere/other serve down" "sony video converter /nowhere/sony video converter serve down"
   exit 0
 fi
 if [ "$1" = send ]; then
@@ -887,10 +891,12 @@ func TestMakeShip(t *testing.T) {
 			t.Errorf("a failing notify must leave %q after the reminder (failed %v):\n%s", want, failed, out)
 		}
 	}
-	// The failing send did not stop the others: axis-alies' send was attempted and other's went out; the kit is not told.
+	// The failing send did not stop the others: axis-alies' send was attempted and other's and the spaced name's went
+	// out; the kit is not told.
 	if got := readFile(t, f.sent); !strings.Contains(got, "axis-alies: obor v1.2.4 is installed. ") ||
-		!strings.Contains(got, "other: obor v1.2.4 is installed. ") || strings.Contains(got, "kit: ") {
-		t.Errorf("the failing ship's sends = %q, want axis-alies and other, not kit", got)
+		!strings.Contains(got, "other: obor v1.2.4 is installed. ") ||
+		!strings.Contains(got, "sony video converter: obor v1.2.4 is installed. ") || strings.Contains(got, "kit: ") {
+		t.Errorf("the failing ship's sends = %q, want axis-alies, other and sony video converter, not kit", got)
 	}
 	if got, want := f.Git(f.origin, "rev-parse", "refs/heads/main"), f.Git(f.Root, "rev-parse", "refs/heads/main"); got != want {
 		t.Errorf("origin main = %s, want the local %s", got, want)
@@ -942,10 +948,10 @@ func TestMakeShip(t *testing.T) {
 	}
 	log := readFile(t, f.sent)
 	// One send per other project per ship: two ships plus the failing one that got through, the kit never.
-	if n := strings.Count(log, ": obor v1.2.4 is installed. "); n != 6 {
-		t.Errorf("obor send ran %d times over three ships (two other projects each), want 6:\n%s", n, log)
+	if n := strings.Count(log, ": obor v1.2.4 is installed. "); n != 9 {
+		t.Errorf("obor send ran %d times over three ships (three other projects each), want 9:\n%s", n, log)
 	}
-	for _, name := range []string{"axis-alies", "other"} {
+	for _, name := range []string{"axis-alies", "other", "sony video converter"} {
 		if n := strings.Count(log, name+": "); n != 3 {
 			t.Errorf("%s was told %d times over three ships, want once each:\n%s", name, n, log)
 		}

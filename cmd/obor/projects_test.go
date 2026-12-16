@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -63,6 +65,9 @@ func TestProjectsListsKnownProjects(t *testing.T) {
 		stdout != "no obor projects known yet (obor serve and obor init register one)\n" {
 		t.Fatalf("no project registered: exit %d, %q", rc, stdout)
 	}
+	if rc, stdout, _ := run(t, p.Root, env, "projects", "--names"); rc != 0 || stdout != "" {
+		t.Errorf("obor projects --names with no projects: exit %d, %q; want no lines", rc, stdout)
+	}
 	for _, root := range []string{p.Root, q.Root, r.Root} {
 		if _, err := project.Register(root, penv); err != nil {
 			t.Fatal(err)
@@ -70,7 +75,7 @@ func TestProjectsListsKnownProjects(t *testing.T) {
 	}
 	r.Config(testkit.Set("project.name", "another")) // the root is there, its project is not the "gone" the list names
 	if rc, stdout, _ := run(t, p.Root, env, "projects", "extra"); rc != 1 ||
-		stdout != "FAIL usage: obor projects\n" {
+		stdout != "FAIL usage: obor projects [--names]\n" {
 		t.Errorf("obor projects with an argument: exit %d, %q", rc, stdout)
 	}
 
@@ -84,5 +89,35 @@ func TestProjectsListsKnownProjects(t *testing.T) {
 	want := "other " + q.Root + " serve up\nproj " + p.Root + " serve down\n"
 	if rc, stdout, _ := run(t, p.Root, env, "projects"); rc != 0 || stdout != want {
 		t.Errorf("obor projects: exit %d\n%q\nwant %q", rc, stdout, want)
+	}
+	if rc, stdout, _ := run(t, p.Root, env, "projects", "--names"); rc != 0 || stdout != "other\nproj\n" {
+		t.Errorf("obor projects --names: exit %d, %q; want other and proj", rc, stdout)
+	}
+}
+
+// obor projects --names prints a project whose name and path have spaces as one line: its name alone.
+func TestProjectsNamesWithSpaces(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	home := t.TempDir()
+	env := []string{"OBOR_STATE_HOME=" + home}
+	penv := p.Env("OBOR_STATE_HOME=" + home)
+	root := filepath.Join(t.TempDir(), "sony project dir")
+	if err := os.MkdirAll(filepath.Join(root, ".obor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(project.ConfigFile(root), []byte(`{"project":{"name":"sony video converter"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := project.Register(root, penv); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(project.ProjectsFile(penv))
+	if err != nil || !strings.Contains(string(raw), "sony video converter") {
+		t.Fatalf("precondition: registered project list %q, %v", raw, err)
+	}
+	if rc, stdout, _ := run(t, p.Root, env, "projects", "--names"); rc != 0 || stdout != "sony video converter\n" {
+		t.Errorf("obor projects --names: exit %d, %q; want the spaced name on one line", rc, stdout)
 	}
 }
