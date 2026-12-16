@@ -75,6 +75,11 @@ const StepAgentWaiting = "agent.waiting"
 // its blocked dialog, or the pane went.
 const StepAgentWaitingEnded = "agent.waiting.ended"
 
+// StepNeedsNoted is the fact of the outcome of a needs-you's delayed dialog note, one per occurrence (task MsgTask;
+// data: NeedsNoted): no line, no needs-you; replay reads it to know which occurrence's note was consumed and whether
+// one was shown.
+const StepNeedsNoted = "needs.noted"
+
 // The dispatch's steps.
 const (
 	StepDispatched = "dispatch" // fact: the request passed its refusals (data: Dispatch)

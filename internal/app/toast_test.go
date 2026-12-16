@@ -254,53 +254,54 @@ func TestWaitDue(t *testing.T) {
 	}
 }
 
-// needsOccurrence: a first observation counts from the fact's time with its replay status, blocked or not; a tracked
-// wait remembers a non-blocked observation and keeps its start; blocked after a non-blocked observation, or with
-// another since (left and came back unseen), is a new live wait from that since, its note not consumed; blocked with
-// the same since keeps the wait, consumed or not.
+// needsOccurrence: a first observation counts from the fact's time and is the tracked wait's occurrence (the one the
+// load read back, consumed, or the first, pending), blocked or not; a tracked wait remembers a non-blocked observation
+// and keeps its start; blocked after a non-blocked observation, or with another since (left and came back unseen), is
+// the next occurrence from that since, its note not consumed, the shown key kept; blocked with the same since keeps
+// the wait, consumed or not.
 func TestNeedsOccurrence(t *testing.T) {
 	t.Parallel()
 	fact := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC) // the fact's whole-second time
 	first := fact.Add(2 * time.Second)                     // the first observation's since
 	later := fact.Add(30 * time.Second)                    // a later observation's since
+	const key = "pj/needs/T-1/7"
 	tracked := func(blocked, done bool) needsWait {
-		return needsWait{began: fact, replayed: true, obs: first.UnixNano(), blocked: blocked, done: done}
+		return needsWait{began: fact, obs: first.UnixNano(), blocked: blocked, done: done}
 	}
 	for _, c := range []struct {
-		name     string
-		w        needsWait
-		seen     bool
-		replayed bool
-		since    time.Time
-		blocked  bool
-		want     needsWait
+		name    string
+		w       needsWait
+		seen    bool
+		since   time.Time
+		blocked bool
+		want    needsWait
 	}{
-		{name: "first seen blocked: the fact's time", replayed: true, since: first, blocked: true,
-			want: needsWait{began: fact, replayed: true, obs: first.UnixNano(), blocked: true}},
-		{name: "first seen blocked, live fact: not replayed", since: first, blocked: true,
+		{name: "first seen blocked: the fact's time, the first occurrence pending", since: first, blocked: true,
 			want: needsWait{began: fact, obs: first.UnixNano(), blocked: true}},
-		{name: "first seen not blocked: tracked from the fact's time", replayed: true, since: first,
-			want: needsWait{began: fact, replayed: true, obs: first.UnixNano()}},
+		{name: "first seen blocked after the load read a noted occurrence: that occurrence, consumed",
+			w: needsWait{occ: 2, done: true, shown: key}, since: first, blocked: true,
+			want: needsWait{began: fact, obs: first.UnixNano(), blocked: true, occ: 2, done: true, shown: key}},
+		{name: "first seen not blocked: tracked from the fact's time", since: first,
+			want: needsWait{began: fact, obs: first.UnixNano()}},
 		{name: "tracked blocked, same since: unchanged", w: tracked(true, false), seen: true, since: first,
 			blocked: true, want: tracked(true, false)},
 		{name: "tracked blocked and consumed, same since: still consumed", w: tracked(true, true), seen: true,
 			since: first, blocked: true, want: tracked(true, true)},
 		{name: "tracked, now not blocked: the observation remembered, the start kept", w: tracked(true, true),
-			seen: true, since: later,
-			want: needsWait{began: fact, replayed: true, obs: later.UnixNano(), done: true}},
-		{name: "left and came back: a new live wait from its since", w: tracked(false, true), seen: true,
-			since: later, blocked: true, want: needsWait{began: later, obs: later.UnixNano(), blocked: true}},
-		{name: "blocked with another since, unseen in between: a new live wait", w: tracked(true, true), seen: true,
-			since: later, blocked: true, want: needsWait{began: later, obs: later.UnixNano(), blocked: true}},
-		{name: "replayed, tracked not blocked, blocked again at a pass: live from its since",
-			w: needsWait{began: fact, replayed: true, obs: first.UnixNano()}, seen: true, since: first, blocked: true,
-			want: needsWait{began: first, obs: first.UnixNano(), blocked: true}},
+			seen: true, since: later, want: needsWait{began: fact, obs: later.UnixNano(), done: true}},
+		{name: "left and came back: the next occurrence from its since", w: tracked(false, true), seen: true,
+			since: later, blocked: true, want: needsWait{began: later, obs: later.UnixNano(), blocked: true, occ: 1}},
+		{name: "blocked with another since, unseen in between: the next occurrence", w: tracked(true, true), seen: true,
+			since: later, blocked: true, want: needsWait{began: later, obs: later.UnixNano(), blocked: true, occ: 1}},
+		{name: "a noted occurrence read at load, tracked not blocked, blocked again: the next, its shown key kept",
+			w: needsWait{began: fact, obs: first.UnixNano(), occ: 3, done: true, shown: key}, seen: true, since: first,
+			blocked: true, want: needsWait{began: first, obs: first.UnixNano(), blocked: true, occ: 4, shown: key}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			got := needsOccurrence(c.w, c.seen, fact, c.replayed, c.since, c.blocked)
-			if !got.began.Equal(c.want.began) || got.replayed != c.want.replayed || got.obs != c.want.obs ||
-				got.blocked != c.want.blocked || got.done != c.want.done {
+			got := needsOccurrence(c.w, c.seen, fact, c.since, c.blocked)
+			if !got.began.Equal(c.want.began) || got.obs != c.want.obs || got.blocked != c.want.blocked ||
+				got.occ != c.want.occ || got.done != c.want.done || got.shown != c.want.shown {
 				t.Errorf("needsOccurrence = %+v, want %+v", got, c.want)
 			}
 		})

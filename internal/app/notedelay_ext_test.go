@@ -277,26 +277,6 @@ func TestWorkerDialogNoteNobodyLooking(t *testing.T) {
 	}
 }
 
-// A dialog fact replayed at serve's start keeps the settings' delay whoever looks: its note goes at the fact's time
-// plus the delay, not at the floor and not at once (the last serve may have shown it already).
-func TestWorkerDialogNoteReplayedKeepsDelay(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := delayRig(t, noteDelay)
-		r.start()
-		r.statusEvent("w1:p1", "blocked", "")
-		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
-		r.clock.Add(2 * time.Second)
-		r.stop()
-		r.start() // the fact is replayed, its due time after this start: not stale
-		r.clock.Add(noteDelay - 3*time.Second)
-		r.kickPass() // the fact's time plus 9 s: past the floor, nobody looking
-		noNotes(t, r, "a replayed dialog a second before its delay")
-		r.clock.Add(time.Second)
-		r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
-	})
-}
-
 // A worker blocked again after a restart that found its pane ready: the pane's ready observation is tracked in the
 // new serve, so the new dialog is a live wait counted from its own blocked observation (due at that plus the delay),
 // not from the old fact's time (whose due time fell before the restart and would consume the new wait unshown). The

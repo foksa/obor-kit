@@ -11,7 +11,7 @@ import (
 
 // floored: a lane agent's live dialog wait with a delay past the floor is due at the floor unless the owner looks: the
 // watchdog's fact (it names its lane) and a lane worker's trust dialog; a role agent's or the lead's trust dialog, a
-// watchdog fact with no lane, a replayed wait and a delay not past the floor keep the settings' delay.
+// watchdog fact with no lane and a delay not past the floor keep the settings' delay.
 func TestFloored(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewDir(t)
@@ -28,12 +28,11 @@ func TestFloored(t *testing.T) {
 	blocked := rec("T-1", event.FactData{Lane: "L-01", Pane: "w1:p1", Agent: "pj-l-01", Reason: "blocked"})
 	const delay = time.Minute
 	for _, c := range []struct {
-		name     string
-		fx       *Loop
-		r        event.Record
-		replayed bool
-		delay    time.Duration
-		want     bool
+		name  string
+		fx    *Loop
+		r     event.Record
+		delay time.Duration
+		want  bool
 	}{
 		{name: "a lane worker's blocked: floored", fx: fx, r: blocked, delay: delay, want: true},
 		{name: "a lane worker's blocked with no Loop: floored (the fact names its lane)", r: blocked, delay: delay,
@@ -48,13 +47,12 @@ func TestFloored(t *testing.T) {
 			r: rec(event.TrustTask, event.FactData{Pane: "w1:p5", Agent: "pj-lead"}), delay: delay},
 		{name: "a trust dialog with no config: the delay",
 			r: rec(event.TrustTask, event.FactData{Pane: "w1:p1", Agent: "pj-l-01"}), delay: delay},
-		{name: "a replayed wait: the delay", fx: fx, r: blocked, replayed: true, delay: delay},
 		{name: "a delay of the floor: the delay", fx: fx, r: blocked, delay: dialogFloor},
 		{name: "a delay of 0: the delay", fx: fx, r: blocked},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := floored(c.fx, c.r, needsWait{replayed: c.replayed}, c.delay); got != c.want {
+			if got := floored(c.fx, c.r, c.delay); got != c.want {
 				t.Errorf("floored = %v, want %v", got, c.want)
 			}
 		})

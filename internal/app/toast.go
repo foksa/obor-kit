@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/osnotify"
 	"obor/internal/project"
@@ -46,30 +47,30 @@ func waitDue(began time.Time, delay time.Duration, replayed bool, start, now tim
 }
 
 // needsOccurrence is the tracked wait of a watchdog's needs-you at a dialog after one observation of its pane, the
-// occurrence step of its delayed note (needsNoteRule): w is the wait tracked so far (seen false: none yet), fact and
-// replayed the fact's time and whether its record was replayed at serve's start, since the observation's since and
-// blocked whether its status is blocked. A first observation counts from the fact's time with its replay status,
-// blocked or not (an occurrence already in progress at startup keeps waitDue's stale handling). A tracked wait's
-// non-blocked observation is remembered; a blocked one after a non-blocked one, or with another since (the pane left
-// the dialog and came back unseen), is a new live wait counted from its own since, its note not consumed. A blocked
-// observation with the same since keeps w as it is.
-func needsOccurrence(w needsWait, seen bool, fact time.Time, replayed bool, since time.Time, blocked bool) needsWait {
+// occurrence step of its delayed note (needsNoteRule): w is the wait tracked so far (seen false: none yet, or only
+// what the load read from the log: the occurrence last noted and whether it was), fact the fact's time, since the
+// observation's since and blocked whether its status is blocked. A first observation counts from the fact's time,
+// blocked or not, and is w's occurrence (an occurrence in progress at startup is the one last noted, consumed, or,
+// none noted, the first, pending). A tracked wait's non-blocked observation is remembered; a blocked one after a
+// non-blocked one, or with another since (the pane left the dialog and came back unseen), is the next occurrence,
+// counted from its own since, its note not consumed. A blocked observation with the same since keeps w as it is.
+func needsOccurrence(w needsWait, seen bool, fact, since time.Time, blocked bool) needsWait {
 	obs := since.UnixNano()
 	switch {
 	case !seen:
-		return needsWait{began: fact, replayed: replayed, obs: obs, blocked: blocked, shown: w.shown}
+		w.began, w.obs, w.blocked = fact, obs, blocked
 	case !blocked:
 		w.obs, w.blocked = obs, false
 	case !w.blocked || w.obs != obs:
-		w = needsWait{began: since, obs: obs, blocked: true, shown: w.shown}
+		w = needsWait{began: since, obs: obs, blocked: true, occ: w.occ + 1, shown: w.shown}
 	}
 	return w
 }
 
 // notifyState is the owner's notification state of this serve process: the sent marks, the delivery
 // result log, the quiet period, the wake time and the last good settings read. One value on App
-// (a.notes), defined here; all of it is the process's live state, never recorded, so a restart starts
-// it afresh. Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
+// (a.notes), defined here; all of it is the process's live state, so a restart starts it afresh (but
+// what the load reads back into needsNotes from the dialog notes' recorded outcomes). Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
 // only touches outside mu (armWake, loop.go).
 type notifyState struct {
 	// blocked: by agent, the observed moment its pane's status became blocked whose toast went
@@ -78,10 +79,12 @@ type notifyState struct {
 	// toasts: the delivery results notify logged, by title and outcome: one line each per serve start.
 	toasts map[[2]string]bool
 	// needsNotes: by needs-you fact seq, the delayed owner note's wait of a needs-you at a dialog
-	// (needsNoteRule), consumed once, and the key of the needs-you note shown for the fact (dialog or
-	// needs_you; "" none). A key is remembered when the note is shown (needsToast) and at load for a
-	// fact in force whose note may already have been shown (rememberShownNeeds); it is withdrawn once
-	// the fact leaves force, by needsNoteRule's prune, off the rule pass with noteWait's deadline.
+	// (needsNoteRule), its occurrence consumed once, and the key of the needs-you note shown for the fact
+	// (dialog or needs_you; "" none). A key is remembered when the note is shown (needsToast) and at load
+	// (rememberNeedsNotes: a dialog note recorded shown, an ordinary needs-you whose first line is
+	// recorded); it is withdrawn once the fact leaves force, by needsNoteRule's prune, off the rule pass
+	// with noteWait's deadline. The dialog notes' outcomes are recorded (fact needs.noted): the load
+	// reads them back, the rest of this state starts afresh.
 	needsNotes map[int64]needsWait
 	// ownerNoted: the owner-wait (its seq) whose delayed note was consumed (ownerNoteRule).
 	ownerNoted int64
@@ -140,20 +143,23 @@ func (a *App) toast(ctx context.Context, p *proj, n osnotify.Note) {
 // only a failure (docs/research/owner-notifications.md "Concern"). The result is the action's: a caller that holds a
 // toast's failure as a rule failure (the idle ping's call) gets the error.
 func (a *App) notify(ctx context.Context, p *proj, n osnotify.Note) error {
-	_, err := a.notifyShown(ctx, p, n)
+	_, err := a.notifyOutcome(ctx, p, n)
 	return err
 }
 
-// notifyShown is notify with whether the note was shown: it was not suppressed by settings and its delivery
-// succeeded.
-func (a *App) notifyShown(ctx context.Context, p *proj, n osnotify.Note) (bool, error) {
+// notifyOutcome is notify with the note's outcome (event.Noted*): suppressed by the settings, shown, or failed (its
+// delivery not shown or erred).
+func (a *App) notifyOutcome(ctx context.Context, p *proj, n osnotify.Note) (string, error) {
 	if a.opt.Settings != nil {
 		if outcome, reason := a.decideSettings(p, n); outcome != settings.OutcomeShown {
 			a.logResult(n.Title, "not shown: "+reason, p.terminal)
-			return false, nil // suppressed is a success: the lead's line stands, and no rule fails on it
+			return event.NotedSuppressed, nil // a success: the lead's line stands, and no rule fails on it
 		}
 	}
-	return a.showNote(ctx, p, n)
+	if shown, err := a.showNote(ctx, p, n); !shown {
+		return event.NotedFailed, err
+	}
+	return event.NotedShown, nil
 }
 
 // showNote delivers n through the notification path and logs its result once per title and outcome,

@@ -396,6 +396,22 @@ type Waiting struct {
 	Note   string `json:"note,omitempty"`
 }
 
+// NeedsNoted is fact needs.noted's data: the needs-you fact's seq (Needs), the occurrence of its dialog whose note
+// this is (0 the first; each return of its pane to the dialog is the next) and the note's outcome (Noted*).
+type NeedsNoted struct {
+	Needs      int64  `json:"needs"`
+	Occurrence int    `json:"occurrence,omitempty"`
+	Outcome    string `json:"outcome"`
+}
+
+// The outcomes of an owner note (NeedsNoted.Outcome): shown, suppressed by the settings (a kind off, a muted
+// project, quiet hours, the lead handles it) or failed (its delivery refused or erred, or no notification path).
+const (
+	NotedShown      = "shown"
+	NotedSuppressed = "suppressed"
+	NotedFailed     = "failed"
+)
+
 // Version is fact version's data: the tool (an agent kind's name, or the project's terminal kind), its version as
 // read, and the one the log held before ("": the first sighting).
 type Version struct {

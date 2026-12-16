@@ -302,8 +302,12 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   wait has lasted it and still holds: a blocked agent's wait (rule `blocked`, from its observation's since), a
   needs-you at a dialog (rule `needs.note`: the watchdog's reason `blocked` or a `trust` task, after its first line,
   its pane at the dialog now) and an owner-wait (rule `owner.note`, from its ack fact, until a typed prompt, an ack,
-  a new wait or its expiry ends it). Their memory is serve's (consumed once, shown or not; no fact), a replayed wait
-  whose due time fell before serve's start is not shown, and one wake timer runs the pass at the earliest due time.
+  a new wait or its expiry ends it). Each is consumed once, shown or not. The `blocked` and `owner.note` memory is
+  serve's (no fact): a replayed wait whose due time fell before serve's start is not shown. A `needs.note` records its
+  outcome per occurrence of the dialog, fact `needs.noted{needs, occurrence, outcome}` (task key `msg`; outcome
+  `shown`, `suppressed` or `failed`; no line): replay reads it, so an occurrence with an outcome is not noted again, a
+  recorded `shown` is withdrawn once its fact ends, and an occurrence with none is judged after a restart as before it
+  (the floor, looking, the backstop). One wake timer runs the pass at the earliest due time.
   The line (or the ack) records first, and the terminal's `shown`/`reason` changes nothing after it — a toast not
   shown (`busy`, `rate_limited`, `disabled`, `no_foreground_client`) or any error is logged and dropped, never retried
   and no failed action; the idle ping's `call` keeps its failure as the rule's, tried again on the next pass. Each toast's delivery
