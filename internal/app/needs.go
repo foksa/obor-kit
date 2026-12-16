@@ -298,22 +298,14 @@ func (a *App) needsToast(ctx context.Context, p *proj, seq int64, n osnotify.Not
 	a.mu.Unlock()
 }
 
-// rememberShownNeeds remembers, at load, the note key of each needs-you fact in force whose owner note may already
-// have been shown before this start: an ordinary needs-you whose first line is recorded (its note rides that line),
-// and a needs-you at a dialog whose first line is recorded and whose delayed note was due before serve's start
-// (waitDue's stale-on-replay case). The key is needsNote's deterministic key; the prune withdraws it once the fact
-// leaves force. Withdrawing a key never shown is harmless (Options.Withdraw).
+// rememberShownNeeds remembers, at load, the note key of each needs-you fact in force whose first line is recorded:
+// its owner note may already have been shown before this start. The key is needsNote's deterministic key; the prune
+// withdraws it once the fact leaves force. Withdrawing a key never shown is harmless (Options.Withdraw).
 func (a *App) rememberShownNeeds(p *proj) {
-	delay, now := a.waitDelay(), a.opt.Now()
 	shown := map[int64]string{}
 	for _, r := range p.needsYou() {
 		if _, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(r.Seq, 0)}]; !lined {
 			continue
-		}
-		if atDialogNeeds(r) {
-			if _, st := waitDue(event.RecordTime(r), delay, r.Seq <= p.replaySeq, a.since, now); st != noteStale {
-				continue
-			}
 		}
 		shown[r.Seq] = needsNote(p, r).Key
 	}
