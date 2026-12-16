@@ -102,6 +102,7 @@ func TestClickFocus(t *testing.T) {
 				rc := o.run(context.Background(), &stderr)
 				took := time.Since(start)
 				close(release)
+				synctest.Wait() // the stub goroutine's recorded answer is read below
 				if rc != 0 || stderr.Len() != 0 {
 					t.Errorf("exit %d, stderr %q; want 0 and no FAIL", rc, &stderr)
 				}

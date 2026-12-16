@@ -52,17 +52,6 @@ func marker(t *testing.T, path, label string) {
 	writeExec(t, path, "#!/bin/bash\necho \"ran: "+label+" root=$OBOR_PLUGIN_ROOT hosted=${OBOR_SELF_HOSTED:-}\"\n")
 }
 
-// warmScript runs path once with a non-`has` argument: a platform scans a fresh executable before its first exec
-// (macOS: 100+ ms idle, more under a loaded machine), and a hook test's watchdog must not be raced by that scan.
-func warmScript(t *testing.T, path string) {
-	t.Helper()
-	if err := exec.Command(path, "warm").Run(); err != nil {
-		if _, ok := err.(*exec.ExitError); !ok {
-			t.Fatalf("warm %s: %v", path, err)
-		}
-	}
-}
-
 // fakeGo is a Go binary that prints its argv, OBOR_VERSION_SOURCE and OBOR_PLUGIN_ROOT.
 func fakeGo(t *testing.T, path string) {
 	writeExec(t, path, `#!/bin/bash
