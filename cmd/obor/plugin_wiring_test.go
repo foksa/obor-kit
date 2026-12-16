@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -25,6 +26,27 @@ const hookTimeoutEnv = "OBOR_HOOK_TIMEOUT=1"
 
 // hookTimeout is the watchdog bound hookTimeoutEnv sets.
 const hookTimeout = time.Second
+
+// warmScript runs path once with a non-`has` argument: a platform scans a fresh executable before its first exec
+// (macOS: 100+ ms idle, more under a loaded machine), and a hook test's watchdog must not be raced by that scan. On
+// Linux a parallel test's fork can hold the fresh file's write fd until its exec (ETXTBSY), so a short retry waits it out.
+func warmScript(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err := exec.Command(path, "warm").Run()
+		if err == nil {
+			return
+		}
+		if _, ok := err.(*exec.ExitError); ok {
+			return
+		}
+		if !errors.Is(err, syscall.ETXTBSY) || time.Now().After(deadline) {
+			t.Fatalf("warm %s: %v", path, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
 
 // The plugin wiring: the JSON manifests, hooks/hooks.json, `claude plugin validate`, and the five hooks run as
 // `bin/obor hook <name>` without a usable Go binary. What the hooks do is the Go binary's
@@ -312,14 +334,8 @@ func (k *noBinKit) stub(t *testing.T, path, kind string) {
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Warm the stub: a platform scans a fresh executable before its first exec (macOS: 100+ ms idle, more under a
-	// loaded machine), and the shim's hang watchdog would kill it before its first line. A non-`has` argument makes it
-	// log and exit at once.
-	if err := exec.Command(path, "warm").Run(); err != nil {
-		if _, ok := err.(*exec.ExitError); !ok {
-			t.Fatalf("warm %s: %v", path, err)
-		}
-	}
+	// Warm the stub: a non-`has` argument makes it log and exit at once.
+	warmScript(t, path)
 	k.p.Write(filepath.Join(k.p.Base, "stub.log"), "")
 }
 
