@@ -131,6 +131,7 @@ The file is **shape 2**: ten top-level keys — nine groups by what they are abo
   },
   "merge": {
     "target_branch": "main",
+    "style": "merge",                           // or "squash": a task lands as one commit (absent: merge)
     "check": { "cmd": "bun run check", "timeout": 900 }  // what every merge must pass
   },
   "nightly": {
@@ -668,6 +669,14 @@ full check and the pause.
   summed over a chained command's parts) and seconds go in the MERGED line; a RED names the `checks.output.failure` matches and
   the log. Commit messages carry the worker label. Every command's full output is kept in
   `.obor/state/logs/<task|nightly|milestone>-<name>.log`, so a RED can be triaged without a re-run.
+  `merge.style` is the commit a task lands as (owner 12-16), read at each gate, so a project may switch it at any
+  time: `merge` (the default) a merge commit, `Merge T-xx: <title>`, its parents the target and the submitted lane
+  commit; `squash` that merge's tree as one commit on the target, `T-xx: <title>`, its one parent the target, the
+  same message body (the spec revision and text, the worker's Summary) and date. The merge, its conflicts, the integrator's
+  resolution and every check are the same in both styles: only the candidate's commit differs. Nothing reads the
+  style back from git: whether a task merged is serve's own record (its `merged` fact, the lane row's landed head);
+  the readers of the target's history take either subject (`Merge T-xx:` or `T-xx:`: the merge evidence of a hand
+  merge, the release's review guard and its "predates" check), so history made in either style stays readable.
 - **dispatch** (obor serve, `internal/app`): branch from the root's current branch; refuse unless the lane is `free`
   (or `dirty-free` with `--force`) and its agent is not working/blocked; `checkout -B`; the `lanes` row records the
   dispatch; **launch** a fresh worker (`Agents.Launch(Launch{Fresh: true})` with env, label and the dispatch's

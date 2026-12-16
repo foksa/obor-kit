@@ -151,6 +151,8 @@ type Merge struct {
 	TargetBranch string `json:"target_branch"`
 	// Workflow is how a task lands: one of WorkflowKinds; absent: scratch-ff.
 	Workflow string `json:"workflow,omitempty"`
+	// Style is the commit a task lands as: one of MergeStyles; absent: merge.
+	Style string `json:"style,omitempty"`
 	// Compile is what the merge slot runs on every merge.
 	Compile Command `json:"compile,omitzero"`
 	// Check is what every merge must pass (run in the task's lane); the full check when by_path picks no smaller one.
@@ -249,6 +251,24 @@ func (c *Config) WorkflowKind() string {
 		return c.Data.Merge.Workflow
 	}
 	return DefaultWorkflow
+}
+
+// The merge styles: how the gate commits a task's merge onto the target. MergeStyleMerge is a merge commit (its
+// parents the target and the submitted sha); MergeStyleSquash is one commit whose one parent is the target, with the
+// merge's tree.
+const (
+	MergeStyleMerge  = "merge"
+	MergeStyleSquash = "squash"
+)
+
+var MergeStyles = []string{MergeStyleMerge, MergeStyleSquash}
+
+// MergeStyle is merge.style, else MergeStyleMerge.
+func (c *Config) MergeStyle() string {
+	if c != nil && c.Data.Merge.Style != "" {
+		return c.Data.Merge.Style
+	}
+	return MergeStyleMerge
 }
 
 // KindFile is where the project's terminal kind is recorded: <root>/.obor/state/terminal-kind, one line. obor init and

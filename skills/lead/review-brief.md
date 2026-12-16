@@ -12,8 +12,9 @@ verify (§4). The reviewer's rules and output format are in the kit's `templates
   names the tasks its cycle **Covered** and the sha its review **Start**ed at.
 - **Next id**: the previous id + 1 (`RV-<n>`; the first is `RV-1`).
 - **Head**: the integration branch's sha (`<sha>`).
-- **Merged tasks since then**: the merges on `Start..HEAD` (a close commit with no `Start:` line:
-  `git log --first-parent --merges --format='%h %s' <prev-sha>..HEAD`) that no closed cycle covered: the tasks the
+- **Merged tasks since then**: the tasks merged on `Start..HEAD` (a close commit with no `Start:` line: from
+  `<prev-sha>`; on the branch, `git log --first-parent --format='%h %s'` shows each as `Merge T-xx: …`, or `T-xx: …`
+  under `merge.style` squash) that no closed cycle covered: the tasks the
   previous close's `Covered:` line names are left out. So a task merged while the previous review's verify ran (after
   its start, not in its scope) is reviewed now, one a verify covered is not reviewed twice.
 - **Files**: `git diff --name-only <the same start>..HEAD` for the whole batch.

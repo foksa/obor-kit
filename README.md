@@ -33,7 +33,8 @@ you ─── lead (Claude Code) ── writes a spec ── obor spec set T-12 
   of the level's list (the level's models stay the fallback); a model that is paused (`obor pause --model`) is
   skipped. `obor dispatch --model a,b` names the request's own list instead of the level's.
 - **The target branch** is `merge.target_branch` (`main` unless you set another; obor-kit itself uses `staging`). Tasks
-  are cut from it and merged into it.
+  are cut from it and merged into it: by default as a merge commit (`Merge T-xx: <title>`), or as one commit per task
+  (`T-xx: <title>`) with `merge.style` `squash`.
 - **Tests run in three places.** The worker runs the task's checks in its lane before it submits. After that the
   merge slot compiles the merge onto the target branch (`merge.compile`), then the lane test runs in the task's own
   lane: `merge.check`, or the smaller checks your `merge.by_path` rules pick for the changed files. The nightly

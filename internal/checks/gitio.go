@@ -77,6 +77,10 @@ type gitWriter interface {
 	AddAll(dir string) error
 	Commit(dir, msg, date string) error
 	Amend(dir, msg, date string) error
+	// Squash makes dir's HEAD one commit on HEAD's first parent with HEAD's tree (reset --soft HEAD^1, then a commit
+	// of the index, empty allowed), msg its message and date its author and committer date, --no-verify: a merge as
+	// merge.style squash lands it.
+	Squash(dir, msg, date string) error
 	// Merge merges input into dir's HEAD with rerere, --no-commit --no-ff: an error when it stopped (a conflict
 	// among them: MERGE_HEAD stays).
 	Merge(dir, input string) error
@@ -363,6 +367,14 @@ func (g realGit) Commit(dir, msg, date string) error {
 func (g realGit) Amend(dir, msg, date string) error {
 	return g.locked([]string{"GIT_COMMITTER_DATE=" + date}, dir, []string{"commit", "--amend"},
 		"commit", "-q", "--amend", "--no-verify", "-m", msg)
+}
+
+func (g realGit) Squash(dir, msg, date string) error {
+	if _, err := g.s.call(dir, "reset", "-q", "--soft", "HEAD^1"); err != nil {
+		return err
+	}
+	return g.locked([]string{"GIT_AUTHOR_DATE=" + date, "GIT_COMMITTER_DATE=" + date}, dir, []string{"commit"},
+		"commit", "-q", "--no-verify", "--allow-empty", "-m", msg)
 }
 
 func (g realGit) Merge(dir, input string) error {

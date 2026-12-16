@@ -437,8 +437,9 @@ if [ "$sign" = 1 ] && [ "$finish" = 0 ] && [ "$built" = 0 ] &&
   require_app
 fi
 
-# --- review guard. Code merged since the last review that no cycle covered: the first-parent merges on
-# the branch in the next review's scope, whose files are not all `main_neutral`, as the task ids their subjects name. Only a
+# --- review guard. Code merged since the last review that no cycle covered: the first-parent task commits on the
+# branch in the next review's scope (each merge, and each commit whose subject names a task as merge.style squash lands
+# it: task_id), whose files are not all `main_neutral`, as the task ids their subjects name. Only a
 # subject on the branch's own line counts: never a body line (a merge message carries a whole spec, which may quote a
 # close line), never a commit a side branch brought in. A close commit carries its cycle's Covered tasks and
 # the sha its review started at in the body: the range starts at that sha and the tasks it covered are left out, so a
@@ -461,15 +462,16 @@ unreviewed=
 # A held build passed the guard when it was made, and --finish is past it: no merges to count.
 merges=
 if [ "$built" = 0 ] && [ "$finish" = 0 ]; then
-  merges=$(git log --first-parent --merges --reverse --format=%H "$range")
+  merges=$(git log --first-parent --reverse --format=%H "$range")
 fi
 for sha in $merges; do
+  id=$(task_id "$sha")
+  [ -n "$id" ] || git rev-parse -q --verify "$sha^2" > /dev/null || continue
   code=
   for f in $(git diff --name-only "$sha^1" "$sha"); do
     main_neutral "$f" || { code=1; break; }
   done
   [ -n "$code" ] || continue
-  id=$(git log -1 --format=%s "$sha" | sed -n 's/^Merge \(T-[0-9][0-9]*[a-z]*\):.*/\1/p')
   [ -n "$id" ] || id=$(git rev-parse --short "$sha")
   if [ -n "$covered" ]; then
     case " $covered " in

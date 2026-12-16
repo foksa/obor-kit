@@ -289,8 +289,8 @@ func TestReleaseCopyBackChecksBeforeWriting(t *testing.T) {
 }
 
 // Tag row and ship's push: an existing tag is accepted by release only when its source parent and HEAD differ
-// in docs and bookkeeping: code merged after the tag (a tagged release, then a code merge and its review) is
-// refused by release. Ship compares the tag with its checksums: v<V> commit on main, not HEAD: code merged
+// in docs and bookkeeping: code merged after the tag (a tagged release, then a code merge and a squashed task, and
+// their review) is refused by release, naming both tasks. Ship compares the tag with its checksums: v<V> commit on main, not HEAD: code merged
 // after that commit is the next release's, so ship pushes main only up to it; a tag whose source differs in code from
 // that commit's history is refused before anything is pushed.
 func TestReleaseStaleTag(t *testing.T) {
@@ -307,11 +307,12 @@ func TestReleaseStaleTag(t *testing.T) {
 			t.Fatalf("precondition: the release's last commit is %q, want checksums: v1.2.4", got)
 		}
 		f.merge(t, "topic/late", "Merge T-9: late code", map[string]string{"internal/late.go": "package internal\n"})
+		f.squash(t, "T-10: late squashed code", map[string]string{"internal/squashed.go": "package internal\n"})
 		f.closeReview(t, 1, f.headShort(t)) // reviewed: the review guard passes, only the tag is stale
 		head := f.Git(f.Root, "rev-parse", "HEAD")
 
 		out, failed := f.release(t, "V=1.2.4")
-		if !failed || !strings.Contains(out, "FAIL v1.2.4 predates T-9: release a new patch version") {
+		if !failed || !strings.Contains(out, "FAIL v1.2.4 predates T-9, T-10: release a new patch version") {
 			t.Errorf("release must refuse the stale tag (failed %v):\n%s", failed, out)
 		}
 		if strings.Contains(out, "unreviewed since") {

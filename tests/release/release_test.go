@@ -262,6 +262,16 @@ func (f *releaseFixture) mergeBody(t *testing.T, branch, subject, body string, f
 	return f.Git(f.Root, "rev-parse", "HEAD")
 }
 
+// squash is a task landed as merge.style squash lands it: one commit on main (no side branch) with subject and files.
+func (f *releaseFixture) squash(t *testing.T, subject string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		writeFile(t, filepath.Join(f.Root, name), content)
+	}
+	f.Git(f.Root, "add", "-A")
+	f.Git(f.Root, "commit", "-q", "-m", subject)
+}
+
 // a merge after the close whose files are all docs passes the check (docs/ of any kind, a .md anywhere), and so
 // does a code merge the close commit came after.
 func TestMakeReleaseAllowsDocsAndReviewedMerges(t *testing.T) {
@@ -355,6 +365,12 @@ func TestMakeReleaseRefusals(t *testing.T) {
 			f.merge(t, "topic/a", "Merge T-5: code", map[string]string{"internal/a.go": "package internal\n"})
 			f.merge(t, "topic/b", "Merge T-6: more", map[string]string{"scripts/b": "#!/bin/sh\n"})
 		}, `unreviewed since RV-1: T-5, T-6 (run obor review start, close it, then release; or UNREVIEWED="<why>" make release V=1.2.4)`, true},
+		{"unreviewed: merged and squashed tasks after the close, not a plain commit", "1.2.4", func(t *testing.T, f *releaseFixture) {
+			f.closeReview(t, 1, f.headShort(t))
+			f.merge(t, "topic/m", "Merge T-5: code", map[string]string{"internal/a.go": "package internal\n"})
+			f.squash(t, "T-6: squashed code", map[string]string{"internal/b.go": "package internal\n"})
+			f.squash(t, "bookkeeping: no task", map[string]string{"internal/c.go": "package internal\n"})
+		}, `unreviewed since RV-1: T-5, T-6 (run obor review start`, false},
 		{"close line in a merge body", "1.2.4", func(t *testing.T, f *releaseFixture) {
 			f.closeReview(t, 1, f.headShort(t))
 			body := "Spec quote:\n\nRV-99 closed · abc1234 · approved"

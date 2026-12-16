@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"obor/internal/app/port"
+	"obor/internal/testkit"
 )
 
 // Scratch's decisions over git's answers, on fakeGit (fakegit_test.go). What real git answers is
@@ -159,6 +160,70 @@ var fakeSteps = []fakeStep{
 			k.eq(k.g.refs[resolvedRefs+"T-05"], in.sha, "resolved pin")
 		},
 	},
+	// merge.style squash: the same steps land the merge as one commit on the target, and a cut step run again makes
+	// the same commit (no second land).
+	{
+		name:  "gate lane squash",
+		edits: []func(map[string]any){cmd("compile", "echo 1 pass"), squashStyle},
+		setup: func(k *fk) cutIn { return cutIn{sha: k.submit()} },
+		call:  fakeGate(port.InputLane),
+		end: func(k *fk, in cutIn, out any) {
+			c := out.(port.GateOutcome).Candidate
+			k.eq(k.pins("T-05"), "submitted="+in.sha+" candidate="+c.SHA+" resolved=-", "pins")
+			k.eq(strings.Join(k.g.parents[c.SHA], " "), c.Target, "one commit on the target")
+			k.eq(k.g.msgs[c.SHA], "T-05: feature", "the squash subject")
+			k.eq(k.g.headOf(k.serve()), c.SHA, "serve's worktree at the candidate")
+			k.eq(k.g.merging[k.serve()], "", "no merge left open")
+		},
+	},
+	{
+		name:  "gate resolved squash",
+		edits: []func(map[string]any){cmd("compile", "echo 1 pass"), squashStyle},
+		setup: func(k *fk) cutIn { _, res := k.resolved(); return cutIn{sha: res} },
+		call:  fakeGate(port.InputResolved),
+		end: func(k *fk, in cutIn, out any) {
+			c := out.(port.GateOutcome).Candidate
+			k.eq(c.Target, k.g.parents[in.sha][0], "checked against the resolution's first parent")
+			k.eq(strings.Join(k.g.parents[c.SHA], " "), c.Target, "the resolution as one commit on the target")
+			k.match(k.g.msgs[c.SHA], `^T-05: feature`, "the squash subject")
+			k.eq(k.g.refs[candidateRefs+"T-05"]+" "+k.g.refs[resolvedRefs+"T-05"], c.SHA+" "+in.sha, "pins")
+		},
+	},
+	{
+		name:  "gate moved squash",
+		edits: []func(map[string]any){cmd("compile", "echo 1 pass"), squashStyle},
+		setup: func(k *fk) cutIn {
+			sha := k.submit()
+			c := k.green(lane(sha))
+			k.move("unrelated")
+			return cutIn{sha: sha, c: c}
+		},
+		call: fakeGate(port.InputMoved),
+		end: func(k *fk, in cutIn, out any) {
+			c := out.(port.GateOutcome).Candidate
+			k.eq(c.Target, k.main(), "checked on the moved target")
+			k.eq(strings.Join(k.g.parents[c.SHA], " "), c.Target, "one commit on the moved target")
+			k.eq(k.g.refs[candidateRefs+"T-05"], c.SHA, "the new candidate pinned")
+		},
+	},
+	{
+		name:  "publish squash",
+		edits: []func(map[string]any){squashStyle},
+		setup: func(k *fk) cutIn { return cutIn{c: k.green(lane(k.submit()))} },
+		call: func(k *fk, in cutIn) (string, any, error) {
+			o, err := k.s.Publish(ctx, in.c)
+			kind := o.Kind
+			if kind == port.PublishAlready {
+				kind = port.PublishMerged // a repeat after the fast-forward
+			}
+			return fmt.Sprintf("%s head=%q files=%v", kind, o.Head, o.Files), o, err
+		},
+		end: func(k *fk, in cutIn, _ any) {
+			k.eq(k.main(), in.c.SHA, "the target fast-forwarded to the squashed candidate")
+			k.eq(strings.Join(k.g.parents[k.main()], " "), in.c.Target, "landed once: one commit past the old target")
+			k.eq(k.pins("T-05"), "submitted=- candidate=- resolved=-", "pins deleted")
+		},
+	},
 	fakeLaneTest("lane test", false, cmd("check", "echo 1 pass")),
 	fakeLaneTest("lane test retested", true, goLines(),
 		cmd("check", `echo "--- FAIL: TestAlpha (0.01s)"; echo "FAIL example.com/pkg 0.03s"; exit 1`),
@@ -216,6 +281,9 @@ func fakeLaneTest(name string, retested bool, edits ...func(map[string]any)) fak
 		},
 	}
 }
+
+// squashStyle is the config edit merge.style squash.
+var squashStyle = testkit.Set("merge.style", "squash")
 
 // published is a green lane candidate of the fixture's submit, published.
 func (k *fk) published() port.Candidate {

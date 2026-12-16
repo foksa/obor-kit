@@ -8,10 +8,10 @@ import (
 
 // Candidate is a compiled merge waiting to be tested and published, pinned at refs/obor/candidate/<task> until it is
 // published or rejected: the commit the slot made and the target it merged onto. Patch, Stat and Diff are of
-// the task's own diff Base..S (S: the submitted sha, the merge's second parent), so a move keeps them (row 20).
+// the task's own diff Base..S (S: the submitted sha the merge took in), so a move keeps them (row 20).
 type Candidate struct {
 	Task, Lane string
-	SHA        string // the merge commit (its first parent is Target, its second the submitted sha)
+	SHA        string // the merge commit (its first parent is Target, its second the submitted sha); merge.style squash: one commit on Target with the merge's tree
 	Target     string // the target sha the merge went onto
 	Base       string // merge-base(S, Target): the task's own diff is Base..S ("" on a candidate whose base is not recorded)
 	Patch      string // sha256 of git diff Base S: an accept is bound to it (docs/state-model.md row 20)
@@ -54,7 +54,8 @@ type Scratch interface {
 	// the lane holds one, so a worker fixes its lane before it submits (obor's own links are not strays).
 	Strays(ctx context.Context, lane string) ([]Stray, error)
 	// Gate resets serve's worktree, merges or takes in.Input there, compiles it (commands.compile), commits and pins
-	// the candidate (the gate runs no test there).
+	// the candidate (the gate runs no test there): the merge, or under merge.style squash that merge as one commit on
+	// the target.
 	Gate(ctx context.Context, in GateInput) (GateOutcome, error)
 	// Test runs the class's checks for the candidate in.SHA in the task's lane worktree (row 18b): checked out
 	// detached there, the lane's branch restored after. A lane with uncommitted changes is an error (tried again: the
@@ -80,7 +81,7 @@ type Scratch interface {
 // GateInput is one gate: Input is the sha gated, per Kind: InputLane submit's sha (merged onto the target),
 // InputResolved the verdict's pin (checked as committed), InputMoved submit's sha again (merged onto the moved target,
 // never the old candidate: one merge commit per task). The merge's subject is "Merge <task>: <Title>" (no title
-// stored: the Summary's first line), the same for a moved and a resolved gate; the report's whole Summary
+// stored: the Summary's first line; merge.style squash: "<task>: <Title>"), the same for a moved and a resolved gate; the report's whole Summary
 // section (Body) stays in the body. Spec is the task's spec and SpecRev its rev, the store's current one: the
 // gate puts both into the merge commit's message (a resolved gate amends the integrator's message), and the
 // review job names that rev; "" (none stored) adds nothing.
