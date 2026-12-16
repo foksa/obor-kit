@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-16 (owner): **how a task lands is configurable**, `merge.style` `merge` (default, the worker's commit plus a
+  `--no-ff` merge carrying the spec) or `squash` (one commit). The owner's reason: both commits usually show the same
+  diff. T-2253.
 - 2026-12-16 (trial default, from the owner's report): **no dialog note while the owner looks at the agent, for
   every agent** (the lead and roles too); the 60 s backstop while looking is dropped; "waits on you" notes are
   withdrawn once the wait ends. The owner's case: sony-lead's question got its note at 60 s while they typed the
