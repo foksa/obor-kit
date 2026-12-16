@@ -83,6 +83,12 @@ package web
 // Shift+Enter: a terminal emulator's Enter, shifted or not, is a CR in the legacy keyboard mode, a submit. The page
 // sends Shift+Enter (and its key bar's newline key) as the text message {"type":"newline"}, typed as port.KeyNewline:
 // the key each terminal adapter maps to the new line an agent's input takes without sending it.
+//
+// Seen: the page's text message {"type":"seen"} reports that its page is visible and focused on this terminal view (at
+// once when that holds and every ~10 s while it lasts). obor web passes each one on to the agent's project serve as a
+// wire.SeenReq for the agent (best effort: a serve that is not running or a failed call is dropped); serve counts the
+// owner as looking at the agent's pane while the report is fresh. It is viewing, not input: web.control does not gate
+// it and nothing is typed into the pane.
 
 import (
 	"bytes"
@@ -277,6 +283,9 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case ctl && (f.Type == "scroll" || f.Type == "bottom"):
 				m.kind = inputScroll
+			case ctl && f.Type == "seen":
+				s.seen(ctx, p, agent)
+				continue
 			case ctl && f.Type == "mouse":
 				var why string
 				if ev, why = mouseOf(f); why != "" {
@@ -639,9 +648,9 @@ func (c *termConn) sendFit(e fitEvent) {
 // ctlReq is a page's control message: {"type":"fit","cols":n,"rows":n} holds the pane at that size, {"type":"unfit"}
 // gives it its size back (Fit), {"type":"restore"} releases another view's Fit of the pane, {"type":"newline"} types
 // a new line that sends nothing (port.KeyNewline: Shift+Enter), {"type":"scroll","lines":n} scrolls the pane n rows
-// and {"type":"bottom"} back to the live screen (Scroll), and {"type":"mouse",...} is a mouse event on a cell (Mouse,
+// and {"type":"bottom"} back to the live screen (Scroll), {"type":"mouse",...} is a mouse event on a cell (Mouse,
 // mouseOf) with the mode the page believed when it sent it (mode: "on" the program takes the mouse from this view;
-// anything else is off).
+// anything else is off), and {"type":"seen"} reports the page visible and focused on the view (Seen).
 type ctlReq struct {
 	Type   string `json:"type"`
 	Cols   int    `json:"cols"`
@@ -688,10 +697,23 @@ func ctlOf(op byte, msg []byte) (ctlReq, bool) {
 		return ctlReq{}, false
 	}
 	switch f.Type {
-	case "fit", "unfit", "restore", "newline", "scroll", "bottom", "mouse":
+	case "fit", "unfit", "restore", "newline", "scroll", "bottom", "mouse", "seen":
 		return f, true
 	}
 	return ctlReq{}, false
+}
+
+// seen tells the project's serve that agent's terminal view is visible and focused (the page's {"type":"seen"}): a
+// wire.SeenReq for the envelope's Agent, sent to the project's serve (Server.Call, else serveCall). Best effort: a
+// serve that is not running or a failed call is dropped, the page reporting again in ~10 s.
+func (s *Server) seen(ctx context.Context, p project.Project, agent string) {
+	call := s.Call
+	if call == nil {
+		call = serveCall
+	}
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
+	_, _ = call(ctx, p.Root, &wire.SeenReq{Envelope: wire.Envelope{Root: p.Root, Agent: agent, CallID: wire.NewCallID()}})
 }
 
 // termFit carries out v's Fit message f on its pane: unfit gives the pane its size back, restore ends the Fit that

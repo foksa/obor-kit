@@ -162,6 +162,7 @@ func (a *App) handlers() map[string]handler {
 		wire.MethodAnswer:       handle(timed(a, a.answerCall)),
 		wire.MethodAgentStart:   handle(timed(a, a.agentStartCall)),
 		wire.MethodClickFocus:   handle(timedFor(a, wire.ClickFocusWait, a.clickFocusCall)),
+		wire.MethodSeen:         handle(a.seenCall),
 	}
 }
 
@@ -218,9 +219,9 @@ func (a *App) noteSkew(method string, c wire.Envelope) {
 	switch method {
 	case wire.MethodStarted:
 		return
-	case wire.MethodInterrupt, wire.MethodAnswer, wire.MethodAgentStart:
-		// interrupt's, answer's and agent_start's envelopes name the target agent, not the caller (the owner or the
-		// web): they say nothing of the caller's release, and the target did not send them.
+	case wire.MethodInterrupt, wire.MethodAnswer, wire.MethodAgentStart, wire.MethodSeen:
+		// interrupt's, answer's, agent_start's and seen's envelopes name the target agent, not the caller (the owner
+		// or the web): they say nothing of the caller's release, and the target did not send them.
 		return
 	}
 	if c.Agent != "" { // the owner's own CLI is not an agent: nothing to restart
@@ -335,6 +336,28 @@ func (a *App) confirmStart(c wire.StartedReq, own bool) (string, error) {
 		a.wake()
 	}
 	return "STARTED " + c.Agent, nil
+}
+
+// seenCall answers the socket's seen request (wire.SeenReq): obor web's visible, focused terminal view reported the
+// envelope's agent seen now; serve remembers agent → last seen for seenFreshFor (seenFresh). The reply is SEEN <agent>.
+// Refused: no agent named, a caller with a role, no served project at the request's root.
+func (a *App) seenCall(c wire.SeenReq) (string, error) {
+	if c.Agent == "" {
+		return "", errors.New(wire.MethodSeen + ": the agent is required")
+	}
+	if c.Role != "" {
+		return "", fmt.Errorf("%s: obor web reports an agent seen, not role %s's", wire.MethodSeen, c.Role)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.projAt(c.Root) == nil {
+		return "", fmt.Errorf("%s: no served project at %s", wire.MethodSeen, c.Root)
+	}
+	if a.seen == nil {
+		a.seen = map[string]time.Time{}
+	}
+	a.seen[c.Agent] = a.opt.Now()
+	return "SEEN " + c.Agent, nil
 }
 
 // exitCall answers the socket's exit request (obor stop): for the project this serve serves, from the lead or

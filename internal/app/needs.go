@@ -207,7 +207,7 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // once the fact is no longer in force: no fact and no line of its own; a key kept in it is withdrawn by the prune
 // (notifyState.needsNotes says when a key is remembered). A replayed fact whose due time fell before serve's start is
 // consumed unshown (waitDue). A lane agent's live wait (floored) is due at dialogFloor instead, unless the owner
-// looks at its pane then (looking, asked once per pane a pass): looking keeps the settings' delay as the backstop. A
+// looks at its agent then (looking, asked once per pane a pass): looking keeps the settings' delay as the backstop. A
 // wait not due yet notes its due time for the wake timer; one due beside this pass's note wakes the loop at once. Key:
 // the fact's seq.
 func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
@@ -264,7 +264,8 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 		if st == noteWaits && floored(fx, c.r, c.w, delay) {
 			due = c.w.began.Add(dialogFloor)
 			if !now.Before(due) && pick == nil {
-				if a.looking(ctx, fx, c.r.Fact().Pane, looked) {
+				d := c.r.Fact()
+				if a.looking(ctx, fx, d.Agent, d.Pane, looked) {
 					due = c.w.began.Add(delay) // looking: wait_delay, the backstop
 				} else {
 					st = noteGoes
@@ -320,24 +321,40 @@ func floored(fx *Loop, r event.Record, w needsWait, delay time.Duration) bool {
 	return ok && info.Lane != ""
 }
 
-// looking is whether the owner looks at pane now (fx's Looking, outside mu, bounded by lookWait), asked once per pane
-// in seen. No Looking, an empty pane or a read past the bound is not looking.
-func (a *App) looking(ctx context.Context, fx *Loop, pane string, seen map[string]bool) bool {
-	if fx == nil || fx.Looking == nil || pane == "" {
+// seenFreshFor is how long a seen report from obor web counts as the owner looking at its agent: the page reports
+// every ~10 s, so one missed report still counts; past it the owner is not looking until the next report.
+const seenFreshFor = 15 * time.Second
+
+// seenFresh: obor web reported agent seen within seenFreshFor of now: the owner looks at its terminal view (seen alone
+// is enough, from the Mac or the phone, unlocked or not). Under mu.
+func (a *App) seenFresh(agent string, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t, ok := a.seen[agent]
+	return ok && !t.IsZero() && now.Sub(t) <= seenFreshFor
+}
+
+// looking is whether the owner looks at agent's pane now: agent seen fresh from obor web (seenFresh), or the terminal
+// and Mac rule (fx's Looking, outside mu, bounded by lookWait), asked once per pane in seen. An empty agent or pane,
+// no Looking and a read past the bound are not looking; seen alone is enough.
+func (a *App) looking(ctx context.Context, fx *Loop, agent, pane string, seen map[string]bool) bool {
+	if agent == "" || pane == "" {
 		return false
 	}
 	if v, ok := seen[pane]; ok {
 		return v
 	}
-	ctx, cancel := context.WithTimeout(ctx, lookWait)
-	defer cancel()
-	res := make(chan bool, 1) // read here or dropped once the bound is over
-	go func() { res <- fx.Looking(ctx, pane) }()
-	v := false
-	select {
-	case v = <-res:
-		v = v && ctx.Err() == nil // an answer past the bound counts as none
-	case <-ctx.Done():
+	v := a.seenFresh(agent, a.opt.Now())
+	if !v && fx != nil && fx.Looking != nil {
+		ctx, cancel := context.WithTimeout(ctx, lookWait)
+		defer cancel()
+		res := make(chan bool, 1) // read here or dropped once the bound is over
+		go func() { res <- fx.Looking(ctx, pane) }()
+		select {
+		case v = <-res:
+			v = v && ctx.Err() == nil // an answer past the bound counts as none
+		case <-ctx.Done():
+		}
 	}
 	seen[pane] = v
 	return v

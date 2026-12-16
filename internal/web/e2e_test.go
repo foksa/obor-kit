@@ -8,7 +8,7 @@ package web
 // the script's current step, as serve's status says them. obor web builds the stream's row from that and the frame, as
 // it does on serve's answer. Every write the page sends reaches Server.Call, which records it (GET /e2e/writes: the request
 // serve gets, with its arrival time) and answers it as the step says: a reply, a refusal, and the step its keys or
-// text walk to. The terminal view's socket (Server.Term) paints the step's frame as the pane's screen, again at
+// text walk to; a terminal view's seen report (wire.SeenReq) is answered and not recorded. The terminal view's socket (Server.Term) paints the step's frame as the pane's screen, again at
 // each step, and records what is typed into it (a write of method term: its keys or its text), walking the script by
 // it as an answer's keys do. A step may hold its screen's first read for a while (a press's reply then reaches the
 // page well before its screen does). POST /e2e/step moves the script one step on by hand (a new frame with no write),
@@ -376,13 +376,17 @@ func (c *e2eTermControl) typed(req map[string]any, walk []string) error {
 	return nil
 }
 
-// call is serve: the write recorded, answered by the current step, and the script walked on by its keys.
+// call is serve: the write recorded, answered by the current step, and the script walked on by its keys. A seen report
+// from the terminal view is a view signal, not a write: answered and not recorded.
 func (b *e2eBackend) call(_ context.Context, root string, r wire.Req) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := b.byRoot(root)
 	if p == nil {
 		return "", errServeDown
+	}
+	if seen, ok := r.(*wire.SeenReq); ok {
+		return "SEEN " + seen.Agent, nil
 	}
 	if err := p.record(r.Method(), r); err != nil {
 		return "", err

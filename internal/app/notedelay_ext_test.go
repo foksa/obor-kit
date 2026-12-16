@@ -187,6 +187,38 @@ func ownerLooks(r *loopRig) {
 	r.looking = func(context.Context, string) bool { return true }
 }
 
+// A web seen report for the worker counts as the owner looking with no terminal or Mac read (Looking nil): a seen
+// 10 s old when the floor comes keeps its dialog note on the settings' delay, not the floor.
+func TestWorkerDialogNoteSeenFromWeb(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		const floor = 5 * time.Second
+		r := delayRig(t, noteDelay) // no Looking: only obor web's seen report
+		r.start()
+		reply, err := r.ask(&wire.SeenReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-l-01", CallID: "seen-1"}})
+		if err != nil || reply != "SEEN pj-l-01" {
+			t.Fatalf("seen = %q, %v; want SEEN pj-l-01", reply, err)
+		}
+		r.clock.Add(5 * time.Second)
+		r.statusEvent("w1:p1", "blocked", "")
+		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
+		r.clock.Add(floor - time.Second) // the seen report is 9 s old here
+		r.passes()
+		noNotes(t, r, "a second before the floor")
+		r.clock.Add(time.Second) // the floor: the report is 10 s old, fresh, so the note waits the delay
+		r.passes()
+		noNotes(t, r, "at the floor, with the worker seen 10 s ago")
+		r.clock.Add(noteDelay - floor - time.Second)
+		r.passes()
+		noNotes(t, r, "a second before the delay")
+		r.clock.Add(time.Second)
+		r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
+		if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
+			t.Errorf("note %+v, want the worker's needs-you", got)
+		}
+	})
+}
+
 // A worker's dialog needs-you while nobody looks at its pane: its note goes 5 s after the dialog began, not a second
 // before and not at the settings' delay. Looking is asked about the dialog's pane once the 5 s are up; no Looking, a
 // false answer and an answer past the read's 500 ms bound are each nobody looking.

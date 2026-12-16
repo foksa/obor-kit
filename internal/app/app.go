@@ -147,7 +147,10 @@ type App struct {
 	// behind is, by agent, the obor version its calls carry when that is another release than serve's (version.Release):
 	// Status's skew line. An agent's entry goes at a started request (a launcher's confirmed start: a new process,
 	// status.go's startedCall) or at a session request (a hook's, a plugin's, a start's of the session it runs).
-	behind    map[string]string
+	behind map[string]string
+	// seen is, by agent, when obor web's visible, focused terminal view last reported it seen (the socket's seen
+	// request; seenFresh). Not recorded: a serve restarted remembers nothing. Under mu.
+	seen      map[string]time.Time
 	stopped   bool // Serve has ended: the socket takes no more requests
 	checks    int  // full checks done (a tick's, a connect's), for the tests to wait on
 	follows   int  // the binary watch's ticks (Options.Follow, follow.go), for it and the tests

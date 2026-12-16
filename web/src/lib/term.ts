@@ -203,6 +203,10 @@ export function heldElsewhere(m: FitMsg): Size | null {
 // the key each terminal maps a new line to instead.
 export const newlineFrame = ctlFrame({ type: "newline" });
 
+// seenFrame is what the view sends while its page is visible and focused: at once when that holds and then every 10 s
+// while it lasts. obor web passes it to the agent's project serve, which counts the owner as looking at the pane.
+export const seenFrame = ctlFrame({ type: "seen" });
+
 // isNewline is a keydown that is Shift+Enter (no other modifier).
 export function isNewline(e: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
   return e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;

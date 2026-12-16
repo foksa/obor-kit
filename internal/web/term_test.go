@@ -286,6 +286,46 @@ func TestTermOriginFromTailscaleListen(t *testing.T) {
 	ws.c.Close()
 }
 
+// A page's {"type":"seen"} message is passed on to the agent's project serve as the seen request for that project
+// and agent (the envelope's Agent the target, no role as caller), each with its own call id, and nothing is typed.
+func TestTermSeen(t *testing.T) {
+	spy := &callSpy{reply: "SEEN pj-l1"}
+	s, ctl, ws, lead := termSocket(t, func(lead string) string { return lead }, "working", func(s *Server) {
+		s.Call = spy.call
+	})
+	root := s.Projects()[0].Root
+	waitCalls := func(want int) []spied {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			calls := spy.all()
+			if len(calls) >= want || !time.Now().Before(deadline) {
+				return calls
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		ws.send(t, true, wsText, []byte(`{"type":"seen"}`))
+		if calls := waitCalls(i + 1); len(calls) != i+1 {
+			t.Fatalf("seen %d sent %d calls, want %d", i+1, len(calls), i+1)
+		}
+	}
+	calls := spy.all()
+	for i, c := range calls {
+		if c.method != wire.MethodSeen || c.root != root || c.c.Root != root || c.c.Agent != lead || c.c.Role != "" ||
+			c.c.CallID == "" {
+			t.Errorf("seen %d = %+v, want wire.MethodSeen for %s of %s with no role and a call id", i, c, lead, root)
+		}
+	}
+	if len(calls) == 2 && calls[0].c.CallID == calls[1].c.CallID {
+		t.Errorf("both seen calls carried call id %q, want one each", calls[0].c.CallID)
+	}
+	if got := ctl.all(); len(got) != 0 {
+		t.Errorf("typed %q, want nothing: seen types nothing", got)
+	}
+}
+
 // With web.control on the WebSocket relays the pane's stream (a paint message before a repaint's bytes, the bytes
 // as a binary message) and types what the page sends, stroke by stroke: an arrow and a digit alone as keys, a text
 // (here sent in two fragments) as a text, a ping answered on the way. The stream's end is an end message and the
