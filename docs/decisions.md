@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-16 (trial default, from the owner's report): **no dialog note while the owner looks at the agent, for
+  every agent** (the lead and roles too); the 60 s backstop while looking is dropped; "waits on you" notes are
+  withdrawn once the wait ends. The owner's case: sony-lead's question got its note at 60 s while they typed the
+  answer. T-2251.
 - 2026-12-16 (owner): **a worker's dialog notifies right away unless the owner is looking at it.** Trial defaults
   (lead): lane agents only; a 5 s floor instead of 0, so a dialog that clears by itself does not flash; "looking" means
   the terminal's focused pane plus the frontmost app plus an unlocked, non-idle Mac, or a visible obor web view; when
