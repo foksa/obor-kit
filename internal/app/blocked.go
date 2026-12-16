@@ -58,6 +58,20 @@ func (a *App) blockedWaits(p *proj) []blockedWait {
 	return waits
 }
 
+// blockedNote is the blocked rule's memory of one agent's wait (notes.blocked): the moment its blocked observation
+// began (UnixNano), whether its toast went (one toast per wait), and the key of the note to withdraw once the wait
+// ends ("" none: not shown).
+type blockedNote struct {
+	since int64
+	toast bool
+	key   string
+}
+
+// blockedNoteKey is the note key of agent's blocked wait since (UnixNano) in p.
+func blockedNoteKey(p *proj, agent string, since int64) string {
+	return fmt.Sprintf("%s/blocked/%s/%d", p.name, agent, since)
+}
+
 // blockedRule toasts the owner for the first agent an observation finds blocked that has not been toasted for this
 // wait: keyed by the agent and the moment its status became blocked (notes.blocked), so a pass after the first sends
 // nothing while the status stays blocked, and a status that leaves blocked and comes back is a new wait with its own
@@ -67,50 +81,60 @@ func (a *App) blockedWaits(p *proj) []blockedWait {
 // describe.AtQuestion, at any other the pane's note, else the first line its screen shows.
 // A wait counts once it has lasted the settings' wait_delay (waitDue from its observation's since; not the rule's
 // settle, which would count from the first agent's key and make a second agent wait again after the first one's toast):
-// younger waits are dropped before the first agent is picked, each noting its due time for the wake timer.
+// younger waits are dropped before the first agent is picked, each noting its due time for the wake timer. A due wait
+// whose agent's pane the owner looks at is held (lookHold): no note, asked again at the next pass.
 // The rule has no line, so another agent due waits a pass: each is its own key, and its due time wakes the loop at
 // once. The wait's moment and the toast's record are the process's live state (notes.blocked, like the observation in
-// App.obs): a replay that keeps the observation keeps the wait, so an agent still blocked is no second toast. A
-// terminal that is not connected is no evidence: no toast and no due time.
-func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
+// App.obs): a replay that keeps the observation keeps the wait, so an agent still blocked is no second toast. A note
+// shown is withdrawn once its wait ends: the agent observed blocked no more at that since (endBlockedNotes). A
+// terminal that is not connected is no evidence: no toast, no due time and no withdrawal.
+func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	if !a.connected {
 		a.mu.Unlock()
 		return 0, action{}, false
 	}
+	all := a.blockedWaits(p)
+	ended := a.endBlockedNotes(all)
 	var waits []blockedWait
-	for _, w := range a.blockedWaits(p) {
-		if p.blockedSkipped(w) || a.notes.blocked[w.agent] == w.since { // skipped, or this wait's toast went
-			continue
+	for _, w := range all {
+		if n, ok := a.notes.blocked[w.agent]; p.blockedSkipped(w) || ok && n.toast && n.since == w.since {
+			continue // skipped, or this wait's toast went
 		}
 		waits = append(waits, w)
 	}
 	a.mu.Unlock()
+	for _, key := range ended {
+		a.withdraw(key)
+	}
 	if len(waits) == 0 {
 		return 0, action{}, false
 	}
 	delay := a.waitDelay()
-	var due []blockedWait
-	for _, w := range waits {
+	looked := map[string]bool{} // by pane: the owner looks at it, asked at most once this pass
+	var pick *blockedWait
+	for i, w := range waits {
 		at, st := waitDue(time.Unix(0, w.since), delay, false, a.since, now)
-		if st != noteGoes || len(due) > 0 { // a younger wait, or one due after this pass's
+		if st != noteGoes || pick != nil { // a younger wait, or one due after this pass's
 			a.noteDue(at)
+			continue
 		}
-		if st == noteGoes {
-			due = append(due, w)
+		if a.lookHold(ctx, fx, w.agent, w.pane.pane.ID, looked, now) {
+			continue
 		}
+		pick = &waits[i]
 	}
-	if len(due) == 0 {
+	if pick == nil {
 		return 0, action{}, false
 	}
-	w := due[0]
+	w := *pick
 	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane, w.since)
 	body := describe.AtQuestion
 	if dialog != agents.DialogQuestion {
 		body = cmp.Or(w.pane.pane.Note, project.FirstLine(lines))
 	}
 	note := osnotify.Note{
-		Key:    fmt.Sprintf("%s/blocked/%s/%d", p.name, w.agent, w.since),
+		Key:    blockedNoteKey(p, w.agent, w.since),
 		Group:  p.name,
 		Kind:   osnotify.KindDialog,
 		Title:  "obor: " + p.name + ": " + w.agent + " waits on you",
@@ -118,11 +142,57 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 		Target: osnotify.Target{Kind: osnotify.TargetAgent, Project: p.name, ID: w.agent},
 	}
 	return w.since, action{after: func(ctx context.Context) {
-		a.toast(ctx, p, note)
+		outcome, _ := a.notifyOutcome(ctx, p, note)
+		n := blockedNote{since: w.since, toast: true}
+		if outcome == event.NotedShown {
+			n.key = note.Key
+		}
 		a.mu.Lock()
-		a.notes.blocked[w.agent] = w.since
+		a.notes.blocked[w.agent] = n
 		a.mu.Unlock()
 	}}, true
+}
+
+// endBlockedNotes forgets each wait of notes.blocked that waits (the blocked observation now) no longer holds, its
+// agent observed blocked at that since no more, and returns the keys of their notes to withdraw (under mu): the end of
+// the wait, as ownerWaitingRule's agent.waiting.ended. By key, so a caller withdraws in a stable order.
+func (a *App) endBlockedNotes(waits []blockedWait) []string {
+	held := map[blockedWait]bool{}
+	for _, w := range waits {
+		held[blockedWait{agent: w.agent, since: w.since}] = true
+	}
+	var keys []string
+	for agent, n := range a.notes.blocked {
+		if held[blockedWait{agent: agent, since: n.since}] {
+			continue
+		}
+		if n.key != "" {
+			keys = append(keys, n.key)
+		}
+		delete(a.notes.blocked, agent)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// rememberBlockedNotes seeds notes.blocked at load from the log's open waits (folded.waits: an agent.waiting with no
+// end), each the key of the note the serve before may have shown for it: an agent's wait not of a lane's open task
+// (the watchdog's needs-you notes those), which has no entry in this process yet. Its toast is not marked (a new
+// observation is a new wait), so the first connected pass that finds the wait over withdraws the key; withdrawing a
+// key never shown is harmless (Options.Withdraw).
+func (a *App) rememberBlockedNotes(p *proj) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.notes.blocked == nil {
+		a.notes.blocked = map[string]blockedNote{}
+	}
+	for agent, w := range p.folded.waits {
+		since := waitSinceNano(w.Since)
+		if _, ok := a.notes.blocked[agent]; ok || w.Task != "" || since == 0 {
+			continue
+		}
+		a.notes.blocked[agent] = blockedNote{since: since, key: blockedNoteKey(p, agent, since)}
+	}
 }
 
 // blockedSkipped: the toast skips blocked wait w (under mu), and so does the quiet summary's list of agents at a

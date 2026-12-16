@@ -208,11 +208,10 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // (rememberNeedsNotes): an occurrence with an outcome is not noted again, one without is pending and judged by this
 // rule after a restart as before it. Its live memory is notes.needsNotes, pruned once the fact is no longer in force;
 // a key kept in it is withdrawn by the prune (notifyState.needsNotes says when a key is remembered). A lane agent's
-// wait (floored) is due at dialogFloor instead, unless the owner looks at its agent then (looking, asked once per pane
-// a pass): looking keeps the settings' delay as the backstop. When a fresh seen report keeps the note back, the report's
-// expiry is noted as a due time too, so that pass re-reads seen and the terminal focus; a refreshed report schedules its
-// new expiry. A wait not due yet notes its due time for the wake timer; one due beside this pass's note wakes the loop
-// at once. Key: the fact's seq.
+// wait (floored) is due at dialogFloor instead. A due wait whose agent's pane the owner looks at is held (lookHold): no
+// note while they look, every agent alike, asked again at the next pass, and the note goes at the first pass they do
+// not. A wait not due yet notes its due time for the wake timer; one due beside this pass's note wakes the loop at
+// once. Key: the fact's seq.
 func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	if a.notes.needsNotes == nil {
@@ -266,25 +265,15 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 		due, st := waitDue(c.w.began, delay, false, a.since, now)
 		if st == noteWaits && floored(fx, c.r, delay) {
 			due = c.w.began.Add(dialogFloor)
-			if !now.Before(due) && pick == nil {
-				d := c.r.Fact()
-				if a.looking(ctx, fx, d.Agent, d.Pane, looked) {
-					due = c.w.began.Add(delay) // looking: wait_delay, the backstop
-					if st == noteWaits {
-						if exp, ok := a.seenExpiry(d.Agent, now); ok {
-							if !exp.After(now) { // the boundary instant is still fresh (seenFresh): check past it
-								exp = exp.Add(time.Second)
-							}
-							a.noteDue(exp)
-						}
-					}
-				} else {
-					st = noteGoes
-				}
+			if !now.Before(due) {
+				st = noteGoes
 			}
 		}
 		if st == noteWaits || pick != nil {
 			a.noteDue(due)
+			continue
+		}
+		if d := c.r.Fact(); a.lookHold(ctx, fx, d.Agent, d.Pane, looked, now) {
 			continue
 		}
 		if c.r.Task == event.TrustTask && !a.trustObserved(ctx, c.r) {
@@ -304,16 +293,16 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 	}}, true
 }
 
-// dialogFloor is when a lane agent's dialog note is due, counted from its wait's start, while the owner is not looking
-// at its pane (needsNoteRule): a floor, not 0, so a dialog that clears by itself shows no note.
+// dialogFloor is when a lane agent's dialog note is due, counted from its wait's start (needsNoteRule): a floor, not 0,
+// so a dialog that clears by itself shows no note.
 const dialogFloor = 5 * time.Second
 
 // lookWait bounds one "is the owner looking?" read (Loop.Looking): a read that takes longer counts as not looking.
 const lookWait = 500 * time.Millisecond
 
-// floored: needs-you fact r's dialog note is due at dialogFloor unless the owner looks at its pane, not at the
-// settings' delay: a lane agent's dialog (the watchdog's, whose fact names its lane, or a trust dialog of an agent fx's
-// config places on a lane), with a delay longer than the floor.
+// floored: needs-you fact r's dialog note is due at dialogFloor, not at the settings' delay: a lane agent's dialog
+// (the watchdog's, whose fact names its lane, or a trust dialog of an agent fx's config places on a lane), with a
+// delay longer than the floor.
 func floored(fx *Loop, r event.Record, delay time.Duration) bool {
 	if delay <= dialogFloor {
 		return false
@@ -354,6 +343,24 @@ func (a *App) seenExpiry(agent string, now time.Time) (expiry time.Time, ok bool
 		return time.Time{}, false
 	}
 	return t.Add(seenFreshFor), true
+}
+
+// lookHold: a dialog note of agent's pane due now is held back because the owner looks at that pane (looking, asked
+// once per pane in seen): no note while they look, and no due time of its own, so the next pass asks again (the
+// watchdog tick, or any other pass); a fresh seen report's expiry is noted as a due time (the boundary instant is
+// still fresh, seenFresh: a second past it), so a pass re-reads seen and the terminal focus then. Not looking, or a
+// read that fails, is no hold: the note goes.
+func (a *App) lookHold(ctx context.Context, fx *Loop, agent, pane string, seen map[string]bool, now time.Time) bool {
+	if !a.looking(ctx, fx, agent, pane, seen) {
+		return false
+	}
+	if exp, ok := a.seenExpiry(agent, now); ok {
+		if !exp.After(now) {
+			exp = exp.Add(time.Second)
+		}
+		a.noteDue(exp)
+	}
+	return true
 }
 
 // looking is whether the owner looks at agent's pane now: agent seen fresh from obor web (seenFresh), or the terminal
