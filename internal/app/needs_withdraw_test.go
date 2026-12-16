@@ -144,8 +144,8 @@ func TestNeedsNoteWithdrawnWhenDialogEnds(t *testing.T) {
 	}
 }
 
-// TestNeedsNoteWithdrawnAfterRestart: a dialog note shown before a serve restart is withdrawn once when the replayed
-// fact still in force afterwards ends.
+// TestNeedsNoteWithdrawnAfterRestart: a dialog note shown before a serve restart (its outcome recorded shown) is
+// withdrawn once when the replayed fact still in force afterwards ends, and not again on later passes.
 func TestNeedsNoteWithdrawnAfterRestart(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
@@ -156,6 +156,7 @@ func TestNeedsNoteWithdrawnAfterRestart(t *testing.T) {
 	if got := shownNeedKey(t, h, osnotify.KindDialog); got != key {
 		t.Fatalf("shown note key %q, want %q", got, key)
 	}
+	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown})
 	var rec withdrawRecorder
 	a := restartedApp(t, h, h.now.Add(time.Minute), rec.withdraw)
 	a.mu.Lock()
@@ -175,6 +176,12 @@ func TestNeedsNoteWithdrawnAfterRestart(t *testing.T) {
 	}
 	passNeedsNotesOn(a)
 	rec.wait(t, key)
+	for range 3 {
+		passNeedsNotesOn(a)
+	}
+	if got := rec.got(); !slices.Equal(got, []string{key}) {
+		t.Errorf("withdrawn %v after more passes, want [%s] exactly once", got, key)
+	}
 }
 
 // TestReviewRestartDelayChanged: a dialog note shown under a delay of 0 is still withdrawn when serve restarts a
@@ -208,53 +215,6 @@ func TestReviewRestartDelayChanged(t *testing.T) {
 	}
 	passNeedsNotesOn(a)
 	rec.wait(t, key)
-}
-
-// TestReplayedDialogNeedsYouNotDueShownOnce: a replayed dialog needs-you whose delayed note is not yet due at the
-// restart still shows that note once when its due time comes, even though its key was remembered at load.
-func TestReplayedDialogNeedsYouNotDueShownOnce(t *testing.T) {
-	t.Parallel()
-	h := ruleHarness(t)
-	rec := &withdrawRecorder{}
-	h.a.opt.Settings = waitDelaySettings(60)
-	h.status("w1:p1", func(p *port.Pane) { p.Status = "blocked" })
-	passNeedsNotes(h)
-	seq, _ := lastFact(t, h.root, "T-1", event.StepNeedsYou)
-	key := fmt.Sprintf("pj/needs/T-1/%d", seq)
-	h.a.mu.Lock()
-	lined := h.proj().needsLined(seq)
-	h.a.mu.Unlock()
-	if lined != 1 {
-		t.Fatalf("precondition: %d needs lines recorded, want the first line", lined)
-	}
-	if n := len(h.panes.fullNotes); n != 0 {
-		t.Fatalf("precondition: %d notes shown before the delay, want none", n)
-	}
-	clock := h.now.Add(30 * time.Second)
-	a := restartedAppAt(t, h, &clock, rec.withdraw, waitDelaySetting(60))
-	a.mu.Lock()
-	n := len(a.p.needsYou())
-	a.mu.Unlock()
-	if n != 1 {
-		t.Fatalf("precondition: %d needs-you facts in force after the replay, want one", n)
-	}
-	a.connect(context.Background(), port.Snapshot{Panes: slices.Clone(h.snap.Panes)}, false)
-	passNeedsNotesOn(a)
-	if n := len(h.panes.fullNotes); n != 0 {
-		t.Fatalf("shown %d notes before the replay's due time, want none", n)
-	}
-	clock = h.now.Add(time.Minute)
-	passNeedsNotesOn(a)
-	if got := shownNeedKey(t, h, osnotify.KindDialog); got != key {
-		t.Fatalf("shown note key %q, want %q", got, key)
-	}
-	passNeedsNotesOn(a)
-	if n := len(h.panes.fullNotes); n != 1 {
-		t.Errorf("shown %d notes after a further pass at the due time, want one", n)
-	}
-	if got := rec.got(); len(got) != 0 {
-		t.Errorf("withdrawn %v while the fact stays in force, want none", got)
-	}
 }
 
 // TestReplayedOrdinaryNeedsYouWithdrawn: an ordinary needs-you whose first line was recorded before a serve restart
