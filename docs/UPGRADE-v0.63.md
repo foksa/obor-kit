@@ -1,6 +1,6 @@
 # Upgrading an obor project from v0.62 to v0.63
 
-## v0.63.0 (needs-you notes are withdrawn once answered)
+## v0.63.0 (workers notify at once unless you are looking; notes are withdrawn once answered)
 
 From v0.62.0. Nothing to change in a project's config.
 
@@ -9,3 +9,6 @@ From v0.62.0. Nothing to change in a project's config.
 ```
 
 - **macOS:** withdrawal needs the obor.app this release installs; an older app ignores it, and its notes stay.
+- **herdr:** "looking at the pane" needs the app herdr runs in, recorded when `obor lead` starts inside herdr. Until
+  then, a herdr worker's dialog always notifies after 5 s.
+- **obor web:** an open page counts as watching only once it is reloaded on v0.63.
