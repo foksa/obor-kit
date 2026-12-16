@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-16 (owner): **a worker's dialog notifies right away unless the owner is looking at it.** Trial defaults
+  (lead): lane agents only; a 5 s floor instead of 0, so a dialog that clears by itself does not flash; "looking" means
+  the terminal's focused pane plus the frontmost app plus an unlocked, non-idle Mac, or a visible obor web view; when
+  looking, `wait_delay` stays as the backstop; Rex never counts as looking. `docs/research/notify-focus.md`, T-2243,
+  T-2244.
 - 2026-12-16 (trial default): **a needs-you note is withdrawn once its needs-you ends** (Mac obor.app and Linux
   D-Bus; terminal toasts and osascript cannot). The owner's case: a note popped up while they typed that agent's
   answer, and stayed. Considered and not picked: a dialog whose screen changes restarts its wait. T-2238 (backends),
