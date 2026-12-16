@@ -1,9 +1,9 @@
 package main
 
-// CX-S3 reads the newest rollout that is no child's: a child's rollout written last (the approvals guardian's, a
-// spawn_agent subagent's) is passed over for the agent's own older one, a broken first line is read and FAILs, and
-// only children's rollouts SKIP. No build tag, like report.go, so `go test ./...` runs it; the readers under test are
-// the codex kind's own.
+// CX-S3 reads the newest cli rollout: a child's or another session's rollout written last (the approvals guardian's,
+// a spawn_agent subagent's, Codex Desktop's) is passed over for the agent's own older one, a broken first line or
+// another source shape is read and FAILs, and with no cli rollout SKIP. No build tag, like report.go, so
+// `go test ./...` runs it; the readers under test are the codex kind's own.
 
 import (
 	"bytes"
@@ -30,6 +30,10 @@ const (
 	cxGuardianFirst = `{"timestamp":"2026-12-13T11:00:00Z","type":"session_meta","payload":{"id":"cx-guardian","cwd":"/w","source":{"subagent":{"other":"guardian"}}}}`
 	// cxParentFirst is a subagent child's first line with a plain "cli" source: only its parent_thread_id names it a child.
 	cxParentFirst = `{"timestamp":"2026-12-13T11:00:00Z","type":"session_meta","payload":{"id":"cx-child","cwd":"/w","source":"cli","parent_thread_id":"cx-parent"}}`
+	// cxDesktopFirst is a Codex Desktop thread's first line: its source is the plain string "vscode".
+	cxDesktopFirst = `{"timestamp":"2026-12-13T11:00:00Z","type":"session_meta","payload":{"id":"cx-desktop","cwd":"/w","source":"vscode","originator":"Codex Desktop"}}`
+	// cxOddSourceFirst is a session_meta whose source is an object with no subagent key.
+	cxOddSourceFirst = `{"timestamp":"2026-12-13T11:00:00Z","type":"session_meta","payload":{"id":"cx-odd","cwd":"/w","source":{"other":"desktop"}}}`
 )
 
 // cxFile is one rollout of a table row: its name and body under the temp sessions dir, at a real file time.
@@ -38,7 +42,7 @@ type cxFile struct {
 	at         time.Time
 }
 
-func TestCXS3ReadsTheNewestRolloutThatIsNoChilds(t *testing.T) {
+func TestCXS3ReadsTheNewestCLIRollout(t *testing.T) {
 	base := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
 	own := cxOwnRollout("cx-own")
 	for _, c := range []struct {
@@ -69,6 +73,16 @@ func TestCXS3ReadsTheNewestRolloutThatIsNoChilds(t *testing.T) {
 			unwanted: []string{"rollout-child.jsonl", "cx-child"},
 		},
 		{
+			name: "a Codex Desktop rollout newest and a cli rollout older: the cli rollout is read",
+			files: []cxFile{
+				{"rollout-desktop.jsonl", cxDesktopFirst + "\n", base.Add(2 * time.Hour)},
+				{"rollout-own.jsonl", own, base.Add(time.Hour)},
+			},
+			status:   "PASS",
+			want:     []string{"PASS CX-S3", "rollout-own.jsonl", "cx-own"},
+			unwanted: []string{"rollout-desktop.jsonl", "cx-desktop"},
+		},
+		{
 			name: "a newest rollout with a broken first line: FAIL, and the older cli rollout is not read instead",
 			files: []cxFile{
 				{"rollout-broken.jsonl", "not json\n", base.Add(2 * time.Hour)},
@@ -79,13 +93,34 @@ func TestCXS3ReadsTheNewestRolloutThatIsNoChilds(t *testing.T) {
 			unwanted: []string{"rollout-own.jsonl"},
 		},
 		{
-			name: "only children's rollouts: SKIP",
+			name: "a newest first line that is no session_meta: FAIL, and the older cli rollout is not read instead",
 			files: []cxFile{
+				{"rollout-other.jsonl", `{"type":"event_msg","payload":{"type":"task_started"}}` + "\n", base.Add(2 * time.Hour)},
+				{"rollout-own.jsonl", own, base.Add(time.Hour)},
+			},
+			status:   "FAIL",
+			want:     []string{"FAIL CX-S3", "rollout-other.jsonl", "line 1 is no session_meta Session reads"},
+			unwanted: []string{"rollout-own.jsonl"},
+		},
+		{
+			name: "a newest session_meta whose source is an object without subagent: FAIL, and the older cli rollout is not read instead",
+			files: []cxFile{
+				{"rollout-odd.jsonl", cxOddSourceFirst + "\n", base.Add(2 * time.Hour)},
+				{"rollout-own.jsonl", own, base.Add(time.Hour)},
+			},
+			status:   "FAIL",
+			want:     []string{"FAIL CX-S3", "rollout-odd.jsonl", "line 1 is no session_meta Session reads"},
+			unwanted: []string{"rollout-own.jsonl"},
+		},
+		{
+			name: "only Codex Desktop and children's rollouts: SKIP",
+			files: []cxFile{
+				{"rollout-desktop.jsonl", cxDesktopFirst + "\n", base.Add(3 * time.Hour)},
 				{"rollout-guardian.jsonl", cxGuardianFirst + "\n", base.Add(2 * time.Hour)},
 				{"rollout-child.jsonl", cxParentFirst + "\n", base.Add(time.Hour)},
 			},
 			status: "SKIP",
-			want:   []string{"SKIP CX-S3", "only child rollouts"},
+			want:   []string{"SKIP CX-S3", "no cli rollout"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
