@@ -80,6 +80,15 @@ const StepAgentWaitingEnded = "agent.waiting.ended"
 // one was shown.
 const StepNeedsNoted = "needs.noted"
 
+// StepBlockedNoted is the fact of the outcome of a blocked agent's note (rule blocked), one per wait (task MsgTask;
+// data: BlockedNoted): no line; replay reads the ones not ended, so a note shown before a restart stays the wait's
+// while its pane is still blocked and is withdrawn once that wait ends.
+const StepBlockedNoted = "blocked.noted"
+
+// StepBlockedNotedEnded is the fact that ends a blocked agent's noted wait (task MsgTask; data: BlockedNoted, Agent
+// and Since alone): its pane left the dialog or went, its shown note withdrawn.
+const StepBlockedNotedEnded = "blocked.noted.ended"
+
 // The dispatch's steps.
 const (
 	StepDispatched = "dispatch" // fact: the request passed its refusals (data: Dispatch)

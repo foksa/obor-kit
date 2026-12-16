@@ -404,7 +404,17 @@ type NeedsNoted struct {
 	Outcome    string `json:"outcome"`
 }
 
-// The outcomes of an owner note (NeedsNoted.Outcome): shown, suppressed by the settings (a kind off, a muted
+// BlockedNoted is fact blocked.noted's data: the agent whose wait was noted, its pane, the moment its blocked
+// observation began when the note went (Since, RFC 3339: the note's key with Agent) and the note's outcome (Noted*). An
+// ended fact carries Agent and Since alone.
+type BlockedNoted struct {
+	Agent   string `json:"agent"`
+	Pane    string `json:"pane,omitempty"`
+	Since   string `json:"since"`
+	Outcome string `json:"outcome,omitempty"`
+}
+
+// The outcomes of an owner note (NeedsNoted.Outcome, BlockedNoted.Outcome): shown, suppressed by the settings (a kind off, a muted
 // project, quiet hours, the lead handles it) or failed (its delivery refused or erred, or no notification path).
 const (
 	NotedShown      = "shown"

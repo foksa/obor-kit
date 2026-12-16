@@ -302,16 +302,22 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   wait has lasted it and still holds: a blocked agent's wait (rule `blocked`, from its observation's since), a
   needs-you at a dialog (rule `needs.note`: the watchdog's reason `blocked` or a `trust` task, after its first line,
   its pane at the dialog now) and an owner-wait (rule `owner.note`, from its ack fact, until a typed prompt, an ack,
-  a new wait or its expiry ends it). Each is consumed once, shown or not. The `blocked` and `owner.note` memory is
-  serve's (no fact): a replayed wait whose due time fell before serve's start is not shown. A `needs.note` records its
+  a new wait or its expiry ends it). Each is consumed once, shown or not. The `owner.note` memory is serve's (no
+  fact): a replayed wait whose due time fell before serve's start is not shown. A `blocked` note records its outcome per
+  wait, fact `blocked.noted{agent, pane, since, outcome}` (task key `msg`; no line), and `blocked.noted.ended{agent,
+  since}` once that wait ends: replay reads the ones not ended, so at the first connected pass a recorded wait whose
+  pane is still blocked at its agent is the same wait (no withdrawal, no second note; withdrawn when it ends), and one
+  whose pane is not blocked or gone is withdrawn and ended; an open `agent.waiting` with no recorded outcome has its
+  key withdrawn then. A `needs.note` records its
   outcome per occurrence of the dialog, fact `needs.noted{needs, occurrence, outcome}` (task key `msg`; outcome
   `shown`, `suppressed` or `failed`; no line): replay reads it, so an occurrence with an outcome is not noted again, a
-  recorded `shown` is withdrawn once its fact ends, and an occurrence with none is judged after a restart as before it
+  recorded `shown` is withdrawn once its fact ends or a watchdog fact's pane is observed out of the dialog, and an occurrence with none is judged after a restart as before it
   (the floor, looking, the backstop). One wake timer runs the pass at the earliest due time.
   The line (or the ack) records first, and the terminal's `shown`/`reason` changes nothing after it — a toast not
   shown (`busy`, `rate_limited`, `disabled`, `no_foreground_client`) or any error is logged and dropped, never retried
   and no failed action; the idle ping's `call` keeps its failure as the rule's, tried again on the next pass. Each toast's delivery
-  result is logged once per title and outcome in a serve's log, naming the terminal it went through, so a shown,
+  result is logged once per title and outcome in a serve's log (a `dialog` note's every outcome, one line naming its key,
+  and each withdrawal), naming the terminal it went through, so a shown,
   in-app-only or silent toast is visible too. Old `notify.*`/`alarm.*` records replay and fold as nothing.
 - Rule `blocked` (`blocked.go`): one toast per wait for each agent pane the identity table resolves whose terminal
   status is `blocked`, keyed by the agent and the moment the observation of its blocked status began (serve's live

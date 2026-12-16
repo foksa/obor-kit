@@ -59,10 +59,13 @@ func (a *App) blockedWaits(p *proj) []blockedWait {
 }
 
 // blockedNote is the blocked rule's memory of one agent's wait (notes.blocked): the moment its blocked observation
-// began (UnixNano), whether its toast went (one toast per wait), and the key of the note to withdraw once the wait
-// ends ("" none: not shown).
+// began (UnixNano; 0 a replayed wait not matched to an observation yet, endBlockedNotes), the moment its note's outcome
+// was recorded under (blocked.noted's since, the note key's; 0 none recorded), its pane, whether its toast went (one
+// toast per wait), and the key of the note to withdraw once the wait ends ("" none: not shown).
 type blockedNote struct {
 	since int64
+	noted int64
+	pane  string
 	toast bool
 	key   string
 }
@@ -84,10 +87,13 @@ func blockedNoteKey(p *proj, agent string, since int64) string {
 // younger waits are dropped before the first agent is picked, each noting its due time for the wake timer. A due wait
 // whose agent's pane the owner looks at is held (lookHold): no note, asked again at the next pass.
 // The rule has no line, so another agent due waits a pass: each is its own key, and its due time wakes the loop at
-// once. The wait's moment and the toast's record are the process's live state (notes.blocked, like the observation in
-// App.obs): a replay that keeps the observation keeps the wait, so an agent still blocked is no second toast. A note
-// shown is withdrawn once its wait ends: the agent observed blocked no more at that since (endBlockedNotes). A
-// terminal that is not connected is no evidence: no toast, no due time and no withdrawal.
+// once. The wait's moment and the toast are the process's live state (notes.blocked, like the observation in App.obs);
+// each toast's outcome is recorded too, fact blocked.noted{agent, pane, since, outcome} (no line), so a restart
+// keeps a wait whose pane is still blocked at its agent: no withdrawal and no second toast (rememberBlockedNotes,
+// endBlockedNotes). A note shown is withdrawn once its wait ends: the agent observed blocked no more at that since
+// (endBlockedNotes); a recorded outcome whose wait ended gets its blocked.noted.ended, ahead of any toast (one action
+// a pass, by agent). A terminal that is not connected is no evidence: no toast, no due time, no
+// withdrawal and no end.
 func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	if !a.connected {
@@ -95,7 +101,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 		return 0, action{}, false
 	}
 	all := a.blockedWaits(p)
-	ended := a.endBlockedNotes(all)
+	ended := a.endBlockedNotes(p, all)
 	var waits []blockedWait
 	for _, w := range all {
 		if n, ok := a.notes.blocked[w.agent]; p.blockedSkipped(w) || ok && n.toast && n.since == w.since {
@@ -103,9 +109,21 @@ func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 		}
 		waits = append(waits, w)
 	}
+	end, ending := a.blockedNotedEnd(p)
 	a.mu.Unlock()
 	for _, key := range ended {
 		a.withdraw(key)
+	}
+	if ending {
+		if len(waits) > 0 {
+			a.noteDue(now) // a wait due behind the end: the next pass at once
+		}
+		return waitSinceNano(end.Since), action{call: func(context.Context) error {
+			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepBlockedNotedEnded, Kind: event.KindFact}, end) {
+				return fmt.Errorf("the event log refused blocked.noted.ended for %s", end.Agent)
+			}
+			return nil
+		}}, true
 	}
 	if len(waits) == 0 {
 		return 0, action{}, false
@@ -143,27 +161,43 @@ func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 	}
 	return w.since, action{after: func(ctx context.Context) {
 		outcome, _ := a.notifyOutcome(ctx, p, note)
-		n := blockedNote{since: w.since, toast: true}
+		n := blockedNote{since: w.since, noted: w.since, pane: w.pane.pane.ID, toast: true}
 		if outcome == event.NotedShown {
 			n.key = note.Key
 		}
+		d := event.BlockedNoted{Agent: w.agent, Pane: n.pane, Since: waitSinceText(w.since), Outcome: outcome}
 		a.mu.Lock()
 		a.notes.blocked[w.agent] = n
+		ok := a.recordLocked(p, event.Record{Task: event.MsgTask, Step: event.StepBlockedNoted, Kind: event.KindFact}, d)
 		a.mu.Unlock()
+		if !ok {
+			a.logf("%s: the event log refused blocked.noted for %s", p.name, w.agent)
+		}
 	}}, true
 }
 
 // endBlockedNotes forgets each wait of notes.blocked that waits (the blocked observation now) no longer holds, its
 // agent observed blocked at that since no more, and returns the keys of their notes to withdraw (under mu): the end of
-// the wait, as ownerWaitingRule's agent.waiting.ended. By key, so a caller withdraws in a stable order.
-func (a *App) endBlockedNotes(waits []blockedWait) []string {
+// the wait, as ownerWaitingRule's agent.waiting.ended. A replayed wait (since 0) is matched first (replayedWait): the
+// same wait takes its observation's since and keeps its key, no withdrawal and no second toast; one not matched yet
+// waits; any other ends. By key, so a caller withdraws in a stable order.
+func (a *App) endBlockedNotes(p *proj, waits []blockedWait) []string {
 	held := map[blockedWait]bool{}
 	for _, w := range waits {
 		held[blockedWait{agent: w.agent, since: w.since}] = true
 	}
 	var keys []string
 	for agent, n := range a.notes.blocked {
-		if held[blockedWait{agent: agent, since: n.since}] {
+		if n.since == 0 {
+			since, st := a.replayedWait(p, agent, n, waits)
+			if st == replayHeld {
+				n.since = since
+				a.notes.blocked[agent] = n
+			}
+			if st != replayEnded {
+				continue
+			}
+		} else if held[blockedWait{agent: agent, since: n.since}] {
 			continue
 		}
 		if n.key != "" {
@@ -175,23 +209,99 @@ func (a *App) endBlockedNotes(waits []blockedWait) []string {
 	return keys
 }
 
-// rememberBlockedNotes seeds notes.blocked at load from the log's open waits (folded.waits: an agent.waiting with no
-// end), each the key of the note the serve before may have shown for it: an agent's wait not of a lane's open task
-// (the watchdog's needs-you notes those), which has no entry in this process yet. Its toast is not marked (a new
-// observation is a new wait), so the first connected pass that finds the wait over withdraws the key; withdrawing a
-// key never shown is harmless (Options.Withdraw).
+// A replayed wait's state at a connected observation (replayedWait).
+const (
+	replayHeld    = iota // the same wait: its pane still blocked at agent
+	replayUnknown        // its pane blocked, its agent not resolved yet: asked again at the next pass
+	replayEnded          // over: its pane not blocked, gone or another agent's, or no outcome recorded
+)
+
+// replayedWait is the state of agent's replayed wait n at the observation now (under mu), and the since of the wait
+// it is (replayHeld): a recorded outcome (n.toast) whose pane is still blocked at agent is the same wait, whose
+// observation began anew at the restart. A wait with no recorded outcome (an open wait of the log) ends: its note, if
+// the serve before showed one, is withdrawn, and a still blocked agent's wait is noted after its delay.
+func (a *App) replayedWait(p *proj, agent string, n blockedNote, waits []blockedWait) (int64, int) {
+	if !n.toast {
+		return 0, replayEnded
+	}
+	for _, w := range waits {
+		if w.agent == agent && w.pane.pane.ID == n.pane {
+			return w.since, replayHeld
+		}
+	}
+	if o := a.obs[n.pane]; o != nil && o.pane.Status == "blocked" && a.projectOf(o.pane) == p {
+		if _, ok := p.reg.WhoIs(o.pane); !ok {
+			return 0, replayUnknown
+		}
+	}
+	return 0, replayEnded
+}
+
+// blockedNotedEnd is the first recorded outcome not ended (folded.blockedNoted, by agent) whose wait notes.blocked
+// holds no more, as its blocked.noted.ended fact's data (under mu); ok false when none.
+func (a *App) blockedNotedEnd(p *proj) (event.BlockedNoted, bool) {
+	var ends []event.BlockedNoted
+	for agent, d := range p.folded.blockedNoted {
+		if n, ok := a.notes.blocked[agent]; ok && n.noted == waitSinceNano(d.Since) {
+			continue
+		}
+		ends = append(ends, event.BlockedNoted{Agent: agent, Since: d.Since})
+	}
+	if len(ends) == 0 {
+		return event.BlockedNoted{}, false
+	}
+	sort.Slice(ends, func(i, j int) bool { return ends[i].Agent < ends[j].Agent })
+	return ends[0], true
+}
+
+// rememberBlockedNotes seeds notes.blocked at load, each wait replayed (since 0: matched at the first connected pass,
+// endBlockedNotes): an outcome recorded and not ended (folded.blockedNoted) with its pane and the key of its note when
+// shown; else an open wait of the log (folded.waits: an agent.waiting with no end) not of a lane's open task (the
+// watchdog's needs-you notes those), with the key of the note the serve before may have shown for it and no toast, so
+// the first connected pass withdraws it; withdrawing a key never shown is harmless (Options.Withdraw).
 func (a *App) rememberBlockedNotes(p *proj) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.notes.blocked == nil {
 		a.notes.blocked = map[string]blockedNote{}
 	}
+	for agent, d := range p.folded.blockedNoted {
+		since := waitSinceNano(d.Since)
+		if _, ok := a.notes.blocked[agent]; ok || since == 0 {
+			continue
+		}
+		n := blockedNote{noted: since, pane: d.Pane, toast: true}
+		if d.Outcome == event.NotedShown {
+			n.key = blockedNoteKey(p, agent, since)
+		}
+		a.notes.blocked[agent] = n
+	}
 	for agent, w := range p.folded.waits {
 		since := waitSinceNano(w.Since)
 		if _, ok := a.notes.blocked[agent]; ok || w.Task != "" || since == 0 {
 			continue
 		}
-		a.notes.blocked[agent] = blockedNote{since: since, key: blockedNoteKey(p, agent, since)}
+		a.notes.blocked[agent] = blockedNote{key: blockedNoteKey(p, agent, since)}
+	}
+}
+
+// foldBlockedNoted folds a blocked agent's note outcome (fact blocked.noted) into folded.blockedNoted, and its end
+// (blocked.noted.ended, matched by since) out of it.
+func (p *proj) foldBlockedNoted(r event.Record) {
+	if r.Task != event.MsgTask || r.Kind != event.KindFact ||
+		(r.Step != event.StepBlockedNoted && r.Step != event.StepBlockedNotedEnded) {
+		return
+	}
+	var d event.BlockedNoted
+	if json.Unmarshal(r.Data, &d) != nil || d.Agent == "" || d.Since == "" {
+		return
+	}
+	if r.Step == event.StepBlockedNoted {
+		p.folded.blockedNoted[d.Agent] = d
+		return
+	}
+	if cur, ok := p.folded.blockedNoted[d.Agent]; ok && cur.Since == d.Since {
+		delete(p.folded.blockedNoted, d.Agent)
 	}
 }
 

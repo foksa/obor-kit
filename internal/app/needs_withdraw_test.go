@@ -144,6 +144,51 @@ func TestNeedsNoteWithdrawnWhenDialogEnds(t *testing.T) {
 	}
 }
 
+// TestNeedsNoteWithdrawnWhenPaneLeavesDialog: a watchdog worker's shown dialog note is withdrawn once its pane is
+// observed out of the dialog while the fact stays in force, and only once; the pane back at the dialog is a new
+// occurrence whose note goes under its own outcome record and is withdrawn in turn.
+func TestNeedsNoteWithdrawnWhenPaneLeavesDialog(t *testing.T) {
+	t.Parallel()
+	h := ruleHarness(t)
+	var rec withdrawRecorder
+	rec.install(h)
+	h.status("w1:p1", func(p *port.Pane) { p.Status = "blocked" })
+	passNeedsNotes(h)
+	seq, _ := lastFact(t, h.root, "T-1", event.StepNeedsYou)
+	key := fmt.Sprintf("pj/needs/T-1/%d", seq)
+	if got := shownNeedKey(t, h, osnotify.KindDialog); got != key {
+		t.Fatalf("shown note key %q, want %q", got, key)
+	}
+	h.now = h.now.Add(time.Minute)
+	h.status("w1:p1", func(p *port.Pane) { p.Status = "idle" })
+	if n := needsFacts(h); n != 1 {
+		t.Fatalf("precondition: %d needs-you facts in force with the pane idle, want the one", n)
+	}
+	passNeedsNotes(h)
+	rec.wait(t, key)
+	for range 3 {
+		passNeedsNotes(h)
+	}
+	if got := rec.got(); !slices.Equal(got, []string{key}) {
+		t.Fatalf("withdrawn %v after more passes, want [%s] exactly once", got, key)
+	}
+	if n := needsFacts(h); n != 1 {
+		t.Fatalf("precondition: %d needs-you facts in force after the withdrawal, want the one", n)
+	}
+	h.now = h.now.Add(time.Minute)
+	h.status("w1:p1", func(p *port.Pane) { p.Status = "blocked" })
+	passNeedsNotes(h)
+	if len(h.panes.fullNotes) != 2 || h.panes.fullNotes[1].Key != key {
+		t.Fatalf("notes %+v, want a second for the new occurrence under %q", h.panes.fullNotes, key)
+	}
+	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown},
+		event.NeedsNoted{Needs: seq, Occurrence: 1, Outcome: event.NotedShown})
+	h.now = h.now.Add(time.Minute)
+	h.status("w1:p1", func(p *port.Pane) { p.Status = "idle" })
+	passNeedsNotes(h)
+	rec.wait(t, key, key)
+}
+
 // TestNeedsNoteWithdrawnAfterRestart: a dialog note shown before a serve restart (its outcome recorded shown) is
 // withdrawn once when the replayed fact still in force afterwards ends, and not again on later passes.
 func TestNeedsNoteWithdrawnAfterRestart(t *testing.T) {

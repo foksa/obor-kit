@@ -18,8 +18,8 @@ import (
 
 // TestBlockedRule is the blocked agent's rule table: every agent pane obor resolves that the terminal reports blocked
 // gets one toast per wait, none while it stays blocked, and one more for a new wait; a lane worker of an open task is
-// the watchdog's, and a pane with a trust needs-you is the needs rule's. The toast's delivery result is logged once per
-// serve start.
+// the watchdog's, and a pane with a trust needs-you is the needs rule's. Each toast's delivery result is logged with its
+// note's key.
 func TestBlockedRule(t *testing.T) {
 	t.Parallel()
 	pass := func(h *harness) {
@@ -48,9 +48,9 @@ func TestBlockedRule(t *testing.T) {
 		if len(h.panes.notes) != 1 || h.panes.notes[0] != want {
 			t.Fatalf("toasts %q, want %q", h.panes.notes, want)
 		}
-		// The result is logged once, and through what: a toast that was shown is visible too.
+		// The result is logged with its key, and through what: a toast that was shown is visible too.
 		out := h.a.opt.Out.(*bytes.Buffer).String()
-		if !strings.Contains(out, `notification "obor: pj: pj-lead waits on you": shown through herdr`) {
+		if !strings.Contains(out, `notification "obor: pj: pj-lead waits on you" (`+h.panes.fullNotes[0].Key+`): shown through herdr`) {
 			t.Errorf("serve log %q does not name the toast's shown result through herdr", out)
 		}
 	})
@@ -81,8 +81,14 @@ func TestBlockedRule(t *testing.T) {
 			t.Fatalf("toasts %q, want one for each wait", h.panes.notes)
 		}
 		out := h.a.opt.Out.(*bytes.Buffer).String()
-		if strings.Count(out, `notification "obor: pj: pj-lead waits on you": shown`) != 1 {
-			t.Errorf("serve log %q names the title's result more than once in this serve", out)
+		// Two dialog notes with one title: two lines, each naming its key.
+		for _, n := range h.panes.fullNotes {
+			if line := `notification "obor: pj: pj-lead waits on you" (` + n.Key + `): shown`; strings.Count(out, line) != 1 {
+				t.Errorf("serve log %q does not name %q once", out, line)
+			}
+		}
+		if h.panes.fullNotes[0].Key == h.panes.fullNotes[1].Key {
+			t.Errorf("both waits' notes under key %q, want one each", h.panes.fullNotes[0].Key)
 		}
 	})
 	t.Run("a toast not shown: logged, not retried", func(t *testing.T) {
@@ -100,7 +106,10 @@ func TestBlockedRule(t *testing.T) {
 			t.Errorf("toast calls %d, want the wait's one (no retry)", calls)
 		}
 		out := h.a.opt.Out.(*bytes.Buffer).String()
-		if !strings.Contains(out, `notification "obor: pj: pj-lead waits on you": not shown: rate_limited through herdr`) {
+		h.a.mu.Lock()
+		key := fmt.Sprintf("pj/blocked/pj-lead/%d", h.a.obs["w1:p3"].since.UnixNano())
+		h.a.mu.Unlock()
+		if !strings.Contains(out, `notification "obor: pj: pj-lead waits on you" (`+key+`): not shown: rate_limited through herdr`) {
 			t.Errorf("serve log %q does not name the toast's not-shown result and its reason", out)
 		}
 	})
@@ -246,7 +255,65 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 			t.Errorf("withdrawn %v for a note not shown, want none", got)
 		}
 	})
-	t.Run("restarted while waiting: the log's open wait withdrawn once", func(t *testing.T) {
+	// restart restarts h's serve at now with its panes, the lead's status set to status, as h.a, and runs a pass.
+	restart := func(t *testing.T, h *harness, now time.Time, status string, rec *withdrawRecorder) *App {
+		t.Helper()
+		a := restartedApp(t, h, now, rec.withdraw)
+		panes := slices.Clone(h.snap.Panes)
+		for i := range panes {
+			if panes[i].ID == "w1:p3" {
+				panes[i].Status = status
+			}
+		}
+		h.a = a // the next restart closes this serve's log
+		a.connect(context.Background(), port.Snapshot{Panes: panes}, false)
+		pass(a)
+		return a
+	}
+	t.Run("restarted, still blocked: no withdrawal, no second note; withdrawn when answered", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		key := lead(h)
+		pass(h.a)
+		if len(h.panes.fullNotes) != 1 || h.panes.fullNotes[0].Key != key {
+			t.Fatalf("precondition: notes %+v, want the lead's under %q", h.panes.fullNotes, key)
+		}
+		if got := blockedNotedRecords(t, h.root); len(got) != 1 || got[0].Outcome != event.NotedShown ||
+			got[0].Pane != "w1:p3" {
+			t.Fatalf("precondition: blocked.noted %+v, want the lead's note shown at w1:p3", got)
+		}
+		var rec withdrawRecorder
+		a := restart(t, h, h.now.Add(time.Minute), "blocked", &rec)
+		a.mu.Lock()
+		n := a.notes.blocked["pj-lead"]
+		a.mu.Unlock()
+		if n.since == 0 || n.key != key {
+			t.Fatalf("precondition: the replayed wait %+v not matched to the new observation under %q", n, key)
+		}
+		for range 3 {
+			pass(a)
+		}
+		// a second restart, the lead still at its dialog: the same wait again
+		a = restart(t, h, h.now.Add(2*time.Minute), "blocked", &rec)
+		pass(a)
+		if got := rec.got(); len(got) != 0 {
+			t.Fatalf("withdrawn %v while the lead still waits across restarts, want none", got)
+		}
+		if len(h.panes.fullNotes) != 1 {
+			t.Fatalf("notes %+v across restarts, want the wait's one", h.panes.fullNotes)
+		}
+		h.status("w1:p3", func(p *port.Pane) { p.Status = "idle" })
+		pass(a)
+		rec.wait(t, key)
+		pass(a)
+		if got := rec.got(); !slices.Equal(got, []string{key}) {
+			t.Errorf("withdrawn %v once answered, want the wait's key once", got)
+		}
+		if got := blockedNotedEnds(t, h.root); len(got) != 1 || got[0].Agent != "pj-lead" {
+			t.Errorf("blocked.noted.ended %+v, want the lead's one", got)
+		}
+	})
+	t.Run("restarted, not blocked: withdrawn at the first connected pass", func(t *testing.T) {
 		t.Parallel()
 		h := ruleHarness(t)
 		key := lead(h)
@@ -255,15 +322,89 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 			t.Fatalf("precondition: notes %+v, want the lead's under %q", h.panes.fullNotes, key)
 		}
 		var rec withdrawRecorder
-		a := restartedApp(t, h, h.now.Add(time.Minute), rec.withdraw)
-		a.connect(context.Background(), port.Snapshot{Panes: slices.Clone(h.snap.Panes)}, false)
-		pass(a)
+		a := restart(t, h, h.now.Add(time.Minute), "idle", &rec)
 		rec.wait(t, key)
 		pass(a)
 		if got := rec.got(); !slices.Equal(got, []string{key}) {
 			t.Errorf("withdrawn %v, want the old wait's key once", got)
 		}
+		if got := blockedNotedEnds(t, h.root); len(got) != 1 || got[0].Agent != "pj-lead" {
+			t.Errorf("blocked.noted.ended %+v, want the lead's one", got)
+		}
+		if len(h.panes.fullNotes) != 1 {
+			t.Errorf("notes %+v, want none after the restart", h.panes.fullNotes)
+		}
 	})
+	t.Run("restarted, a note not shown, still blocked: no note", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		calls := 0
+		h.panes.notifyFn = func() error {
+			calls++
+			return &port.NotShown{Reason: "rate_limited"}
+		}
+		lead(h)
+		pass(h.a)
+		if got := blockedNotedRecords(t, h.root); calls != 1 || len(got) != 1 || got[0].Outcome != event.NotedFailed {
+			t.Fatalf("precondition: %d toast calls, blocked.noted %+v, want the wait's one, failed", calls, got)
+		}
+		var rec withdrawRecorder
+		a := restart(t, h, h.now.Add(time.Minute), "blocked", &rec)
+		pass(a)
+		if calls != 1 {
+			t.Errorf("toast calls %d after the restart, want the wait's one", calls)
+		}
+		if got := rec.got(); len(got) != 0 {
+			t.Errorf("withdrawn %v for a note not shown, want none", got)
+		}
+	})
+	t.Run("restarted with an open wait and no outcome recorded: its key withdrawn once", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		lead(h)
+		h.a.rulePass(context.Background(), []rule{{name: ruleOwnerWaiting, when: ownerWaitingRule}}, withAppCfg(h.a, &Loop{}))
+		h.a.mu.Lock()
+		since := h.a.obs["w1:p3"].since.UnixNano()
+		h.a.mu.Unlock()
+		key := fmt.Sprintf("pj/blocked/pj-lead/%d", since)
+		if len(h.panes.fullNotes) != 0 || len(blockedNotedRecords(t, h.root)) != 0 {
+			t.Fatalf("precondition: notes %+v, want none and no outcome recorded", h.panes.fullNotes)
+		}
+		var rec withdrawRecorder
+		a := restart(t, h, h.now.Add(time.Minute), "blocked", &rec)
+		rec.wait(t, key)
+		pass(a)
+		if got := rec.got(); !slices.Equal(got, []string{key}) {
+			t.Errorf("withdrawn %v, want the open wait's key once", got)
+		}
+	})
+}
+
+// blockedNotedRecords is the blocked.noted facts of the log at root, in order.
+func blockedNotedRecords(t *testing.T, root string) []event.BlockedNoted {
+	t.Helper()
+	return blockedNotedFacts(t, root, event.StepBlockedNoted)
+}
+
+// blockedNotedEnds is the blocked.noted.ended facts of the log at root, in order.
+func blockedNotedEnds(t *testing.T, root string) []event.BlockedNoted {
+	t.Helper()
+	return blockedNotedFacts(t, root, event.StepBlockedNotedEnded)
+}
+
+func blockedNotedFacts(t *testing.T, root, step string) []event.BlockedNoted {
+	t.Helper()
+	var out []event.BlockedNoted
+	for _, r := range readLog(t, root) {
+		if r.Task == event.MsgTask && r.Step == step {
+			var d event.BlockedNoted
+			if err := json.Unmarshal(r.Data, &d); err != nil {
+				t.Fatalf("%s %d: %v", step, r.Seq, err)
+			}
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // TestOwnerWaitingFacts is the owner-wait facts' table: a blocked agent the observation resolves (lead, worker,

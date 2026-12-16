@@ -207,8 +207,9 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // recorded, fact needs.noted{needs: the fact's seq, occurrence, outcome} (no line), and the load reads it back
 // (rememberNeedsNotes): an occurrence with an outcome is not noted again, one without is pending and judged by this
 // rule after a restart as before it. Its live memory is notes.needsNotes, pruned once the fact is no longer in force;
-// a key kept in it is withdrawn by the prune (notifyState.needsNotes says when a key is remembered). A lane agent's
-// wait (floored) is due at dialogFloor instead. A due wait whose agent's pane the owner looks at is held (lookHold): no
+// a key kept in it is withdrawn by the prune, and a watchdog fact's once its pane is observed out of the dialog
+// (notifyState.needsNotes says when a key is remembered). A lane agent's wait (floored) is due at dialogFloor
+// instead. A due wait whose agent's pane the owner looks at is held (lookHold): no
 // note while they look, every agent alike, asked again at the next pass, and the note goes at the first pass they do
 // not. A wait not due yet notes its due time for the wake timer; one due beside this pass's note wakes the loop at
 // once. Key: the fact's seq.
@@ -222,6 +223,7 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 		live[r.Seq] = true
 	}
 	var cands []dialogWait
+	var withdrawn []string
 	for _, d := range a.dialogWaits(p) {
 		_, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(d.r.Seq, 0)}]
 		trust := d.r.Task == event.TrustTask
@@ -233,6 +235,11 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 		}
 		// A watchdog fact's observation is tracked while the fact is in force, also while its pane is not
 		// blocked and before its first line: a later blocked observation is a new occurrence (needsOccurrence).
+		// Its pane out of the dialog withdraws the note shown (the fact stays in force until the agent works).
+		if !trust && !d.blocked && d.w.shown != "" {
+			withdrawn = append(withdrawn, d.w.shown)
+			d.w.shown = ""
+		}
 		a.notes.needsNotes[d.r.Seq] = d.w
 		if !trust && !d.blocked {
 			continue // not at its dialog now
@@ -241,7 +248,6 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 			cands = append(cands, d)
 		}
 	}
-	var withdrawn []string
 	for seq, w := range a.notes.needsNotes {
 		if !live[seq] {
 			if w.shown != "" {
@@ -391,8 +397,8 @@ func (a *App) looking(ctx context.Context, fx *Loop, agent, pane string, seen ma
 
 // needsToast shows one needs-you note n of needs-you fact seq and returns its outcome (event.Noted*), remembering its
 // key when it was shown: a note suppressed by settings, not shown or failed is not remembered, so it is never
-// withdrawn. The key stays in notes.needsNotes until needsNoteRule's prune withdraws it once the fact leaves force
-// (notifyState.needsNotes).
+// withdrawn. The key stays in notes.needsNotes until needsNoteRule withdraws it: once the fact leaves force, or a
+// watchdog fact's pane is observed out of its dialog (notifyState.needsNotes).
 func (a *App) needsToast(ctx context.Context, p *proj, seq int64, n osnotify.Note) string {
 	outcome, _ := a.notifyOutcome(ctx, p, n)
 	if outcome != event.NotedShown {
@@ -468,7 +474,7 @@ func (p *proj) foldNeedsNoted(r event.Record) {
 }
 
 // withdraw calls Options.Withdraw for key off the rule pass, fire and forget, bounded by noteWait: the key is
-// already forgotten and a failed or timed-out call is one log line.
+// already forgotten, and the call is one log line naming the key (withdrawn, or its error).
 func (a *App) withdraw(key string) {
 	if a.opt.Withdraw == nil {
 		return
@@ -478,7 +484,9 @@ func (a *App) withdraw(key string) {
 		defer cancel()
 		if err := a.opt.Withdraw(ctx, key); err != nil {
 			a.logf("withdraw %q: %v", key, err)
+			return
 		}
+		a.logf("notification (%s): withdrawn", key)
 	}()
 }
 
