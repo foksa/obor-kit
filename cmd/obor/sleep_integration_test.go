@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/checks"
 	"obor/internal/config"
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
@@ -20,10 +22,24 @@ import (
 	"obor/internal/testkit"
 )
 
-// A stopped project with real git worktrees: obor stop --free removes its clean lanes, role worktrees, merge,
-// merge-nightly and a stray registered worktree under lanes.dir, keeps a dirty lane and a worktree outside lanes.dir,
-// leaves the main checkout and the marker; obor start wakes it and serve's existing lane-add path adds the freed
-// lanes back and runs lanes.setup in each.
+// fastFreeGit is the real GitPruner for worktree listing and removal, with each worktree's dirt and ignored size
+// from the test (the real check and sum are internal/checks's own tests).
+type fastFreeGit struct {
+	checks.GitPruner
+	dirt    map[string]string
+	ignored map[string]int64
+}
+
+func (f fastFreeGit) Dirt(_ context.Context, dir string) (string, error) { return f.dirt[dir], nil }
+
+func (f fastFreeGit) IgnoredBytes(_ context.Context, dir string) (int64, error) {
+	return f.ignored[dir], nil
+}
+
+// A stopped project with real git worktrees: obor stop --free lists them with git and removes its clean lanes, role
+// worktrees, merge, merge-nightly and a stray registered worktree under lanes.dir with git, keeps a dirty lane and a
+// worktree outside lanes.dir, leaves the main checkout and the marker; obor start wakes it and serve's existing
+// lane-add path adds the freed lanes back and runs lanes.setup in each. Dirt and ignored sizes are fixtures here.
 func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 	p := testkit.New(t)
 	l1, l2, l3 := p.Lane("L-01", ""), p.Lane("L-02", ""), p.Lane("L-03", "")
@@ -60,8 +76,10 @@ func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 	srv := herdrtest.Serve(t, fk)
 	out := &bytes.Buffer{}
 	f := &sleepServe{root: p.Root, up: true}
+	pr := fastFreeGit{GitPruner: checks.GitPruner{Cfg: cfg}, dirt: map[string]string{l3: "dirty (1 paths, as dirty.txt)"},
+		ignored: map[string]int64{l1: 2048}}
 	s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
-		H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Free: true, Wait: 100 * time.Millisecond}
+		H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Pruner: pr, Free: true, Wait: 100 * time.Millisecond}
 	ctx := context.Background()
 	if rc := s.stop(ctx); rc != 0 {
 		t.Fatalf("stop --free: exit %d\n%s", rc, out)
@@ -129,22 +147,16 @@ func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 // A clean worktree of another repository at a configured lane path is not this project's registered worktree: obor
 // stop --free leaves it untouched and the other repository still lists it.
 func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
-	p := testkit.New(t)
+	p := testkit.NewPlain(t)
 	lane := p.LaneDir("L-01")
 	if err := os.MkdirAll(filepath.Dir(lane), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	foreign := filepath.Join(p.Base, "foreign")
-	if err := os.MkdirAll(foreign, 0o755); err != nil {
+	foreign := testkit.NewAt(t, filepath.Join(p.Base, "foreign"))
+	foreign.Git(foreign.Root, "worktree", "add", "-q", "--detach", lane, "main")
+	if err := os.WriteFile(filepath.Join(lane, "README"), []byte("foreign\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p.Git(foreign, "init", "-q", "-b", "main")
-	if err := os.WriteFile(filepath.Join(foreign, "README"), []byte("foreign\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	p.Git(foreign, "add", "README")
-	p.Git(foreign, "commit", "-q", "-m", "init")
-	p.Git(foreign, "worktree", "add", "-q", "--detach", lane, "main")
 	p.Config(testkit.Set("lanes.count", 1), testkit.Set("agents.roles.integrator", ""))
 	cfg, warn, err := config.LoadReader(p.Root)
 	if err != nil || warn != "" {
@@ -161,14 +173,15 @@ func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
 	out := &bytes.Buffer{}
 	f := &sleepServe{root: p.Root, up: true}
 	s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
-		H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Free: true, Wait: 100 * time.Millisecond}
+		H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Pruner: &freeGitFake{}, Free: true,
+		Wait: 100 * time.Millisecond}
 	if rc := s.stop(context.Background()); rc != 0 {
 		t.Fatalf("stop --free: exit %d\n%s", rc, out)
 	}
 	if b, err := os.ReadFile(filepath.Join(lane, "README")); err != nil || string(b) != "foreign\n" {
 		t.Errorf("the foreign worktree %s was touched: %q, %v", lane, b, err)
 	}
-	if list := p.Git(foreign, "worktree", "list", "--porcelain"); !strings.Contains(list, "worktree "+lane+"\n") {
+	if list := foreign.Git(foreign.Root, "worktree", "list", "--porcelain"); !strings.Contains(list, "worktree "+lane+"\n") {
 		t.Errorf("the foreign repository no longer lists %s:\n%s", lane, list)
 	}
 	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.Contains(lines[len(lines)-1], "(0 worktrees)") {
@@ -176,8 +189,8 @@ func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
 	}
 }
 
-// With an open task (a commit on task/T-01, a clean worktree, its dispatch in the log) every lane stays on both entry
-// paths, clean or not, with one line naming the task, while a clean stray registered worktree is removed by real git.
+// With an open task (a lane on task/T-01, its dispatch in the log) every lane stays on both entry paths, clean or
+// not, with one line naming the task, while a clean stray worktree is removed.
 func TestStopFreeKeepsEveryLaneWithAnOpenTaskOnBothEntryPaths(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -187,28 +200,29 @@ func TestStopFreeKeepsEveryLaneWithAnOpenTaskOnBothEntryPaths(t *testing.T) {
 		{"already stopped --free", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			p := testkit.New(t)
-			held, unheld := p.Lane("L-01", "task/T-01"), p.Lane("L-02", "")
+			p := testkit.NewPlain(t)
+			held, unheld := p.PlainLane("L-01", "task/T-01"), p.PlainLane("L-02", "")
 			p.Config(testkit.Set("agents.roles.integrator", ""))
-			p.Commit(held)
 			p.Dispatched("L-01")
-			for _, dir := range []string{held, unheld} {
-				if status := p.Git(dir, "status", "--porcelain"); status != "" {
-					t.Fatalf("precondition: the lane %s is not clean: %q", dir, status)
-				}
+			if row, ok := p.Row("L-01"); !ok || row.Task != "T-01" {
+				t.Fatalf("precondition: lane L-01 row %+v, want T-01", row)
 			}
 			cfg, warn, err := config.LoadReader(p.Root)
 			if err != nil || warn != "" {
 				t.Fatal(err, warn)
 			}
 			stray := filepath.Join(cfg.LanesDir(), "stray")
-			p.Git(p.Root, "worktree", "add", "-q", "--detach", stray, "main")
+			if err := os.MkdirAll(stray, 0o755); err != nil {
+				t.Fatal(err)
+			}
 			fk := p.Herdr()
 			srv := herdrtest.Serve(t, fk)
 			out := &bytes.Buffer{}
+			pr := &freeGitFake{trees: []port.PruneTree{{Dir: held}, {Dir: unheld}, {Dir: stray}}}
 			f := &sleepServe{root: p.Root, up: true, tasks: []wire.TaskStatus{{Task: "T-01", Lane: "L-01", State: "working"}}}
 			s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
-				H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Free: true, Force: true, Wait: 100 * time.Millisecond}
+				H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Pruner: pr, Free: true, Force: true,
+				Wait: 100 * time.Millisecond}
 			if c.running {
 				paneServe(t, s, f, true)
 			} else if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
