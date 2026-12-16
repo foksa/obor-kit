@@ -177,6 +177,7 @@
   },
   "merge": {
     "target_branch": "staging",
+    "style": "squash",
     "compile": {
       "cmd": "make -s check-compile",
       "timeout": 600
