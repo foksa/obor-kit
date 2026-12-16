@@ -598,7 +598,9 @@ allows silently.
 3. **Stop - worker: `task_done` required.** The hook reads the lane's row read-only: while the lane's task awaits its
    `task_done` it blocks once per stop loop with the hint (call `task_done` with the report, the sections being the four
    built-in ones — Summary, Self-check, Skipped, Open questions; or, to ask, a `Blocked:` report naming what you need:
-   `docs/state-model.md` row 16a). No done file, no block count.
+   `docs/state-model.md` row 16a). No done file, no block count. A stop it lets through in the active stop loop while
+   the task still awaits its `task_done` goes to serve as unreported, which records the worker's question at once
+   (`docs/state-model.md` row 16c).
    The row and the finish: `docs/state-model.md` ("The log", the `lanes` bullet, and its last paragraph, the worker
    Stop hook).
 4. **SessionStart** (`guard.SessionStart`): prints the `obor: role …, lane …, task …` line, the protected files the

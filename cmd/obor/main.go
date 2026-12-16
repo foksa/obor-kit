@@ -318,9 +318,10 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		input, _ := io.ReadAll(stdin)
 		// First, whatever the hook goes on to do or ask: the session's inbox registration.
 		registerInbox(input, project.OSEnv, args[0] == "session-start")
+		unreported := false
 		switch args[0] {
 		case "stop":
-			guard.Stop(input, project.OSEnv, stdout, stderr, leadLines)
+			unreported = guard.Stop(input, project.OSEnv, stdout, stderr, leadLines)
 		case "session-start":
 			if b, ok := guard.SessionStart(input, project.OSEnv, stdout, stderr); ok {
 				sessionBegan(b, stderr)
@@ -329,7 +330,7 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			guard.UserPromptSubmit(input, project.OSEnv, stdout, leadLines, ownerTyped)
 		}
 		if args[0] != "session-start" {
-			turn(input, project.OSEnv, args[0] == "stop")
+			turn(input, project.OSEnv, args[0] == "stop", unreported)
 		}
 		return 0
 	}
@@ -389,15 +390,17 @@ func stopFailure(input []byte, env project.Env, log io.Writer) {
 
 // turn is a worker's or role agent's UserPromptSubmit or Stop hook (ended) telling the project's serve its next turn
 // began or ended (wire.MethodTurn; the phase tells a start from an end): a stop in force (its last turn ended on an API
-// error) ends; a Stop event's running background work (guard.Turn's Running) keeps its brief open. The call's deadline is wire.Verdict's (8 s, retried through a serve restart). Serve down, a
-// refusal, the lead or no role: nothing (no line: the hook's own output is its verdict).
-func turn(input []byte, env project.Env, ended bool) {
+// error) ends; a Stop event's running background work (guard.Turn's Running) keeps its brief open; a worker's stop
+// the Stop hook let through unreported (guard.Stop) is its question. The call's deadline is wire.Verdict's (8 s,
+// retried through a serve restart). Serve down, a refusal, the lead or no role: nothing (no line: the hook's own
+// output is its verdict).
+func turn(input []byte, env project.Env, ended, unreported bool) {
 	s, ok := guard.Turn(input, env)
 	if !ok {
 		return
 	}
 	c := &wire.TurnReq{Envelope: wire.Envelope{Root: s.Root, Agent: s.Agent, Role: s.Role, CallID: wire.NewCallID()},
-		Lane: s.Lane, Ended: ended, Running: s.Running}
+		Lane: s.Lane, Ended: ended, Running: s.Running, Unreported: ended && unreported}
 	_, _ = wire.Verdict(context.Background(), wire.SocketPath(s.Root), c)
 }
 

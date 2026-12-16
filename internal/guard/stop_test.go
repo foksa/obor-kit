@@ -23,10 +23,20 @@ type hfx struct{ *testkit.Project }
 // runs no git.
 func newHfx(t *testing.T) hfx { return hfx{testkit.NewPlain(t)} }
 
-// result is one Stop hook run: its stdout (the verdict) and stderr.
+// result is one Stop hook run: its stdout (the verdict) and stderr, and whether it told an unreported stop.
 type result struct {
-	t        *testing.T
-	out, err string
+	t          *testing.T
+	out, err   string
+	unreported bool
+}
+
+// told checks the run's unreported stop is want.
+func (r result) told(what string, want bool) result {
+	r.t.Helper()
+	if r.unreported != want {
+		r.t.Errorf("%s: unreported %v, want %v", what, r.unreported, want)
+	}
+	return r
 }
 
 // stop runs the Stop hook with OBOR_ROLE=role ("-" = unset) on an event in cwd plus the extra event fields (a JSON
@@ -54,8 +64,8 @@ func (f hfx) stopLines(t *testing.T, role, cwd, extra string, lines LeadLines, e
 	}
 	b, _ := json.Marshal(ev)
 	var out, errw bytes.Buffer
-	Stop(b, f.Env(env...), &out, &errw, lines)
-	return result{t, out.String(), errw.String()}
+	unreported := Stop(b, f.Env(env...), &out, &errw, lines)
+	return result{t, out.String(), errw.String(), unreported}
 }
 
 // reason is the block reason ("" when the hook allowed).
@@ -161,6 +171,37 @@ func TestStopWorkerNoTaskDoneBlocks(t *testing.T) {
 	if after, _ := f.Row("L-01"); after != before {
 		t.Errorf("the lane row changed: %+v, was %+v", after, before)
 	}
+}
+
+// A worker's first stop with its task awaiting task_done blocks with the nudge (it names how a stop without a report
+// is shown) and tells no unreported stop; the second, in the active stop loop (stop_hook_active), is allowed and told
+// as unreported. The same second stop with the row blocked (its Blocked: report in force) or finished (submitted), or
+// with no row, is allowed and tells nothing; a lead's stop in an active loop tells nothing.
+func TestStopWorkerUnreported(t *testing.T) {
+	t.Parallel()
+	const active = `{"stop_hook_active":true}`
+	f := newHfx(t)
+	o1 := f.PlainLane("L-01", "task/T-01")
+	f.Config()
+	f.state(ago(100))
+	f.Dispatched("L-01")
+	f.stop(t, "-", o1, "").block("the first stop").told("the first stop", false).
+		has("the first stop", "Already sent one? Stop again.",
+			"A stop without a report is shown to the lead and the owner as your question.")
+	f.stop(t, "-", o1, active).allow("the second stop").told("the second stop", true)
+	f.stop(t, "-", o1, `{"stop_hook_active":"true"}`).block("a string stop_hook_active is no loop").
+		told("a string stop_hook_active", false)
+
+	row := map[string]any{"task": "T-01", "branch": "task/T-01", "agent": "pj-l1", "base": "main",
+		"dispatched_at": ago(100), "blocked": true}
+	f.State("L-01", row)
+	f.stop(t, "-", o1, active).allow("the row blocked").told("the row blocked", false)
+	row["blocked"], row["finished"] = false, ago(10)
+	f.State("L-01", row)
+	f.stop(t, "-", o1, active).allow("the row finished").told("the row finished", false)
+	f.ClearState("L-01")
+	f.stop(t, "-", o1, active).allow("no row").told("no row", false)
+	f.stop(t, "lead", f.Root, active).allow("the lead").told("the lead", false)
 }
 
 // The Stop hook reads the lane row's blocked, serve's

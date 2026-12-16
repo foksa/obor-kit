@@ -8,6 +8,7 @@ import (
 	"obor/internal/app/identity"
 	"obor/internal/app/outbox"
 	"obor/internal/app/port"
+	"slices"
 	"strings"
 	"time"
 
@@ -151,6 +152,9 @@ func (p *proj) fold(r event.Record) {
 	switch r.Step {
 	case event.StepStalled, event.StepNeedsYou:
 		if !r.Fact().Merge && !p.closed(r.Task) {
+			if isAsk(r) && !isUnreported(r) { // the worker's Blocked: report ends its unreported stop's question
+				p.folded.active[r.Task] = slices.DeleteFunc(p.folded.active[r.Task], isUnreported)
+			}
 			p.folded.active[r.Task] = append(p.folded.active[r.Task], r)
 		}
 	case event.StepResumed:
@@ -201,6 +205,17 @@ func (p *proj) clear(task string) {
 func (p *proj) asks(task string) bool {
 	for _, f := range p.folded.active[task] {
 		if isAsk(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// blockedAsk: task has the worker's Blocked: report's question in force (its lane row's blocked; an unreported stop's
+// question is not one, so the Stop hook nudges the worker's next stop loop again).
+func (p *proj) blockedAsk(task string) bool {
+	for _, f := range p.folded.active[task] {
+		if isAsk(f) && !isUnreported(f) {
 			return true
 		}
 	}

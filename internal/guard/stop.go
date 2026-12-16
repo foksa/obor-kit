@@ -26,17 +26,21 @@ import (
 
 // Stop is the Stop hook on the event JSON in input: a block verdict ({"decision":"block","reason":…}) on out, or
 // nothing (allow). lines asks for the lead's lines (nil: none asked). Any internal error allows the stop with one
-// line on errw.
-func Stop(input []byte, env project.Env, out, errw io.Writer, lines LeadLines) {
-	reason, err := runStop(input, env, lines)
+// line on errw. unreported: the stop it allowed is a worker's unreported stop (workerDone), which the hook's turn
+// request tells serve (wire.TurnReq's Unreported).
+func Stop(input []byte, env project.Env, out, errw io.Writer, lines LeadLines) (unreported bool) {
+	h := &stopHook{env: env, lines: lines}
+	reason, err := h.run(input)
 	if err != nil {
 		fmt.Fprintln(errw, "obor stop hook: internal error; allowing the stop:", err)
-		return
+		return false
 	}
 	if reason != "" {
 		b := config.Compact(map[string]string{"decision": "block", "reason": reason})
 		fmt.Fprintln(out, b)
+		return false
 	}
+	return h.unreported
 }
 
 // stopEvent is the part of the Stop event the hook reads.
@@ -89,7 +93,8 @@ type stopHook struct {
 	role  project.Role
 	lines LeadLines
 
-	bgRunning int64 // running background tasks
+	bgRunning  int64 // running background tasks
+	unreported bool  // a worker's stop allowed on stop_hook_active while its task awaits its task_done (workerDone)
 }
 
 // staleBg is how long nothing in a worker's lane may change before its running background tasks look stale.
@@ -102,8 +107,7 @@ var (
 	stopSelf  = os.Getpid
 )
 
-func runStop(input []byte, env project.Env, lines LeadLines) (reason string, err error) {
-	h := &stopHook{env: env, lines: lines}
+func (h *stopHook) run(input []byte) (reason string, err error) {
 	if json.Unmarshal(input, &h.ev) != nil {
 		return "", nil // no event to act on
 	}
@@ -119,7 +123,7 @@ func runStop(input []byte, env project.Env, lines LeadLines) (reason string, err
 	}
 	h.cfg = cfg
 	h.root = repo.Root
-	h.role = project.DetectRole(repo, cfg, env)
+	h.role = project.DetectRole(repo, cfg, h.env)
 	h.now = time.Now().Unix()
 	h.bgRunning = h.ev.BackgroundTasks.running()
 
@@ -202,18 +206,25 @@ func (h *stopHook) background() string {
 
 // workerDone: block while the lane's task awaits its task_done (its row's finished, read-only: serve may be down),
 // once per stop loop: a stop within an active loop (stop_hook_active) is allowed, so a worker that asks instead
-// can stop. A row whose blocked is set (the worker's Blocked: report, as serve's fold sees it) allows the stop.
-// Nothing is written. Running background tasks allow the stop unless they look stale.
+// can stop; while the row still awaits the task_done that stop is an unreported stop (h.unreported: serve records
+// the worker's question, a row it cannot read is none). A row whose blocked is set (the worker's Blocked: report, as
+// serve's fold sees it) allows the stop. Nothing is written. Running background tasks allow the stop unless they look
+// stale.
 func (h *stopHook) workerDone() (string, error) {
 	lane := h.role.Lane
-	if lane == "" || h.ev.StopHookActive == true {
+	if lane == "" {
 		return "", nil
 	}
 	row, ok, err := store.ReadLaneAt(h.cfg.Root, lane)
+	awaits := err == nil && ok && row.Task != "" && row.Finished == 0 && !row.Blocked
+	if h.ev.StopHookActive == true {
+		h.unreported = awaits
+		return "", nil
+	}
 	if err != nil || !ok || row.Task == "" {
 		return "", err // no row, or submitted
 	}
-	if row.Finished != 0 || row.Blocked {
+	if !awaits {
 		return "", nil // submitted, or the task's Blocked: report awaits the owner's answer
 	}
 
@@ -232,7 +243,8 @@ func (h *stopHook) workerDone() (string, error) {
 	return "obor (worker " + lane + "): not done yet — no task_done for " + row.Task + " yet.\n" + stale +
 		"Before stopping, call the obor task_done tool with your final report as its report argument (" +
 		strings.Join(config.ReportSections, ", ") + ": a `Name:` label each).\n" +
-		"If you cannot finish, call task_done with a Blocked: report naming what you need, then stop and wait. Already sent one? Stop again.", nil
+		"If you cannot finish, call task_done with a Blocked: report naming what you need, then stop and wait. Already sent one? Stop again.\n" +
+		"A stop without a report is shown to the lead and the owner as your question.", nil
 }
 
 // runAlive: an `obor run` in the lane dir is alive (its marker <dir>/.task-run, internal/run.MarkerName, holds a live

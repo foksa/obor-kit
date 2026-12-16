@@ -212,9 +212,12 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 			it.kind = osnotify.KindDialog
 			it.delay = delay
 			it.began = d.w.began
-			if r.Task == event.TrustTask {
+			switch {
+			case r.Task == event.TrustTask:
 				it.observed = a.trustObserved(ctx, r)
-			} else {
+			case factWait(r): // an unreported stop: at its question while in force
+				it.observed = true
+			default:
 				it.observed = d.observed && d.blocked
 			}
 		}

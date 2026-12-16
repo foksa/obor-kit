@@ -284,12 +284,14 @@ func (StoppedReq) Method() string { return MethodStopped }
 // TurnReq is an agent's next turn that began or ended (its UserPromptSubmit or Stop hook; stopped.go): Lane a worker's
 // lane, Ended the hook is the turn's end (Stop); false: its start (UserPromptSubmit). Running: the Stop event's
 // background_tasks has running work (an artifact watch in it is none; the agent's brief is not done while it is
-// the last stop's; brief.go).
+// the last stop's; brief.go). Unreported: a worker's Stop hook let this stop through on stop_hook_active while its
+// lane's task still awaits its task_done (guard.Stop): serve records the worker's question (stopped.go).
 type TurnReq struct {
 	Envelope
-	Lane    string `json:"lane,omitempty"`
-	Ended   bool   `json:"ended,omitempty"`
-	Running bool   `json:"running,omitempty"`
+	Lane       string `json:"lane,omitempty"`
+	Ended      bool   `json:"ended,omitempty"`
+	Running    bool   `json:"running,omitempty"`
+	Unreported bool   `json:"unreported,omitempty"`
 }
 
 func (TurnReq) Method() string { return MethodTurn }

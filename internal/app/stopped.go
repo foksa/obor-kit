@@ -115,6 +115,8 @@ const (
 	causeStopped = "stopped" // a watchdog needs-you's cause: the worker's turn ended on an API error
 	// causeInterrupted is a resumed fact's cause: the end of an interrupted worker's wait (interrupt.go)
 	causeInterrupted = "interrupted"
+	// causeUnreported is a worker question's cause: its Stop hook let a stop through with no task_done (turnCall)
+	causeUnreported = "unreported"
 )
 
 // stoppedCall answers the socket's stopped request (the StopFailure hook of agent c.Agent). A call id is required and
@@ -399,6 +401,16 @@ func (p *proj) foldStop(r event.Record, d outbox.Stopped) {
 // still running (c.Running) and clears it when it reports none; each change of it is a fact hold (none for an
 // unchanged value), so a restart keeps it. A turn's start writes no hold: it ends a hold by the brief following the
 // turn (roleTurn, turnDecide). A role agent's request goes on to roleTurn.
+//
+// A worker's Stop hook that lets a stop through on stop_hook_active while its lane's task awaits its task_done
+// (guard.Stop) marks its turn request Unreported: the worker stopped with no report, most likely on a question asked
+// in chat. If the task still awaits its task_done in the loop when the call arrives, with no question in force (its
+// Blocked: report, or this one already), serve records the worker's question at once: fact
+// needs-you{asks: <agent> stopped without a report (a question in chat?): read its pane <pane>} (cause unreported). It
+// is a question for every rule (the lead's line, obor resume's answer, no stall), its owner note the dialog note's
+// (atDialogNeeds: the lane floor, held while the owner looks, withdrawn when it ends), and it ends as a question does:
+// obor resume, the task's submission, a drop, or the worker's Blocked: report (fold), never its activity. It leaves the
+// lane row's blocked unset (blockedAsk), so the worker's next stop loop is nudged again.
 func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodTurn + ": the agent is required")
@@ -428,22 +440,51 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if w == nil {
 		return "TURN " + c.Agent + " (no stop)", nil
 	}
+	pane := w.agent
+	if at, _ := a.agentOf(p, w.lane); at.State == Identified {
+		pane = at.Pane
+	}
+	reply := "TURN " + c.Agent + " (no stop)"
 	stopped := p.stops(task)
 	if turnDecide(turnCase{interrupted: p.interrupted(task), turn: hookTurn(c.Ended), stopped: stopped, worked: true,
-		ended: c.Ended}) == turnNone {
-		return "TURN " + c.Agent + " (no stop)", nil
+		ended: c.Ended}) != turnNone {
+		v, ended := verdict{step: event.StepResumed, pane: pane, cause: causeInterrupted}, "interrupt"
+		if stopped {
+			v.cause, ended = causeStopped, "stop"
+		}
+		if !a.fact(p, task, w, v) {
+			return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodTurn, p.name)
+		}
+		reply = "TURN " + c.Agent + " (the " + ended + " of " + task + " ended)"
 	}
-	v, ended := verdict{step: event.StepResumed, pane: w.agent, cause: causeInterrupted}, "interrupt"
-	if stopped {
-		v.cause, ended = causeStopped, "stop"
+	if !c.Ended || !c.Unreported {
+		return reply, nil
 	}
-	if at, _ := a.agentOf(p, w.lane); at.State == Identified {
-		v.pane = at.Pane
+	if current, _ := p.workerTask(c.Lane, c.Agent); current != task || p.asks(task) {
+		return reply, nil // submitted, its Blocked: report (or this question) in force, or no task awaits its report
 	}
+	agent := cmp.Or(a.shownAs(p, pane), c.Agent)
+	v := verdict{step: event.StepNeedsYou, reason: reasonUnreported(agent, pane.ID), cause: causeUnreported, pane: pane}
 	if !a.fact(p, task, w, v) {
 		return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodTurn, p.name)
 	}
-	return "TURN " + c.Agent + " (the " + ended + " of " + task + " ended)", nil
+	a.wake() // the needs rule lines it and the dialog-note rule notes it at the next pass
+	return "TURN " + c.Agent + " (needs-you " + task + ": stopped without a report)", nil
+}
+
+// reasonUnreported is the reason of a worker's unreported stop (needs-you{asks: …}, cause unreported): agent stopped
+// with its task awaiting its task_done, its pane pane ("": unknown).
+func reasonUnreported(agent, pane string) string {
+	r := reasonAsks + agent + " stopped without a report (a question in chat?): read its pane"
+	if pane != "" {
+		r += " " + pane
+	}
+	return r
+}
+
+// isUnreported: the fact f is a worker's unreported stop: its question, read from its pane.
+func isUnreported(f event.Record) bool {
+	return isAsk(f) && f.Fact().Cause == causeUnreported
 }
 
 // roleTurn is turnCall for role agent c.Agent (under mu, released while the fact is recorded), by turnDecide: its

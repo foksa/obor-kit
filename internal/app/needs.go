@@ -132,10 +132,15 @@ func needsRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int6
 // ruleNeedsNote is the delayed owner note of a needs-you at a dialog: its key in the rule pass (rules.go).
 const ruleNeedsNote = "needs.note"
 
-// atDialogNeeds: r is a needs-you at a dialog, the watchdog's reason blocked or a trust task's: its owner note is
-// delayed (needsNoteRule), not its first line's after.
+// atDialogNeeds: r is a needs-you at a dialog, the watchdog's reason blocked, a trust task's or a worker's unreported
+// stop (its question in chat): its owner note is delayed (needsNoteRule), not its first line's after.
 func atDialogNeeds(r event.Record) bool {
-	return r.Task == event.TrustTask || r.Fact().Reason == "blocked"
+	return r.Task == event.TrustTask || r.Fact().Reason == "blocked" || isUnreported(r)
+}
+
+// factWait: r's dialog wait is its fact's (a trust task's, a worker's unreported stop), never a pane observation's.
+func factWait(r event.Record) bool {
+	return r.Task == event.TrustTask || isUnreported(r)
 }
 
 // needsWait is the owner-note state of one needs-you fact (notes.needsNotes): when the wait of its delayed dialog
@@ -156,7 +161,8 @@ type needsWait struct {
 // (notes.needsNotes) stepped by its pane's observation now (needsOccurrence), or a new one counted from the fact's time;
 // observed is a watchdog fact's pane in the last observation of a connected terminal (none is no evidence: w is the
 // tracked wait as it stands), blocked that observation's status blocked. A trust fact's wait is its fact's: its
-// dialog is its pane's screen, which its readers read outside mu.
+// dialog is its pane's screen, which its readers read outside mu. An unreported stop's wait is its fact's too: its
+// question is in its chat, which no observation shows (factWait).
 type dialogWait struct {
 	r        event.Record
 	w        needsWait
@@ -182,7 +188,7 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 			seen = false
 		}
 		d := dialogWait{r: r, w: w}
-		if r.Task != event.TrustTask {
+		if !factWait(r) {
 			if o := a.obs[r.Fact().Pane]; a.connected && o != nil {
 				d.observed, d.blocked = true, o.pane.Status == "blocked"
 				d.w = needsOccurrence(w, seen, fact, o.since, d.blocked)
@@ -198,7 +204,8 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // oldest first): its first line is recorded (the needs rule's key), and its pane is observed at the dialog now: the
 // watchdog's fact its pane blocked in the last observation of a connected terminal (a fact can outlive its dialog: a
 // pane that went ready keeps it in force until it works), a trust fact its pane's screen at the trust dialog, read once
-// it is due (after the trust rule, which ends an answered one; a screen that cannot be read defers it). The wait counts
+// it is due (after the trust rule, which ends an answered one; a screen that cannot be read defers it); a worker's
+// unreported stop is at its question while the fact is in force (no observation needed). The wait counts
 // from the fact's time, and from the observation's since when the pane left the dialog and came back (a new wait with
 // its own delay). The pane observation is tracked while the fact is in force, also while the pane is not blocked and
 // before the first line is recorded: a blocked observation after a tracked non-blocked one is a live occurrence
@@ -226,22 +233,22 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 	var withdrawn []string
 	for _, d := range a.dialogWaits(p) {
 		_, lined := p.folded.did[event.Of{Kind: ruleNeeds, Seq: needsKey(d.r.Seq, 0)}]
-		trust := d.r.Task == event.TrustTask
+		own := factWait(d.r)
 		switch {
-		case trust && !lined: // tracked from its first line
+		case own && !lined: // tracked from its first line
 			continue
-		case !trust && !d.observed:
+		case !own && !d.observed:
 			continue // no evidence of its pane
 		}
 		// A watchdog fact's observation is tracked while the fact is in force, also while its pane is not
 		// blocked and before its first line: a later blocked observation is a new occurrence (needsOccurrence).
 		// Its pane out of the dialog withdraws the note shown (the fact stays in force until the agent works).
-		if !trust && !d.blocked && d.w.shown != "" {
+		if !own && !d.blocked && d.w.shown != "" {
 			withdrawn = append(withdrawn, d.w.shown)
 			d.w.shown = ""
 		}
 		a.notes.needsNotes[d.r.Seq] = d.w
-		if !trust && !d.blocked {
+		if !own && !d.blocked {
 			continue // not at its dialog now
 		}
 		if lined && !d.w.done {

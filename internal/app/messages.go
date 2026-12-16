@@ -95,8 +95,9 @@ func (p *proj) foldMsg(r event.Record) {
 }
 
 // settles: r settles its task's question another way: the worker submitted or took its job (its job_next, its first
-// fetch or a refetch), asked again, the task was unblocked, dropped, rejected or merged (a pruned task keeps only its
-// merged fact, which ends the question a lead's answer to it would otherwise reopen).
+// fetch or a refetch), asked again (its Blocked: report; an unreported stop has not read the answer), the task was
+// unblocked, dropped, rejected or merged (a pruned task keeps only its merged fact, which ends the question a lead's
+// answer to it would otherwise reopen).
 func settles(r event.Record) bool {
 	if r.Task == event.MsgTask {
 		return false
@@ -107,7 +108,7 @@ func settles(r event.Record) bool {
 	}
 	return r.Kind == event.KindFact && (r.Step == event.StepSubmitted || r.Step == event.StepDelivered ||
 		r.Step == event.StepRefetched || r.Step == event.StepUnblocked || r.Step == event.StepDropped ||
-		r.Step == event.StepMerged || isAsk(r))
+		r.Step == event.StepMerged || isAsk(r) && !isUnreported(r))
 }
 
 // unsettledAnswer: task has an answer line queued, not delivered and not settled yet (under mu): waiting, or being
