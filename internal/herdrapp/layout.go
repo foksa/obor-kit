@@ -48,13 +48,6 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 	if err := c.check(ctx); err != nil {
 		return nil, err
 	}
-	r, err := c.call(ctx, "ls", "ls")
-	if err != nil {
-		return nil, err
-	}
-	if r.Code != 0 {
-		return nil, failure("ls", r)
-	}
 	var list struct {
 		Spaces []struct {
 			ID      string `json:"id"`
@@ -67,12 +60,8 @@ func (c *Client) Spaces(ctx context.Context) ([]Space, error) {
 			} `json:"tabs"`
 		} `json:"spaces"`
 	}
-	if err := json.Unmarshal([]byte(r.Stdout), &list); err != nil {
-		msg := line(r.Stdout)
-		if msg == "" {
-			msg = line(r.Stderr)
-		}
-		return nil, &Error{Op: "ls", Msg: "unreadable answer: " + msg}
+	if err := c.read(ctx, "ls", &list); err != nil {
+		return nil, err
 	}
 	out := make([]Space, 0, len(list.Spaces))
 	for _, s := range list.Spaces {

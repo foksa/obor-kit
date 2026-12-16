@@ -85,6 +85,10 @@ type Loop struct {
 	// built so that no terminal server is started for it, and the bundle id of the app that holds the pane's window
 	// ("": nothing to raise). Nil: a Loop without one (tests): a click is refused.
 	Focus func(ctx context.Context, agent string) (bundle string, err error)
+	// Looking is whether the owner looks at pane now: the Mac unlocked and in use, the terminal's app in front and the
+	// pane focused in it (cmd/obor's looker). Any failure is false. A lane agent's dialog note waits the settings'
+	// wait_delay only while it is true (needsNoteRule). Nil: nobody looks (tests, a platform with no read).
+	Looking func(ctx context.Context, pane string) bool
 }
 
 // K is how often a task is sent back before the owner decides (rule 3).

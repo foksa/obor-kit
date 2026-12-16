@@ -40,6 +40,12 @@ func (cl *Client) Focus(ctx context.Context, pane string) (string, error) {
 	return BundleID, nil
 }
 
+// Focused is never focused (port.PaneOps.Focused): Rex does not expose the session its app shows, so obor cannot tell
+// a block is in front. It makes no call.
+func (cl *Client) Focused(context.Context, string) (bool, string, error) {
+	return false, BundleID, nil
+}
+
 // clientInfo is one client of client.list as far as Focus reads it: whether it is an app, whether it is connected, and
 // whether it is on this Mac (principal.kind peer: Unix socket credentials).
 type clientInfo struct {

@@ -46,6 +46,23 @@ func (cl *Client) Focus(ctx context.Context, pane string) (string, error) {
 	return herdrapp.BundleID, nil
 }
 
+// Focused is whether the Herdr window has pane focused (`herdr-app status`' focused pane, mapped to its terminal
+// address by `herdr-app ls`), and the Herdr app's bundle id. A closed window is a port.NotRunning error: nothing is
+// opened for it.
+func (cl *Client) Focused(ctx context.Context, pane string) (bool, string, error) {
+	if pane == "" {
+		return false, "", &Error{Op: "focused", Msg: "focused needs the pane's hc address"}
+	}
+	if cl.App == nil {
+		return false, "", &Error{Op: "focused", Msg: "no herdr-app client"}
+	}
+	terminal, err := cl.App.FocusedTerminal(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	return terminal == pane, herdrapp.BundleID, nil
+}
+
 // waitFocusWindow waits for `herdr-app status` to answer after Open, bounded by focusWindowBound (or ctx).
 func waitFocusWindow(ctx context.Context, app *herdrapp.Client) error {
 	outer := ctx

@@ -474,6 +474,11 @@ func (f *term) Focus(context.Context, string) (string, error) {
 	return "", nil
 }
 
+// Focused is never focused: launch reads no focus.
+func (f *term) Focused(context.Context, string) (bool, string, error) {
+	return false, "", nil
+}
+
 // Start is the terminal's agent start, as OnStart and StartBusy script it.
 func (f *term) Start(ctx context.Context, s port.AgentStart) (port.Pane, error) {
 	err := f.call("Start", "pane", s.Pane, "label", s.Label, "kind", s.Kind, "argv", s.Argv)

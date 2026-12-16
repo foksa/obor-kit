@@ -573,6 +573,10 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 	case "session.snapshot":
 		f.mu.Lock()
 		panes, agents, spaces := []any{}, []any{}, []any{}
+		var focused any // herdr names no focused pane as null
+		if f.focused != "" {
+			focused = f.focused
+		}
 		for _, w := range f.Workspaces {
 			spaces = append(spaces, map[string]any{"workspace_id": w.ID, "label": w.Label})
 		}
@@ -584,7 +588,7 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 		}
 		f.mu.Unlock()
 		return ok(map[string]any{"type": "session_snapshot", "snapshot": map[string]any{"version": "fake", "protocol": protocol,
-			"workspaces": spaces, "tabs": []any{}, "layouts": []any{}, "panes": panes, "agents": agents}}), nil
+			"workspaces": spaces, "tabs": []any{}, "layouts": []any{}, "panes": panes, "agents": agents, "focused_pane_id": focused}}), nil
 	case "agent.list":
 		f.mu.Lock()
 		agents := []any{}
@@ -864,6 +868,7 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 		if a == nil {
 			return fail("agent_not_found", "agent target "+p.Target+" not found"), nil
 		}
+		f.focused = a.ID
 		return ok(map[string]any{"type": "agent_focused", "pane_id": a.ID}), nil
 	case "agent.rename":
 		var p struct {

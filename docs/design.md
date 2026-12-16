@@ -1038,7 +1038,13 @@ macOS the note's terminal pane (the click, below).
   project muted → dropped; quiet hours → held (not `restart_failed`); else shown. Settings change what the owner is
   shown, never what the lead is told.
 - **The delay:** a `dialog` or `lead_asks` note goes only once its wait has lasted `wait_delay` (default 60 s) and
-  still holds.
+  still holds. A worker's dialog (a lane agent's: the watchdog's `blocked`, a trust dialog) notifies after 5 s unless
+  you are looking at its pane: serve asks then, outside its lock and bounded at 500 ms, whether the Mac is unlocked,
+  in use (input within 60 s), the terminal's app is in front and the terminal holds that pane focused
+  (`port.PaneOps.Focused`: herdr's `focused_pane_id`, hc's `herdr-app status` focused pane; Rex never). Looking keeps
+  `wait_delay` as the backstop; any error, timeout, unknown answer or missing app record is not looking. A fact
+  replayed at serve's start keeps `wait_delay`, so a note the last serve showed does not go again; role agents, the
+  lead and lead asks keep `wait_delay`.
 - **The click** (macOS; `click`, default `terminal`): `obor web open --target` (the obor app's click, and serve's own)
   resolves the note's project by its name (`~/.obor/projects.json`) and asks that project's running serve to focus the
   target: one socket call, `click_focus` (`wire.ClickFocusReq`: the target's kind and id), sent once. The click runs in
