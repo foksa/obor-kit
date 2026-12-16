@@ -28,6 +28,8 @@
 	<string>NSApplication</string>
 	<key>OborNotify</key>
 	<integer>1</integer>
+	<key>OborWithdraw</key>
+	<integer>1</integer>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -17,15 +17,18 @@ import (
 // Desktop is the platform's desktop notification backend as DesktopFor chooses it: Name ("dbus", "app", "" for
 // none), Show (how it shows a note: an UnavailableError when it showed nothing definitely, a DeniedError when
 // the owner turned obor's notifications off, any other error when the note may have landed), Script (the
-// script fallback: osascript on macOS, nil where the platform has none), State (its passive state for the
-// Settings page) and Close (ends what it holds: D-Bus's connection and click listener). DesktopFor fills every
-// field, the none backend's too.
+// script fallback: osascript on macOS, nil where the platform has none), Withdraw (removes the note shown under
+// a key where the backend can; a key never shown or already removed is no error), State (its passive state for
+// the Settings page) and Close (ends what it holds: D-Bus's connection and click listener). DesktopFor fills
+// every field, the none backend's too: its Withdraw does nothing, and neither can an osascript note be
+// withdrawn.
 type Desktop struct {
-	Name   string
-	Show   func(ctx context.Context, n Note) error
-	Script func(ctx context.Context, n Note) error
-	State  func() DesktopState
-	Close  func() error
+	Name     string
+	Show     func(ctx context.Context, n Note) error
+	Script   func(ctx context.Context, n Note) error
+	Withdraw func(ctx context.Context, key string) error
+	State    func() DesktopState
+	Close    func() error
 }
 
 // DesktopState is a desktop backend's passive state, read without asking the backend anything: on macOS
@@ -47,22 +50,24 @@ func DesktopFor(goos, home, app string, open func(ctx context.Context, t Target)
 	switch goos {
 	case "linux":
 		d := NewDBusNotifier(open)
-		return Desktop{Name: "dbus", Show: d.Show, State: noState, Close: d.Close}
+		return Desktop{Name: "dbus", Show: d.Show, Withdraw: d.Withdraw, State: noState, Close: d.Close}
 	case "darwin":
 		a := AppNotifier{Home: home, App: app}
-		return Desktop{Name: "app", Show: a.Show, Script: Notifier{}.Show, State: a.state, Close: closeNothing}
+		return Desktop{Name: "app", Show: a.Show, Script: Notifier{}.Show, Withdraw: a.Withdraw, State: a.state, Close: closeNothing}
 	}
 	return Desktop{
 		Show: func(context.Context, Note) error {
 			return &UnavailableError{Reason: "no desktop notifications on " + goos}
 		},
-		State: noState, Close: closeNothing,
+		Withdraw: withdrawNothing, State: noState, Close: closeNothing,
 	}
 }
 
 func noState() DesktopState { return DesktopState{} }
 
 func closeNothing() error { return nil }
+
+func withdrawNothing(context.Context, string) error { return nil }
 
 // TargetKind is what a note is about, the closed set of pages a click can open: a task, an agent or the project
 // (TargetNone: obor web's "/" — the start page; the zero value).

@@ -511,14 +511,15 @@ func TestAppMainRunsOborWebOpen(t *testing.T) {
 	}
 }
 
-// The app answers the notification hand-off: the plist declares the obor URL scheme and OborNotify = 1 (an integer;
-// the sender uses the app only when both are there) and keeps LSUIElement; the source reads only the contract's
-// spool, with O_NOFOLLOW.
+// The app answers the notification hand-off: the plist declares the obor URL scheme, OborNotify = 1 and OborWithdraw
+// = 1 (integers; the sender uses the app for a note or withdraw only when the matching capability and scheme are
+// there) and keeps LSUIElement; the source reads only the contract's spool, with O_NOFOLLOW, and withdraws by key.
 func TestAppInfoPlistDeclaresNotifyAndURLScheme(t *testing.T) {
 	t.Parallel()
 	text := string(treeFile(t, "macos/obor.app/Contents/Info.plist"))
 	for _, want := range []string{
 		"<key>OborNotify</key>\n\t<integer>1</integer>",
+		"<key>OborWithdraw</key>\n\t<integer>1</integer>",
 		"<key>CFBundleURLSchemes</key>\n\t\t\t<array>\n\t\t\t\t<string>obor</string>",
 		"<key>LSUIElement</key>\n\t<true/>",
 	} {
@@ -527,7 +528,9 @@ func TestAppInfoPlistDeclaresNotifyAndURLScheme(t *testing.T) {
 		}
 	}
 	src := string(treeFile(t, "macos/main.m"))
-	for _, want := range []string{"O_NOFOLLOW", "obor://notify?v=1&id=", ".obor/notify", "status.json", "requestAuthorizationWithOptions"} {
+	for _, want := range []string{"O_NOFOLLOW", "obor://notify?v=1&id=", "obor://withdraw?v=1&id=", ".obor/notify",
+		"status.json", "requestAuthorizationWithOptions", "parseWithdraw", `urlID(url, @"withdraw")`,
+		"removeDeliveredNotificationsWithIdentifiers:", "removePendingNotificationRequestsWithIdentifiers:"} {
 		if !strings.Contains(src, want) {
 			t.Errorf("macos/main.m lacks %q", want)
 		}

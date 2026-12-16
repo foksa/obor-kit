@@ -210,6 +210,32 @@ func (d *DBusNotifier) Show(ctx context.Context, n Note) error {
 	return nil
 }
 
+// Withdraw closes the notification shown under key on the server and forgets its entry, so a click on it
+// opens nothing and a second withdraw does nothing. A key with no shown note (never posted, already closed or
+// removed, or on a closed notifier) is no error.
+func (d *DBusNotifier) Withdraw(ctx context.Context, key string) error {
+	if key == "" {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed || d.bus == nil {
+		return nil
+	}
+	id, ok := d.byKey[key]
+	if !ok {
+		return nil
+	}
+	if err := d.bus.closeNote(ctx, id); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("dbus withdraw: %w", err)
+	}
+	d.removeLocked(id)
+	return nil
+}
+
 // Close forgets every entry, ends the bus connection and waits for the signal
 // loop and any click already opening its page. It is idempotent.
 func (d *DBusNotifier) Close() error {

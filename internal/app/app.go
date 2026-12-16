@@ -96,6 +96,10 @@ type Options struct {
 	// a "" backend names the project's terminal (the default from panes' own Notifier); nil with panes that
 	// have no Notifier: no notification path.
 	Notify func(ctx context.Context, n osnotify.Note) (backend string, err error)
+	// Withdraw removes the owner's notification shown under key where the notification path can (a desktop
+	// backend; a terminal toast cannot withdraw): a key never shown or already removed is no error (nil: nothing
+	// can be withdrawn).
+	Withdraw func(ctx context.Context, key string) error
 	// Settings loads the machine settings (settings.Load of the serve's environment in production) at each
 	// note decision, with its unknown-key warnings; nil: the zero policy (every kind on, no mute, no
 	// quiet hours), so a test that sets no loader never reads the real file.

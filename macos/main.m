@@ -16,7 +16,10 @@
      an icon click   (no URL and no notification click within moments of launch, or a reopen of the running app):
                      `obor web open --alert`, the install page when obor is gone; the app quits
      a URL           obor://notify?v=1&id=<32 hex>: the spool note $HOME/.obor/notify/<id>.json is read, deleted
-                     and posted; the app quits when its work is done (it is relaunched per note)
+                     and posted;
+                     obor://withdraw?v=1&id=<32 hex>: the spool key file is read, deleted and the note with that
+                     key removes its delivered and pending requests, showing nothing; the app quits when its
+                     work is done (it is relaunched per note)
      a notification click   the note's target page: `obor web open --alert [--target <kind> <project> <id>]`; the app
                      quits
    The notification delegate is set before anything else at launch: a click that launched the app is delivered at once.
@@ -52,11 +55,11 @@ static BOOL validID(NSString *s) {
   return YES;
 }
 
-/* noteID: the id of obor://notify?v=1&id=<32 hex>, nil for any other URL (another host, a path, a further or a
+/* urlID: the id of obor://<host>?v=1&id=<32 hex>, nil for any other URL (another host, a path, a further or a
    repeated query item, another version). A web page can open the link but supplies nothing else. */
-static NSString *noteID(NSString *s) {
+static NSString *urlID(NSString *s, NSString *host) {
   NSURLComponents *u = s.length > 0 ? [NSURLComponents componentsWithString:s] : nil;
-  if (u == nil || ![u.scheme.lowercaseString isEqualToString:@"obor"] || ![u.host isEqualToString:@"notify"]) return nil;
+  if (u == nil || ![u.scheme.lowercaseString isEqualToString:@"obor"] || ![u.host isEqualToString:host]) return nil;
   if (u.path.length > 0 || u.user != nil || u.password != nil || u.port != nil || u.fragment != nil) return nil;
   NSArray<NSURLQueryItem *> *items = u.queryItems;
   if (items.count != 2) return nil;
@@ -132,6 +135,16 @@ static NSDictionary *parseNote(NSDictionary *j) {
   if (kind == nil || project == nil || tid == nil) return nil;
   if (!targetValid(kind, project, tid)) return nil;
   return @{@"key" : key, @"group" : group, @"title" : title, @"body" : body, @"kind" : kind, @"project" : project, @"id" : tid};
+}
+
+/* parseWithdraw: the withdraw file's fields checked (version 1, an unexpired timestamp, a non-empty key); nil when
+   it is expired or malformed. */
+static NSString *parseWithdraw(NSDictionary *j) {
+  id v = j[@"v"], exp = j[@"expires"];
+  if (![v isKindOfClass:[NSNumber class]] || [v integerValue] != 1) return nil;
+  if (![exp isKindOfClass:[NSNumber class]] || [exp doubleValue] <= [NSDate date].timeIntervalSince1970) return nil;
+  NSString *key = stringField(j, @"key");
+  return key.length > 0 ? key : nil;
 }
 
 /* writeStatus: status.json, 0600, written to a temp name and renamed into place. */
@@ -231,8 +244,17 @@ static void writeStatus(UNAuthorizationStatus s) {
 
 - (void)handleURL:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
   self.gotEvent = YES;
-  NSString *ident = noteID([[event paramDescriptorForKeyword:keyDirectObject] stringValue]);
+  NSString *url = [[event paramDescriptorForKeyword:keyDirectObject] stringValue];
+  NSString *withdrawID = urlID(url, @"withdraw");
+  NSString *ident = withdrawID == nil ? urlID(url, @"notify") : nil;
   [self begin];
+  if (withdrawID != nil) {
+    NSDictionary *j = takeNote(withdrawID);
+    NSString *key = j != nil ? parseWithdraw(j) : nil;
+    if (key != nil) [self withdraw:key];
+    [self end];
+    return;
+  }
   if (ident == nil) {
     [self end];
     return;
@@ -252,6 +274,14 @@ static void writeStatus(UNAuthorizationStatus s) {
                        dispatch_async(dispatch_get_main_queue(), ^{ [self post:note allowed:granted]; });
                      }];
                    }];
+}
+
+/* withdraw: removes the note shown under key from Notification Center, delivered and pending (a note's request
+   identifier is its key), and shows nothing. */
+- (void)withdraw:(NSString *)key {
+  UNUserNotificationCenter *c = UNUserNotificationCenter.currentNotificationCenter;
+  [c removeDeliveredNotificationsWithIdentifiers:@[ key ]];
+  [c removePendingNotificationRequestsWithIdentifiers:@[ key ]];
 }
 
 - (void)post:(NSDictionary *)note allowed:(BOOL)allowed {

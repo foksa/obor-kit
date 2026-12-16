@@ -129,6 +129,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 		Loop:  mergeLoop(env, term, end, kinds, func() serveApp { return a }),
 		Kinds: kinds.now, Inboxed: inboxed(root), Exit: stop, Binary: serveBinary(binaryWatch(env)), Tick: serveTick, Follow: serveTick,
 		Activity: activity.New(activity.Options{Info: term.Control.ProcessInfo}), Screen: term.Control.Screen, Notify: notify,
+		Withdraw: desk.Withdraw,
 		Settings: func() (settings.Settings, []string, error) { return settings.Load(env) },
 		Env:      env.Get},
 		term.Panes, checks.Lanes{})
