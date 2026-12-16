@@ -53,6 +53,46 @@ const noSchemePlist = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
+const noSchemeWithdrawPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>OborNotify</key>
+	<integer>1</integer>
+	<key>OborWithdraw</key>
+	<integer>1</integer>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>other</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
+`
+
+const withdrawPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>OborNotify</key>
+	<integer>1</integer>
+	<key>OborWithdraw</key>
+	<integer>1</integer>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>obor</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
+`
+
 // TestAppNotifier is the one table of the app backend on a temp HOME and a fake open runner: capability
 // present or absent, the status file authorized, denied or missing, the spool file's name, modes and JSON
 // and the exact link it opens, reaping, and a write failure. Nothing here runs the real open.
@@ -297,6 +337,123 @@ func TestAppNotifier(t *testing.T) {
 						t.Errorf("kept file %s: %v, want it left", kept, serr)
 					}
 				}
+			}
+		})
+	}
+}
+
+// TestAppWithdraw is the one table of the app backend's withdraw on a temp HOME and a fake open runner: an app
+// declaring OborWithdraw 1 and the obor URL scheme gets a withdraw spool file naming only the key and the
+// withdraw URL; an app without the capability, and an empty key, do nothing and open nothing.
+func TestAppWithdraw(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name     string
+		plist    string // "": no Info.plist at all
+		key      string
+		wantOpen bool
+	}{
+		{name: "capable app writes a spool naming only the key and opens the withdraw URL", plist: withdrawPlist,
+			key: "proj/needs/T-1/7", wantOpen: true},
+		{name: "an app without OborWithdraw does nothing", plist: capablePlist, key: "proj/needs/T-1/7"},
+		{name: "OborWithdraw without the obor scheme does nothing", plist: noSchemeWithdrawPlist, key: "proj/needs/T-1/7"},
+		{name: "no app does nothing", key: "proj/needs/T-1/7"},
+		{name: "an empty key does nothing", plist: withdrawPlist},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			app := filepath.Join(home, "Applications", "obor.app")
+			if c.plist != "" {
+				contents := filepath.Join(app, "Contents")
+				if err := os.MkdirAll(contents, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(c.plist), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			type call struct {
+				app, link string
+				fileThere bool
+			}
+			var calls []call
+			runner := func(_ context.Context, appPath, link string) error {
+				nonce := strings.TrimPrefix(link, "obor://withdraw?v=1&id=")
+				_, serr := os.Stat(filepath.Join(home, ".obor", "notify", nonce+".json"))
+				calls = append(calls, call{appPath, link, serr == nil})
+				return nil
+			}
+			before := time.Now().Unix()
+			err := (AppNotifier{Home: home, App: app, Open: runner}).Withdraw(ctx, c.key)
+			after := time.Now().Unix()
+			if err != nil {
+				t.Fatalf("Withdraw(%q) = %v, want nil", c.key, err)
+			}
+			if !c.wantOpen {
+				if len(calls) != 0 {
+					t.Fatalf("open calls = %v, want none", calls)
+				}
+				entries, rerr := os.ReadDir(filepath.Join(home, ".obor", "notify"))
+				if rerr == nil {
+					for _, e := range entries {
+						if spoolName(e.Name()) {
+							t.Errorf("spool files include %s, want none written", e.Name())
+						}
+					}
+				}
+				return
+			}
+			if len(calls) != 1 {
+				t.Fatalf("open calls = %v, want one", calls)
+			}
+			opened := calls[0]
+			if opened.app != app {
+				t.Errorf("open app = %q, want %q", opened.app, app)
+			}
+			const prefix = "obor://withdraw?v=1&id="
+			if !strings.HasPrefix(opened.link, prefix) {
+				t.Fatalf("open link = %q, want %q followed by the nonce", opened.link, prefix)
+			}
+			nonce := strings.TrimPrefix(opened.link, prefix)
+			if !spoolName(nonce + ".json") {
+				t.Fatalf("link nonce %q is not 32 lowercase hex characters", nonce)
+			}
+			if !opened.fileThere {
+				t.Error("the spool file was not in place when open ran")
+			}
+			dir := filepath.Join(home, ".obor", "notify")
+			fi, serr := os.Stat(dir)
+			if serr != nil {
+				t.Fatalf("spool directory: %v", serr)
+			}
+			if fi.Mode().Perm() != 0o700 {
+				t.Errorf("spool directory mode = %v, want 0700", fi.Mode().Perm())
+			}
+			file := filepath.Join(dir, nonce+".json")
+			ffi, serr := os.Stat(file)
+			if serr != nil {
+				t.Fatalf("spool file: %v", serr)
+			}
+			if ffi.Mode().Perm() != 0o600 {
+				t.Errorf("spool file mode = %v, want 0600", ffi.Mode().Perm())
+			}
+			data, rerr := os.ReadFile(file)
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			var got map[string]any
+			if jerr := json.Unmarshal(data, &got); jerr != nil {
+				t.Fatalf("spool JSON %q: %v", data, jerr)
+			}
+			if len(got) != 3 {
+				t.Errorf("spool JSON = %s, want only v, key and expires", data)
+			}
+			if got["v"] != float64(1) || got["key"] != c.key {
+				t.Errorf("spool JSON = %s, want v 1 and key %q", data, c.key)
+			}
+			expires, ok := got["expires"].(float64)
+			if !ok || expires < float64(before+60) || expires > float64(after+60) {
+				t.Errorf("spool expires = %v, want now+60 (between %d and %d)", got["expires"], before+60, after+60)
 			}
 		})
 	}

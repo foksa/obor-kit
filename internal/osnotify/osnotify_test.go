@@ -67,9 +67,9 @@ func TestDesktopFor(t *testing.T) {
 	} {
 		t.Run(c.goos, func(t *testing.T) {
 			d := DesktopFor(c.goos, home, filepath.Join(home, "Applications", "obor.app"), nil)
-			if d.Show == nil || d.State == nil || d.Close == nil {
-				t.Fatalf("DesktopFor(%s): show set %v, state set %v, close set %v; want every field set",
-					c.goos, d.Show != nil, d.State != nil, d.Close != nil)
+			if d.Show == nil || d.Withdraw == nil || d.State == nil || d.Close == nil {
+				t.Fatalf("DesktopFor(%s): show set %v, withdraw set %v, state set %v, close set %v; want every field set",
+					c.goos, d.Show != nil, d.Withdraw != nil, d.State != nil, d.Close != nil)
 			}
 			if d.Name != c.name {
 				t.Errorf("DesktopFor(%s).Name = %q, want %q", c.goos, d.Name, c.name)
@@ -84,6 +84,9 @@ func TestDesktopFor(t *testing.T) {
 			var un *UnavailableError
 			if err := d.Show(ctx, Note{Title: "t", Body: "b"}); !errors.As(err, &un) || !strings.Contains(un.Reason, c.showReason) {
 				t.Errorf("DesktopFor(%s).Show = %v, want unavailable naming %q", c.goos, err, c.showReason)
+			}
+			if err := d.Withdraw(ctx, "k"); err != nil {
+				t.Errorf("DesktopFor(%s).Withdraw of a key never shown = %v, want nil", c.goos, err)
 			}
 			if err := d.Close(); err != nil {
 				t.Errorf("DesktopFor(%s).Close = %v, want nil", c.goos, err)

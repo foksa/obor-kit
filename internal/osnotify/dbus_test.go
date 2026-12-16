@@ -402,6 +402,66 @@ func TestDBusNotifier(t *testing.T) {
 			},
 		},
 		{
+			name: "withdraw closes the shown key's id, forgets it, and a second withdraw does nothing",
+			cfg:  dbusCfg{caps: []string{"actions"}},
+			run: func(t *testing.T, r *dbusRig) {
+				id := r.post(note("proj:T-1", "T-1"))
+				if err := r.notifier.Withdraw(context.Background(), "proj:T-1"); err != nil {
+					t.Fatalf("Withdraw = %v, want nil", err)
+				}
+				if closed := r.bus().closes(); !slices.Equal(closed, []uint32{id}) {
+					t.Fatalf("closes = %v, want the shown note's id %d", closed, id)
+				}
+				if keys, ids := r.counts(); keys != 0 || ids != 0 {
+					t.Errorf("retained keys/ids after withdraw = %d/%d, want none", keys, ids)
+				}
+				if err := r.notifier.Withdraw(context.Background(), "proj:T-1"); err != nil {
+					t.Errorf("second Withdraw = %v, want nil", err)
+				}
+				if closed := r.bus().closes(); !slices.Equal(closed, []uint32{id}) {
+					t.Errorf("closes after second withdraw = %v, want still only %d", closed, id)
+				}
+				r.click(id) // withdrawn: its click opens nothing
+				r.finish(nil)
+			},
+		},
+		{
+			name: "withdraw of an unknown key closes nothing and leaves the shown note",
+			cfg:  dbusCfg{caps: []string{"actions"}},
+			run: func(t *testing.T, r *dbusRig) {
+				target := taskTarget("T-1")
+				id := r.post(note("proj:T-1", "T-1"))
+				if err := r.notifier.Withdraw(context.Background(), "proj:nope"); err != nil {
+					t.Fatalf("Withdraw(unknown) = %v, want nil", err)
+				}
+				if closed := r.bus().closes(); len(closed) != 0 {
+					t.Fatalf("closes after unknown withdraw = %v, want none", closed)
+				}
+				if keys, ids := r.counts(); keys != 1 || ids != 1 {
+					t.Errorf("retained keys/ids = %d/%d, want the shown note 1/1", keys, ids)
+				}
+				r.click(id)
+				r.waitOpen(target)
+				r.finish([]Target{target})
+			},
+		},
+		{
+			name: "withdraw before any post dials no bus and is no error",
+			cfg:  dbusCfg{},
+			run: func(t *testing.T, r *dbusRig) {
+				if err := r.notifier.Withdraw(context.Background(), "proj:T-1"); err != nil {
+					t.Fatalf("Withdraw = %v, want nil", err)
+				}
+				r.mu.Lock()
+				made := len(r.made)
+				r.mu.Unlock()
+				if made != 0 {
+					t.Errorf("buses dialled = %d, want none", made)
+				}
+				r.finish(nil)
+			},
+		},
+		{
 			name: "a default click opens its target once, then the notifier is closed",
 			cfg:  dbusCfg{caps: []string{"actions"}},
 			run: func(t *testing.T, r *dbusRig) {

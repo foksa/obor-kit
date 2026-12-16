@@ -37,6 +37,8 @@ func (e *DeniedError) Error() string { return e.Reason }
 // installed app can take notes (its Info.plist declares OborNotify 1 and the obor URL scheme); otherwise Show
 // answers UnavailableError and the chain falls through. A status file saying denied answers DeniedError. Home
 // and App are the caller's (DesktopFor's, on macOS only); Open is the open runner (nil: /usr/bin/open -g -a).
+// Withdraw hands the key to the same app in a withdraw spool file and obor://withdraw link, only when its
+// Info.plist declares OborWithdraw 1 and the obor URL scheme; otherwise it does nothing and is no error.
 type AppNotifier struct {
 	Home string
 	App  string
@@ -53,6 +55,14 @@ type spoolNote struct {
 	Body    string      `json:"body"`
 	Target  spoolTarget `json:"target"`
 	Expires int64       `json:"expires"`
+}
+
+// spoolWithdraw is one withdraw's spool file, as written here and read by the app: it names only the key and
+// expires a minute ahead, with no note text or target.
+type spoolWithdraw struct {
+	V       int    `json:"v"`
+	Key     string `json:"key"`
+	Expires int64  `json:"expires"`
 }
 
 type spoolTarget struct {
@@ -85,23 +95,41 @@ func (n AppNotifier) Show(ctx context.Context, note Note) error {
 	if !ok {
 		return fmt.Errorf("obor app: unknown target kind %q", note.Target.Kind)
 	}
+	return n.handOff(ctx, "notify", spoolNote{
+		V: 1, Key: note.Key, Group: note.Group, Title: note.Title, Body: note.Body,
+		Target:  spoolTarget{Kind: kind, Project: note.Target.Project, ID: note.Target.ID},
+		Expires: time.Now().Add(time.Minute).Unix(),
+	})
+}
+
+// Withdraw removes the note shown under key from the obor app: it writes a withdraw spool file naming only the
+// key and opens obor://withdraw?v=1&id=<nonce>. A key with no notification, an app without OborWithdraw 1 and
+// the obor URL scheme, and no home do nothing and are no error.
+func (n AppNotifier) Withdraw(ctx context.Context, key string) error {
+	if key == "" || n.Home == "" || !n.withdrawCapable() {
+		return nil
+	}
+	return n.handOff(ctx, "withdraw", spoolWithdraw{
+		V: 1, Key: key, Expires: time.Now().Add(time.Minute).Unix(),
+	})
+}
+
+// handOff writes payload as one spool file under the spool directory and opens the app's URL for host with
+// the file's nonce. The file and the directory keep their 0700/0600 modes and old spool files are reaped.
+func (n AppNotifier) handOff(ctx context.Context, host string, payload any) error {
+	dir := n.spoolDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("obor app: spool directory: %w", err)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return fmt.Errorf("obor app: spool directory: %w", err)
 	}
-	now := time.Now()
-	reapSpool(dir, now)
+	reapSpool(dir, time.Now())
 	nonce, err := newNonce()
 	if err != nil {
 		return fmt.Errorf("obor app: nonce: %w", err)
 	}
-	data, err := json.Marshal(spoolNote{
-		V: 1, Key: note.Key, Group: note.Group, Title: note.Title, Body: note.Body,
-		Target:  spoolTarget{Kind: kind, Project: note.Target.Project, ID: note.Target.ID},
-		Expires: now.Add(time.Minute).Unix(),
-	})
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("obor app: spool file: %w", err)
 	}
@@ -112,7 +140,7 @@ func (n AppNotifier) Show(ctx context.Context, note Note) error {
 	if open == nil {
 		open = openApp
 	}
-	if err := open(ctx, n.App, "obor://notify?v=1&id="+nonce); err != nil {
+	if err := open(ctx, n.App, "obor://"+host+"?v=1&id="+nonce); err != nil {
 		return fmt.Errorf("obor app: open: %w", err)
 	}
 	return nil
@@ -122,6 +150,12 @@ func (n AppNotifier) Show(ctx context.Context, note Note) error {
 // obor URL scheme): false with no app, or a plist that does not parse to capable.
 func (n AppNotifier) capable() bool {
 	return n.App != "" && appNotifyCapable(n.App)
+}
+
+// withdrawCapable is whether the installed app at App can withdraw notes (its Info.plist declares
+// OborWithdraw 1 and the obor URL scheme): false with no app, or a plist that does not parse to capable.
+func (n AppNotifier) withdrawCapable() bool {
+	return n.App != "" && appWithdrawCapable(n.App)
 }
 
 // spoolDir is the spool directory under Home, where the app's status file is too.
@@ -259,7 +293,27 @@ func appNotifyCapable(app string) bool {
 	return notifyCapable(data)
 }
 
+// appWithdrawCapable is whether the app at app can withdraw notes: its Contents/Info.plist has OborWithdraw 1
+// (an integer) and the obor URL scheme. Any read or parse failure is not capable.
+func appWithdrawCapable(app string) bool {
+	data, err := os.ReadFile(filepath.Join(app, "Contents", "Info.plist"))
+	if err != nil {
+		return false
+	}
+	return withdrawCapable(data)
+}
+
 func notifyCapable(data []byte) bool {
+	return capability(data, "OborNotify")
+}
+
+func withdrawCapable(data []byte) bool {
+	return capability(data, "OborWithdraw")
+}
+
+// capability is whether the plist data declares capability key as the integer 1 and registers the obor URL
+// scheme.
+func capability(data []byte, key string) bool {
 	v, err := parsePlist(data)
 	if err != nil {
 		return false
@@ -268,7 +322,7 @@ func notifyCapable(data []byte) bool {
 	if !ok {
 		return false
 	}
-	if is, ok := dict["OborNotify"].(int64); !ok || is != 1 {
+	if is, ok := dict[key].(int64); !ok || is != 1 {
 		return false
 	}
 	types, ok := dict["CFBundleURLTypes"].([]any)

@@ -90,9 +90,10 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 - `osnotify`: the desktop notification backends and their one chooser, `DesktopFor(goos, home, app, open)`: a
   `Desktop` value named `dbus` (Linux: `DBusNotifier`, whose click opens the note's target), `app` (macOS: the
   obor app's spool, `AppNotifier`, with osascript as its script fallback) or `""` (none, which answers why), with
-  its show, its script fallback, its passive state for the Settings page and its close. The chain (the desktop
-  backend, then the terminal's own toast, then the script fallback where the terminal has none) is assembled in
-  `cmd/obor` once per owner (serve, the detached restart; obor web uses the backend alone).
+  its show, its withdraw by key, its script fallback, its passive state for the Settings page and its close. The
+  chain (the desktop backend, then the terminal's own toast, then the script fallback where the terminal has
+  none) is assembled in `cmd/obor` once per owner (serve, the detached restart; obor web uses the backend
+  alone).
   `TargetKind.Route` is a target's route letter, read by the spool and by the click opener.
   `Note.Kind` is the closed set of note kinds the settings file keys on (`KindNeedsYou`, `KindDialog`,
   `KindLeadAsks`, `KindIdle`, `KindRestartFailed`); the spool and platform backends ignore it.
