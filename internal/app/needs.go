@@ -209,8 +209,10 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // rule after a restart as before it. Its live memory is notes.needsNotes, pruned once the fact is no longer in force;
 // a key kept in it is withdrawn by the prune (notifyState.needsNotes says when a key is remembered). A lane agent's
 // wait (floored) is due at dialogFloor instead, unless the owner looks at its agent then (looking, asked once per pane
-// a pass): looking keeps the settings' delay as the backstop. A wait not due yet notes its due time for the wake
-// timer; one due beside this pass's note wakes the loop at once. Key: the fact's seq.
+// a pass): looking keeps the settings' delay as the backstop. When a fresh seen report keeps the note back, the report's
+// expiry is noted as a due time too, so that pass re-reads seen and the terminal focus; a refreshed report schedules its
+// new expiry. A wait not due yet notes its due time for the wake timer; one due beside this pass's note wakes the loop
+// at once. Key: the fact's seq.
 func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	if a.notes.needsNotes == nil {
@@ -268,6 +270,14 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 				d := c.r.Fact()
 				if a.looking(ctx, fx, d.Agent, d.Pane, looked) {
 					due = c.w.began.Add(delay) // looking: wait_delay, the backstop
+					if st == noteWaits {
+						if exp, ok := a.seenExpiry(d.Agent, now); ok {
+							if !exp.After(now) { // the boundary instant is still fresh (seenFresh): check past it
+								exp = exp.Add(time.Second)
+							}
+							a.noteDue(exp)
+						}
+					}
 				} else {
 					st = noteGoes
 				}
@@ -320,7 +330,8 @@ func floored(fx *Loop, r event.Record, delay time.Duration) bool {
 }
 
 // seenFreshFor is how long a seen report from obor web counts as the owner looking at its agent: the page reports
-// every ~10 s, so one missed report still counts; past it the owner is not looking until the next report.
+// every ~10 s, so one late report still counts and a missed one does not; past it the owner is not looking until the
+// next report.
 const seenFreshFor = 15 * time.Second
 
 // seenFresh: obor web reported agent seen within seenFreshFor of now: the owner looks at its terminal view (seen alone
@@ -330,6 +341,19 @@ func (a *App) seenFresh(agent string, now time.Time) bool {
 	defer a.mu.Unlock()
 	t, ok := a.seen[agent]
 	return ok && !t.IsZero() && now.Sub(t) <= seenFreshFor
+}
+
+// seenExpiry is when agent's fresh seen report stops counting as the owner looking: the report's time plus
+// seenFreshFor, still fresh at that instant (seenFresh, which includes the boundary); ok is false when there is no
+// fresh report. Under mu.
+func (a *App) seenExpiry(agent string, now time.Time) (expiry time.Time, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t, found := a.seen[agent]
+	if !found || t.IsZero() || now.Sub(t) > seenFreshFor {
+		return time.Time{}, false
+	}
+	return t.Add(seenFreshFor), true
 }
 
 // looking is whether the owner looks at agent's pane now: agent seen fresh from obor web (seenFresh), or the terminal
