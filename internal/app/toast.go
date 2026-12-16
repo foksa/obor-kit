@@ -57,7 +57,7 @@ func needsOccurrence(w needsWait, seen bool, fact time.Time, replayed bool, sinc
 	obs := since.UnixNano()
 	switch {
 	case !seen:
-		return needsWait{began: fact, replayed: replayed, obs: obs, blocked: blocked}
+		return needsWait{began: fact, replayed: replayed, obs: obs, blocked: blocked, shown: w.shown}
 	case !blocked:
 		w.obs, w.blocked = obs, false
 	case !w.blocked || w.obs != obs:
@@ -79,7 +79,9 @@ type notifyState struct {
 	toasts map[[2]string]bool
 	// needsNotes: by needs-you fact seq, the delayed owner note's wait of a needs-you at a dialog
 	// (needsNoteRule), consumed once, and the key of the needs-you note shown for the fact (dialog or
-	// needs_you): a shown key is withdrawn once the fact is no longer in force.
+	// needs_you; "" none). A key is remembered when the note is shown (needsToast) and at load for a
+	// fact in force whose note may already have been shown (rememberShownNeeds); it is withdrawn once
+	// the fact leaves force, by needsNoteRule's prune, off the rule pass with noteWait's deadline.
 	needsNotes map[int64]needsWait
 	// ownerNoted: the owner-wait (its seq) whose delayed note was consumed (ownerNoteRule).
 	ownerNoted int64
