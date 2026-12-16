@@ -7,6 +7,11 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
+- 2026-12-16 (lead, later). **v0.63.1 shipped and installed**: no dialog note while the owner looks at the agent,
+  for every agent (the owner's sony report: notes at 60 s while typing the lead's answer; T-2251, T-2252);
+  "waits on you" notes withdrawn; `merge.style` merge|squash (owner: configurable, T-2253; obor-kit still on
+  merge: the owner was asked whether to switch); `make ship` tells spaced project names. RV-426, RV-427 closed.
+  Branches: the owner had all 570 stale ones deleted (October pre-store branches, prune's 205, keep/*, audit/*).
 - 2026-12-16 (lead). **v0.63.0 shipped and installed** (owner requests, trial defaults in `docs/decisions.md` 12-16):
   a lane agent's dialog notifies after 5 s unless the owner is looking (terminal focused pane + front app + unlocked,
   in-use Mac, or a fresh obor web `seen`; Rex never; `wait_delay` stays the backstop; research
