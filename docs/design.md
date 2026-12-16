@@ -1044,8 +1044,9 @@ macOS the note's terminal pane (the click, below).
   serve asks outside its lock and bounded at 500 ms, whether the Mac is unlocked, in use (input within 60 s), the
   terminal's app is in front and the terminal holds that pane focused (`port.PaneOps.Focused`: herdr's
   `focused_pane_id`, hc's `herdr-app status` focused pane; Rex never). Any error, timeout, unknown answer or missing
-  app record is not looking. A fact replayed at serve's start keeps `wait_delay`, so a note the last serve showed
-  does not go again; role agents, the lead and lead asks keep `wait_delay`.
+  app record is not looking. Each note's outcome is recorded per occurrence: an occurrence with an outcome is not shown
+  again, and a pending one follows the rule above after a restart; role agents, the lead and lead asks keep
+  `wait_delay`.
 - **The click** (macOS; `click`, default `terminal`): `obor web open --target` (the obor app's click, and serve's own)
   resolves the note's project by its name (`~/.obor/projects.json`) and asks that project's running serve to focus the
   target: one socket call, `click_focus` (`wire.ClickFocusReq`: the target's kind and id), sent once. The click runs in
