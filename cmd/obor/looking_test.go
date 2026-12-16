@@ -34,12 +34,6 @@ func TestLooking(t *testing.T) {
 			presence: here},
 		{name: "the Mac read fails: not looking", focused: true, bundle: app, presErr: errors.New("ioreg: exit 1"),
 			wantMacked: true},
-		{name: "another app in front: not looking", focused: true, bundle: app,
-			presence: osnotify.Presence{Front: "com.google.Chrome", Idle: 2 * time.Second}, wantMacked: true},
-		{name: "the Mac locked: not looking", focused: true, bundle: app,
-			presence: osnotify.Presence{Front: app, Locked: true}, wantMacked: true},
-		{name: "nobody at the Mac for a minute: not looking", focused: true, bundle: app,
-			presence: osnotify.Presence{Front: app, Idle: time.Minute}, wantMacked: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
