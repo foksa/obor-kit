@@ -206,8 +206,9 @@ func (h *stopHook) background() string {
 
 // workerDone: block while the lane's task awaits its task_done (its row's finished, read-only: serve may be down),
 // once per stop loop: a stop within an active loop (stop_hook_active) is allowed, so a worker that asks instead
-// can stop; while the row still awaits the task_done that stop is an unreported stop (h.unreported: serve records
-// the worker's question, a row it cannot read is none). A row whose blocked is set (the worker's Blocked: report, as
+// can stop; while the row still awaits the task_done and the event reports no running background work (running: an
+// artifact watch is none) that stop is an unreported stop (h.unreported: serve records the worker's question, a row
+// it cannot read is none). A row whose blocked is set (the worker's Blocked: report, as
 // serve's fold sees it) allows the stop. Nothing is written. Running background tasks allow the stop unless they look
 // stale.
 func (h *stopHook) workerDone() (string, error) {
@@ -218,7 +219,7 @@ func (h *stopHook) workerDone() (string, error) {
 	row, ok, err := store.ReadLaneAt(h.cfg.Root, lane)
 	awaits := err == nil && ok && row.Task != "" && row.Finished == 0 && !row.Blocked
 	if h.ev.StopHookActive == true {
-		h.unreported = awaits
+		h.unreported = awaits && h.bgRunning == 0 // running background work: its own paths (background, the watchdog)
 		return "", nil
 	}
 	if err != nil || !ok || row.Task == "" {

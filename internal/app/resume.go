@@ -344,7 +344,7 @@ func (p *proj) resumeFits(mt mtask) (def string, choice []string, err error) {
 	switch {
 	case mt.drive && mt.is(stDriving):
 		return actDrive, nil, nil
-	case working && p.asks(t):
+	case working && p.question(t):
 		return actAnswer, []string{wire.ResumeRegate}, nil // a Blocked "re-gate, not my diff": --regate
 	case working && (p.has(t, event.StepNeedsYou, reasonStalled) || p.stops(t)):
 		return actLine, nil, nil

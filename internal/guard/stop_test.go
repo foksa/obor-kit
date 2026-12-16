@@ -175,8 +175,9 @@ func TestStopWorkerNoTaskDoneBlocks(t *testing.T) {
 
 // A worker's first stop with its task awaiting task_done blocks with the nudge (it names how a stop without a report
 // is shown) and tells no unreported stop; the second, in the active stop loop (stop_hook_active), is allowed and told
-// as unreported. The same second stop with the row blocked (its Blocked: report in force) or finished (submitted), or
-// with no row, is allowed and tells nothing; a lead's stop in an active loop tells nothing.
+// as unreported, also with only an artifact watch running; with a shell running it is allowed and tells nothing (the
+// background paths handle it). The same second stop with the row blocked (its Blocked: report in force) or finished
+// (submitted), or with no row, is allowed and tells nothing; a lead's stop in an active loop tells nothing.
 func TestStopWorkerUnreported(t *testing.T) {
 	t.Parallel()
 	const active = `{"stop_hook_active":true}`
@@ -191,6 +192,11 @@ func TestStopWorkerUnreported(t *testing.T) {
 	f.stop(t, "-", o1, active).allow("the second stop").told("the second stop", true)
 	f.stop(t, "-", o1, `{"stop_hook_active":"true"}`).block("a string stop_hook_active is no loop").
 		told("a string stop_hook_active", false)
+	f.stop(t, "-", o1, `{"stop_hook_active":true,"background_tasks":[{"type":"shell","status":"running","description":"go test"}]}`).
+		allow("the second stop, a shell running").told("the second stop, a shell running", false)
+	f.stop(t, "-", o1, `{"stop_hook_active":true,"background_tasks":[{"type":"monitor","status":"running",`+
+		`"description":"live updates for artifact https://claude.ai/artifact/x (y)"}]}`).
+		allow("the second stop, an artifact watch alone").told("the second stop, an artifact watch alone", true)
 
 	row := map[string]any{"task": "T-01", "branch": "task/T-01", "agent": "pj-l1", "base": "main",
 		"dispatched_at": ago(100), "blocked": true}

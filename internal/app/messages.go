@@ -108,7 +108,7 @@ func settles(r event.Record) bool {
 	}
 	return r.Kind == event.KindFact && (r.Step == event.StepSubmitted || r.Step == event.StepDelivered ||
 		r.Step == event.StepRefetched || r.Step == event.StepUnblocked || r.Step == event.StepDropped ||
-		r.Step == event.StepMerged || isAsk(r) && !isUnreported(r))
+		r.Step == event.StepMerged || isAsk(r))
 }
 
 // unsettledAnswer: task has an answer line queued, not delivered and not settled yet (under mu): waiting, or being

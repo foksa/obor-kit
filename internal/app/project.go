@@ -152,32 +152,36 @@ func (p *proj) fold(r event.Record) {
 	switch r.Step {
 	case event.StepStalled, event.StepNeedsYou:
 		if !r.Fact().Merge && !p.closed(r.Task) {
-			if isAsk(r) && !isUnreported(r) { // the worker's Blocked: report ends its unreported stop's question
-				p.folded.active[r.Task] = slices.DeleteFunc(p.folded.active[r.Task], isUnreported)
+			if isAsk(r) { // the worker's Blocked: report ends its unreported stop's question
+				p.unreportedEnds(r.Task)
 			}
 			p.folded.active[r.Task] = append(p.folded.active[r.Task], r)
 		}
 	case event.StepResumed:
-		if r.Task == event.TrustTask { // one pane's dialog answered: the others stay
+		switch {
+		case r.Task == event.TrustTask: // one pane's dialog answered: the others stay
 			p.trustAnswered(r.Fact().Pane)
-			return
+		case r.Fact().Cause == causeUnreported: // the worker's next turn began: its unreported stop's question ends
+			p.unreportedEnds(r.Task)
+		default:
+			p.resume(r.Task)
 		}
-		p.resume(r.Task)
 	case event.StepUnblocked:
-		if p.asks(r.Task) { // obor resume --regate of a worker's question: the question ends with it
+		if p.question(r.Task) { // obor resume --regate of a worker's question: the question ends with it
 			p.answered(r.Task)
 		}
 	}
 }
 
 // resume ends task's watchdog facts that its worker's activity ends (a resumed fact's fold): all but a question
-// (asks: obor resume, the task's submission or a drop ends it, state model row 12).
+// (its Blocked: report's: obor resume, the task's submission or a drop ends it, state model row 12; its unreported
+// stop's: its next turn's start too, unreportedEnds).
 func (p *proj) resume(task string) {
 	delete(p.folded.woke, task)
 	p.waitMeets(task, waitResumed)
 	var kept []event.Record
 	for _, f := range p.folded.active[task] {
-		if isAsk(f) {
+		if isAsk(f) || isUnreported(f) {
 			kept = append(kept, f)
 		}
 	}
@@ -201,41 +205,48 @@ func (p *proj) clear(task string) {
 	delete(p.folded.woke, task)
 }
 
-// asks: task has a worker's question in force (needs-you{asks: …}).
+// asks: task has its worker's Blocked: report's question in force (needs-you{asks: …}; its lane row's blocked). An
+// unreported stop's question is not one, so the Stop hook nudges the worker's next stop loop again.
 func (p *proj) asks(task string) bool {
-	for _, f := range p.folded.active[task] {
-		if isAsk(f) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(p.folded.active[task], isAsk)
 }
 
-// blockedAsk: task has the worker's Blocked: report's question in force (its lane row's blocked; an unreported stop's
-// question is not one, so the Stop hook nudges the worker's next stop loop again).
-func (p *proj) blockedAsk(task string) bool {
-	for _, f := range p.folded.active[task] {
-		if isAsk(f) && !isUnreported(f) {
-			return true
-		}
-	}
-	return false
+// question: task has a worker's question in force, its Blocked: report's (asks) or its unreported stop's (isUnreported):
+// the rules both reach read it (the watchdog's wait, obor resume's answer, one question at a time).
+func (p *proj) question(task string) bool {
+	return slices.ContainsFunc(p.folded.active[task], func(f event.Record) bool { return isAsk(f) || isUnreported(f) })
 }
 
-// isAsk: the fact f is a worker's question.
+// unreported: task has its worker's unreported stop's question in force (needs-you{unreported: …}).
+func (p *proj) unreported(task string) bool {
+	return slices.ContainsFunc(p.folded.active[task], isUnreported)
+}
+
+// isAsk: the fact f is a worker's Blocked: report's question.
 func isAsk(f event.Record) bool {
 	return f.Step == event.StepNeedsYou && strings.HasPrefix(f.Fact().Reason, reasonAsks)
 }
 
-// watched: task has a watchdog fact in force that its worker's activity ends: any but a question (asks: obor resume
-// ends it).
-func (p *proj) watched(task string) bool {
-	for _, f := range p.folded.active[task] {
-		if !isAsk(f) {
-			return true
-		}
+// unreportedEnds ends task's unreported stop's question (fact resumed{cause unreported}: its worker's next turn began;
+// or its Blocked: report, which asks in its place), the other facts in force kept; its stall timer starts afresh (the
+// time the worker waited on its question is no stall).
+func (p *proj) unreportedEnds(task string) {
+	if !p.unreported(task) {
+		return
 	}
-	return false
+	p.folded.active[task] = slices.DeleteFunc(p.folded.active[task], isUnreported)
+	if len(p.folded.active[task]) == 0 {
+		delete(p.folded.active, task)
+	}
+	if w := p.tasks[task]; w != nil {
+		w.quietSince, w.seenWrite = time.Time{}, time.Time{}
+	}
+}
+
+// watched: task has a watchdog fact in force that its worker's activity ends: any but a question (obor resume ends
+// it; an unreported stop's, its next turn's start).
+func (p *proj) watched(task string) bool {
+	return slices.ContainsFunc(p.folded.active[task], func(f event.Record) bool { return !isAsk(f) && !isUnreported(f) })
 }
 
 // has: task has an active fact step{reason}.

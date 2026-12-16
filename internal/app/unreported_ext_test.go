@@ -16,7 +16,7 @@ import (
 // task_done, and its turn request says so (TurnReq.Unreported). Serve records the worker's question at once.
 
 // unreportedReason is the question the rig's worker's unreported stop records.
-const unreportedReason = "asks: pj-l-01 stopped without a report (a question in chat?): read its pane w1:p1"
+const unreportedReason = "unreported: pj-l-01 stopped without a report (a question in chat?): read its pane w1:p1"
 
 // unreportedStep is its fact as the log's steps show it.
 const unreportedStep = "0 fact needs-you{" + unreportedReason + "}"
@@ -103,10 +103,11 @@ func raised(t *testing.T) *loopRig {
 	return r
 }
 
-// The unreported stop raises the worker's question at once: one fact needs-you{asks: …} naming the agent and its pane,
-// the lead's line "[obor] needs-you T-1 (L-01): …" naming obor resume, and the owner's dialog note at the 5 s floor
-// (raised), once. The lane row stays unblocked (the next stop loop is nudged again). Another unreported stop records
-// nothing more; the worker's activity does not end it, and an idle wait adds no stall.
+// The unreported stop raises the worker's question at once: one fact needs-you{unreported: …} naming the agent and its
+// pane, the lead's line "[obor] needs-you T-1 (L-01): …" naming obor resume, and the owner's dialog note at the 5 s
+// floor (raised), once. The lane row stays unblocked (the next stop loop is nudged again). Another unreported stop
+// records nothing more; what a stop loop's own continuation shows serve (the Stop hook's turn end of a blocked stop,
+// the pane working: no prompt hook runs for it) does not end it, and an idle wait adds no stall.
 func TestUnreportedStopNeedsYou(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -129,6 +130,9 @@ func TestUnreportedStopNeedsYou(t *testing.T) {
 		if reply, err := r.stopTurn(true); err != nil || reply != "TURN pj-l-01 (no stop)" {
 			t.Errorf("a second unreported stop: %q, %v; want nothing recorded", reply, err)
 		}
+		if reply, err := r.stopTurn(false); err != nil || reply != "TURN pj-l-01 (no stop)" {
+			t.Errorf("a blocked stop's turn end: %q, %v; want nothing recorded", reply, err)
+		}
 		r.workerIs("working")
 		r.passes()
 		r.workerIs("idle")
@@ -136,7 +140,7 @@ func TestUnreportedStopNeedsYou(t *testing.T) {
 		r.later(time.Minute)
 		if r.count(unreportedStep) != 1 || r.hasPrefix("0 fact stalled") || r.hasPrefix("0 fact resumed") ||
 			r.unreportedInForce() != 1 || r.facts() != 1 {
-			t.Errorf("after activity and 26 min idle: %q; want only the one question in force", r.steps())
+			t.Errorf("after the continuation and 26 min idle: %q; want only the one question in force", r.steps())
 		}
 		if n := r.unreportedNotes(); n != 1 {
 			t.Errorf("%d notes, want one", n)
@@ -291,6 +295,106 @@ func TestUnreportedStopReplay(t *testing.T) {
 		}
 		if w := r.withdrawals(); len(w) != 0 {
 			t.Errorf("withdrawn %v across the replay, want none", w)
+		}
+	})
+}
+
+// ended is raised with the worker's next turn begun (its prompt hook's turn request: the owner typed the answer in its
+// pane): fact resumed (cause unreported) ends the question and its note is withdrawn once.
+func ended(t *testing.T) *loopRig {
+	t.Helper()
+	r := raised(t)
+	if len(r.withdrawals()) != 0 || r.hasPrefix("0 fact resumed") {
+		t.Fatalf("precondition: withdrawn %v, %q while in force", r.withdrawals(), r.steps())
+	}
+	if reply, err := r.turnCall(); err != nil || reply != "TURN pj-l-01 (the unreported stop of T-1 ended)" {
+		t.Fatalf("the next turn's start: %q, %v", reply, err)
+	}
+	if r.count("0 fact resumed") != 1 || r.unreportedInForce() != 0 || r.facts() != 0 {
+		t.Fatalf("after the turn's start: %d in force, %q; want one resumed, nothing in force", r.facts(), r.steps())
+	}
+	r.waitFor("its note withdrawn", func() bool { return len(r.withdrawals()) == 1 })
+	if w := r.withdrawals(); !strings.HasPrefix(w[0], "proj/needs/T-1/") {
+		t.Fatalf("withdrawn %v, want the question's note", w)
+	}
+	return r
+}
+
+// The owner's answer typed in the pane: the worker's next turn start ends the unreported stop (ended); another turn
+// start records nothing; a later unreported stop raises a fresh question, noted again at the floor.
+func TestUnreportedStopTurnStart(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := ended(t)
+		if reply, err := r.turnCall(); err != nil || reply != "TURN pj-l-01 (no stop)" || r.count("0 fact resumed") != 1 {
+			t.Errorf("a later turn's start: %q, %v, %q; want nothing recorded", reply, err, r.steps())
+		}
+		if reply, err := r.stopTurn(true); err != nil || reply != "TURN pj-l-01 (needs-you T-1: stopped without a report)" {
+			t.Fatalf("a later unreported stop: %q, %v; want a fresh question", reply, err)
+		}
+		if r.count(unreportedStep) != 2 || r.unreportedInForce() != 1 {
+			t.Errorf("after it: %d in force, %q; want the fresh question alone", r.unreportedInForce(), r.steps())
+		}
+		r.later(5 * time.Second)
+		r.waitFor("its own note", func() bool { return r.unreportedNotes() == 2 })
+	})
+}
+
+// After the end the watchdog's stall timer runs as usual: an idle worker is stalled after Idle (10 min) of quiet,
+// then needs-you{stalled} after another.
+func TestUnreportedStopStallsAfter(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := ended(t)
+		r.later(11 * time.Minute)
+		r.later(11 * time.Minute)
+		r.waitStep("0 fact stalled{idle}")
+		r.later(11 * time.Minute)
+		r.later(11 * time.Minute)
+		r.waitStep("0 fact needs-you{stalled}")
+		if r.count(unreportedStep) != 1 {
+			t.Errorf("%q; want no second question", r.steps())
+		}
+	})
+}
+
+// A replay after the end keeps it ended: nothing in force, no second note, nothing withdrawn again.
+func TestUnreportedStopReplayEnded(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := ended(t)
+		r.stop()
+		r.start()
+		r.later(10 * time.Second)
+		if n := r.unreportedInForce(); n != 0 || r.facts() != 0 {
+			t.Fatalf("after the replay: %d questions, %d facts in force, want none: %q", n, r.facts(), r.steps())
+		}
+		if n, w := r.unreportedNotes(), r.withdrawals(); n != 1 || len(w) != 1 {
+			t.Errorf("after the replay: %d notes, withdrawn %v; want the one note withdrawn once", n, w)
+		}
+	})
+}
+
+// A Blocked: report's question survives the worker's next turn start (its lifetime is until it is answered): the turn
+// records nothing, the question and the row's blocked stay.
+func TestUnreportedStopBlockedSurvivesTurn(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := unreportedRig(t)
+		if _, err := r.callDone("pj-l-01", "worker", "b1", "Summary: half done\nBlocked: may I run adb install?\n"); err != nil {
+			t.Fatal(err)
+		}
+		r.waitStep("0 fact needs-you{asks: may I run adb install?}")
+		if reply, err := r.turnCall(); err != nil || reply != "TURN pj-l-01 (no stop)" {
+			t.Errorf("the turn's start: %q, %v; want nothing recorded", reply, err)
+		}
+		r.passes()
+		if f := r.app.Status().Project.Facts; len(f) != 1 || f[0].Fact().Reason != "asks: may I run adb install?" ||
+			r.hasPrefix("0 fact resumed") {
+			t.Errorf("after the turn's start: %+v, %q; want the Blocked: report's question in force", f, r.steps())
+		}
+		if row, ok, err := r.laneRow("L-01"); err != nil || !ok || !row.Blocked {
+			t.Errorf("L-01's row %+v (present %v, %v), want blocked", row, ok, err)
 		}
 	})
 }

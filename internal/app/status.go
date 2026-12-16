@@ -270,7 +270,7 @@ func answerPath(p *proj, r event.Record, mt mtask) string {
 		return "obor setup lane " + strings.TrimPrefix(r.Task, event.LaneTaskPrefix)
 	case event.ProjectKey(r.Task): // a line typed, a line's; the nightly's other needs-you
 		return ""
-	case strings.HasPrefix(d.Reason, reasonAsks):
+	case isAsk(r) || isUnreported(r):
 		return resumeCmds(p, r.Task, mt)
 	case !d.Merge:
 		if !mt.needs.held() && (d.Reason == reasonStalled || d.Cause == causeStopped) && p != nil {
