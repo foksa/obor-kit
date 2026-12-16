@@ -1045,15 +1045,18 @@ macOS the note's terminal pane (the click, below).
   project muted → dropped; quiet hours → held (not `restart_failed`); else shown. Settings change what the owner is
   shown, never what the lead is told.
 - **The delay:** a `dialog` or `lead_asks` note goes only once its wait has lasted its delay and still holds; answering
-  sooner means no note. Other agents' dialogs use `wait_delay` (default 60 s). A worker's dialog (a lane agent's: the
-  watchdog's `blocked`, a trust dialog) notifies after the shorter of 5 s and `wait_delay`, unless you are looking at
-  its pane (the terminal's focused pane in front, or its obor web view), when it uses `wait_delay`: for the terminal,
-  serve asks outside its lock and bounded at 500 ms, whether the Mac is unlocked, in use (input within 60 s), the
-  terminal's app is in front and the terminal holds that pane focused (`port.PaneOps.Focused`: herdr's
-  `focused_pane_id`, hc's `herdr-app status` focused pane; Rex never). Any error, timeout, unknown answer or missing
-  app record is not looking. Each note's outcome is recorded per occurrence: an occurrence with an outcome is not shown
-  again, and a pending one follows the rule above after a restart; role agents, the lead and lead asks keep
-  `wait_delay`.
+  sooner means no note. A worker's dialog (a lane agent's: the watchdog's `blocked`, a trust dialog) uses the shorter
+  of 5 s and `wait_delay`; other agents' dialogs and lead asks use `wait_delay` (default 60 s). No dialog note goes
+  while you are looking at the agent's pane, for every agent (the terminal's focused pane in front, or its obor web
+  view seen within 15 s): serve asks once the note is due, and again at each rule pass while you look (the watchdog's
+  30 s tick, or the web view's expiry); once you look away with the dialog still open, the note goes at that pass.
+  For the terminal, serve asks outside its lock and bounded at 500 ms, whether the Mac is unlocked, in use (input
+  within 60 s), the terminal's app is in front and the terminal holds that pane focused (`port.PaneOps.Focused`:
+  herdr's `focused_pane_id`, hc's `herdr-app status` focused pane; Rex never). Any error, timeout, unknown answer or
+  missing app record is not looking. A dialog note goes away once answered: serve withdraws it (where the notification
+  path can) when the needs-you ends or the agent's pane leaves the dialog, also for a wait a restart found open. Each
+  needs-you dialog note's outcome is recorded per occurrence: an occurrence with an outcome is not shown again, and a
+  pending one follows the rule above after a restart.
 - **The click** (macOS; `click`, default `terminal`): `obor web open --target` (the obor app's click, and serve's own)
   resolves the note's project by its name (`~/.obor/projects.json`) and asks that project's running serve to focus the
   target: one socket call, `click_focus` (`wire.ClickFocusReq`: the target's kind and id), sent once. The click runs in

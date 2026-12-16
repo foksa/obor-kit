@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,90 +141,220 @@ func TestDelayedDialogNoteTwoAgents(t *testing.T) {
 	})
 }
 
-// A worker's dialog needs-you while the owner looks at its pane: its line to the lead goes at once; its note waits for
-// the delay and goes only while the worker's pane is still at the dialog (a pane gone ready keeps the fact in force,
-// not the note).
+// A worker's dialog needs-you: its line to the lead goes at once. Nobody looking and the pane ready before the floor:
+// no note. The owner looking at its pane the whole time: no note at the floor, at the delay or after it, and none once
+// the pane goes ready (Looking asked about the dialog's pane).
 func TestDelayedWorkerDialogNeedsYou(t *testing.T) {
 	t.Parallel()
+	const floor = 5 * time.Second
 	blocked := func(t *testing.T, r *loopRig) {
 		t.Helper()
-		ownerLooks(r)
 		r.start()
 		r.statusEvent("w1:p1", "blocked", "")
 		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
 	}
-	t.Run("the pane goes ready before the delay: no note", func(t *testing.T) {
+	ready := func(t *testing.T, r *loopRig) {
+		t.Helper()
+		r.statusEvent("w1:p1", "idle", "")
+		r.waitFor("the worker's wait ended", func() bool {
+			return r.waitFacts("pj-l-01", event.StepAgentWaitingEnded) == 1
+		})
+	}
+	t.Run("nobody looks, the pane goes ready before the floor: no note", func(t *testing.T) {
 		t.Parallel()
 		bubble(t, func(t *testing.T) {
 			r := delayRig(t, noteDelay)
 			blocked(t, r)
-			r.clock.Add(noteDelay / 2)
-			r.statusEvent("w1:p1", "idle", "")
-			r.waitFor("the worker's wait ended", func() bool {
-				return r.waitFacts("pj-l-01", event.StepAgentWaitingEnded) == 1
-			})
+			r.clock.Add(floor - 2*time.Second)
+			ready(t, r)
 			r.clock.Add(noteDelay)
 			r.kickPass()
-			noNotes(t, r, "the pane left the dialog before the delay")
+			noNotes(t, r, "the pane left the dialog before the floor")
 		})
 	})
-	t.Run("still at the dialog at the delay: one note then", func(t *testing.T) {
+	t.Run("the owner looks the whole time: no note", func(t *testing.T) {
 		t.Parallel()
 		bubble(t, func(t *testing.T) {
 			r := delayRig(t, noteDelay)
+			asked := ownerLooks(r)
 			blocked(t, r)
-			r.clock.Add(noteDelay - time.Second)
-			r.passes() // the wake timer's: no tick runs
-			noNotes(t, r, "a second before the delay")
-			r.clock.Add(time.Second)
-			r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
-			if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
-				t.Errorf("note %+v, want the needs-you's", got)
+			for _, step := range []struct {
+				d   time.Duration
+				why string
+			}{{floor, "at the floor"}, {noteDelay - floor, "at the delay"}, {8 * noteDelay, "long past the delay"}} {
+				r.clock.Add(step.d)
+				r.kickPass()
+				noNotes(t, r, step.why+", the owner looking")
 			}
+			if got := asked(); len(got) == 0 || got[0] != "w1:p1" {
+				t.Fatalf("Looking asked about %q, want the dialog's pane w1:p1", got)
+			}
+			ready(t, r)
+			r.kickPass()
+			noNotes(t, r, "the dialog answered while the owner looked")
 		})
 	})
 }
 
-// ownerLooks makes the loop's Looking answer true for every pane: the owner looks at it.
-func ownerLooks(r *loopRig) {
-	r.looking = func(context.Context, string) bool { return true }
+// ownerLooks makes the loop's Looking answer true for every pane: the owner looks at it. It returns the panes Looking
+// was asked about, in order.
+func ownerLooks(r *loopRig) (asked func() []string) {
+	return looks(r, func() bool { return true })
 }
 
-// A web seen report for the worker counts as the owner looking with no terminal or Mac read (Looking nil): a seen
-// 10 s old when the floor comes keeps its dialog note on the settings' delay, not the floor.
-func TestWorkerDialogNoteSeenFromWeb(t *testing.T) {
+// looks makes the loop's Looking answer now() for every pane and returns the panes it was asked about, in order.
+func looks(r *loopRig, now func() bool) (asked func() []string) {
+	var mu sync.Mutex
+	var panes []string
+	r.looking = func(_ context.Context, pane string) bool {
+		mu.Lock()
+		panes = append(panes, pane)
+		mu.Unlock()
+		return now()
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(panes)
+	}
+}
+
+// The lead at a dialog the owner looks at: no note while they look, at the delay and long past it, and none once they
+// answer it (Looking asked about the lead's pane).
+func TestLeadDialogLookedAtNoNote(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
-		const floor = 5 * time.Second
-		r := delayRig(t, noteDelay) // no Looking: only obor web's seen report
+		const delay = 60 * time.Second
+		r := delayRig(t, delay)
+		asked := ownerLooks(r)
 		r.start()
-		reply, err := r.ask(&wire.SeenReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-l-01", CallID: "seen-1"}})
-		if err != nil || reply != "SEEN pj-l-01" {
-			t.Fatalf("seen = %q, %v; want SEEN pj-l-01", reply, err)
+		r.statusEvent("w1:p5", "blocked", "")
+		r.waitFor("the lead's wait seen", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaiting) == 1 })
+		r.clock.Add(delay)
+		r.kickPass()
+		noNotes(t, r, "at the delay, the owner looking")
+		if got := asked(); len(got) == 0 || got[0] != "w1:p5" {
+			t.Fatalf("Looking asked about %q, want the lead's pane w1:p5", got)
 		}
-		r.clock.Add(5 * time.Second)
-		r.statusEvent("w1:p1", "blocked", "")
-		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
-		r.clock.Add(floor - time.Second) // the seen report is 9 s old here
-		r.passes()
-		noNotes(t, r, "a second before the floor")
-		r.clock.Add(time.Second) // the floor: the report is 10 s old, fresh, so the note waits the delay
-		r.passes()
-		noNotes(t, r, "at the floor, with the worker seen 10 s ago")
-		r.clock.Add(noteDelay - floor - time.Second)
-		r.passes()
-		noNotes(t, r, "a second before the delay")
-		r.clock.Add(time.Second)
-		r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
-		if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
-			t.Errorf("note %+v, want the worker's needs-you", got)
-		}
+		r.clock.Add(30 * time.Second)
+		r.kickPass()
+		noNotes(t, r, "at 90 s, the owner looking")
+		r.statusEvent("w1:p5", "idle", "")
+		r.waitFor("the lead's wait ended", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaitingEnded) == 1 })
+		r.clock.Add(delay)
+		r.kickPass()
+		noNotes(t, r, "the dialog answered while the owner looked")
 	})
+}
+
+// The lead at a dialog the owner looks at, then no more: looking until 40 s, the note goes at the delay (60 s) and not
+// a second before; looking until 70 s, past the delay, the note goes at the first pass after they stop.
+func TestLeadDialogNoteAfterLooking(t *testing.T) {
+	t.Parallel()
+	const delay = 60 * time.Second
+	blocked := func(t *testing.T) (*loopRig, *atomic.Bool) {
+		t.Helper()
+		r := delayRig(t, delay)
+		var looking atomic.Bool
+		looking.Store(true)
+		looks(r, looking.Load)
+		r.start()
+		r.statusEvent("w1:p5", "blocked", "")
+		r.waitFor("the lead's wait seen", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaiting) == 1 })
+		return r, &looking
+	}
+	wantLeadNote := func(t *testing.T, r *loopRig, why string) {
+		t.Helper()
+		r.waitFor(why, func() bool { return len(r.notifications()) == 1 })
+		if got := r.notifications()[0]; got.Title != "obor: proj: pj-lead waits on you" {
+			t.Errorf("note %+v, want the lead's wait", got)
+		}
+	}
+	t.Run("looking until 40 s: the note at 60 s", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r, looking := blocked(t)
+			r.clock.Add(30 * time.Second)
+			r.kickPass()
+			r.clock.Add(10 * time.Second)
+			looking.Store(false)
+			r.kickPass()
+			noNotes(t, r, "at 40 s, before the delay")
+			r.clock.Add(delay - 40*time.Second - time.Second)
+			r.passes() // the wake timer's, armed for the delay: no tick runs
+			noNotes(t, r, "a second before the delay")
+			r.clock.Add(time.Second)
+			wantLeadNote(t, r, "the note at the delay")
+		})
+	})
+	t.Run("looking until 70 s: the note at the first pass after", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r, looking := blocked(t)
+			r.clock.Add(delay)
+			r.kickPass()
+			noNotes(t, r, "at the delay, the owner looking")
+			r.clock.Add(10 * time.Second)
+			looking.Store(false)
+			r.kickPass()
+			wantLeadNote(t, r, "the note at 70 s, the owner looking no more")
+		})
+	})
+}
+
+// The lead at a dialog while the looking read fails: Looking false, or an answer past the read's 500 ms bound, is
+// nobody looking, so the note goes at the delay, not a second before (Looking asked about the lead's pane).
+func TestLeadDialogNoteLookingFails(t *testing.T) {
+	t.Parallel()
+	const delay = 60 * time.Second
+	for _, c := range []struct {
+		name    string
+		looking func() bool
+	}{
+		{name: "Looking false", looking: func() bool { return false }},
+		{name: "Looking past its bound", looking: nil}, // answers true only once the read's bound is over
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := delayRig(t, delay)
+				var asked []string
+				var mu sync.Mutex
+				r.looking = func(ctx context.Context, pane string) bool {
+					mu.Lock()
+					asked = append(asked, pane)
+					mu.Unlock()
+					if c.looking != nil {
+						return c.looking()
+					}
+					<-ctx.Done()
+					return true
+				}
+				r.start()
+				r.statusEvent("w1:p5", "blocked", "")
+				r.waitFor("the lead's wait seen", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaiting) == 1 })
+				r.clock.Add(delay - time.Second)
+				r.kickPass()
+				noNotes(t, r, "a second before the delay")
+				r.clock.Add(time.Second)
+				r.waitFor("the note at the delay", func() bool { return len(r.notifications()) == 1 })
+				if got := r.notifications()[0]; got.Title != "obor: proj: pj-lead waits on you" {
+					t.Errorf("note %+v, want the lead's wait", got)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if len(asked) == 0 || asked[0] != "w1:p5" {
+					t.Errorf("Looking asked about %q, want the lead's pane w1:p5", asked)
+				}
+			})
+		})
+	}
 }
 
 // A web seen report keeps a worker's dialog note back at the floor, and the rule wakes at the report's expiry with no
 // watchdog tick in between: stale seen (the boundary instant itself is still fresh) and no terminal focus, the note
-// goes then; seen refreshed every 10 s keeps the note back until the settings' backstop.
+// goes then; seen refreshed every 10 s keeps the note back past the settings' delay, and it goes past the last
+// report's expiry.
 func TestWorkerDialogNoteSeenExpiryWake(t *testing.T) {
 	t.Parallel()
 	const delay = 60 * time.Second
@@ -258,7 +390,7 @@ func TestWorkerDialogNoteSeenExpiryWake(t *testing.T) {
 			}
 		})
 	})
-	t.Run("seen refreshed every 10 s: no note until the backstop", func(t *testing.T) {
+	t.Run("seen refreshed every 10 s: no note past the delay, the note at the last report's expiry", func(t *testing.T) {
 		t.Parallel()
 		bubble(t, func(t *testing.T) {
 			r := delayRig(t, delay)
@@ -266,18 +398,18 @@ func TestWorkerDialogNoteSeenExpiryWake(t *testing.T) {
 			r.clock.Add(5 * time.Second)
 			r.passes()
 			noNotes(t, r, "at the floor, with the worker seen 5 s ago")
-			for at := 10 * time.Second; at <= 50*time.Second; at += 10 * time.Second {
+			for at := 10 * time.Second; at <= 80*time.Second; at += 10 * time.Second {
 				r.clock.Add(5 * time.Second)
 				sendSeen(t, r)
 				r.clock.Add(5 * time.Second)
 				r.passes()
 				noNotes(t, r, fmt.Sprintf("at %s, with the report refreshed at %s", at+5*time.Second, at))
 			}
-			r.clock.Add(4 * time.Second)
+			r.clock.Add(10 * time.Second) // the last report (at 80 s) is exactly seenFreshFor old: still fresh
 			r.passes()
-			noNotes(t, r, "a second before the backstop")
+			noNotes(t, r, "at the last report's freshness boundary")
 			r.clock.Add(time.Second)
-			r.waitFor("the note at the backstop", func() bool { return len(r.notifications()) == 1 })
+			r.waitFor("the note past the last report's expiry", func() bool { return len(r.notifications()) == 1 })
 			if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
 				t.Errorf("note %+v, want the worker's needs-you", got)
 			}
@@ -344,18 +476,18 @@ func TestWorkerDialogNoteNobodyLooking(t *testing.T) {
 }
 
 // A worker blocked again after a restart that found its pane ready: the pane's ready observation is tracked in the
-// new serve, so the new dialog is a live wait counted from its own blocked observation (due at that plus the delay),
-// not from the old fact's time (whose due time fell before the restart and would consume the new wait unshown). The
-// owner looks at the pane throughout.
+// new serve, so the new dialog is a live wait counted from its own blocked observation (due at that plus the floor,
+// nobody looking), not from the old fact's time (whose due time fell before the restart and would show the note at
+// once or consume the new wait unshown).
 func TestDelayedWorkerDialogNeedsYouAfterRestart(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
+		const floor = 5 * time.Second
 		r := delayRig(t, noteDelay)
-		ownerLooks(r)
 		r.start()
 		r.statusEvent("w1:p1", "blocked", "")
 		r.waitFor("the needs-you line, at once", func() bool { return len(r.needsLineFacts()) == 1 })
-		r.clock.Add(noteDelay / 2)
+		r.clock.Add(floor - 2*time.Second)
 		r.statusEvent("w1:p1", "idle", "")
 		r.waitFor("the worker's wait ended", func() bool {
 			return r.waitFacts("pj-l-01", event.StepAgentWaitingEnded) == 1
@@ -364,14 +496,14 @@ func TestDelayedWorkerDialogNeedsYouAfterRestart(t *testing.T) {
 		r.stop()
 		r.start()
 		r.kickPass() // a pass in the new serve while the pane is ready
-		noNotes(t, r, "the first dialog left before its delay and serve restarted after its due time")
+		noNotes(t, r, "the first dialog left before its floor and serve restarted after its due time")
 		r.statusEvent("w1:p1", "blocked", "")
 		r.waitFor("the worker's second wait seen", func() bool {
 			return r.waitFacts("pj-l-01", event.StepAgentWaiting) == 2
 		})
-		r.clock.Add(noteDelay - time.Second)
+		r.clock.Add(floor - time.Second)
 		r.kickPass()
-		noNotes(t, r, "a second before the second dialog's delay")
+		noNotes(t, r, "a second before the second dialog's floor")
 		r.clock.Add(time.Second)
 		r.waitFor("the note for the second dialog", func() bool { return len(r.notifications()) == 1 })
 		if got := r.notifications()[0]; got.Title != "obor: proj needs you" {
@@ -385,12 +517,12 @@ func TestDelayedWorkerDialogNeedsYouAfterRestart(t *testing.T) {
 // needs-you of the same task (stalled, written before the start) heads the queue in the restarted serve, so its
 // first pass tracks the ready pane before the worker's line is recorded. Blocked again after that, the dialog is
 // a live wait counted from its own blocked observation, not from the (replayed) fact's time. (The older fact's
-// line toasts at once: the blocked dialog's notes are counted by their body.) The owner looks at the pane throughout.
+// line toasts at once: the blocked dialog's notes are counted by their body.) Nobody looks: the floor is its due time.
 func TestDelayedWorkerDialogNeedsYouLineDelayed(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
+		const floor = 5 * time.Second
 		r := delayRig(t, noteDelay)
-		ownerLooks(r)
 		blockedNotes := func() []notification {
 			var out []notification
 			for _, n := range r.notifications() {
@@ -438,10 +570,10 @@ func TestDelayedWorkerDialogNeedsYouLineDelayed(t *testing.T) {
 		r.waitFor("the worker's second wait seen", func() bool {
 			return r.waitFacts("pj-l-01", event.StepAgentWaiting) == 2
 		})
-		r.clock.Add(noteDelay - time.Second)
+		r.clock.Add(floor - time.Second)
 		r.kickPass()
 		if got := blockedNotes(); len(got) != 0 {
-			t.Errorf("blocked-dialog notes %+v a second before the second dialog's delay, want none", got)
+			t.Errorf("blocked-dialog notes %+v a second before the second dialog's floor, want none", got)
 		}
 		r.clock.Add(time.Second)
 		r.waitFor("the note for the second dialog", func() bool { return len(blockedNotes()) == 1 })

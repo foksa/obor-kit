@@ -70,12 +70,14 @@ func needsOccurrence(w needsWait, seen bool, fact, since time.Time, blocked bool
 // notifyState is the owner's notification state of this serve process: the sent marks, the delivery
 // result log, the quiet period, the wake time and the last good settings read. One value on App
 // (a.notes), defined here; all of it is the process's live state, so a restart starts it afresh (but
-// what the load reads back into needsNotes from the dialog notes' recorded outcomes). Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
+// what the load reads back into needsNotes from the dialog notes' recorded outcomes, and into blocked
+// from the open waits). Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
 // only touches outside mu (armWake, loop.go).
 type notifyState struct {
-	// blocked: by agent, the observed moment its pane's status became blocked whose toast went
-	// (blockedRule, UnixNano): one toast per wait.
-	blocked map[string]int64
+	// blocked: by agent, its blocked wait's moment, whether its toast went and the key of the note
+	// shown for it (blockedRule): one toast per wait, the note withdrawn once the wait ends
+	// (endBlockedNotes). The load seeds the open waits of the log (rememberBlockedNotes).
+	blocked map[string]blockedNote
 	// toasts: the delivery results notify logged, by title and outcome: one line each per serve start.
 	toasts map[[2]string]bool
 	// needsNotes: by needs-you fact seq, the delayed owner note's wait of a needs-you at a dialog

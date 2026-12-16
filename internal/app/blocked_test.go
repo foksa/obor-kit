@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -168,6 +170,98 @@ func TestBlockedRule(t *testing.T) {
 		pass(h)
 		if len(h.panes.notes) != 1 {
 			t.Errorf("toasts %q, want none again for the same wait", h.panes.notes)
+		}
+	})
+}
+
+// TestBlockedNoteWithdrawn: the blocked rule's note, once shown, is withdrawn once with its key when its wait ends
+// (the pane leaves blocked); a note not shown is not withdrawn; after a restart, the open wait the log holds is
+// withdrawn once when the first pass finds it over.
+func TestBlockedNoteWithdrawn(t *testing.T) {
+	t.Parallel()
+	pass := func(a *App) {
+		a.rulePass(context.Background(), []rule{{name: ruleBlocked, when: blockedRule},
+			{name: ruleOwnerWaiting, when: ownerWaitingRule}}, withAppCfg(a, &Loop{}))
+	}
+	// lead puts the lead's pane w1:p3 at a dialog and returns its note's key (the observation's since).
+	lead := func(h *harness) string {
+		h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Label: "pj-lead",
+			Agent: "claude", Status: "blocked", Note: "permission: approve Bash"})
+		h.connect()
+		assertResolved(t, h, "w1:p3")
+		h.a.mu.Lock()
+		defer h.a.mu.Unlock()
+		return fmt.Sprintf("pj/blocked/pj-lead/%d", h.a.obs["w1:p3"].since.UnixNano())
+	}
+	t.Run("shown, the wait ends: one withdrawal with its key", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		var rec withdrawRecorder
+		rec.install(h)
+		key := lead(h)
+		pass(h.a)
+		if len(h.panes.fullNotes) != 1 || h.panes.fullNotes[0].Key != key {
+			t.Fatalf("precondition: notes %+v, want the lead's under %q", h.panes.fullNotes, key)
+		}
+		pass(h.a)
+		if got := rec.got(); len(got) != 0 {
+			t.Fatalf("withdrawn %v while the lead still waits, want none", got)
+		}
+		h.now = h.now.Add(time.Minute)
+		h.status("w1:p3", func(p *port.Pane) { p.Status = "idle" })
+		pass(h.a)
+		rec.wait(t, key)
+		pass(h.a)
+		h.now = h.now.Add(time.Minute)
+		h.status("w1:p3", func(p *port.Pane) { p.Status = "blocked" }) // a new wait: its own note, not withdrawn yet
+		assertResolved(t, h, "w1:p3")
+		pass(h.a)
+		if len(h.panes.fullNotes) != 2 {
+			t.Fatalf("notes %+v, want a second for the new wait", h.panes.fullNotes)
+		}
+		if got := rec.got(); !slices.Equal(got, []string{key}) {
+			t.Errorf("withdrawn %v, want the ended wait's key once", got)
+		}
+	})
+	t.Run("not shown: none withdrawn", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		var rec withdrawRecorder
+		rec.install(h)
+		calls := 0
+		h.panes.notifyFn = func() error {
+			calls++
+			return &port.NotShown{Reason: "rate_limited"}
+		}
+		lead(h)
+		pass(h.a)
+		if calls != 1 {
+			t.Fatalf("precondition: %d toast calls, want the wait's one", calls)
+		}
+		h.now = h.now.Add(time.Minute)
+		h.status("w1:p3", func(p *port.Pane) { p.Status = "idle" })
+		pass(h.a)
+		pass(h.a)
+		if got := rec.got(); len(got) != 0 {
+			t.Errorf("withdrawn %v for a note not shown, want none", got)
+		}
+	})
+	t.Run("restarted while waiting: the log's open wait withdrawn once", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		key := lead(h)
+		pass(h.a)
+		if len(h.panes.fullNotes) != 1 || h.panes.fullNotes[0].Key != key {
+			t.Fatalf("precondition: notes %+v, want the lead's under %q", h.panes.fullNotes, key)
+		}
+		var rec withdrawRecorder
+		a := restartedApp(t, h, h.now.Add(time.Minute), rec.withdraw)
+		a.connect(context.Background(), port.Snapshot{Panes: slices.Clone(h.snap.Panes)}, false)
+		pass(a)
+		rec.wait(t, key)
+		pass(a)
+		if got := rec.got(); !slices.Equal(got, []string{key}) {
+			t.Errorf("withdrawn %v, want the old wait's key once", got)
 		}
 	})
 }

@@ -87,8 +87,8 @@ type Loop struct {
 	Focus func(ctx context.Context, agent string) (bundle string, err error)
 	// Looking is the terminal and Mac half of whether the owner looks at pane now: the Mac unlocked and in use, the
 	// terminal's app in front and the pane focused in it (cmd/obor's looker). obor web's fresh seen report for the
-	// agent is the other half (needsNoteRule, seenFresh). Any failure is false. A lane agent's dialog note waits the
-	// settings' wait_delay only while it is true. Nil: nobody looks (tests, a platform with no read).
+	// agent is the other half (lookHold, seenFresh). Any failure is false. No dialog note goes while it is true
+	// (needsNoteRule, blockedRule). Nil: nobody looks (tests, a platform with no read).
 	Looking func(ctx context.Context, pane string) bool
 }
 

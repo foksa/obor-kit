@@ -16,11 +16,11 @@ import (
 
 // A dialog note's outcome is recorded per occurrence (fact needs.noted) and a restart reads it back: a recorded
 // occurrence is never noted again, a recorded shown is withdrawn once its fact ends, and an occurrence with no outcome
-// is judged by the live rule after the restart (the floor, looking, the backstop). One test per case; each restarts
+// is judged by the live rule after the restart (the floor, looking). One test per case; each restarts
 // serve with restartedAppAt on the same log, panes and notification path.
 
-// notedDelay is the cases' wait_delay in seconds: a lane agent's dialog note goes at the floor (5 s) unless the owner
-// looks, then at this delay.
+// notedDelay is the cases' wait_delay in seconds: a lane agent's dialog note goes at the floor (5 s), any other at this
+// delay; none while the owner looks.
 const notedDelay = 60
 
 // passNotes runs the needs rule and its dialog-note rule once on a, the owner looking at every pane when looking.
@@ -152,25 +152,28 @@ func TestDialogNoteShownNotAgainAfterRestart(t *testing.T) {
 	rec.wait(t, key)
 }
 
-// A worker's dialog the owner looks at (its note postponed at the floor), serve restarted at 20 s, still blocked at
-// the settings' delay: one note, at the delay (the backstop) and not a second before.
-func TestDialogNoteLookingKeepsBackstopAfterRestart(t *testing.T) {
+// A worker's dialog the owner looks at (its note held at the floor), serve restarted at 20 s, still blocked: no note
+// while the owner looks, at the settings' delay or past it; one note at the first pass they look no more, its outcome
+// recorded for the occurrence.
+func TestDialogNoteLookingAfterRestart(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
 	t0 := h.now
 	seq, _ := workerDialog(t, h, true)
 	h.now = t0.Add(dialogFloor)
 	passNotes(h.a, true)
-	wantNotes(t, h, 0, "postponed at the floor: the owner looks")
+	wantNotes(t, h, 0, "held at the floor: the owner looks")
 	clock := t0.Add(20 * time.Second)
 	a := restartAt(t, h, &clock, seq, nil)
 	passNotes(a, true)
-	clock = t0.Add(notedDelay*time.Second - time.Second)
-	passNotes(a, true)
-	wantNotes(t, h, 0, "a second before the backstop")
 	clock = t0.Add(notedDelay * time.Second)
 	passNotes(a, true)
-	wantNotes(t, h, 1, "the backstop")
+	clock = t0.Add(3 * notedDelay * time.Second)
+	passNotes(a, true)
+	wantNotes(t, h, 0, "the owner looks, at the delay and past it")
+	wantNoted(t, h)
+	passNotes(a, false)
+	wantNotes(t, h, 1, "the first pass the owner looks no more")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown})
 }
 
