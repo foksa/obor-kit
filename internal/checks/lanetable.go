@@ -194,8 +194,9 @@ func (p *LaneTable) finished(task string) int64 {
 }
 
 // MergeEvidenceBy reads, with git run by git (git -C <root> args…), whether HEAD's log
-// holds a commit whose subject is "Merge <id>: …" (the gate's merge of the task) or starts with "<id>:" (a lane's
-// squashed work). Task branches are not looked at. An error when git cannot read the log. Serve's Scratch.Landed reads
+// holds a commit whose subject is "Merge <id>: …" (the gate's merge of the task, merge.style merge) or starts with
+// "<id>:" (the gate's commit under merge.style squash, a lane commit a merge brought in, or a squash by hand): either
+// style's history reads as merged. Task branches are not looked at. An error when git cannot read the log. Serve's Scratch.Landed reads
 // it for a task merged by hand (the merged fact that sets the lane row's landed); the lane table itself never
 // reads the main checkout.
 func (p *LaneTable) MergeEvidenceBy(id string, git func(args ...string) (string, error)) (bool, error) {

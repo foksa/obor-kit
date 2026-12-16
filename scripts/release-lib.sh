@@ -145,17 +145,23 @@ tag_extra() {
 }
 
 # tag_predates [<tip>]: what <tip> (default HEAD) has past the tag's source parent beyond main_neutral paths (empty when
-# nothing): the first-parent commits that bring it, as task ids (Merge T-<n>: …) or short shas; a difference no such
-# commit explains is named by its paths.
+# nothing): the first-parent commits that bring it, as task ids (task_id) or short shas; a difference no such commit
+# explains is named by its paths.
 tag_predates() {
   base=$(tag_source)
   [ -n "$base" ] || return 0
   changes_since main_neutral "$base" "${1:-HEAD}"
 }
 
+# task_id <sha>: the task id the commit's subject names as a landed task, "Merge T-<n>: …" (merge.style merge) or
+# "T-<n>: …" (merge.style squash); empty when it names none.
+task_id() {
+  git log -1 --format=%s "$1" | sed -n 's/^\(Merge \)\{0,1\}\(T-[0-9][0-9]*[a-z]*\):.*/\2/p'
+}
+
 # changes_since <neutral> <base> <tip>: what <tip> has past <base> in paths the function <neutral> does not accept
 # (empty when nothing), named as tag_predates names it: the first-parent commits that bring it, as task ids
-# (Merge T-<n>: …) or short shas, or the paths when no such commit explains it.
+# (task_id) or short shas, or the paths when no such commit explains it.
 changes_since() {
   neutral=$1
   base=$2
@@ -172,7 +178,7 @@ changes_since() {
       $neutral "$f" || { code=1; break; }
     done
     [ -n "$code" ] || continue
-    id=$(git log -1 --format=%s "$sha" | sed -n 's/^Merge \(T-[0-9][0-9]*[a-z]*\):.*/\1/p')
+    id=$(task_id "$sha")
     [ -n "$id" ] || id=$(git rev-parse --short "$sha")
     ids="${ids:+$ids, }$id"
   done

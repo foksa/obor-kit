@@ -59,7 +59,7 @@ var (
 var errCut = errors.New("cut: git call failed")
 
 // writes are fakeGit's writing methods: the cut table cuts each.
-var writes = []string{"AddAll", "Commit", "Amend", "Merge", "WriteTree", "UpdateRef", "DeleteRef", "FF", "Reset", "Clean",
+var writes = []string{"AddAll", "Commit", "Amend", "Squash", "Merge", "WriteTree", "UpdateRef", "DeleteRef", "FF", "Reset", "Clean",
 	"Detach", "Switch", "AddWorktree", "NewBranch", "DeleteBranch", "MergeAbort", "CommitMerge"}
 
 // newFakeGit is the model of the fixture repo (fixture_test.go's template): main at main0 checked out in root, lane
@@ -408,6 +408,19 @@ func (f *fakeGit) Amend(dir, msg, d string) error {
 	old := f.headOf(dir)
 	parents := f.parents[old]
 	sha := commitSha(append(slices.Clone(parents), msg, d, "amend")...)
+	f.parents[sha], f.msgs[sha], f.dates[sha] = parents, msg, date(d)
+	f.setHead(dir, sha)
+	return nil
+}
+
+// Squash makes dir's HEAD one commit on its first parent (the tree is not modelled: the sha names the squashed commit).
+func (f *fakeGit) Squash(dir, msg, d string) error {
+	if err := f.call("Squash", dir, msg, d); err != nil {
+		return err
+	}
+	old := f.headOf(dir)
+	parents := []string{f.parents[old][0]}
+	sha := commitSha(old, msg, d, "squash")
 	f.parents[sha], f.msgs[sha], f.dates[sha] = parents, msg, date(d)
 	f.setHead(dir, sha)
 	return nil

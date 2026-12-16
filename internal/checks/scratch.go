@@ -155,6 +155,8 @@ func submitMessage(task, summary string) string {
 // instead (gateSteps), a lane or resolved input nothing. Green: the merge committed and pinned at
 // refs/obor/candidate/<task>, its Patch, Stat and Diff the task's own diff Base..S (Base: merge-base(S, target); S the
 // submitted sha), which a move keeps. The merge commit's date is its newer parent's, so a repeat makes the same commit.
+// Under merge.style squash the candidate is that merge as one commit on the target (gitWriter.Squash: the same tree,
+// one parent, the same date), read when the gate runs: the merge and its checks are the same in both styles.
 //
 // the merge runs with git's rerere, so a hunk the integrator resolved once is replayed by the next merge of the
 // same sha onto a moved target instead of being asked for again. A merge that stopped with MERGE_HEAD but has no
@@ -166,6 +168,7 @@ func (s Scratch) Gate(ctx context.Context, in port.GateInput) (port.GateOutcome,
 		s.Out = io.Discard
 	}
 	g := s.gio()
+	squash := s.Cfg.MergeStyle() == config.MergeStyleSquash
 	branch, target, err := s.target(g)
 	if err != nil {
 		return port.GateOutcome{}, err
@@ -196,7 +199,7 @@ func (s Scratch) Gate(ctx context.Context, in port.GateInput) (port.GateOutcome,
 		if submitted, err = g.Rev(dir, in.Input+"^2"); err != nil {
 			return port.GateOutcome{}, err
 		}
-		if c.SHA, err = s.specResolved(g, dir, in); err != nil {
+		if c.SHA, err = s.specResolved(g, dir, in, squash); err != nil {
 			return port.GateOutcome{}, err
 		}
 	} else {
@@ -223,8 +226,8 @@ func (s Scratch) Gate(ctx context.Context, in port.GateInput) (port.GateOutcome,
 	r.releaseSlot()
 
 	if in.Kind != port.InputResolved {
-		msg := mergeMessage(in, movedBody(in, branch, target, reused), "")
-		if c.SHA, err = s.commit(g, dir, msg, target, in.Input); err != nil {
+		msg := mergeMessage(in, movedBody(in, branch, target, reused), "", squash)
+		if c.SHA, err = s.commit(g, dir, msg, target, in.Input, squash); err != nil {
 			return port.GateOutcome{}, err
 		}
 	}
@@ -434,11 +437,12 @@ func specBody(in port.GateInput) string {
 }
 
 // mergeMessage is every merge's message, the gate's own and the integrator's resolved one alike. Subject:
-// "Merge T-xx: <in.Title>" (the spec's title), else the worker's summary's first line. Body, each part after a
-// blank line: the spec (specBody), moved (a moved target's "Merged onto ..." line), resolver (the integrator's own
-// message body without git's "#" comment lines) and "Summary: <in.Body>" (the report's whole Summary section;
-// no Body: the first line, in.Summary; not repeated when it is the subject).
-func mergeMessage(in port.GateInput, moved, resolver string) string {
+// "Merge T-xx: <in.Title>" (the spec's title), else the worker's summary's first line; squash (merge.style squash)
+// drops "Merge ": "T-xx: <in.Title>". Body, each part after a blank line: the spec (specBody), moved (a moved
+// target's "Merged onto ..." line), resolver (the integrator's own message body without git's "#" comment lines) and
+// "Summary: <in.Body>" (the report's whole Summary section; no Body: the first line, in.Summary; not repeated when it
+// is the subject).
+func mergeMessage(in port.GateInput, moved, resolver string, squash bool) string {
 	summary, _, _ := strings.Cut(strings.TrimSpace(in.Summary), "\n")
 	body := strings.TrimSpace(in.Body)
 	if body == "" {
@@ -448,7 +452,10 @@ func mergeMessage(in port.GateInput, moved, resolver string) string {
 	if subject == "" {
 		subject = summary
 	}
-	msg := strings.TrimSpace("Merge " + in.Task + ": " + subject)
+	msg := strings.TrimSpace(in.Task + ": " + subject)
+	if !squash {
+		msg = "Merge " + msg
+	}
 	msg += specBody(in)
 	if moved != "" {
 		msg += "\n\n" + moved
@@ -469,27 +476,31 @@ func mergeMessage(in port.GateInput, moved, resolver string) string {
 }
 
 // specResolved gives the resolved merge checked out in dir the gate's message (resolvedMessage): the merge is amended
-// (same parents, tree and author; the committer date the merge's, so a repeat makes the same commit). The candidate's
-// sha.
-func (s Scratch) specResolved(g gitIO, dir string, in port.GateInput) (string, error) {
+// (same parents, tree and author; the committer date the merge's, so a repeat makes the same commit); squash makes it
+// one commit on its first parent instead (gitWriter.Squash: its tree, that date). The candidate's sha.
+func (s Scratch) specResolved(g gitIO, dir string, in port.GateInput, squash bool) (string, error) {
 	out, err := g.Message(dir, in.Input)
 	if err != nil {
 		return "", err
 	}
-	msg, date := resolvedMessage(in, out)
-	if err := g.Amend(dir, msg, date); err != nil {
+	msg, date := resolvedMessage(in, out, squash)
+	land := g.Amend
+	if squash {
+		land = g.Squash
+	}
+	if err := land(dir, msg, date); err != nil {
 		return "", err
 	}
 	return g.Rev(dir, "HEAD")
 }
 
 // resolvedMessage is a resolved merge's amended message and committer date, from its date and message as git shows
-// them (Message): mergeMessage's subject "Merge T-xx: <title>" in place of the resolver's own, the spec, the
+// them (Message): mergeMessage's subject (squash: its squash subject) in place of the resolver's own, the spec, the
 // resolver's body.
-func resolvedMessage(in port.GateInput, shown string) (msg, date string) {
+func resolvedMessage(in port.GateInput, shown string, squash bool) (msg, date string) {
 	ct, msg, _ := strings.Cut(shown, "\n")
 	_, rest, _ := strings.Cut(strings.TrimSpace(msg), "\n")
-	return mergeMessage(in, "", rest), "@" + ct + " +0000"
+	return mergeMessage(in, "", rest, squash), "@" + ct + " +0000"
 }
 
 // gateHalt is h, how r's checks stopped, as a gate outcome: red or fail are final (nothing to clean: the next gate resets), git I/O, the check
@@ -513,8 +524,9 @@ func gateHalt(r *runner, h *halt) (*port.GateOutcome, error) {
 }
 
 // commit commits the open merge of the target and input in dir with the newer parent's date (the same commit on every
-// repeat): its sha. --no-verify as submit's; prepare-commit-msg still runs.
-func (s Scratch) commit(g gitIO, dir, msg, target, input string) (string, error) {
+// repeat), squash then making it one commit on the target (gitWriter.Squash, the same date): its sha. --no-verify as
+// submit's; prepare-commit-msg still runs.
+func (s Scratch) commit(g gitIO, dir, msg, target, input string, squash bool) (string, error) {
 	out, err := g.Dates(dir, target, input)
 	if err != nil {
 		return "", err
@@ -525,6 +537,11 @@ func (s Scratch) commit(g gitIO, dir, msg, target, input string) (string, error)
 	}
 	if err := g.Commit(dir, msg, date); err != nil {
 		return "", err
+	}
+	if squash {
+		if err := g.Squash(dir, msg, date); err != nil {
+			return "", err
+		}
 	}
 	return g.Rev(dir, "HEAD")
 }

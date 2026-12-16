@@ -33,7 +33,7 @@ the code (read-only, to locate the cause).
    panes); P0 also: tell the person in your reply that B-xx is a P0 for the lead. P3 stays in BUGS.md (the lead picks it up in a polish task). Leave
    docs/BUGS.md uncommitted (bookkeeping: git is not the log; the lead commits it by path at wave end).
 7. **Sync** (on each new report, and when the person asks for status): `git log --oneline -30` and the specs: a
-   `Merge T-xx` whose spec or commit names `B-xx` → status `fixed (T-xx)` and tell the person it's ready for a retest.
+   `Merge T-xx` (or `T-xx:`, a task landed as one commit) whose spec or commit names `B-xx` → status `fixed (T-xx)` and tell the person it's ready for a retest.
    Person confirms → `closed`; still broken → `reopened` + a new hand-off line.
 
 ## Rules

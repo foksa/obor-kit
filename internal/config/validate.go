@@ -47,6 +47,7 @@ func (c *Config) Validate(o ValidateOptions) (warns, fails []string) {
 	v.laneNames()
 	v.trunk()
 	v.workflow()
+	v.mergeStyle()
 	v.laneEnv()
 	v.web()
 	v.projectFiles()
@@ -427,6 +428,13 @@ var laneEnvPlaceholder = regexp.MustCompile(`\{[^}]*\}`)
 func (v *validator) workflow() {
 	if k := v.d.Merge.Workflow; k != "" && !slices.Contains(WorkflowKinds, k) {
 		v.fail(".merge.workflow", "must be one of "+strings.Join(WorkflowKinds, ", ")+", got "+Compact(k))
+	}
+}
+
+// mergeStyle: merge.style is one of MergeStyles.
+func (v *validator) mergeStyle() {
+	if k := v.d.Merge.Style; k != "" && !slices.Contains(MergeStyles, k) {
+		v.fail(".merge.style", "must be one of "+strings.Join(MergeStyles, ", ")+", got "+Compact(k))
 	}
 }
 

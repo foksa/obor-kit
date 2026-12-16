@@ -53,7 +53,8 @@ it runs in (a lane worktree's is its main checkout's); `obor send` dials the tar
   show` / `list` (read-only, serve up or down). The gate puts the current rev into every candidate's merge message, no file
   in the tree: `Merge T-xx: <title>`, a blank line, `Spec rev N:`, a blank line, the text (lane, moved: the
   merge it commits; resolved: the integrator's merge amended after its subject, the merge's committer date, so a repeat
-  makes the same commit). The gate's result records the rev (`gate.spec_rev`); the review job names that rev and carries its text
+  makes the same commit). Under `merge.style` squash the candidate is that merge's tree as one commit on the target,
+  subject `T-xx: <title>`, the same body and date. The gate's result records the rev (`gate.spec_rev`); the review job names that rev and carries its text
   (changed since: the current text, and the merge message as the gated rev's), so an accept binds to what was reviewed, and `git log` has each spec in its merge. A dropped task's spec stays in the store only. The lead drafts specs in
   `.obor/drafts/` (gitignored), never in the tasks dir (an untracked file there holds the publish).
 - `obor serve dump [<root>]` prints the table as JSONL (read-only, serve may be down). `obor nightly` backs the database up to
