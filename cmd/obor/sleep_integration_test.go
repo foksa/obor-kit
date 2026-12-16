@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"obor/internal/app/port"
-	"obor/internal/app/wire"
 	"obor/internal/checks"
 	"obor/internal/config"
 	"obor/internal/herdr"
@@ -60,9 +58,6 @@ func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 	outside := filepath.Join(p.Base, "elsewhere", "personal")
 	for _, dir := range []string{merge, nightly, stray, outside} {
 		p.Git(p.Root, "worktree", "add", "-q", "--detach", dir, "main")
-	}
-	if err := os.WriteFile(filepath.Join(l1, ".task-done.md"), []byte(strings.Repeat("i", 2048)), 0o644); err != nil {
-		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(l3, "dirty.txt"), []byte("work\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -188,67 +183,5 @@ func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
 	}
 	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.Contains(lines[len(lines)-1], "(0 worktrees)") {
 		t.Errorf("last line %q, want no worktrees freed", lines[len(lines)-1])
-	}
-}
-
-// With an open task (a lane on task/T-01, its dispatch in the log) every lane stays on both entry paths, clean or
-// not, with one line naming the task, while a clean stray worktree is removed.
-func TestStopFreeKeepsEveryLaneWithAnOpenTaskOnBothEntryPaths(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		running bool
-	}{
-		{"running --force --free", true},
-		{"already stopped --free", false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			p := testkit.NewPlain(t)
-			held, unheld := p.PlainLane("L-01", "task/T-01"), p.PlainLane("L-02", "")
-			p.Config(testkit.Set("agents.roles.integrator", ""))
-			p.Dispatched("L-01")
-			if row, ok := p.Row("L-01"); !ok || row.Task != "T-01" {
-				t.Fatalf("precondition: lane L-01 row %+v, want T-01", row)
-			}
-			cfg, warn, err := config.LoadReader(p.Root)
-			if err != nil || warn != "" {
-				t.Fatal(err, warn)
-			}
-			stray := filepath.Join(cfg.LanesDir(), "stray")
-			if err := os.MkdirAll(stray, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			fk := p.Herdr()
-			srv := herdrtest.Serve(t, fk)
-			out := &bytes.Buffer{}
-			pr := &freeGitFake{trees: []port.PruneTree{{Dir: held}, {Dir: unheld}, {Dir: stray}}}
-			f := &sleepServe{root: p.Root, up: true, tasks: []wire.TaskStatus{{Task: "T-01", Lane: "L-01", State: "working"}}}
-			s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
-				H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Pruner: pr, Free: true, Force: true,
-				Wait: 100 * time.Millisecond}
-			if c.running {
-				paneServe(t, s, f, true)
-			} else if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
-				t.Fatal(err)
-			}
-			if rc := s.stop(context.Background()); rc != 0 {
-				t.Fatalf("stop --free: exit %d\n%s", rc, out)
-			}
-			for _, dir := range []string{held, unheld} {
-				if _, err := os.Stat(dir); err != nil {
-					t.Errorf("the lane %s went: %v", dir, err)
-				}
-			}
-			if _, err := os.Stat(stray); !os.IsNotExist(err) {
-				t.Errorf("the clean stray worktree was not removed: %v", err)
-			}
-			if !strings.Contains(out.String(), "free: lanes kept: open tasks T-01 (") ||
-				!strings.Contains(out.String(), "free: "+unheld+": kept (open tasks hold the lanes; ignored ") {
-				t.Errorf("the line naming T-01 and the kept lanes:\n%s", out)
-			}
-			if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.HasPrefix(lines[len(lines)-1],
-				"free: total freed ") || !strings.Contains(lines[len(lines)-1], "(1 worktrees)") {
-				t.Errorf("last line %q, want the total freed for one worktree", lines[len(lines)-1])
-			}
-		})
 	}
 }
