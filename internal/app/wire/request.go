@@ -617,3 +617,14 @@ type ClickFocusReq struct {
 }
 
 func (ClickFocusReq) Method() string { return MethodClickFocus }
+
+// SeenReq is obor web's report that a visible, focused page is showing the terminal view of the envelope's Agent (the
+// page's terminal socket's {"type":"seen"} message). The envelope's Agent is the target (the owner and the web have no
+// agent name; a caller with a role is refused). Serve remembers agent → last seen in memory, fresh for 15 s, and counts
+// the owner as looking at the agent's pane while fresh (a lane agent's dialog note keeps wait_delay). Reply: SEEN
+// <agent>. Refused: no agent named, no served project at Root.
+type SeenReq struct {
+	Envelope
+}
+
+func (SeenReq) Method() string { return MethodSeen }

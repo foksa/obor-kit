@@ -24,7 +24,9 @@
   // read-only: the bar says "web.control is off: view only", the key bar is off and Fit cannot be turned on (a Fit
   // already on still turns off, and Restore still releases another screen's). While not live a key typed or pressed
   // says "Not typed: reconnecting" and the key bar is disabled. The bar's red line (a refusal) clears on the next key
-  // typed, or after 5 s.
+  // typed, or after 5 s. While the page is visible and focused the view sends {"type":"seen"} on its socket at once
+  // and then every 10 s while that holds (seen): obor web passes it to the agent's project serve, which counts the
+  // owner as looking at the pane; hidden or blurred sends nothing, so the reports lapse.
   //
   // Fit (off until the owner turns it on; each browser keeps the choice) asks obor web to hold the pane at the size of
   // the box (fitArea): a rotation, a window resize or a phone's keyboard opening or closing
@@ -66,9 +68,9 @@
   import { Button } from "@ui-sdk/svelte/button";
   import {
     apply, bufferRow, closedLine, ctrlV, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isCtrlV, isNewline,
-    keysShown, newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
-    wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow, mouseButton, mouseCell, mouseFrame,
-    viewOnly, viewOnlyLine, wheelFrame, touchPan,
+    keysShown, newlineFrame, restoreFrame, rowText, seenFrame, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback,
+    Scroller, wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow, mouseButton, mouseCell,
+    mouseFrame, viewOnly, viewOnlyLine, wheelFrame, touchPan,
   } from "../lib/term";
   import type { Cell, Cells, Laid, Row, Size } from "../lib/term";
   import type { EndCode } from "../client/types";
@@ -92,6 +94,7 @@
 
   const hiddenLong = 5000; // back after this long hidden: connect again at once
   const noteFor = 5000; // the bar's red line clears after this long (or on the next key typed)
+  const seenEvery = 10000; // how often the view reports itself seen while the page is visible and focused
 
   let host: HTMLDivElement;
   let box: HTMLDivElement;
@@ -126,6 +129,7 @@
   let wait = 1000;
   let hiddenAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let seenTimer: ReturnType<typeof setTimeout> | undefined;
   let noteTimer: ReturnType<typeof setTimeout> | undefined;
   let refitTimer: ReturnType<typeof setTimeout> | undefined;
   let watch: ResizeObserver | null = null;
@@ -304,6 +308,7 @@
     clearTimeout(timer);
     const sock = ws;
     ws = null;
+    seen();
     sock?.close();
     fitter.dropped();
     scroller.stop();
@@ -334,6 +339,7 @@
       phase = "live";
       reason = "";
       say("");
+      seen();
     };
     sock.onmessage = (e: MessageEvent) => {
       if (!term || ws !== sock) return;
@@ -388,6 +394,7 @@
     sock.onclose = () => {
       if (gone || ws !== sock) return;
       ws = null;
+      seen();
       fitter.dropped(); // obor web gave the pane its size back when the connection dropped
       scroller.stop();
     wheeler.stop();
@@ -422,8 +429,19 @@
     });
   });
 
+  // seen reports the view visible and focused on the open socket: at once when that becomes true and then every
+  // seenEvery while it lasts; hidden, blurred or no open socket sends nothing and stops the reports
+  function seen() {
+    clearTimeout(seenTimer);
+    seenTimer = undefined;
+    if (document.visibilityState !== "visible" || !document.hasFocus() || ws?.readyState !== WebSocket.OPEN) return;
+    control(seenFrame);
+    seenTimer = setTimeout(seen, seenEvery);
+  }
+
   // back after 5 s hidden: the socket may be dead with no close (a phone asleep), so connect again at once
   function visibility() {
+    seen();
     if (document.hidden) {
       hiddenAt = Date.now();
       return;
@@ -660,6 +678,8 @@
     watch.observe(host);
     window.addEventListener("resize", resized);
     window.addEventListener("blur", endPress);
+    window.addEventListener("blur", seen);
+    window.addEventListener("focus", seen);
     window.visualViewport?.addEventListener("resize", resized);
     document.addEventListener("visibilitychange", visibility);
     try {
@@ -735,6 +755,7 @@
   onDestroy(() => {
     gone = true;
     clearTimeout(timer);
+    clearTimeout(seenTimer);
     clearTimeout(refitTimer);
     clearTimeout(noteTimer);
     scroller.stop();
@@ -743,6 +764,8 @@
     watch?.disconnect();
     window.removeEventListener("resize", resized);
     window.removeEventListener("blur", endPress);
+    window.removeEventListener("blur", seen);
+    window.removeEventListener("focus", seen);
     window.visualViewport?.removeEventListener("resize", resized);
     document.removeEventListener("visibilitychange", visibility);
     // the browser's own full screen was the view's: it ends with the view (the owner's choice is kept)

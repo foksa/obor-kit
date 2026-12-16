@@ -703,9 +703,10 @@ export interface Unavailable {
 // another view's Fit, newline types a new line that sends nothing, scroll moves the pane's view lines rows and bottom
 // returns it to the live screen; a mouse message is a button's press, release or motion (or lines rows of wheel) on a
 // cell, with alt and ctrl as held and the mode the page believed when it sent it (mode: on, the program takes the mouse
-// from this view; off, a press is the page's own selection and obor web hands it to no program).
+// from this view; off, a press is the page's own selection and obor web hands it to no program); seen reports a
+// visible, focused page showing the terminal view.
 export interface CtlReq {
-  type: "fit" | "unfit" | "restore" | "newline" | "scroll" | "bottom" | "mouse";
+  type: "fit" | "unfit" | "restore" | "newline" | "scroll" | "bottom" | "mouse" | "seen";
   cols?: number;
   rows?: number;
   lines?: number;

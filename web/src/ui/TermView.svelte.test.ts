@@ -80,9 +80,11 @@ class FakeSocket {
   serve(d: ArrayBuffer | string) { this.onmessage?.({ data: d }); }
   // gone is the server closing the socket
   gone() { this.readyState = 3; this.onclose?.(); }
-  // typed is the binary messages' bytes as text; texts the text messages (the Fit messages)
+  // typed is the binary messages' bytes as text; texts the other text messages (Fit, scroll, mouse, newline, bottom,
+  // restore); seen how many seen reports were sent
   typed() { return this.sent.filter((s) => typeof s !== "string").map((s) => new TextDecoder().decode(s)); }
-  texts() { return this.sent.filter((s): s is string => typeof s === "string"); }
+  texts() { return this.sent.filter((s): s is string => typeof s === "string" && s !== '{"type":"seen"}'); }
+  seen() { return this.sent.filter((s) => s === '{"type":"seen"}').length; }
 }
 
 const observers: ResizeObserverCallback[] = [];
@@ -395,6 +397,44 @@ describe("TermView", () => {
       expect(socks[0].readyState).toBe(3);
     } finally {
       now.mockRestore();
+      Reflect.deleteProperty(document, "hidden");
+    }
+  });
+
+  test("seen goes out at once while visible and focused and every 10 s, and stops while blurred or hidden", async () => {
+    await mountView(false);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let visibility = "visible";
+    let focused = true;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => visibility !== "visible" });
+    const hasFocus = vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
+    const seen = () => socks[0].seen();
+    try {
+      expect(seen(), "nothing before the socket opens").toBe(0);
+      socks[0].open();
+      expect(seen(), "open while visible and focused: seen at once").toBe(1);
+      vi.advanceTimersByTime(9999);
+      expect(seen(), "under 10 s: none yet").toBe(1);
+      vi.advanceTimersByTime(1);
+      expect(seen(), "every 10 s").toBe(2);
+      focused = false;
+      window.dispatchEvent(new Event("blur"));
+      vi.advanceTimersByTime(30000);
+      expect(seen(), "blurred: nothing").toBe(2);
+      focused = true;
+      window.dispatchEvent(new Event("focus"));
+      expect(seen(), "focused again: seen at once").toBe(3);
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(30000);
+      expect(seen(), "hidden: nothing").toBe(3);
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(seen(), "visible again: seen at once").toBe(4);
+    } finally {
+      hasFocus.mockRestore();
+      Reflect.deleteProperty(document, "visibilityState");
       Reflect.deleteProperty(document, "hidden");
     }
   });

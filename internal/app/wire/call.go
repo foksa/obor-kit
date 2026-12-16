@@ -62,6 +62,7 @@ const (
 	MethodAnswer      = "answer"       // AnswerReq
 	MethodAgentStart  = "agent_start"  // AgentStartReq
 	MethodClickFocus  = "click_focus"  // ClickFocusReq
+	MethodSeen        = "seen"         // SeenReq
 )
 
 // OwnerTypedEnded is the prefix of owner_typed's reply when the call ended the wait on owner (OwnerTypedReq): the why
