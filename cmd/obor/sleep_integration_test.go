@@ -147,7 +147,7 @@ func TestStopFreeRealWorktreesAndStartReaddsLanes(t *testing.T) {
 // A clean worktree of another repository at a configured lane path is not this project's registered worktree: obor
 // stop --free leaves it untouched and the other repository still lists it.
 func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
-	p := testkit.NewPlain(t)
+	p := testkit.New(t)
 	lane := p.LaneDir("L-01")
 	if err := os.MkdirAll(filepath.Dir(lane), 0o755); err != nil {
 		t.Fatal(err)
@@ -165,6 +165,9 @@ func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
 	if lanes := cfg.Lanes(); len(lanes) != 1 || lanes[0].Dir != lane {
 		t.Fatalf("precondition: configured lanes = %+v, want L-01 at %s", lanes, lane)
 	}
+	if list := p.Git(p.Root, "worktree", "list", "--porcelain"); strings.Contains(list, "worktree "+lane+"\n") {
+		t.Fatalf("precondition: the project lists the foreign worktree %s:\n%s", lane, list)
+	}
 	if err := project.WriteStopMarker(p.Root, project.StopMarker{At: time.Now(), Why: "test"}); err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +176,7 @@ func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
 	out := &bytes.Buffer{}
 	f := &sleepServe{root: p.Root, up: true}
 	s := &sleeper{Cfg: cfg, Env: p.Env("PATH=" + os.Getenv("PATH")), Cwd: p.Root, Out: out, Why: "obor stop",
-		H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Pruner: &freeGitFake{}, Free: true,
-		Wait: 100 * time.Millisecond}
+		H: &herdr.Socket{Path: srv.Path}, Ask: f.ask, Call: f.call, Free: true, Wait: 100 * time.Millisecond}
 	if rc := s.stop(context.Background()); rc != 0 {
 		t.Fatalf("stop --free: exit %d\n%s", rc, out)
 	}
