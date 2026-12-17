@@ -352,9 +352,12 @@ the file by hand too; of the agents, only a project's lead may write it, and obo
 }
 ```
 
-Every key is optional (absent values use the defaults above, with no quiet hours and no project overrides). `wait_delay`
-takes `0..3600` seconds; `click` is `"terminal"` or `"web"` (macOS only; Linux ignores it); `quiet.from` and `quiet.to`
-are local `HH:MM` times that must differ; `projects.<name>.mute` is `"on"` or an RFC 3339 timestamp.
+The JSON above shows example overrides, not every default. Top-level settings (`version`, `notifications`, and keys
+under `notifications` or `projects.<name>`) may be omitted; absent values use `version` `1`, `wait_delay` `60`, `click`
+`"terminal"`, `lead_handles_needs` `true`, `idle` and `lead_asks` `false` (other kinds `true`), no quiet hours, and no
+project overrides. If `notifications.quiet` is present, `from` and `to` are both required valid, different local `HH:MM`
+times, even with `enabled: false`. `wait_delay` takes `0..3600` seconds; `click` is `"terminal"` or `"web"` (macOS only;
+Linux ignores it); `projects.<name>.mute` is `"on"` or an RFC 3339 timestamp.
 
 ## Repository layout
 

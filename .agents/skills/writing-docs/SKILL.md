@@ -16,7 +16,8 @@ Every page has two readers: an agent with only that page in context, and the own
 2. **One rule, one place.** Before adding a rule, grep the repo for it. If it exists, point to it instead of restating
    it, because a second copy drifts.
 3. **Cut filler, keep reasons.** Cut every unneeded word, but keep each reason, condition or constraint that prevents a
-   misreading, even if the sentence grows. Never cut a command, path, flag, symbol or number.
+   misreading, even if the sentence grows. When shortening, keep every current, necessary command, path, flag, symbol
+   and number. Remove stale ones and duplicates (rules 1 and 7).
 4. **One term per concept.** Use the code's exact name everywhere, because synonyms read like distinct concepts to an
    agent.
 5. **Exact over vague.** Name the command to run, the `file:line`, and the value. Omit "etc.", "as needed", hedges and
@@ -41,10 +42,12 @@ Every page has two readers: an agent with only that page in context, and the own
 
 - **History grep:** run on every edited file:
   `rg -n '\b(?i:used to|no longer|formerly|previously|replaces|is gone|now)\b|\b(T|RV)-[0-9]+\b|\bDD-' <files>`
-  Fix every history phrase, contrastive "now", and task, review or deep-dive id.
+  Fix every history phrase and task, review or deep-dive id; `"now"` in the pattern is a prompt to look, so fix only
+  contrastive uses.
 - **Reader test:** pass the edited page alone (no extra context) to a fresh agent with three questions the page must
-  answer plus "What is unclear or assumed?". Fix every miss without arguing. If your role has no subagents, state that
-  in your report.
+  answer plus "What is unclear or assumed?". Fix every miss without arguing: a miss counts only when the page fails its
+  own purpose, and a question answered by pointing to the owning doc is a pass (never copy that doc in). If your role
+  has no subagents, state that in your report.
 - **Fact check:** verify every command, flag, path and symbol in the text exists (run `<cmd> --help`, open the file, or
   grep the code).
 - **Report:** state what changed, each check result, and anything you flagged but left unchanged.
