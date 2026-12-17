@@ -7,11 +7,8 @@ panes. Contracts: `docs/design.md` (lead-owned — don't change it; propose chan
 Small packages, one job each, readable top to bottom. Prefer: plain functions, explicit loops, early returns with a
 clear one-line result (`MERGED …`, `FAIL …`). Avoid: frameworks, generated code, dependencies outside the policy below.
 
-**Text says what is, never what was** (owner 2026-11-10). Skills, role texts, templates, `docs/design.md`, help text
-and code comments describe the current behaviour: no previous states ("it was `X`", "`Y` is gone", "used to",
-"no longer", "replaces the old …") and no task or review ids: they mean nothing to a reader.
-History and ids live in git (commit subjects; release tags keep older release notes, UPGRADE guides and research),
-`docs/decisions.md`, reviews, BACKLOG, the current release notes and UPGRADE guide.
+**Text says what is, never what was:** follow the `writing-docs` skill (`.agents/skills/writing-docs/SKILL.md`) when
+writing or editing skills, role texts, templates, `docs/design.md`, help text or code comments.
 
 ## Speak up (every role, unprompted)
 If you notice something systemic while working — complexity growing faster than value, a fragile dependency (e.g. on
