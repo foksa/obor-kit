@@ -1,5 +1,13 @@
 # Upgrading an obor project from v0.62 to v0.63
 
+## v0.63.2 (a worker that stops without a report asks at once)
+
+From v0.63.1. Nothing to change in a project's config.
+
+```sh
+# nothing to do in the projects
+```
+
 ## v0.63.1 (no note while you look at the agent; "waits on you" notes withdrawn)
 
 From v0.63.0. Nothing to change in a project's config.
