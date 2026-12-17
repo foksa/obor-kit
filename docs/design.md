@@ -15,8 +15,9 @@ read in place from the kit (projects keep only short `docs/agents/<role>.md` stu
 `.obor/config.json` (committed) and `.obor/local.json` (per machine, gitignored).
 
 ## Constraints
-- **Runtime deps: the obor Go binary (built, or fetched by `bin/obor`), git, jq, herdr.** The only bash is the
-  shim `bin/obor` and the git hooks (`githooks/`): macOS `/bin/bash` 3.2 and GNU bash 5, no GNU coreutils.
+- **Runtime deps: the obor Go binary (built, or fetched by `bin/obor`), git, jq, a terminal (herdr, hc or rex).**
+  The only bash is the shim `bin/obor` and the git hooks (`githooks/`): macOS `/bin/bash` 3.2 and GNU bash 5, no GNU
+  coreutils.
 - **Hooks:** no-op when the project has no `.obor/config.json`; **no herdr calls, no network**; fast (< 200 ms
   typical; a timed-out PreToolUse hook does *not* block, so speed is part of correctness). They find the project via
   stdin `cwd` → `git rev-parse --git-common-dir`, never `CLAUDE_PROJECT_DIR` (stays at the session-start dir).
@@ -64,9 +65,17 @@ hooks/hooks.json                {"hooks": {...}} → `bin/obor hook <name>` per 
 bin/obor                        CLI entry (on the Bash PATH of sessions with the plugin): obor <subcommand>; the one
                                 bash shim: self-host, find the Go binary, exec it (see "Shipping the binary")
 cmd/obor/, internal/            the Go binary (`make build` → dist/obor)
+kinds/<kind>/                   kit plugin kinds (claude, codex, opencode, agy, pi), linked into the Go binary
+opencode/                       OpenCode plugin (`obor.js`), loaded through `OPENCODE_CONFIG`
+pi/                             pi extension (`obor.js`), loaded with `-e`
+web/                            obor web Svelte source, built into `internal/web/dist`
+macos/, linux/                  signed `obor.app` on macOS; desktop icons on Linux
 githooks/                       pre-commit, pre-push (obor setup githooks)
 templates/                      BACKLOG.md, decisions.md, task spec, agents/<role>.md (role texts, read in place), AGENTS.md section, config examples
-tests/                          Go probes (`go/`); the Go tests sit in their packages
+mods/                           optional sidecar integrations (e.g. `needs-you-telegram`)
+tools/, scripts/                repo build, release and check helpers — not shipped
+tests/                          Go probes (`go/`), conformance and release tests; unit/integration tests sit in
+                                their packages
 docs/                           this repo's own process — not shipped
 ```
 Subcommands: `obor help` lists them. The integrator's verdicts (`accept`, `reject`, `resolved`,
@@ -97,17 +106,17 @@ know. Serve reads the file at each pass, so a change counts at its next pass wit
 no restart; it reads `project.name`, `project.agent_prefix`, whether `agents.roles.integrator` is
 set, `agents.roles.lead` (the lead's name) and the kind its outbox routes to (`agents.models.<the lead's model>.kind`)
 once, at its start, so a change to one needs `obor serve` restarted (`obor config validate`'s OK line says so).
-The file is **shape 2**: ten top-level keys — nine groups by what they are about, and `version` — in this order.
+The file is **shape 2**: eleven top-level keys — ten groups by what they are about, and `version` — in this order.
 ```jsonc
 {
   "version": 2,
   "project": {
     "name": "axis-alies",                       // display name
     "agent_prefix": "aa",                       // agent names: aa-l-01, aa-int; tab names
-    "task_id_pattern": "T-[0-9]+[a-z]?"         // ERE
+    "task_id_pattern": "T-[0-9]+[a-z]?"         // Go RE2
   },
   "lanes": {
-    "count": 3,                                 // L-01 … L-03, every one pooled; "list" names them instead
+    "count": 3,                                 // L-01 … L-03, every one pooled
     "dir": "../axis-alies-wt",                  // lane worktrees; the merge scratch is <dir>/merge
     "task_branch": "task/{id}",
     "links": ["reference", "public/assets"],    // symlinked from the root into new lanes and the scratch
@@ -144,9 +153,14 @@ The file is **shape 2**: ten top-level keys — nine groups by what they are abo
     "output": { "summary": "[0-9]+ pass|[0-9]+ fail",
                 "failure": "error|FAIL|Expected|Received" }
   },
-  "reviews": { "dir": "docs/reviews" }
+  "reviews": { "dir": "docs/reviews" },
+  "web": { "control": "off" }                   // "off" (read-only, default) or "on" (prompt, interrupt, resume)
 }
 ```
+Other keys: `lanes.ready` (checks a lane is still set up), `lanes.cpus` (default 2) and `lanes.env` ("Where tests
+run"), `agents.docs_dir` (role docs dir, default `docs/agents`), `agents.confirmed` (set once the owner confirms models
+and lanes with the lead), `agents.kinds.<kind>.job_note` (`obor config validate` warns to move project rules into
+`AGENTS.md`), and `merge.workflow` (default `"scratch-ff"`: merge slot, lane test, fast-forward publish).
 `.obor/local.json` (per machine, never committed): any key of the config, `lanes.dir` included (an object merges key
 by key; a list or scalar replaces). A role row's string form means `{"model": "<string>"}`, so a local object over a
 string base keeps the model and a local string over an object base replaces only its model. A tab holds four panes: a
@@ -214,12 +228,13 @@ user's `~/.claude.json` servers stay. Codex: `-c features.plugins=false -c featu
 -c skills.bundled.enabled=false` and `-c skills.config=[{name="<skill>",enabled=false},…]` for each skill of the user's
 skills dir (`$CODEX_HOME` or `~/.codex`, `skills/`: a dir holding a `SKILL.md`), and, for a start that runs no
 subagents, `-c agents.enabled=false` (their multi-agent tools off). obor's own `-c` options follow
-(`mcp_servers.obor` on every start, the update check off). Codex lays each `-c` over the user's config key by key and
+(`mcp_servers.obor` on every start; `check_for_update_on_startup=false` and `history.persistence=none` come from
+`agents.kinds.codex.args`). Codex lays each `-c` over the user's config key by key and
 has no option that deletes a user key: an entry is switched off the CLI's own way (`enabled = false` under
 `[mcp_servers.<name>]`). A key the project's `.codex/config.toml` sets is left to it: a top-level `sandbox_mode` drops
-the base args' `-s workspace-write`, a top-level `check_for_update_on_startup` leaves the update check as the file
-sets it, and a trim or subagent key the file sets (in any form: dotted, in a `[table]`, or as `[[skills.config]]`
-entries) is the file's alone; a key the type's args set with `-c` wins the same way. A file that does not parse is
+the args' `-s`/`--sandbox`, a top-level `approval_policy` drops `-a`/`--ask-for-approval`, and a trim or subagent key
+the file sets (in any form: dotted, in a `[table]`, or as `[[skills.config]]` entries) is the file's alone; a key the
+type's args set with `-c` wins the same way. A file that does not parse is
 read as setting nothing (`obor config validate` warns with the file and the error). OpenCode:
 `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` hides `~/.claude/skills` and the project's `.claude/skills`. The start's
 generated config (`OPENCODE_CONFIG`, which OpenCode ranks above the user's config and below the project's) holds
@@ -272,7 +287,7 @@ not retried. Claude starts run in `auto` (its base args); a `bypassPermissions` 
 risk.
 Dispatch launches a fresh process per task.
 
-**Identity (R-28):** the role (`OBOR_ROLE`, a lane's `OBOR_LANE`; a lane worktree cwd wins) and
+**Identity:** the role (`OBOR_ROLE`, a lane's `OBOR_LANE`; a lane worktree cwd wins) and
 the herdr **pane label** (the launch mark: the agent's name on the pane), both set by the one launch path (`obor
 setup` / `obor restart`, which serve's start calls). An agent's **name is derived, never stored in env**: one function
 (`project.Self` → `config.Self`: role + lane + the current config → the slot's name) answers "who am I" for the hooks,
@@ -387,8 +402,10 @@ interrupted before the models answer asks again while files remain), then keep o
 step is idempotent: a rerun is
 the repair path. Placement: a workspace or tab is the project's when every pane in it with a
 known cwd is in the project; none: init creates a workspace. Run init from a shell in the project's own workspace:
-a workspace whose only pane is a shell `cd`'d into the project counts as the project's (accepted). `obor setup` keeps the single steps for changes later: `lane`, `pane`, `role`, `githooks`, `agents`, `mcp`, `show`, `rename`; each idempotent, ending in `OK …` / `FAIL …` (the
-contract is the package doc). Role names, env values and cwd rules come from `internal/roles` (the reviewer, the deep
+a workspace whose only pane is a shell `cd`'d into the project counts as the project's (accepted). `obor setup` keeps
+the single steps for changes later: `lane`, `pane`, `role`, `githooks`, `agents`, `mcp`, `show`, `check`, `rename`;
+each idempotent, ending in `OK …` / `FAIL …` (the contract is the package doc). Role names, env values and cwd rules
+come from `internal/roles` (the reviewer, the deep
 dive and the integrator run in a role worktree serve owns, `<lanes.dir>/<role>`; `obor setup role`, serve's starts and
 `obor restart` add it when it is missing). Placement by kind (lead, lane, role): the lead's tab holds the lead's
 pane alone (never split, `--tab` into it refused); with no `--tab`/`--new-tab`/`--pane` a lane's pane (a drive
@@ -409,15 +426,16 @@ returns once the agent runs, or an error matching `PaneBusy` (launch waits for t
 again within the same bound), `NotReady`, `TimedOut`, `NameHeld` (a race lost: Locate's refusal) or `Accepted` (the
 terminal took the start: a trust dialog then holds a fresh start's agent). herdr's start (`internal/herdr/start.go`)
 is `agent.start`, a name herdr kept with no live agent behind it cleared and retried once, polled until a listing
-read after herdr accepted the start is up and no longer `launch_pending`, or works on its first prompt.
+read after herdr accepted the start is up and past `launch_pending`, or works on its first prompt.
 
 ## Lane status (`obor status [--json]`)
 Reads the store's `lanes` table read-only (each lane's task and merge evidence) plus the worktree facts git answers
 (`missing`, `free`, `dirty-free`, `working`, `done`; `checks.LaneTable`), joined to obor serve's answer (its tasks,
 agents, needs-you, pause, the lines not typed yet) when serve is up. The row, how serve projects it from the log and
 every reader: `docs/state-model.md` ("The log", the `lanes` bullet). Fields per lane (`type`: the model its open
-dispatch runs, "" none): `lane, type, dir, branch, task,
-state, done_age, dirty, warning, op, task_state, attempt, running, agent, agent_status`. Text output: serve's line with
+dispatch runs, "" none; `view.Lane`): `lane, type, dir, branch, task, state, reason, done_age, paths, warning, agent,
+op, agent_status, agent_note, free, column, since, background, dirty` (task-level fields such as `state`, `attempt` and
+`running` live on `tasks[id]`). Text output: serve's line with
 the machine's web agent's line under it, one line per
 lane, serve's tasks on no lane, needs-you with the commands that answer them, the full check, the pause.
 A skew line names each agent whose calls come from another obor release than serve's, until it starts a new session
@@ -427,25 +445,29 @@ version every ten minutes, records a change as fact `version`, and sends the lea
 next start"); it holds or refuses nothing.
 
 ## obor web's write path
-`obor web` reads the read model like `obor status`. It has seven write routes, one table (`writeRoutes`: the mux,
+`obor web` reads the read model like `obor status`. It has nine write routes, one table (`writeRoutes`: the mux,
 the POST-only check and the 405's text read it, and the guard's list of web writes matches it): the four agent-session
-writes and the Fits' release ("obor web's agent-session API (v1)" below) and the Setup page's two edits, `POST /api/config`
+writes and the Fits' release ("obor web's agent-session API (v1)" below), the Setup page's two edits, `POST /api/config`
 (`{changes: [{key, value}], base}`: a list of changes, each `agents.difficulty.<level>`, `agents.roles.<role>`,
 `lanes.count`, `agents.kinds.<kind>.args`, `nightly.at` or `web.control`, and `base`, the `.obor/config.json` revision the page read, `config.Rev`: the
-setup's `config_rev`) and `POST /api/pause` (set with a reason and an optional duration, or clear). Web writes nothing:
-each is a request on the project's app socket (`config_set`, `pause`), so serve stays the one writer; serve down is
-503. The one exception is the Fits' release, which ends a hold obor web itself keeps in memory (the Terminal view's
-Fit, below). It listens on loopback (`127.0.0.1:6267`; the launchd agent's listen) or, with `--listen <ip>:<port>`, on the
-Mac's Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48; owner 12-07, to test: the phone over the tailnet, no SSH
-tunnel); any other host (a LAN address, every interface) is refused. There is no login: on a Tailscale address every
-tailnet device has full control, as its startup line says. Every request's Host must be a loopback name
-(`localhost`, `127.0.0.1`, `[::1]`, any port) or the listen address itself (its IP and port), no DNS rebinding of
-reads either, else 403. A POST is taken only on the write routes, only with the page's own Origin
-and a JSON body (403 otherwise); every other route is GET/HEAD (405). Serve applies the changes in order to
-`.obor/config.json`, each to the bytes the one before wrote (`config.Edit`), runs `config.Validate` once on the result (refused for a new FAIL), writes the file in its own layout and
-commits that one file on main once (`config: <key> <old> → <new> (owner, web)`; several: the keys as the subject, one
-`- <key> <old> → <new>` line each in the body), behind the publish admission (never while a publish moves main). All
-or nothing: any change refused refuses them all and nothing is written. Refused: a config revision that is not the
+setup's `config_rev`) and `POST /api/pause` (set with a reason and an optional duration, or clear), and the Settings
+page's `POST /api/settings/save` and `POST /api/settings/test`. Each other write is a request on the project's app
+socket (`config_set`, `pause`), so serve stays the one writer; serve down is 503. The exceptions are the Fits' release,
+which ends a hold `obor web` keeps in memory (the Terminal view's Fit, below), `POST /api/settings/save`, which writes
+`~/.obor/settings.json` directly under its file lock and revision check, and `POST /api/settings/test`, which submits a
+test note through the desktop backend without writing state. It listens on loopback (`127.0.0.1:6267`; the launchd
+agent's listen) or, with `--listen <ip>:<port>`, on the Mac's Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48;
+owner 12-07, to test: the phone over the tailnet, no SSH tunnel); any other host (a LAN address, every interface) is
+refused. There is no login: on a Tailscale address every tailnet device has full control, as its startup line says.
+Every request's Host must be a loopback name (`localhost`, `127.0.0.1`, `[::1]`, any port), this Mac's Tailscale DNS
+name (`Server.Tailscale`, behind `tailscale serve`), or the listen address itself (its IP and port), no DNS rebinding
+of reads either, else 403. A POST is taken only on the write routes, only with the page's own Origin (`http://<Host>`,
+or `https://<Tailscale>` behind `tailscale serve`) and a JSON body (403 otherwise); every other route is GET/HEAD
+(405). Serve applies the changes in order to `.obor/config.json`, each to the bytes the one before wrote
+(`config.Edit`), runs `config.Validate` once on the result (refused for a new FAIL), writes the file in its own layout
+and commits that one file on main once (`config: <key> <old> → <new> (owner, web)`; several: the keys as the subject,
+one `- <key> <old> → <new>` line each in the body), behind the publish admission (never while a publish moves main).
+All or nothing: any change refused refuses them all and nothing is written. Refused: a config revision that is not the
 base (another tab, the lead or a hand edit changed it since the page read it: the page never overwrites theirs),
 uncommitted changes to the config (a hand edit is never committed under the owner's), a key `.obor/local.json`
 overrides (named), a lower lanes count while a lane it drops has a task, a name the config lacks. Fact `config.set` records the changes (one record)
@@ -573,15 +595,17 @@ allows silently.
 2. **PreToolUse guards** (matcher `Bash|Edit|Write|MultiEdit|NotebookEdit`; deny = exit 2 + reason on stderr, or the
    `permissionDecision: deny` JSON):
    - universal (Bash): `git push` and pushing `gh` commands (`gh pr create`, `gh repo create … --push`, `gh repo sync
-     <repo>`) — except for a role listed in `rules.may_push` that is not a worker (user 2026-10-10: a lead
-     that cannot push cannot advance a milestone; entries are roles, `["lead"]`, a derived name `ob-lead` read as
-     its slot; an accident guard, not a security boundary);
+     <repo>`) — except for a role listed in `rules.may_push` that is not a worker (user 2026-10-10: a lead that cannot
+     push cannot advance a milestone; entries are roles, `["lead"]`; an accident guard, not a security boundary);
      `pkill`/`killall` by pattern (`pkill -f`, `pkill <name>`, `killall`); `git commit` with `-a`/`--all`/`-am` when cwd
-     is the main checkout; an agent CLI run headless — `codex exec`, `claude -p`/`--print`, `opencode run`/`acp`/`serve`/`api`, `agy -p`/`--print`/`--prompt`/`acp` — for every
-     role, the lead included (owner 2026-10-27: agents run in herdr panes); a command the project's
-     `rules.deny_commands` matches (regex on the resolved command; `alone`: also two matching at once via `&`,
-     `xargs -P`, `parallel`, background units) — for every role (owner 2026-11-05; obor-kit's config carries
-     the Go load-run rule: `go test -count>1`/`-race`, `*.test -test.count>1`/`-test.race`, two test commands at once).
+     is the main checkout; an agent CLI run headless — `codex exec`, `claude -p`/`--print`, `opencode
+     run`/`acp`/`serve`/`api` or any `opencode` without `--standalone` (outside `--version`/`--help`/`-v`/`-h`), `agy
+     -p`/`--print`/`--prompt`/`acp`, and `pi` (any invocation outside its read-only `except` forms: `--help`, `-h`,
+     `--version`, `-v`, `--list-models`, `--export`, `list`) — for every role, the lead included (owner 2026-10-27:
+     agents run in herdr panes); a command the project's `rules.deny_commands` matches (regex on the resolved command;
+     `alone`: also two matching at once via `&`, `xargs -P`, `parallel`, background units) — for every role (owner
+     2026-11-05; obor-kit's config carries the Go load-run rule: `go test -count>1`/`-race`,
+     `*.test -test.count>1`/`-test.race`, two test commands at once).
    - worker (Bash): git writes (`commit`, `merge`, `rebase`, `reset --hard`, `checkout`/`switch` to another branch,
      `stash`, `push`); redirections / `sed -i` / `mv` / `cp` / `tee` whose target is a protected file.
    - reviewer, deep dive (Bash): `checkout`/`switch` to a commit only in their own role worktree; no branch, no
@@ -617,8 +641,12 @@ allows silently.
    ends on its next turn: its `UserPromptSubmit` and `Stop` hooks send serve one `turn` request (serve down:
    nothing, the stop ends on a later turn).
 
-## launchd (darwin)
-Two LaunchAgents per user, both in `~/Library/LaunchAgents`, both `RunAtLoad` + `KeepAlive`, each with the caller's
+## Service managers (launchd on macOS, systemd on Linux)
+Two user jobs per host (`internal/service`): on macOS, two LaunchAgents in `~/Library/LaunchAgents` (`RunAtLoad` +
+`KeepAlive`); on Linux, two systemd user units in `${XDG_CONFIG_HOME:-~/.config}/systemd/user`
+(`obor-serve-<escaped name>.service` per project and `obor-web.service` per machine) when a systemd user manager
+answers with that directory on its `UnitPath` (`systemctl --user show -p UnitPath`). The same `obor serve
+install|uninstall|restart` and `obor web open` commands manage both backends. Each carries the caller's
 PATH and the terminal's own variables as the installing caller had them (`internal/service`): a per-shell fnm entry
 on that PATH (`fnm_multishells/<id>/bin`) is written as fnm's stable default alias when it exists and dropped
 otherwise, and a plist differing only in PATH is current, so a new shell's PATH alone reinstalls neither agent. The
@@ -656,9 +684,10 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
   notifications, the click).
 - A web agent whose port is held (a hand-started `obor web`) fails to bind, writes one line naming the port and the
   error and exits non-zero; launchd's throttle starts it again. It hunts no free port.
-- `obor status` shows it under serve's: `web: launchd pid <n> · http://127.0.0.1:6267` when launchd runs it, `web:
-  not running (obor serve install)` when its plist is missing or launchd does not have it loaded; no line on a host
-  without launchd.
+- `obor status` shows it under serve's: `web: <launchd|systemd> pid <n> · http://127.0.0.1:6267` when the service
+  manager runs it, `web: could not ask <backend>` when the manager cannot be queried, or `web: not running (obor serve
+  install)` when its job is missing or not loaded; no line on a host without a service manager (`launchd` on macOS,
+  `systemd --user` on Linux).
 
 ## Serve's work: merge and dispatch
 Serve dispatches waiting tasks (`obor dispatch … --after`), gates, merges, runs the nightly full check
@@ -666,7 +695,8 @@ Serve dispatches waiting tasks (`obor dispatch … --after`), gates, merges, run
 full check and the pause.
 - **merge** (Go `internal/checks`, run by obor serve's gate; `obor nightly` and the after-merge commands share its runner):
   scratch worktree detached at the target; `--no-ff --no-commit`; `lanes.links` symlinked into the scratch;
-  `lane_setup`, `check` each under its timeout. The outcome is one
+  `lane_setup`, `merge.compile` each under its timeout (without `merge.compile`, a moved candidate runs `merge.check`
+  there; the task's lane runs the tests, "Where tests run"). The outcome is one
   line: `MERGED … | CONFLICT in <scratch>: … | RED … | HOLD … | FAIL …`. Counts (`checks.output.summary`, each alternative
   summed over a chained command's parts) and seconds go in the MERGED line; a RED names the `checks.output.failure` matches and
   the log. Commit messages carry the worker label. Every command's full output is kept in
@@ -684,7 +714,8 @@ full check and the pause.
   dispatch; **launch** a fresh worker (`Agents.Launch(Launch{Fresh: true})` with env, label and the dispatch's
   model's args; the one start below) whose
   first prompt is the work job's wake, `[obor job <id>] call the obor job_next tool now (connected; it returns your job)`. The worker's `job_next` is the
-  delivery. No screen reading (R-28 §4). An undelivered wake is retried after 5 minutes, then becomes needs-you.
+  delivery. No screen reading. An undelivered wake is retried after 5 minutes, then becomes needs-you. A spec's optional
+  `Priority: high` header puts a waiting dispatch ahead of ordinary waiting dispatches for the next free lane.
 - **sendback** (`lane.sync`, `internal/checks/lane.go`): a fix attempt (after a red gate, the integrator's sendback or
   the lead's `obor resume --sendback`) first merges the target into the lane's branch, in the lane, at the target sha
   read then; the fix job goes out after it and says which: `merged` (serve committed `Merge <target> into task/T-xx
@@ -727,7 +758,7 @@ full check and the pause.
   record a review request once that task merged (never for a spec with `Fixes:`: its verify is its review) and no request is open or review started since; it waits for an open cycle's
   close like any request.
 
-## Machine load (v2.1, 2026-10-08 — requests from the axis-alies lead)
+## Machine load
 Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies share it) turn timing-based tests RED.
 - **Merge window:** serve's gate runs the checks (`docs/state-model.md`, rows 18–33). Worker prompts/skills say: focused
   tests while iterating; before `task_done` the tests the project's worker doc names (obor-kit: its packages only,
@@ -746,6 +777,9 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   wait on the owner's input, for consumers such as the phone mod (`mods/needs-you-telegram`, which pushes a wait still
   open after `PUSH_AFTER_MIN` minutes); status, the web and the lead's lines ignore them.
 - **Dispatch:** refuses a lane with uncommitted leftovers (`dirty-free` → FAIL unless `--force`).
+- **Low disk** (`internal/app/disk.go`): free space on the project volume below 5 GiB (`diskLow`, checked every 3
+  minutes and before starting a gate or nightly) raises `needs-you{disk low: <N> GiB free on <root>}` (task key `disk`)
+  and holds gates and nightly until space recovers.
 
 ## Wrong-tab guard (2026-10-08 — user request via the axis-alies lead)
 When the user types into a worker's pane by mistake, the worker must not act on it: it first replies
@@ -777,7 +811,7 @@ When the user types into a worker's pane by mistake, the worker must not act on 
   instead, and starts no work until the owner picks one.
 - Worker skill/template/prompt: the same rule in words, as a fallback for non-Claude lanes (Codex has no hook).
 
-## Git hooks layer (v2.3)
+## Git hooks layer
 A second layer that doesn't depend on agent hooks (also covers Codex/opencode lanes and humans).
 - Shipped in the kit as `githooks/` (`pre-commit`, `pre-push`, the runner `_hook`) and `githooks/chain/` (a file per
   client-side hook git runs, each sourcing `../_hook`). `obor setup githooks` (and `obor init`) sets `core.hooksPath`
@@ -796,9 +830,9 @@ A second layer that doesn't depend on agent hooks (also covers Codex/opencode la
   `config.MayPush`, a role that is not lane-bound and is in `rules.may_push`, the rule the agent guard's
   `checkPush` uses). For a role it fails closed: no binary, a stale one or a hang past the watchdog refuses,
   naming `rules.may_push`.
-- `pre-commit`: refuses in a lane worktree unless `OBOR_MERGE=1` (set by serve's gate for its
-  commands and scratch commits); in the main checkout git can't tell a `commit -a` from a normal commit, so nothing is
-  checked there (the agent guard covers `commit -a`).
+- `pre-commit`: refuses in a lane worktree unless `OBOR_MERGE=1` (set by serve's gate for its commands and scratch
+  commits) or role `driver` (`OBOR_ROLE=driver`, `obor drive`); in the main checkout git can't tell a `commit -a` from
+  a normal commit, so nothing is checked there (the agent guard covers `commit -a`).
 - obor has no rule of its own in `post-merge` / `post-commit` (serve dispatches the waiting tasks, `--after`, and runs
   `merge.after` in the main checkout after a merge); a project's own still run through the chain.
 - Self-restart (a graceful exit): `after_merge` restarts nothing itself, a build in `after_merge` reaches serve through binary following: serve ends itself the way a signal does — it cancels its context, running gates end their process groups as at any
@@ -816,7 +850,7 @@ A second layer that doesn't depend on agent hooks (also covers Codex/opencode la
   is an ambiguous outcome; check `obor status` before retrying by hand (accepted). `obor status` does not retry (`serve is not
   running` during a restart). 
 - Following a new obor binary (`internal/selfexec`): serve and `obor web` each watch the binary
-  the kit's shim would run now (`<kit>/dist/obor` when executable, else `~/.obor/bin/obor-<VERSION>-<os>-<arch>`; kit
+  the kit's shim would run (`<kit>/dist/obor` when executable, else `~/.obor/bin/obor-<VERSION>-<os>-<arch>`; kit
   root `project.KitRoot`). It counts as new when it is another file (dev/inode) than the running one, executable, at
   least 5 s old, and its `version` exits 0 within 2 s; a process not started on the kit's candidate (a test binary, a
   lane's own build) never follows, and after the exec the running binary is the candidate, so there is no loop. A
@@ -836,7 +870,7 @@ A second layer that doesn't depend on agent hooks (also covers Codex/opencode la
 minutes at most). A
   candidate speaking another herdr protocol restarts into today's warning.
 
-## Machine-wide check slots (v2.4, 2026-10-08 — axis-alies lead + user; protocol from axis-alies)
+## Machine-wide check slots
 Both workspaces share one machine, so heavy test runs take a slot from one **machine-wide** slot dir shared with
 axis-alies: `checks.slot_dir` (kit default `/tmp/obor-check-slots`; env `CHECK_SLOT_DIR` overrides; machines shared with
 axis-alies set `/tmp/axis-check-slots` in `.obor/local.json`), `checks.heavy_at_once` (default 2,
@@ -872,7 +906,7 @@ carries `disable-model-invocation: true`: only a person starts it (`/obor:setup`
 (`obor setup …`) instead. A role runs only under obor (`obor setup role <name>`, or `obor restart <agent>`, then
 `obor brief`): no skill puts a running session into one. User decision 2026-10-13.
 
-## Change-based merge checks (v2.5, 2026-10-08 — user + axis-alies)
+## Change-based merge checks
 A UI-only task shouldn't fail its merge on an engine/AI soak test. Skipping is allowed only when a project guard
 proves the skipped code can't depend on the changed code (e.g. an import-direction test: engine/AI never import UI).
 - Config `merge.by_path.rules`: ordered list `[{ "name": "ui", "paths": ["src/ui/**", "e2e/**", "*.md"], "run":
@@ -913,23 +947,29 @@ a branch outside `task/`, a task still open or waiting, a task the fold does not
 worktree. A worktree goes only when it sits directly under `lanes.dir`, is a lane beyond `lanes.count` or the worktree
 of a role not in `agents.roles`, holds no task and is clean (dirty, or holding commits no branch or tag has: listed and
 kept); a registered worktree whose dir is gone is `git worktree prune`'s. Every deletion prints and logs its tip sha
-(`deleted task/T-982 (was 1a2b3c4)`; `git branch task/T-982 1a2b3c4` brings it back while git has the commit); a run
+(`deleted task/T-xx (was 1a2b3c4)`; `git branch task/T-xx 1a2b3c4` brings it back while git has the commit); a run
 that deleted something records one fact `pruned` listing them. `--dry-run` prints the same list and deletes nothing.
 
-## Check tiers (v2.6, 2026-10-08 — user decision via axis-alies)
+**Pruning unrecorded sessions (`obor sessions prune [--dry-run] [--yes]`, `internal/sessions`):** machine-wide cleanup
+of agent CLI sessions that no project's store records (recorded sessions belong to serve's `session.delete`), in two
+classes — probe leftovers and unrecorded worktree sessions under any listed project's `lanes.dir` (stopped projects
+included) with no live pane in that worktree. Default is a dry run counting sessions by class, project and kind; `--yes`
+deletes through each kind's `delete-session` handler, skipping any project whose store or terminal cannot be read.
+
+## Check tiers
 Long property gates and soak runs stay out of per-task merge checks: fixing what they find later is cheaper than
 waiting on every merge.
 - `merge.check` is the merge check: what every merge must pass, kept to a few minutes at a lane's CPU budget
-  (an adopter without classes runs it in every lane; what is slower goes in `check_milestone`). A project with
-  classes (obor-kit) runs it only on a full lane and at night; a class's `run` commands (v2.5) are its per-merge tier.
-  `nightly.slow_check` is the long tier (property gates, soak; obor-kit: `make vulncheck`); a slow test that must run
-  per merge is a class's `run` command.
+  (an adopter without classes runs it in every lane; what is slower goes in `check_milestone`). A project with classes
+  (obor-kit) runs it only on a full lane and at night; a class's `run` commands ("Change-based merge checks") are its
+  per-merge tier. `nightly.slow_check` is the long tier (property gates, soak; obor-kit: `make vulncheck`); a slow
+  test that must run per merge is a class's `run` command.
 - A task's lane test runs only per-merge commands, as "Change-based merge checks" lists them. `check_milestone` never
   runs there.
 - `obor nightly` runs the milestone tier, as "Change-based merge checks" lists it; **non-blocking** (reports, never
   holds merges; serve's nightly run records `needs-you{full-check RED <sha7>}`).
 
-## Where tests run: the lane, the slot, the nightly (v0.31, 2026-11-08)
+## Where tests run: the lane, the slot, the nightly
 A task's tests run in its own lane, not in serve's merge slot; nothing is reused from an earlier run,
 and tests have one split, not tiers.
 - **The slot compiles.** Serve's merge slot merges the task onto the target in its scratch worktree and runs
@@ -941,7 +981,7 @@ and tests have one split, not tiers.
   `obor init` warns when it is empty and `merge.target_branch` is the repository's default branch.
 - **The lane tests.** Serve then checks the candidate out, detached, in the task's lane worktree (the lane must be
   clean; its branch is checked out again afterwards, what the checks changed discarded). It lists the changed files
-  (`<target>..<candidate>`) into `.obor/state/lane-changed-files-<lane>` as `OBOR_CHANGED_FILES`, classifies them (v2.5),
+  (`<target>..<candidate>`) into `.obor/state/lane-changed-files-<lane>` as `OBOR_CHANGED_FILES`, classifies them,
   runs `lane_setup`, then the checks "Change-based merge checks" names for the result. `lane_setup` runs first and
   holds no slot: the sequence's first check command acquires a worker-priority pool slot (never the merge marker),
   kept through the guard, the class checks and the retest and released after them, so `checks.heavy_at_once` bounds how many lanes
@@ -952,7 +992,10 @@ and tests have one split, not tiers.
   (`{tests}` joined by `merge.retest.join`, default `|`; the packages in `OBOR_FAILED_PKGS`); green then is the
   step's green and the flake is logged as retried. The nightly's `check` and `check_milestone` retest the same way:
   a retest that saves a red leaves the nightly GREEN, its line naming the rerun. The names come from `checks.output.failure` lines read by
-  `checks.output.failed_test`/`failed_package` (unset: no flake parsing).
+  `checks.output.failed_test`/`failed_package` (unset: no flake parsing). Retried failures are appended to
+  `.obor/state/flakes.jsonl` (nightly `race` runs excluded); `obor flakes` (`cmd/obor/flakes.go`,
+  `internal/checks/flakes.go`) prints a read-only summary of tests that failed and passed on retry over the last 7
+  days.
 - **Lane env.** Every process in a lane gets `OBOR_LANE_CPUS` (`lanes.cpus`, default 2) and the project's
   `lanes.env` (values with `{cpus}` replaced by that budget). The lane test also exports
   `CHECK_CPUS` = the lane's budget. obor-kit's `lanes.env` sets `GOMAXPROCS` and `GOFLAGS=-p={cpus} -trimpath`.
@@ -985,9 +1028,9 @@ and tests have one split, not tiers.
   unreadable list.
   When it cannot make a list, the Makefile runs the full suite. The `go` class (`cmd/**`, `internal/**`, `kinds/**`,
   `tools/**`) has `run: ["check_affected"]`; the other classes map the non-Go files to the checks that read them
-  (`check_web`, `check_release`, `check_readers`), and `merge.by_path.guard` covers the rest. The
-  Go-specific residue is the project's: `lanes.env`, `checks.output.failed_test`/`failed_package`, `merge.retest`,
-  the Makefile.
+  (`check_web`, `check_release`, and `check_affected` for the `readers` class), and `merge.by_path.guard` covers the
+  rest. The Go-specific residue is the project's: `lanes.env`, `checks.output.failed_test`/`failed_package`,
+  `merge.retest`, the Makefile.
 - **The page's own suites run in the gate** (obor-kit). `check_web` runs the page's Go tests and then `make web-test`
   (svelte-check and Vitest) against `web/node_modules` linked from one machine-level copy per
   `web/package-lock.json` (`scripts/web-deps`): `make web-deps` builds the copy with `npm ci --ignore-scripts` once per
@@ -1001,8 +1044,8 @@ They use one kit per machine, `~/.obor/kit`: a link to the newest release tag's 
 moved by one rename), made by `install.sh` (RELEASING.md), with `obor` linked into `~/.local/bin`. When the kit's
 binary is missing or stale, the no-binary rule runs the newest release binary already in `~/.obor/bin` that
 `bin/checksums.txt` verifies, saying so on stderr before the repair hint ("Hooks"). A release is tagged only after
-its merges are reviewed and verified; adopting leads hear of it by `obor send`. A project's serve picks a new kit up at
-`obor serve restart`.
+its merges are reviewed and verified; adopting leads hear of it by `obor send`. Each project's serve and `obor web`
+follow the new binary automatically ("Following a new obor binary"); `obor serve restart` forces an immediate restart.
 
 ## Shipping the binary (bin/obor the only bash)
 `bin/obor` is a small self-contained bash shim (no other kit file sourced):
@@ -1040,9 +1083,9 @@ herdr plugin: serve restores its panes itself ("After a herdr restart" above).
 - **hc's core** gives every terminal its own environment, and any `hc` call starts a core with its caller's: serve
   starts a core that is down from a scrubbed environment (no other terminal's identity name) and never restarts
   or stops one that runs; serve's connect and `obor setup check` refuse a core whose environment holds another
-  terminal's identity ("run `hc server restart --fresh` from a shell outside any pane"). Codex `--no-daemon` and OpenCode
-  `--standalone` are required there (`obor config validate`). In any agent's pane but the lead's the guard denies the
-  `hc` and `herdr-app` commands that create, end, type into or relabel terminals; reads stay allowed.
+  terminal's identity ("run `hc server restart --fresh` from a shell outside any pane"). Codex's `--no-daemon` and
+  OpenCode's `--standalone` are each kind's fixed start args on every terminal. In any agent's pane but the lead's the
+  guard denies the `hc` and `herdr-app` commands that create, end, type into or relabel terminals; reads stay allowed.
 
 ## Owner notifications (2026-12-13 — owner; plan `docs/plan/settings.md`)
 Serve (and the detached `obor restart`) tells the owner what needs a person through **owner notes**: the platform's
@@ -1082,8 +1125,12 @@ macOS the note's terminal pane (the click, below).
   `settings.Load` aside) opens obor web's page as with `web`, after one log line naming why (never an alert). `web` opens
   the page at once and asks no serve; Linux ignores the key.
 - **Quiet hours:** every day; at their end one note per project lists what fell due inside them and is still open.
-- **The file:** `~/.obor/settings.json` (machine-wide; per-project mute and kinds keyed by the registry's name),
-  edited on obor web's Settings page or by hand; the lead may write it, the guard denies every other role. A file that
+- **The file:** `~/.obor/settings.json` (machine-wide, `internal/settings/settings.go`, version 1; per-project mute and
+  kinds keyed by the registry's name), edited on obor web's Settings page or by hand; the lead may write it, the guard
+  denies every other role. Keys: `version` (`1`), `notifications.kinds` (`needs_you`, `dialog`, `lead_asks`, `idle`,
+  `restart_failed`), `notifications.lead_handles_needs` (default `true`), `notifications.wait_delay` (`0..3600`, default
+  `60`), `notifications.click` (`"terminal"` default, or `"web"`), `notifications.quiet.{enabled,from,to}` (`"HH:MM"`
+  local), and `notifications.projects.<name>.{mute,kinds}` (`mute`: `"on"` or RFC 3339 timestamp). A file that
   does not load: each serve keeps its last good read; a serve with none uses the defaults.
 
 ## Lines to the lead (2026-10-27 — owner decision)
@@ -1091,7 +1138,8 @@ Serve posts two kinds of lines to the lead (`<project.agent_prefix>-lead`) into 
 OpenCode, agy, pi; a lead with no live inbox takes them through its hooks when they act on the answers), and delivers a
 brief to a role agent (posted to a Claude, OpenCode, agy or pi session, typed into another kind's pane); nothing is typed into the pane the owner
 writes in, and nothing else goes to a chat agent but a job's wake. State in `docs/state-model.md` row 47.
-- **`obor send <project> "<text>"`** (a lead or the owner): `<project>` is a path into an obor project. One `obor serve`
+- **`obor send <project> "<text>"`** (a lead or the owner): `<project>` is a registered project name (`obor projects`,
+  or `lead@<name>`), or a path into an obor project. One `obor serve`
   per project (owner decision 2026-10-28): it runs in the project and listens on
   `<root>/.obor/state/serve.sock`, so the request goes to `<target root>/.obor/state/serve.sock`. That serve records
   fact `message` (task key `msg`) and posts `[obor <sender project>] <text>` to its lead's session.
@@ -1109,9 +1157,11 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
 - **`obor stop --free [--dry-run]`** (`cmd/obor/sleep.go`): after the stop, on an already-stopped project too, it
   removes the project's clean worktrees under `lanes.dir` — every configured lane, every role worktree, `merge`,
   `merge-nightly` and any other registered worktree of the repo there, never the main checkout or a path outside —
-  through `GitPruner.Dirt` and `GitPruner.RemoveTree`. A dirty worktree is kept with one line naming it and why; each
-  removed (or would-remove) line carries the size of its ignored files (what `git clean -X` would take), `--dry-run`
-  prints the same lines and removes nothing, and the last line is the total freed (or would free). Branches, config
+  through `GitPruner.Dirt` and `GitPruner.RemoveTree`; while any task is open in the event log, every lane worktree
+  (`L-*`) is kept (clean or not) and one line names the open tasks (an unreadable event log removes nothing). A dirty
+  worktree is kept with one line naming it and why; each removed (or would-remove) line carries the size of its ignored
+  files (what `git clean -X` would take), `--dry-run` prints the same lines and removes nothing, and the last line is
+  the total freed (or would free). Branches, config
   and the store stay; a live serve or a live agent of the project refuses it (stop's own steps ended both, so this
   guards a race). `obor start` brings missing lanes, role worktrees and scratch back by the paths that exist already.
 - **Briefs:** `obor brief <role-agent> "<text>"` records fact `briefed` with a line `[obor <caller>] <text>`
@@ -1123,10 +1173,12 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   only then a running agent is stopped and started fresh with the line as its first prompt (a refused brief stops
   nothing; refused for the lead, the integrator and a worker, and with no text). A stopped one starts fresh with a plain
   `obor brief`.
-  A role agent is any agent of the config but the lead, the integrator and the workers. Once that pane has
-  worked after the brief (after its line was delivered) and is idle again, serve records and posts
-  `[obor] <agent> finished (briefed <age> ago)` to the lead's session: one line per brief, nothing for task or merge
-  flow. An idle pane is no finish while the agent's last Stop hook reported background work still running (a running
+  A role agent is any agent of the config but the lead, the integrator and lane-bound agents (workers and drive
+  agents). Once that pane has worked after the brief (after its line was delivered) and is idle again, serve records
+  and posts `[obor] <agent> finished (briefed <age> ago)` to the lead's session — or, for a reviewer's review or
+  verify brief, `[obor] <agent> finished <RV-n>: <reviews>/<file>.md — <result>` (or `(no Result line)`): one line per
+  brief, nothing for task or merge flow. An idle pane is no finish while the agent's last Stop hook reported
+  background work still running (a running
   entry of the event's `background_tasks`: a Claude background task, agy's subagent or daemon behind `fullyIdle:
   false`; the hook's `turn` request carries it). Claude's own watch on an artifact in its session — a running
   `monitor` entry described `live updates for artifact <url> …` or `presence on artifact <url>` — is no such
@@ -1175,7 +1227,7 @@ wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h a
   without one removes it): keyed by the project and the slot (`lead`, `reviewer`, `L-03`, the
   drive agent's `L-03/drive` as `L-03.drive`), never by an agent name, so two projects with one prefix keep apart and
   a rename moves nothing. Serve and `obor send`/`brief` read their own project's records, the slot of an agent being
-  the one whose derived name it is under the config as it is now (`project.AgentSlot`); there is no global record
+  the one whose derived name it is under the current config (`project.AgentSlot`); there is no global record
   (no record outside the project: a live agent records again at its next SessionStart). Serve posts the line to the socket
   that record names (the auth line, then a
   `user` message; `cmd/obor`'s `poster`): no pane lookup, no idle rule. An idle lead starts a new turn with it, a busy
@@ -1196,7 +1248,8 @@ wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h a
   language server's: `agentapi send-message <conversationId> <text>` (agy's own `agentapi`) starts a turn in an idle
   session and reaches a busy one at its next model call, the owner's draft kept; it arrives as a system message. Its
   address and token (`ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`) are only in the environment of the commands
-  the agent runs, never its hooks', so **any `obor` command** (every one but `obor hook`, `obor kind` and `obor mcp`)
+  the agent runs, never its hooks', so **any `obor` command** (every one but `obor hook`, `obor kind`, `obor mcp` and
+  `obor from`)
   run with a role and the kind's `inbox_record` variables in its env (the address, the token,
   `ANTIGRAVITY_ROOT_CONVERSATION_ID`, the root of the conversation the command runs in, so a subagent's command
   records its agent's conversation; never agy's `ANTIGRAVITY_AGENTAPI_EXE`: the record is the agent's to write, so it
@@ -1386,7 +1439,7 @@ the user's saved list is each start's base, and every project of that user share
 do not lift the
 sandboxed first attempt or skip the review: git in a linked worktree (whose git dir sits outside the workspace) and
 tests that dial a unix socket still fail sandboxed, and a rule covers no compound command's every part, so agy's own
-dialog would ask for a lane's checks and read-only shell (P12). A lane's start (a worker's or the drive agent's, told
+dialog would ask for a lane's checks and read-only shell. A lane's start (a worker's or the drive agent's, told
 by `strict_mcp`) names `toolPermission: "always-proceed"`, obor's hooks its guard. A lead's or a role's start names
 no `toolPermission` of obor's: the user's saved value applies (the lead stays in plain auto mode, where each `obor`
 call runs sandboxed first and then goes through the reviewer's check, 11–36 s). The
@@ -1394,9 +1447,11 @@ session record is the SessionStart hook's (a new conversation, again after `/cle
 none): a restart without `--fresh` resumes it after the agent exited or its pane is gone, and a recorded session of
 another kind (the agent ran one before) is never resumed: herdr's live agy session of the pane, else a new one. A start: `agy --settings <file> [args] --model <id>`, with an effort `--model <the id
 without its effort word> --effort <effort>`; the first prompt as `-i`, a resume as `--conversation <id>` (the
-recorded session id). A fresh start checks its model and effort against `agy models` (agy's own list, live, up to 4 s,
-in its own process group; the last good list is kept in `~/.obor/agy/models` and used when the live call fails) and
-fails for an unknown model or an effort the model lacks before agy runs; a resume checks nothing; the effort check (`obor config validate`, a dispatch) reads the manifest only, no CLI. One limit: a
+recorded session id). Every start (a resume too, since its argv carries `--model`) checks its model and effort against
+`agy models` (agy's own list, live, up to 4 s, in its own process group; the last good list is kept in
+`~/.obor/agy/models` and used when the live call fails) and fails for an unknown model or an effort the model lacks
+before agy runs; the effort check (`obor config validate`, a dispatch) calls the kind's `efforts` handler (`agy --help`,
+cached per binary in `~/.obor/agy/efforts`) like Claude and pi, without running `agy models`. One limit: a
 custom model from agy's settings (`customModels`) that `agy models` leaves out is refused at the start. The manifest's
 `not_ready` matches the notice agy shows when it still runs another model. Stop: `/exit`. The context size is the conversation's `transcript.jsonl`
 (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/`).
