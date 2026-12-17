@@ -128,7 +128,8 @@ type App struct {
 	// verbs across their git reads: `verdicts` for dispatch, drop, drive, pause, job_next and resume;
 	// `submitMu` for task_done, land, spec set and move (a resume and a move take both: verdicts, then submitMu).
 	mu        sync.Mutex
-	since     time.Time // when New made it: obor status's "serve: up since"
+	logMu     sync.Mutex // serializes logf's writes to Options.Out and the lines themselves (logf)
+	since     time.Time  // when New made it: obor status's "serve: up since"
 	connected bool
 	streams   int              // terminal streams connected (connect): a pass that saw one end ran on no snapshot of it
 	termVer   string           // the terminal serve is connected to (or was last): its snapshot's version

@@ -98,9 +98,9 @@ func TestUndeliverableLineSaysWhy(t *testing.T) {
 	if len(ms) != 1 || ms[0].Held != why {
 		t.Errorf("status lines %+v; want the answer with held %q", ms, why)
 	}
-	h.now = h.now.Add(msgWait + time.Minute)
+	h.clock.add(msgWait + time.Minute)
 	h.a.deliver(context.Background(), h.proj(), fx)
-	h.a.msgNeedsYou(h.proj(), h.now)
+	h.a.msgNeedsYou(h.proj(), h.clock.now())
 	var reasons []string
 	for _, f := range h.a.Status().Project.Facts {
 		if f.Task == event.MsgTask && f.Step == event.StepNeedsYou {

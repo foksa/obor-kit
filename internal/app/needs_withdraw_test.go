@@ -60,16 +60,15 @@ func (r *withdrawRecorder) wait(t *testing.T, want ...string) {
 func restartedApp(t *testing.T, h *harness, now time.Time, withdraw func(context.Context, string) error,
 	set ...func(*Options)) *App {
 	t.Helper()
-	clock := now
-	return restartedAppAt(t, h, &clock, withdraw, set...)
+	return restartedAppAt(t, h, &testClock{t: now}, withdraw, set...)
 }
 
 // restartedAppAt is restartedApp with a clock the test can move after the restart.
-func restartedAppAt(t *testing.T, h *harness, clock *time.Time, withdraw func(context.Context, string) error,
+func restartedAppAt(t *testing.T, h *harness, clock *testClock, withdraw func(context.Context, string) error,
 	set ...func(*Options)) *App {
 	t.Helper()
 	h.a.closeLog()
-	opt := Options{Root: h.root, Now: func() time.Time { return *clock }, Out: h.a.opt.Out, Withdraw: withdraw,
+	opt := Options{Root: h.root, Now: clock.now, Out: h.a.opt.Out, Withdraw: withdraw,
 		Loop: func(root string) (*Loop, error) { return withCfg(root, &Loop{}), nil }}
 	for _, f := range set {
 		f(&opt)
@@ -159,7 +158,7 @@ func TestNeedsNoteWithdrawnWhenPaneLeavesDialog(t *testing.T) {
 	if got := shownNeedKey(t, h, osnotify.KindDialog); got != key {
 		t.Fatalf("shown note key %q, want %q", got, key)
 	}
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	h.status("w1:p1", func(p *port.Pane) { p.Status = "idle" })
 	if n := needsFacts(h); n != 1 {
 		t.Fatalf("precondition: %d needs-you facts in force with the pane idle, want the one", n)
@@ -175,7 +174,7 @@ func TestNeedsNoteWithdrawnWhenPaneLeavesDialog(t *testing.T) {
 	if n := needsFacts(h); n != 1 {
 		t.Fatalf("precondition: %d needs-you facts in force after the withdrawal, want the one", n)
 	}
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	h.status("w1:p1", func(p *port.Pane) { p.Status = "blocked" })
 	passNeedsNotes(h)
 	if len(h.panes.fullNotes) != 2 || h.panes.fullNotes[1].Key != key {
@@ -183,7 +182,7 @@ func TestNeedsNoteWithdrawnWhenPaneLeavesDialog(t *testing.T) {
 	}
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown},
 		event.NeedsNoted{Needs: seq, Occurrence: 1, Outcome: event.NotedShown})
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	h.status("w1:p1", func(p *port.Pane) { p.Status = "idle" })
 	passNeedsNotes(h)
 	rec.wait(t, key, key)
@@ -203,7 +202,7 @@ func TestNeedsNoteWithdrawnAfterRestart(t *testing.T) {
 	}
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown})
 	var rec withdrawRecorder
-	a := restartedApp(t, h, h.now.Add(time.Minute), rec.withdraw)
+	a := restartedApp(t, h, h.clock.now().Add(time.Minute), rec.withdraw)
 	a.mu.Lock()
 	n := len(a.p.needsYou())
 	a.mu.Unlock()
@@ -242,7 +241,7 @@ func TestReviewRestartDelayChanged(t *testing.T) {
 		t.Fatalf("shown note key %q, want %q", got, key)
 	}
 	var rec withdrawRecorder
-	a := restartedApp(t, h, h.now.Add(time.Minute), rec.withdraw, waitDelaySetting(3600))
+	a := restartedApp(t, h, h.clock.now().Add(time.Minute), rec.withdraw, waitDelaySetting(3600))
 	a.mu.Lock()
 	n := len(a.p.needsYou())
 	a.mu.Unlock()
@@ -277,7 +276,7 @@ func TestReplayedOrdinaryNeedsYouWithdrawn(t *testing.T) {
 		t.Fatalf("shown note key %q, want %q", got, key)
 	}
 	var rec withdrawRecorder
-	a := restartedApp(t, h, h.now.Add(time.Minute), rec.withdraw)
+	a := restartedApp(t, h, h.clock.now().Add(time.Minute), rec.withdraw)
 	a.mu.Lock()
 	n := len(a.p.needsYou())
 	a.mu.Unlock()

@@ -613,12 +613,12 @@ func TestRV90RefusedReason(t *testing.T) {
 	if ms := h.a.Status().Project.Messages; len(ms) != 1 || ms[0].Held != why {
 		t.Errorf("status lines %+v; want the answer held %q", ms, why)
 	}
-	if h.a.msgNeedsYou(h.proj(), h.now.Add(msgWait-time.Minute)); len(msgNeeds(h)) != 0 {
+	if h.a.msgNeedsYou(h.proj(), h.clock.now().Add(msgWait-time.Minute)); len(msgNeeds(h)) != 0 {
 		t.Fatalf("a needs-you before msgWait: %q", msgNeeds(h))
 	}
-	h.now = h.now.Add(msgWait + time.Minute) // nothing types here: the post is tried again, refused again
+	h.clock.add(msgWait + time.Minute) // nothing types here: the post is tried again, refused again
 	h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Inbox: in}))
-	h.a.msgNeedsYou(h.proj(), h.now)
+	h.a.msgNeedsYou(h.proj(), h.clock.now())
 	var reasons []string
 	for _, f := range h.a.Status().Project.Facts {
 		if f.Task == event.MsgTask && f.Step == event.StepNeedsYou {
@@ -754,11 +754,11 @@ func TestSettledOpenDeliveryClosedUnsent(t *testing.T) {
 			if ms := h.a.Status().Project.Messages; len(ms) != 1 {
 				t.Fatalf("precondition: status lines %+v, want the settled answer shown", ms)
 			}
-			h.now = h.now.Add(msgWait + time.Minute) // it would raise its needs-you if it stayed
+			h.clock.add(msgWait + time.Minute) // it would raise its needs-you if it stayed
 			in, typer := &kindSpy{}, &FakeAgents{}
 			h.a.closeSettled(context.Background(), h.proj())
 			h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Inbox: in, Prompter: typer}))
-			h.a.msgNeedsYou(h.proj(), h.now)
+			h.a.msgNeedsYou(h.proj(), h.clock.now())
 			if len(in.calls) != 0 || len(typer.Lines()) != 0 {
 				t.Errorf("posted %q, typed %q; want the settled answer not sent again", in.calls, typer.Lines())
 			}

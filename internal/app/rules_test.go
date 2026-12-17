@@ -76,7 +76,8 @@ func TestRulePass(t *testing.T) {
 			}}
 			sawNeeds := false
 			for _, ps := range c.passes {
-				h.now, fail = h.now.Add(ps.after), ps.fail
+				h.clock.set(h.clock.now().Add(ps.after))
+				fail = ps.fail
 				h.a.rulePass(context.Background(), []rule{r}, withAppCfg(h.a, &Loop{}))
 				sawNeeds = sawNeeds || p.has(event.RuleTask, event.StepNeedsYou, "rule test failed 3 passes in a row (serve's log names the errors)")
 			}
@@ -106,7 +107,7 @@ func TestIdleRules(t *testing.T) {
 	type step func(t *testing.T, h *harness)
 	pass := func(d time.Duration) step {
 		return func(_ *testing.T, h *harness) {
-			h.now = h.now.Add(d)
+			h.clock.add(d)
 			h.a.rulePass(context.Background(), rules, withAppCfg(h.a, &Loop{}))
 		}
 	}
@@ -193,7 +194,7 @@ func TestOwnerWaitReminder(t *testing.T) {
 	const why = "the API key"
 	pass := func(d time.Duration) lineStep {
 		return func(_ *testing.T, h *harness) {
-			h.now = h.now.Add(d)
+			h.clock.add(d)
 			h.a.rulePass(context.Background(), rules, withAppCfg(h.a, &Loop{}))
 		}
 	}
@@ -422,7 +423,7 @@ func TestWorkerStartRuleCondition(t *testing.T) {
 				t.Fatalf("precondition: pj-l-01's pane at its shell %v, want %v", shell, !c.runs)
 			}
 			spy := &FakeAgents{}
-			key, act, ok := workerStartRule(context.Background(), h.a, p, withAppCfg(h.a, &Loop{Agents: spy}), h.now)
+			key, act, ok := workerStartRule(context.Background(), h.a, p, withAppCfg(h.a, &Loop{Agents: spy}), h.clock.now())
 			if ok != (c.wake != "") {
 				t.Fatalf("condition %v, want %v", ok, c.wake != "")
 			}
@@ -446,11 +447,11 @@ func TestStopAlarmRule(t *testing.T) {
 	t.Parallel()
 	alarm := rule{name: ruleStopAlarm, when: stopAlarmRule}
 	pass := func(h *harness, d time.Duration) {
-		h.now = h.now.Add(d)
+		h.clock.add(d)
 		h.a.rulePass(context.Background(), []rule{alarm}, withAppCfg(h.a, &Loop{}))
 	}
 	stopped := func(h *harness) {
-		stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now)
+		stoppedBrief(h.proj(), "pj-rev", 1, 9, h.clock.now())
 	}
 	t.Run("one toast and the lead's line", func(t *testing.T) {
 		t.Parallel()
@@ -472,7 +473,7 @@ func TestStopAlarmRule(t *testing.T) {
 	t.Run("alarm due before serve started: the line, no toast, none later", func(t *testing.T) {
 		t.Parallel()
 		h := ruleHarness(t)
-		stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now.Add(-time.Hour)) // woken before this serve started
+		stoppedBrief(h.proj(), "pj-rev", 1, 9, h.clock.now().Add(-time.Hour)) // woken before this serve started
 		pass(h, 30*time.Minute)
 		if len(h.panes.notes) != 0 {
 			t.Fatalf("notes %q, want none for an alarm due before the start", h.panes.notes)
@@ -511,8 +512,8 @@ func TestStopAlarmRule(t *testing.T) {
 		t.Parallel()
 		h := ruleHarness(t)
 		p := h.proj()
-		stoppedBrief(p, "pj-rev", 1, 9, h.now)
-		stoppedBrief(p, "pj-deep", 2, 10, h.now)
+		stoppedBrief(p, "pj-rev", 1, 9, h.clock.now())
+		stoppedBrief(p, "pj-deep", 2, 10, h.clock.now())
 		pass(h, 30*time.Minute)
 		pass(h, 0)
 		pass(h, 0)
@@ -586,7 +587,7 @@ func TestNeedsRule(t *testing.T) {
 	lined := func(n int) lineStep { // n lines recorded so far
 		return func(t *testing.T, h *harness) {
 			if ofs, lines := ruleLines(t, h); len(ofs) != n {
-				t.Fatalf("at %s: lines %q, want %d", h.now.Format(time.Kitchen), lines, n)
+				t.Fatalf("at %s: lines %q, want %d", h.clock.now().Format(time.Kitchen), lines, n)
 			}
 		}
 	}
@@ -685,7 +686,7 @@ func TestNeedsRuleToast(t *testing.T) {
 	t.Parallel()
 	needs := rule{name: ruleNeeds, when: needsRule}
 	pass := func(h *harness, d time.Duration) {
-		h.now = h.now.Add(d)
+		h.clock.add(d)
 		h.a.rulePass(context.Background(), []rule{needs}, withAppCfg(h.a, &Loop{}))
 	}
 	fact := func(t *testing.T, h *harness) { // an ordinary needs-you: one at a dialog has its delayed note instead

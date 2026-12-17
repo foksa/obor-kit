@@ -564,7 +564,7 @@ func TestAppendedReactions(t *testing.T) {
 					!strings.Contains(err.Error(), "injected lane-row failure") || reply != "" {
 					t.Errorf("ask after the kept record = %q, %v; want the lane-row error, no reply", reply, err)
 				}
-			} else if _, err := Append(h.a, h.root, c.r, h.now); (err != nil) != c.failLanes {
+			} else if _, err := Append(h.a, h.root, c.r, h.clock.now()); (err != nil) != c.failLanes {
 				t.Errorf("appended: %v; want an error %v (the lane rows' write fails)", err, c.failLanes)
 			}
 			none := func(string) {}

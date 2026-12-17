@@ -78,7 +78,7 @@ func laneAddHarness(t *testing.T, count int, ls []port.Lane, errs map[string]err
 	laneAddLoop(h, calls)
 	h.connect()
 	t.Cleanup(func() { h.a.effects.Wait(); h.a.closeLog() })
-	if _, _, err := store.SetSpec(h.a.p.log.DB(), "T-1", "# T-1 — Test\n\nDifficulty: medium\n", "", "lead", h.now); err != nil {
+	if _, _, err := store.SetSpec(h.a.p.log.DB(), "T-1", "# T-1 — Test\n\nDifficulty: medium\n", "", "lead", h.clock.now()); err != nil {
 		t.Fatal(err)
 	}
 	return h, calls
@@ -243,7 +243,7 @@ func TestLaneAddFailureNeedsYouAndBacksOff(t *testing.T) {
 	calls.mu.Lock()
 	calls.errs = nil
 	calls.mu.Unlock()
-	h.now = h.now.Add(5 * time.Second) // the default StepRetry
+	h.clock.add(5 * time.Second) // the default StepRetry
 	laneAddPass(t, h, calls, nil)
 	if got := calls.all(); len(got) != 2 {
 		t.Errorf("EnsureLane calls after the backoff = %q, want a second", got)

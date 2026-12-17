@@ -45,7 +45,7 @@ func newStaleRig(t *testing.T) (*harness, *Loop) {
 	h.connect()
 	h.a.p.dispatching = true
 	for _, task := range []string{"T-1", "T-2", "T-3"} {
-		if _, _, err := store.SetSpec(h.a.p.log.DB(), task, "# "+task+" — Test\n\nDifficulty: medium\n", "", "lead", h.now); err != nil {
+		if _, _, err := store.SetSpec(h.a.p.log.DB(), task, "# "+task+" — Test\n\nDifficulty: medium\n", "", "lead", h.clock.now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -125,7 +125,7 @@ func TestWaitStaleRefusalRecordsNothing(t *testing.T) {
 	}
 	h.waitCall(wire.DispatchReq{Envelope: wire.Envelope{CallID: "d2"}, After: []string{"T-3"}})
 	// The refusal d1 would meet has held for over an hour: a current step escalates it to needs-you.
-	held := waitRefusal{line: "dispatch T-1: lane L-01 is working on T-9", since: h.now.Add(-2 * time.Hour)}
+	held := waitRefusal{line: "dispatch T-1: lane L-01 is working on T-9", since: h.clock.now().Add(-2 * time.Hour)}
 	h.a.mu.Lock()
 	h.a.p.waitLine["T-1"] = held
 	h.a.mu.Unlock()

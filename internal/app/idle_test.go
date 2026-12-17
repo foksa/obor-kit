@@ -514,7 +514,7 @@ func TestEffectResultIdleEpochMatchesReplay(t *testing.T) {
 	addRecord(t, h, "T-1", event.StepMerged, event.KindFact, event.MergedData{Head: "abcdef0"})
 	p := h.proj()
 	for _, step := range afterSteps {
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		_, err := h.a.do(context.Background(), p, event.Intent{Key: event.Key{Task: "T-1", Attempt: 1, Step: step}},
 			func(context.Context) (any, error) { return "done", nil })
 		if err != nil {

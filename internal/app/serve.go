@@ -66,6 +66,8 @@ func New(opt Options, panes port.Panes, lanes port.Lanes) *App {
 }
 
 func (a *App) logf(format string, args ...any) {
+	a.logMu.Lock()
+	defer a.logMu.Unlock()
 	fmt.Fprintf(a.opt.Out, "%s %s\n", a.opt.Now().Format("15:04:05"), fmt.Sprintf(format, args...))
 }
 

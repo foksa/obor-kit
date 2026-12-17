@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha1"
@@ -1171,14 +1170,14 @@ func greenTask(r *concRig, task string, c port.Candidate) {
 // newIdentHarness is the harness with w1:p1 labelled pj-l-01 on terminal t1 (session s1), the lane row and the config
 // naming pj-l-01 (lane L-01's worker), and a shell w1:p2 (terminal t2) in the project's workspace; its log lines in
 // out.
-func newIdentHarness(t *testing.T) (*harness, *bytes.Buffer) {
+func newIdentHarness(t *testing.T) (*harness, *syncBuffer) {
 	h := newHarness(t)
 	h.write(filepath.Join(h.root, ".obor", "config.json"), `{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"lanes":{"count":1}}`)
 	h.lanes.lanes[0].Agent = "pj-l-01"
 	p := h.pane("w1:p1")
 	p.Label, p.Terminal, p.Session = "pj-l-01", "t1", "s1"
 	h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p2", Group: "pj", Cwd: h.root, Terminal: "t2"})
-	out := &bytes.Buffer{}
+	out := &syncBuffer{}
 	h.a.opt.Out = out
 	return h, out
 }
@@ -1231,7 +1230,7 @@ func newSched(h *harness) *sched {
 func integratorUp(h *harness) func(context.Context, port.Launch) (port.Started, error) {
 	return func(context.Context, port.Launch) (port.Started, error) {
 		h.a.obs["w1:p9"] = &seen{pane: port.Pane{ID: "w1:p9", Group: "pj", Cwd: h.root, Label: "pj-int",
-			Agent: "claude", Status: "idle"}, since: h.now}
+			Agent: "claude", Status: "idle"}, since: h.clock.now()}
 		return port.Started{Line: "started", Pane: "w1:p9", Kind: "claude"}, nil
 	}
 }
@@ -1274,7 +1273,7 @@ func seedSched(t *testing.T, serve bool, before ...func(h *harness)) (*harness, 
 func addRecord(t *testing.T, h *harness, task, step, kind string, d any) {
 	t.Helper()
 	raw, _ := json.Marshal(d)
-	if _, err := Append(h.a, h.root, event.Record{Task: task, Attempt: 1, Step: step, Kind: kind, Data: raw}, h.now); err != nil {
+	if _, err := Append(h.a, h.root, event.Record{Task: task, Attempt: 1, Step: step, Kind: kind, Data: raw}, h.clock.now()); err != nil {
 		t.Fatal(err)
 	}
 }

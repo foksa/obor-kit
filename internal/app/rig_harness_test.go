@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -901,13 +902,56 @@ func (l *fakeLanes) scans() int {
 	return l.scanned
 }
 
+// testClock is a test's clock: the test moves it and the app's goroutines read it, so every access is guarded.
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *testClock) set(t time.Time) {
+	c.mu.Lock()
+	c.t = t
+	c.mu.Unlock()
+}
+
+func (c *testClock) add(d time.Duration) {
+	c.mu.Lock()
+	c.t = c.t.Add(d)
+	c.mu.Unlock()
+}
+
+// syncBuffer is a test's serve log: the app writes it from its goroutines (logf) and the test reads it, so its writes
+// and reads are guarded.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
 // harness is project pj (workspace w1) with lane L-01 holding T-1, its pane w1:p1 an idle claude; not connected.
 type harness struct {
 	t        *testing.T
 	a        *App
 	panes    *fakePanes
 	lanes    *fakeLanes
-	now      time.Time
+	clock    testClock
 	root, wt string
 	snap     port.Snapshot     // herdr's session now
 	sidMap   map[string]string // sids: agent → session id, put in the store (applySids)
@@ -917,15 +961,16 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	base := t.TempDir()
-	h := &harness{t: t, panes: &fakePanes{}, lanes: &fakeLanes{}, now: time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC),
-		root: filepath.Join(base, "pj"), wt: filepath.Join(base, "pj-wt")}
+	h := &harness{t: t, panes: &fakePanes{}, lanes: &fakeLanes{},
+		clock: testClock{t: time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)},
+		root:  filepath.Join(base, "pj"), wt: filepath.Join(base, "pj-wt")}
 	if err := os.MkdirAll(filepath.Join(h.root, ".obor"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	h.write(filepath.Join(h.root, ".obor", "config.json"), `{"version":2,"project":{"name":"pj"}}`)
 	h.lanes.lanes = []port.Lane{{Name: "L-01", Dir: h.lane("L-01"), Task: "T-1"}}
 	h.snap = port.Snapshot{Panes: []port.Pane{{ID: "w1:p1", Group: "pj", Cwd: h.lane("L-01"), Agent: "claude", Label: "pj-l-01", Status: "idle"}}}
-	h.a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.now }}, h.panes, h.lanes)
+	h.a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.clock.now() }}, h.panes, h.lanes)
 	return h
 }
 
@@ -974,7 +1019,7 @@ func (h *harness) connect() {
 
 // tick moves the clock by d and runs one watchdog tick.
 func (h *harness) tick(d time.Duration) {
-	h.now = h.now.Add(d)
+	h.clock.add(d)
 	h.a.loadProject()
 	h.a.check(context.Background(), true)
 }
@@ -1000,7 +1045,7 @@ func (h *harness) remove(id, kind string) {
 
 // log writes prior records to pj's log (a crash left them).
 func (h *harness) log(recs ...event.Record) {
-	if err := WriteLog(h.root, h.now, recs...); err != nil {
+	if err := WriteLog(h.root, h.clock.now(), recs...); err != nil {
 		h.t.Fatal(err)
 	}
 }

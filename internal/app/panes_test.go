@@ -64,7 +64,7 @@ func TestRereadErrorRecordsNothingAndRetries(t *testing.T) {
 	if at.IsZero() {
 		t.Fatal("precondition: the no-pane clock started")
 	}
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	h.panes.snapErr = errors.New("herdr is restarting") // the read fails: herdr down, a timeout
 	if h.step(t, fx) {
 		t.Fatal("a failed re-read answered the pass")
@@ -107,7 +107,7 @@ func TestRereadCanceledContextRecordsNothing(t *testing.T) {
 	if at.IsZero() {
 		t.Fatal("precondition: the no-pane clock started")
 	}
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	h.panes.snap = snapshot(freshPane(h, "w1:p1", h.lane("L-01"), nil))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -149,7 +149,7 @@ func TestRereadCanceledAfterItsAnswerRecordsNothing(t *testing.T) {
 	if since(h).IsZero() {
 		t.Fatal("precondition: the no-pane clock started")
 	}
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	h.panes.snap = snapshot() // the read finds no pane: its answer would be the needs-you
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -178,10 +178,10 @@ func TestRereadCanceledAfterItsAnswerRecordsNothing(t *testing.T) {
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass of the next serve waits again")
 	}
-	if got := since(h); !got.Equal(h.now) {
-		t.Errorf("the no-pane clock after serve's stop is %s, want the wait started again at %s", got, h.now)
+	if got := since(h); !got.Equal(h.clock.now()) {
+		t.Errorf("the no-pane clock after serve's stop is %s, want the wait started again at %s", got, h.clock.now())
 	}
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	h.panes.snap = snapshot()
 	h.step(t, fx)
 	if len(h.placed) != 1 || h.placed[0] != "L-01" {
@@ -201,7 +201,7 @@ func TestRereadDoesNotResurrectAClosedPane(t *testing.T) {
 		t.Fatal("precondition: the pass that finds no pane waits")
 	}
 	at := since(h)
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	h.panes.snap = snapshot(freshPane(h, "w1:p1", h.lane("L-01"), nil))
 	h.panes.after = func() { h.remove("w1:p1", port.EventClosed) } // the stream's close lands between the read and its use
 	if h.step(t, fx) {
@@ -244,7 +244,7 @@ func TestRereadUpdatesOnlyThePanesCwd(t *testing.T) {
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass that finds no pane waits")
 	}
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	h.panes.snap = snapshot(
 		freshPane(h, "w1:p1", h.lane("L-01"), func(p *port.Pane) { p.Status, p.Label = "working", "stale" }),
 		freshPane(h, "w1:p3", h.root, func(p *port.Pane) { p.Status = "working" }))
@@ -275,7 +275,7 @@ func relabelRig(t *testing.T, lanes int) (*harness, *Loop, *FakeAgents) {
 	if since(h).IsZero() {
 		t.Fatal("precondition: the no-pane clock started")
 	}
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	return h, fx, ag
 }
 
@@ -349,7 +349,7 @@ func TestLaneWithNoPaneGetsAPanePlaced(t *testing.T) {
 	if since(h).IsZero() {
 		t.Fatal("precondition: the no-pane clock started")
 	}
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	h.panes.snap = snapshot() // herdr lists no pane in the lane either
 	if !h.step(t, fx) {
 		t.Fatalf("the placement answered as no progress (%d reads)", h.panes.snaps)
@@ -388,7 +388,7 @@ func TestFailedPlacementIsNeedsYou(t *testing.T) {
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass that finds no pane waits")
 	}
-	h.now = h.now.Add(2 * minute)
+	h.clock.add(2 * minute)
 	h.panes.snap = snapshot()
 	h.step(t, fx)
 	reasons := noPaneReasons(h)

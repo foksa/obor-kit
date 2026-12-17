@@ -244,7 +244,7 @@ func TestStatusCarriesTheSpecsRef(t *testing.T) {
 			Agent: "pj-l-01", Branch: "task/" + task, Target: "b1"})
 	}
 	if _, _, err := store.SetSpec(h.a.p.log.DB(), "T-1", "# T-1 — A\n\nDifficulty: medium\nRef: JIRA-12\n", "", "lead",
-		h.now); err != nil {
+		h.clock.now()); err != nil {
 		t.Fatalf("precondition: set T-1's spec: %v", err)
 	}
 	seen := map[string]string{}

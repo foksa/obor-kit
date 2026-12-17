@@ -205,7 +205,7 @@ func TestWorkerStartRuleHeldByTrustDialog(t *testing.T) {
 		work: "work", started: true}
 	h.a.mu.Unlock()
 	spy := &FakeAgents{OnLaunch: trustAt("w1:p1", false)}
-	_, act, ok := workerStartRule(context.Background(), h.a, p, withAppCfg(h.a, &Loop{Agents: spy}), h.now)
+	_, act, ok := workerStartRule(context.Background(), h.a, p, withAppCfg(h.a, &Loop{Agents: spy}), h.clock.now())
 	if !ok {
 		t.Fatal("precondition: the rule does not hold")
 	}
@@ -257,7 +257,7 @@ func TestWorkerStartRuleResumeAtTrustDialogFails(t *testing.T) {
 	h.a.mu.Unlock()
 	before := p.log.LastSeq()
 	spy := &FakeAgents{OnLaunch: trustAt("w1:p1", true)}
-	_, act, ok := workerStartRule(context.Background(), h.a, p, withAppCfg(h.a, &Loop{Agents: spy}), h.now)
+	_, act, ok := workerStartRule(context.Background(), h.a, p, withAppCfg(h.a, &Loop{Agents: spy}), h.clock.now())
 	if !ok {
 		t.Fatal("precondition: the rule does not hold")
 	}
@@ -274,7 +274,7 @@ func TestWorkerStartRuleResumeAtTrustDialogFails(t *testing.T) {
 	if n := p.log.LastSeq(); n != before {
 		t.Errorf("records %d → %d, want none (no start or delivery recorded)", before, n)
 	}
-	if _, _, again := workerStartRule(context.Background(), h.a, p, withAppCfg(h.a, &Loop{Agents: spy}), h.now); !again {
+	if _, _, again := workerStartRule(context.Background(), h.a, p, withAppCfg(h.a, &Loop{Agents: spy}), h.clock.now()); !again {
 		t.Error("the rule does not hold again after the failed start: no retry")
 	}
 }

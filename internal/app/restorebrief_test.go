@@ -149,7 +149,7 @@ func TestFirstConnectRestoreKeepsTheBrief(t *testing.T) {
 	h, r := briefedRoles(t, agents)
 	h.a.closeLog() // serve stops; the terminal restarts meanwhile
 	h.write(InstanceFile(h.root), "2026-10-24T08:00:00Z\n")
-	h.a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.now }}, h.panes, h.lanes)
+	h.a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.clock.now() }}, h.panes, h.lanes)
 	h.a.opt.Restore = r
 	r.a = h.a
 	h.a.loadProject()
@@ -157,7 +157,7 @@ func TestFirstConnectRestoreKeepsTheBrief(t *testing.T) {
 		t.Fatalf("precondition: the worked brief is not replayed: %+v", b)
 	}
 	snap := atShells(h, agents)
-	snap.Instance = h.now.Format(time.RFC3339Nano)
+	snap.Instance = h.clock.now().Format(time.RFC3339Nano)
 	restoreRun(t, h, r, snap, true, false)
 	restored(t, h, r, "pj-advisor")
 }
@@ -170,7 +170,7 @@ func TestRestoreKeepsReviewerAndIntegratorBriefs(t *testing.T) {
 	h, r := briefedRoles(t, agents)
 	h.a.mu.Lock()
 	p := h.proj()
-	p.folded.review = &reviewReq{seq: 1, at: h.now}
+	p.folded.review = &reviewReq{seq: 1, at: h.clock.now()}
 	p.folded.loop["T-9"] = &mtask{task: "T-9", attempt: 1, state: stAwaiting, job: event.StepReview}
 	_, job := p.folded.loop["T-9"].integratorJob()
 	h.a.mu.Unlock()

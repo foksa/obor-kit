@@ -91,9 +91,9 @@ func TestPromptResumeClears(t *testing.T) {
 	t.Parallel()
 	h, fx, f, _ := promptRig(t, true)
 	h.step(t, fx) // work
-	h.now = h.now.Add(deliveryWait)
+	h.clock.add(deliveryWait)
 	h.step(t, fx) // retry.work
-	h.now = h.now.Add(deliveryWait)
+	h.clock.add(deliveryWait)
 	h.step(t, fx) // needs-you{job not delivered}
 	if _, err := h.a.resume(wire.ResumeReq{Envelope: wire.Envelope{Root: h.root, Role: "lead", CallID: "r1"},
 		Task: "T-1"}); err != nil {
@@ -154,7 +154,7 @@ func TestPromptIntegratorJob(t *testing.T) {
 	p := h.proj()
 	raw, _ := json.Marshal(promptData{Agent: "pj-int", Job: "T-2/1/review"})
 	if _, err := Append(h.a, h.root, event.Record{Task: "T-2", Attempt: 1, Step: event.StepReview, Kind: event.KindIntent,
-		Class: event.ClassPrompt, Data: raw}, h.now); err != nil {
+		Class: event.ClassPrompt, Data: raw}, h.clock.now()); err != nil {
 		t.Fatal(err)
 	}
 	// A job's first start is a fresh session; this job's start ran already ("running"), so its wake is typed.
@@ -163,7 +163,7 @@ func TestPromptIntegratorJob(t *testing.T) {
 			Data: mustJSON(event.Start{Agent: "pj-int"})},
 		{Task: "T-1", Attempt: 1, Step: stepStart + event.StepResolve, Kind: event.KindResult, Data: mustJSON("running")},
 	} {
-		if _, err := Append(h.a, h.root, rec, h.now); err != nil {
+		if _, err := Append(h.a, h.root, rec, h.clock.now()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -27,7 +27,7 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 	}
 	passAfter := func(d time.Duration) func(h *harness, rs []rule) {
 		return func(h *harness, rs []rule) {
-			h.now = h.now.Add(d)
+			h.clock.add(d)
 			pass(h, rs)
 		}
 	}
@@ -76,8 +76,8 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 			return fmt.Sprintf("pj/blocked/pj-lead/%d", since)
 		}, want: osnotify.Target{Kind: osnotify.TargetAgent, Project: "pj", ID: "pj-lead"}, kind: osnotify.KindDialog},
 		{name: "a stopped role agent's alarm", run: func(t *testing.T, h *harness) string {
-			stoppedBrief(h.proj(), "pj-rev", 1, 9, h.now)
-			h.now = h.now.Add(30 * time.Minute)
+			stoppedBrief(h.proj(), "pj-rev", 1, 9, h.clock.now())
+			h.clock.add(30 * time.Minute)
 			pass(h, []rule{{name: ruleStopAlarm, when: stopAlarmRule}})
 			return "pj/stopalarm/pj-rev/9"
 		}, want: osnotify.Target{Kind: osnotify.TargetAgent, Project: "pj", ID: "pj-rev"}, kind: osnotify.KindNeedsYou},

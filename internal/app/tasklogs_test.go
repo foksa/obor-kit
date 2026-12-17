@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -20,7 +19,7 @@ import (
 // TestAppendedReactions).
 
 // logsHarness is a merging pj with serve's lines captured (a failed log removal's one line).
-func logsHarness(t *testing.T) (*harness, *bytes.Buffer) {
+func logsHarness(t *testing.T) (*harness, *syncBuffer) {
 	t.Helper()
 	h, out := newIdentHarness(t)
 	h.withLead()
@@ -71,7 +70,7 @@ func mergedFacts(t *testing.T, h *harness, task string) {
 // runAfter runs task's after-merge step through App.do (the live path), as the loop does.
 func runAfter(t *testing.T, h *harness, task, step string) {
 	t.Helper()
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	in := event.Intent{Key: event.Key{Task: task, Attempt: 1, Step: step}}
 	if _, err := h.a.do(context.Background(), h.proj(), in, func(context.Context) (any, error) { return "done", nil }); err != nil {
 		t.Fatal(err)
@@ -85,7 +84,7 @@ func TestTaskLogsGoWhenTheTaskEnds(t *testing.T) {
 		h, _ := logsHarness(t)
 		mergedFacts(t, h, "T-2")
 		check, after := logFile(t, h, "T-2", "check"), logFile(t, h, "T-2", "after_merge")
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		in := event.Intent{Key: event.Key{Task: "T-2", Attempt: 1, Step: event.StepAfterMerge}}
 		if _, err := h.a.do(context.Background(), h.proj(), in, func(context.Context) (any, error) {
 			return nil, os.ErrPermission // the step stays pending: the loop retries it

@@ -120,7 +120,7 @@ func (h *harness) runDelete() []string {
 		was[s.Agent+" "+s.ID] = p.folded.sessions.Deleted(s.Agent, s.ID)
 	}
 	h.a.mu.Unlock()
-	_, act, ok := sessionDeleteRule(context.Background(), h.a, p, withCfg(h.root, &Loop{}), h.now)
+	_, act, ok := sessionDeleteRule(context.Background(), h.a, p, withCfg(h.root, &Loop{}), h.clock.now())
 	if ok {
 		if err := act.call(context.Background()); err != nil {
 			h.t.Fatalf("the rule's action: %v", err)
@@ -310,7 +310,7 @@ func TestSessionDeleteReplayFinishes(t *testing.T) {
 	p := h.proj()
 	h.a.mu.Lock()
 	r, _, _, err := p.log.Begin(event.Intent{Key: event.Key{Task: store.SessionTask, Step: store.DeleteStep("pj-int", "cr-1")},
-		Class: event.ClassDelete, Data: s}, h.now)
+		Class: event.ClassDelete, Data: s}, h.clock.now())
 	h.a.mu.Unlock()
 	if err != nil {
 		t.Fatal(err)
@@ -318,7 +318,7 @@ func TestSessionDeleteReplayFinishes(t *testing.T) {
 	// the crash: serve's process ends with the intent written, the kind run, no result
 	p.log.Close()
 	h.a.closeLog()
-	h.a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.now }, Env: func(string) string { return "" },
+	h.a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.clock.now() }, Env: func(string) string { return "" },
 		Loop: func(root string) (*Loop, error) { return withCfg(root, &Loop{}), nil }}, h.panes, h.lanes)
 	h.a.opt.Out = &strings.Builder{}
 	h.panesNow(runningPane("w1:int", "pj-int", h.root)) // a new integrator runs: the state would keep a live session

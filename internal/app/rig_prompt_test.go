@@ -133,7 +133,7 @@ func (s *inboxSpy) Post(_ context.Context, _, agent, line string) (bool, error) 
 func replayed(t *testing.T, h *harness) *proj {
 	t.Helper()
 	h.a.closeLog()
-	a := newTestApp(Options{Root: h.root, Now: func() time.Time { return h.now }}, h.panes, h.lanes)
+	a := newTestApp(Options{Root: h.root, Now: func() time.Time { return h.clock.now() }}, h.panes, h.lanes)
 	p, err := a.load(h.root)
 	if err != nil {
 		t.Fatal(err)

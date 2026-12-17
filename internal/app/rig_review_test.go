@@ -93,7 +93,7 @@ type lineStep func(t *testing.T, h *harness)
 // passOf is a pass of rule r alone after the clock moved d.
 func passOf(r rule, d time.Duration) lineStep {
 	return func(_ *testing.T, h *harness) {
-		h.now = h.now.Add(d)
+		h.clock.add(d)
 		h.a.rulePass(context.Background(), []rule{r}, withAppCfg(h.a, &Loop{}))
 	}
 }

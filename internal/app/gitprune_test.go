@@ -74,10 +74,10 @@ func pruneRig(t *testing.T, f *fakePruner) *harness {
 // ended records the end of task, age ago: merged, or dropped (its branch is the same either way).
 func (h *harness) ended(task, step string, age time.Duration) {
 	h.t.Helper()
-	now := h.now
-	h.now = now.Add(-age)
+	now := h.clock.now()
+	h.clock.set(now.Add(-age))
 	h.fact(task, step, event.FactData{Reason: "why"})
-	h.now = now
+	h.clock.set(now)
 }
 
 func (h *harness) prune(c wire.PruneReq) string {
@@ -197,7 +197,7 @@ func TestPruneStructuredReplyGivesTheStateApartFromDeletable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reply %q: %v", reply, err)
 	}
-	ended := func(age time.Duration) string { return h.now.Add(-age).UTC().Format(time.RFC3339) }
+	ended := func(age time.Duration) string { return h.clock.now().Add(-age).UTC().Format(time.RFC3339) }
 	want := []struct {
 		name, state, ended string
 		deletable          bool

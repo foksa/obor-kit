@@ -81,7 +81,7 @@ func (r *fakeRestorer) RestoreProject(ctx context.Context, _ string, _ port.Lost
 	}
 }
 
-// firstConnect loads h's project at h.now and runs serve's first connect to a terminal started at started, nothing
+// firstConnect loads h's project at h's clock and runs serve's first connect to a terminal started at started, nothing
 // recorded in InstanceFile: the restores asked for, and the instance recorded after it.
 func firstConnect(t *testing.T, h *harness, started time.Time) (int, string) {
 	t.Helper()
@@ -109,8 +109,8 @@ func TestRV165UpgradeAfterFailedServeRestart(t *testing.T) {
 	h := newHarness(t)
 	h.log(event.Record{Task: event.ServeTask, Step: event.StepNeedsYou, Kind: event.KindFact,
 		Data: []byte(`{"reason":"serve restart on the new obor binary failed: failed"}`)})
-	started := h.now.Add(time.Hour)
-	h.now = h.now.Add(2 * time.Hour)
+	started := h.clock.now().Add(time.Hour)
+	h.clock.add(2 * time.Hour)
 	calls, rec := firstConnect(t, h, started)
 	recs := h.records()
 	if last := recs[len(recs)-1]; last.Task != event.ServeTask || last.Step != event.StepResumed || last.TS <= started.UTC().Format(time.RFC3339) {
@@ -129,10 +129,10 @@ func TestRV165UpgradeAfterFailedServeRestart(t *testing.T) {
 func TestFirstConnectNoRestoreHerdrBeforeLastActivity(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	started := h.now.Add(-time.Hour)
+	started := h.clock.now().Add(-time.Hour)
 	h.log(event.Record{Task: event.ServeTask, Step: event.StepNeedsYou, Kind: event.KindFact,
 		Data: []byte(`{"reason":"serve restart on the new obor binary failed: failed"}`)})
-	h.now = h.now.Add(time.Hour)
+	h.clock.add(time.Hour)
 	calls, rec := firstConnect(t, h, started)
 	if last := h.a.lastActivity(); !started.Before(last) {
 		t.Fatalf("precondition: herdr started %v, not before the last activity %v", started, last)
@@ -156,7 +156,7 @@ func TestRestoreWhyEveryPaneWithoutRuns(t *testing.T) {
 	if c := h.a.restoreWhy(port.Snapshot{}, false, true); c.why != "reconnected" || !c.lost.All {
 		t.Errorf("reconnect = %+v, want every pane", c)
 	}
-	if c := h.a.restoreWhy(port.Snapshot{Instance: h.now.Format(time.RFC3339Nano)}, true, false); c.why == "" || !c.lost.All {
+	if c := h.a.restoreWhy(port.Snapshot{Instance: h.clock.now().Format(time.RFC3339Nano)}, true, false); c.why == "" || !c.lost.All {
 		t.Errorf("first connect to another instance = %+v, want every pane", c)
 	}
 	h.connect()

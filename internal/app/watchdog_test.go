@@ -33,9 +33,9 @@ func unknownAt5ThenQuiet(h *harness) {
 // workingAt5IdleAt6: connected; T-1's agent works at 5 min and is idle again at 6.
 func workingAt5IdleAt6(h *harness) {
 	h.connect()
-	h.now = h.now.Add(5 * minute)
+	h.clock.add(5 * minute)
 	h.status("w1:p1", func(p *port.Pane) { p.Status = "working" })
-	h.now = h.now.Add(minute)
+	h.clock.add(minute)
 	h.status("w1:p1", func(p *port.Pane) { p.Status = "idle" })
 }
 
@@ -43,17 +43,17 @@ func workingAt5IdleAt6(h *harness) {
 func freshWriteBetweenUnknowns(h *harness) {
 	h.panes.busyErr = errors.New("process_info unavailable")
 	h.tick(minute)
-	h.panes.last = h.now.Add(30 * time.Second)
+	h.panes.last = h.clock.now().Add(30 * time.Second)
 	h.tick(minute)
 }
 
 // agentChangedAt5AfterAWriteAt4: connected with an hour-old transcript; written at 4 min, unsampled; at 5 the pane's
 // agent changes (a reset event, its check samples at once).
 func agentChangedAt5AfterAWriteAt4(h *harness) {
-	h.panes.last = h.now.Add(-time.Hour)
+	h.panes.last = h.clock.now().Add(-time.Hour)
 	h.connect()
-	h.now = h.now.Add(5 * minute)
-	h.panes.last = h.now.Add(-minute)
+	h.clock.add(5 * minute)
+	h.panes.last = h.clock.now().Add(-minute)
 	h.status("w1:p1", func(p *port.Pane) { p.Agent = "codex" })
 }
 
@@ -195,7 +195,7 @@ var rows = []row{
 		setup: func(h *harness) {
 			stalled(h)
 			h.panes.busyErr = errors.New("process_info unavailable")
-			h.panes.last = h.now.Add(2 * minute)
+			h.panes.last = h.clock.now().Add(2 * minute)
 		},
 		event: tick(3 * minute), facts: []string{"T-1 resumed"}},
 
@@ -273,11 +273,11 @@ var rows = []row{
 		event: tick(9 * minute), then: tick(minute), later: []string{"T-1 needs-you{stalled}"}},
 	{name: "T-335 Q0 Q10(stalled) A12 → resumed; Q13 Q22: nothing",
 		setup: func(h *harness) { h.connect(); h.tick(10 * minute) },
-		event: func(h *harness) { h.panes.last = h.now.Add(time.Minute); h.tick(2 * minute) }, facts: []string{"T-1 resumed"},
+		event: func(h *harness) { h.panes.last = h.clock.now().Add(time.Minute); h.tick(2 * minute) }, facts: []string{"T-1 resumed"},
 		then: steps(tick(minute), tick(9*minute)), later: []string{"T-1 resumed"}},
 	{name: "T-335 Q0 Q10(stalled) A12 → resumed; Q13 Q22 Q23 → stalled",
 		setup: func(h *harness) { h.connect(); h.tick(10 * minute) },
-		event: func(h *harness) { h.panes.last = h.now.Add(time.Minute); h.tick(2 * minute) }, facts: []string{"T-1 resumed"},
+		event: func(h *harness) { h.panes.last = h.clock.now().Add(time.Minute); h.tick(2 * minute) }, facts: []string{"T-1 resumed"},
 		then: steps(tick(minute), tick(9*minute), tick(minute)), later: []string{"T-1 resumed", "T-1 stalled{idle}"}},
 	{name: "T-335 replay with stalled in force: Q0 nothing", setup: func(h *harness) { h.log(factRec("T-1", event.StepStalled, "idle")) },
 		event: connect},
@@ -298,13 +298,13 @@ var rows = []row{
 	{name: "#15 needs-you{stalled} in force: U22, W22.5, U23 → resumed, no notification", setup: escalated,
 		event: freshWriteBetweenUnknowns, facts: []string{"T-1 resumed"}},
 	{name: "#15 an old transcript (written before the first sample): Q0 Q10 → stalled",
-		setup: func(h *harness) { h.panes.last = h.now.Add(-time.Hour); h.connect() },
+		setup: func(h *harness) { h.panes.last = h.clock.now().Add(-time.Hour); h.connect() },
 		event: tick(10 * minute), facts: []string{"T-1 stalled{idle}"}},
 	{name: "#15 reset (agent changed) with an unseen older write: Q5 Q15 → stalled",
 		setup: agentChangedAt5AfterAWriteAt4, event: tick(10 * minute), facts: []string{"T-1 stalled{idle}"}},
 	{name: "#15 reset (agent changed), a write after it: Q5 W8 A15 → nothing",
 		setup: agentChangedAt5AfterAWriteAt4,
-		event: func(h *harness) { h.panes.last = h.now.Add(3 * minute); h.tick(10 * minute) }},
+		event: func(h *harness) { h.panes.last = h.clock.now().Add(3 * minute); h.tick(10 * minute) }},
 
 	// The first quiet sample is a baseline, never also the verdict.
 	{name: "#13 first quiet only: a child ran until 9.5 min, the first quiet sample at 10 stalls nothing",
@@ -384,10 +384,10 @@ var rows = []row{
 		setup: func(h *harness) { stalled(h); h.panes.busy = true },
 		event: tick(30 * time.Second), facts: []string{"T-1 resumed"}},
 	{name: "#9 a transcript write after the stall → resumed",
-		setup: func(h *harness) { stalled(h); h.panes.last = h.now.Add(2 * minute) },
+		setup: func(h *harness) { stalled(h); h.panes.last = h.clock.now().Add(2 * minute) },
 		event: tick(3 * minute), facts: []string{"T-1 resumed"}},
 	{name: "#9 a transcript write within Idle postpones the stall: Idle from the next quiet sample",
-		setup: func(h *harness) { h.connect(); h.panes.last = h.now.Add(5 * minute) },
+		setup: func(h *harness) { h.connect(); h.panes.last = h.clock.now().Add(5 * minute) },
 		event: tick(11 * minute), then: steps(tick(minute), tick(10*minute)), later: []string{"T-1 stalled{idle}"}},
 	{name: "#9 a busy child after needs-you{stalled} → resumed",
 		setup: func(h *harness) { escalated(h); h.panes.busy = true },
@@ -453,7 +453,7 @@ func TestWorkerActivityTranscript(t *testing.T) {
 	h, _ := newIdentHarness(t)
 	file := filepath.Join(t.TempDir(), "ses-rec-1.jsonl")
 	h.write(file, "line\n")
-	old := h.now.Add(-time.Hour)
+	old := h.clock.now().Add(-time.Hour)
 	if err := os.Chtimes(file, old, old); err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestWorkerActivityTranscript(t *testing.T) {
 	seq := h.lastSeq()
 	h.tick(11 * minute) // no session recorded and no file the glob names: the worker is quiet
 	eq(t, h.facts(seq), []string{"T-1 stalled{idle}"}, "a transcript outside the glob with no recorded session")
-	fresh := h.now.Add(minute)
+	fresh := h.clock.now().Add(minute)
 	if err := os.Chtimes(file, fresh, fresh); err != nil {
 		t.Fatal(err)
 	}

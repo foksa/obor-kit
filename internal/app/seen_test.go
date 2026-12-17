@@ -73,7 +73,7 @@ func TestSeenLooking(t *testing.T) {
 			if reply, err := sendSeen(t, h.a, h.root, c.seenAgent, "", "s1"); err != nil || reply != "SEEN "+c.seenAgent {
 				t.Fatalf("seen for %s = %q, %v; want SEEN %s", c.seenAgent, reply, err, c.seenAgent)
 			}
-			h.now = h.now.Add(c.ago)
+			h.clock.add(c.ago)
 			fx := withCfg(h.root, &Loop{Looking: c.terminal})
 			if got := h.a.looking(context.Background(), fx, worker, "w1:p1", map[string]bool{}); got != c.want {
 				t.Errorf("looking at %s = %v, want %v (seen for %s %s ago)", worker, got, c.want, c.seenAgent, c.ago)

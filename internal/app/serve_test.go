@@ -542,7 +542,7 @@ func gateGroupHarness(t *testing.T, dir string) (*harness, *groupGate) {
 	h := newHarness(t)
 	h.write(filepath.Join(h.root, ".obor", "config.json"), `{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"agents":{"roles":{"integrator":""}}}`)
 	panes := &openPanes{fakePanes: h.panes, snap: h.snap}
-	h.a = New(Options{Root: h.root, Now: func() time.Time { return h.now }, Tick: 20 * time.Millisecond,
+	h.a = New(Options{Root: h.root, Now: func() time.Time { return h.clock.now() }, Tick: 20 * time.Millisecond,
 		Retry: 5 * time.Millisecond, Activity: panes}, panes, h.lanes)
 	g := &groupGate{sched: newSched(h), dir: dir}
 	h.a.opt.Loop = func(root string) (*Loop, error) {

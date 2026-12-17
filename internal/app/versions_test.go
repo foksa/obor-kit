@@ -41,7 +41,7 @@ func newVersionRig(t *testing.T) *versionRig {
 
 // tick moves the clock by d and runs one versionTick.
 func (v *versionRig) tick(d time.Duration) {
-	v.now = v.now.Add(d)
+	v.clock.add(d)
 	v.a.versionTick(context.Background(), v.proj(), v.fx)
 }
 
@@ -72,7 +72,7 @@ func (v *versionRig) want(when string, facts ...string) {
 
 // rule is versionRule's answer now.
 func (v *versionRig) rule() (int64, action, bool) {
-	return versionRule(context.Background(), v.a, v.proj(), v.fx, v.now)
+	return versionRule(context.Background(), v.a, v.proj(), v.fx, v.clock.now())
 }
 
 // seq is the seq of what's folded version fact.

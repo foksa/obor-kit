@@ -48,7 +48,7 @@ func notedRecords(t *testing.T, h *harness) []event.NeedsNoted {
 	return out
 }
 
-// workerDialog puts the lane worker's pane w1:p1 at a dialog in h at h.now and runs a pass (its line, no note yet:
+// workerDialog puts the lane worker's pane w1:p1 at a dialog in h at h's clock and runs a pass (its line, no note yet:
 // the floor is 5 s); it returns the watchdog's needs-you seq and its note's key.
 func workerDialog(t *testing.T, h *harness, looking bool) (int64, string) {
 	t.Helper()
@@ -69,7 +69,7 @@ func workerDialog(t *testing.T, h *harness, looking bool) (int64, string) {
 }
 
 // trustDialog records a trust needs-you of agent at pane in h, its screen at the trust dialog, and runs a pass at
-// h.now (its first line; no note before the delay or the floor).
+// h's clock (its first line; no note before the delay or the floor).
 func trustDialog(t *testing.T, h *harness, agent, pane string) int64 {
 	t.Helper()
 	h.a.opt.Settings = waitDelaySettings(notedDelay)
@@ -84,9 +84,9 @@ func trustDialog(t *testing.T, h *harness, agent, pane string) int64 {
 	return seq
 }
 
-// restartAt restarts serve on h's log at *clock (wait_delay notedDelay), connected to h's panes now, and checks that
-// the needs-you fact seq is the one fact in force.
-func restartAt(t *testing.T, h *harness, clock *time.Time, seq int64, withdraw func(context.Context, string) error,
+// restartAt restarts serve on h's log at clock's time (wait_delay notedDelay), connected to h's panes now, and checks
+// that the needs-you fact seq is the one fact in force.
+func restartAt(t *testing.T, h *harness, clock *testClock, seq int64, withdraw func(context.Context, string) error,
 	set ...func(*Options)) *App {
 	t.Helper()
 	a := restartedAppAt(t, h, clock, withdraw, append([]func(*Options){waitDelaySetting(notedDelay)}, set...)...)
@@ -128,17 +128,17 @@ func wantNoted(t *testing.T, h *harness, want ...event.NeedsNoted) {
 func TestDialogNoteShownNotAgainAfterRestart(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
-	t0 := h.now
+	t0 := h.clock.now()
 	seq, key := workerDialog(t, h, false)
-	h.now = t0.Add(dialogFloor)
+	h.clock.set(t0.Add(dialogFloor))
 	passNotes(h.a, false)
 	wantNotes(t, h, 1, "the note at the floor")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown})
 	var rec withdrawRecorder
-	clock := t0.Add(20 * time.Second)
-	a := restartAt(t, h, &clock, seq, rec.withdraw)
+	clock := &testClock{t: t0.Add(20 * time.Second)}
+	a := restartAt(t, h, clock, seq, rec.withdraw)
 	passNotes(a, false)
-	clock = t0.Add(notedDelay * time.Second)
+	clock.set(t0.Add(notedDelay * time.Second))
 	passNotes(a, false)
 	wantNotes(t, h, 1, "the occurrence noted before the restart, still blocked after it")
 	if got := rec.got(); len(got) != 0 {
@@ -158,17 +158,17 @@ func TestDialogNoteShownNotAgainAfterRestart(t *testing.T) {
 func TestDialogNoteLookingAfterRestart(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
-	t0 := h.now
+	t0 := h.clock.now()
 	seq, _ := workerDialog(t, h, true)
-	h.now = t0.Add(dialogFloor)
+	h.clock.set(t0.Add(dialogFloor))
 	passNotes(h.a, true)
 	wantNotes(t, h, 0, "held at the floor: the owner looks")
-	clock := t0.Add(20 * time.Second)
-	a := restartAt(t, h, &clock, seq, nil)
+	clock := &testClock{t: t0.Add(20 * time.Second)}
+	a := restartAt(t, h, clock, seq, nil)
 	passNotes(a, true)
-	clock = t0.Add(notedDelay * time.Second)
+	clock.set(t0.Add(notedDelay * time.Second))
 	passNotes(a, true)
-	clock = t0.Add(3 * notedDelay * time.Second)
+	clock.set(t0.Add(3 * notedDelay * time.Second))
 	passNotes(a, true)
 	wantNotes(t, h, 0, "the owner looks, at the delay and past it")
 	wantNoted(t, h)
@@ -182,19 +182,19 @@ func TestDialogNoteLookingAfterRestart(t *testing.T) {
 func TestDialogNoteRestartBeforeAnyNote(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
-	t0 := h.now
+	t0 := h.clock.now()
 	seq, _ := workerDialog(t, h, false)
 	wantNoted(t, h)
-	clock := t0.Add(3 * time.Second)
-	a := restartAt(t, h, &clock, seq, nil)
+	clock := &testClock{t: t0.Add(3 * time.Second)}
+	a := restartAt(t, h, clock, seq, nil)
 	passNotes(a, false)
-	clock = t0.Add(dialogFloor - time.Second)
+	clock.set(t0.Add(dialogFloor - time.Second))
 	passNotes(a, false)
 	wantNotes(t, h, 0, "before the floor")
-	clock = t0.Add(dialogFloor)
+	clock.set(t0.Add(dialogFloor))
 	passNotes(a, false)
 	wantNotes(t, h, 1, "the floor")
-	clock = t0.Add(notedDelay * time.Second)
+	clock.set(t0.Add(notedDelay * time.Second))
 	passNotes(a, false)
 	wantNotes(t, h, 1, "the settings' delay, after the note")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown})
@@ -215,10 +215,10 @@ func TestDialogNoteSuppressedNotShownAfterRestart(t *testing.T) {
 	passNotes(h.a, false)
 	wantNotes(t, h, 0, "quiet hours")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedSuppressed})
-	clock := h.now.Add(time.Minute)
-	a := restartAt(t, h, &clock, seq, nil, func(o *Options) { o.Settings = nil })
+	clock := &testClock{t: h.clock.now().Add(time.Minute)}
+	a := restartAt(t, h, clock, seq, nil, func(o *Options) { o.Settings = nil })
 	passNotes(a, false)
-	clock = clock.Add(time.Hour)
+	clock.add(time.Hour)
 	passNotes(a, false)
 	wantNotes(t, h, 0, "the occurrence was suppressed before the restart")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedSuppressed})
@@ -236,8 +236,8 @@ func TestDialogNoteFailedNotShownAgain(t *testing.T) {
 	passNotes(h.a, false)
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedFailed})
 	h.panes.notifyFn = nil
-	clock := h.now.Add(time.Minute)
-	a := restartAt(t, h, &clock, seq, nil, func(o *Options) { o.Settings = nil })
+	clock := &testClock{t: h.clock.now().Add(time.Minute)}
+	a := restartAt(t, h, clock, seq, nil, func(o *Options) { o.Settings = nil })
 	passNotes(a, false)
 	wantNotes(t, h, 0, "the failed occurrence after the restart")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedFailed})
@@ -248,23 +248,23 @@ func TestDialogNoteFailedNotShownAgain(t *testing.T) {
 func TestDialogNoteNewOccurrenceAfterRestart(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
-	t0 := h.now
+	t0 := h.clock.now()
 	seq, _ := workerDialog(t, h, false)
-	h.now = t0.Add(dialogFloor)
+	h.clock.set(t0.Add(dialogFloor))
 	passNotes(h.a, false)
 	wantNotes(t, h, 1, "the first occurrence's note")
-	clock := t0.Add(20 * time.Second)
-	a := restartAt(t, h, &clock, seq, nil)
+	clock := &testClock{t: t0.Add(20 * time.Second)}
+	a := restartAt(t, h, clock, seq, nil)
 	passNotes(a, false)
 	wantNotes(t, h, 1, "the noted occurrence, still blocked at the restart")
-	clock = t0.Add(25 * time.Second)
+	clock.set(t0.Add(25 * time.Second))
 	paneStatus(h, a, "w1:p1", "idle")
 	passNotes(a, false)
-	clock = t0.Add(30 * time.Second)
+	clock.set(t0.Add(30 * time.Second))
 	paneStatus(h, a, "w1:p1", "blocked")
 	passNotes(a, false)
 	wantNotes(t, h, 1, "the new occurrence before its floor")
-	clock = t0.Add(30*time.Second + dialogFloor)
+	clock.set(t0.Add(30*time.Second + dialogFloor))
 	passNotes(a, false)
 	wantNotes(t, h, 2, "the new occurrence at its floor")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown},
@@ -279,18 +279,18 @@ func TestRoleAgentDialogNoteRestartMidWait(t *testing.T) {
 	if info, ok := withAppCfg(h.a, &Loop{}).Cfg.AgentLookup("pj-int", ""); !ok || info.Lane != "" {
 		t.Fatalf("precondition: pj-int is a role agent with no lane, got %+v, %v", info, ok)
 	}
-	t0 := h.now
+	t0 := h.clock.now()
 	seq := trustDialog(t, h, "pj-int", "w1:p2")
-	h.now = t0.Add(dialogFloor)
+	h.clock.set(t0.Add(dialogFloor))
 	passNotes(h.a, false)
 	wantNotes(t, h, 0, "a role agent at the floor")
-	clock := t0.Add(30 * time.Second)
-	a := restartAt(t, h, &clock, seq, nil)
+	clock := &testClock{t: t0.Add(30 * time.Second)}
+	a := restartAt(t, h, clock, seq, nil)
 	passNotes(a, false)
-	clock = t0.Add(notedDelay*time.Second - time.Second)
+	clock.set(t0.Add(notedDelay*time.Second - time.Second))
 	passNotes(a, false)
 	wantNotes(t, h, 0, "a second before the settings' delay")
-	clock = t0.Add(notedDelay * time.Second)
+	clock.set(t0.Add(notedDelay * time.Second))
 	passNotes(a, false)
 	wantNotes(t, h, 1, "the settings' delay")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown})
@@ -300,16 +300,16 @@ func TestRoleAgentDialogNoteRestartMidWait(t *testing.T) {
 func TestLaneTrustDialogNoteNotAgainAfterRestart(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
-	t0 := h.now
+	t0 := h.clock.now()
 	seq := trustDialog(t, h, "pj-l-01", "w1:p1")
-	h.now = t0.Add(dialogFloor)
+	h.clock.set(t0.Add(dialogFloor))
 	passNotes(h.a, false)
 	wantNotes(t, h, 1, "the lane agent's trust note at the floor")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown})
-	clock := t0.Add(20 * time.Second)
-	a := restartAt(t, h, &clock, seq, nil)
+	clock := &testClock{t: t0.Add(20 * time.Second)}
+	a := restartAt(t, h, clock, seq, nil)
 	passNotes(a, false)
-	clock = t0.Add(notedDelay * time.Second)
+	clock.set(t0.Add(notedDelay * time.Second))
 	passNotes(a, false)
 	wantNotes(t, h, 1, "the trust occurrence noted before the restart")
 }

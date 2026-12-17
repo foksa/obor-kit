@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -49,7 +48,7 @@ func TestBlockedRule(t *testing.T) {
 			t.Fatalf("toasts %q, want %q", h.panes.notes, want)
 		}
 		// The result is logged with its key, and through what: a toast that was shown is visible too.
-		out := h.a.opt.Out.(*bytes.Buffer).String()
+		out := h.a.opt.Out.(*syncBuffer).String()
 		if !strings.Contains(out, `notification "obor: pj: pj-lead waits on you" (`+h.panes.fullNotes[0].Key+`): shown through herdr`) {
 			t.Errorf("serve log %q does not name the toast's shown result through herdr", out)
 		}
@@ -70,17 +69,17 @@ func TestBlockedRule(t *testing.T) {
 		h := ruleHarness(t)
 		lead(h)
 		pass(h)
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		h.status("w1:p3", func(p *port.Pane) { p.Status = "idle" })
 		pass(h)
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		h.status("w1:p3", func(p *port.Pane) { p.Status = "blocked" })
 		assertResolved(t, h, "w1:p3")
 		pass(h)
 		if len(h.panes.notes) != 2 {
 			t.Fatalf("toasts %q, want one for each wait", h.panes.notes)
 		}
-		out := h.a.opt.Out.(*bytes.Buffer).String()
+		out := h.a.opt.Out.(*syncBuffer).String()
 		// Two dialog notes with one title: two lines, each naming its key.
 		for _, n := range h.panes.fullNotes {
 			if line := `notification "obor: pj: pj-lead waits on you" (` + n.Key + `): shown`; strings.Count(out, line) != 1 {
@@ -105,7 +104,7 @@ func TestBlockedRule(t *testing.T) {
 		if calls != 1 {
 			t.Errorf("toast calls %d, want the wait's one (no retry)", calls)
 		}
-		out := h.a.opt.Out.(*bytes.Buffer).String()
+		out := h.a.opt.Out.(*syncBuffer).String()
 		h.a.mu.Lock()
 		key := fmt.Sprintf("pj/blocked/pj-lead/%d", h.a.obs["w1:p3"].since.UnixNano())
 		h.a.mu.Unlock()
@@ -216,12 +215,12 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 		if got := rec.got(); len(got) != 0 {
 			t.Fatalf("withdrawn %v while the lead still waits, want none", got)
 		}
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		h.status("w1:p3", func(p *port.Pane) { p.Status = "idle" })
 		pass(h.a)
 		rec.wait(t, key)
 		pass(h.a)
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		h.status("w1:p3", func(p *port.Pane) { p.Status = "blocked" }) // a new wait: its own note, not withdrawn yet
 		assertResolved(t, h, "w1:p3")
 		pass(h.a)
@@ -247,7 +246,7 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 		if calls != 1 {
 			t.Fatalf("precondition: %d toast calls, want the wait's one", calls)
 		}
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		h.status("w1:p3", func(p *port.Pane) { p.Status = "idle" })
 		pass(h.a)
 		pass(h.a)
@@ -283,7 +282,7 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 			t.Fatalf("precondition: blocked.noted %+v, want the lead's note shown at w1:p3", got)
 		}
 		var rec withdrawRecorder
-		a := restart(t, h, h.now.Add(time.Minute), "blocked", &rec)
+		a := restart(t, h, h.clock.now().Add(time.Minute), "blocked", &rec)
 		a.mu.Lock()
 		n := a.notes.blocked["pj-lead"]
 		a.mu.Unlock()
@@ -294,7 +293,7 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 			pass(a)
 		}
 		// a second restart, the lead still at its dialog: the same wait again
-		a = restart(t, h, h.now.Add(2*time.Minute), "blocked", &rec)
+		a = restart(t, h, h.clock.now().Add(2*time.Minute), "blocked", &rec)
 		pass(a)
 		if got := rec.got(); len(got) != 0 {
 			t.Fatalf("withdrawn %v while the lead still waits across restarts, want none", got)
@@ -322,7 +321,7 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 			t.Fatalf("precondition: notes %+v, want the lead's under %q", h.panes.fullNotes, key)
 		}
 		var rec withdrawRecorder
-		a := restart(t, h, h.now.Add(time.Minute), "idle", &rec)
+		a := restart(t, h, h.clock.now().Add(time.Minute), "idle", &rec)
 		rec.wait(t, key)
 		pass(a)
 		if got := rec.got(); !slices.Equal(got, []string{key}) {
@@ -349,7 +348,7 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 			t.Fatalf("precondition: %d toast calls, blocked.noted %+v, want the wait's one, failed", calls, got)
 		}
 		var rec withdrawRecorder
-		a := restart(t, h, h.now.Add(time.Minute), "blocked", &rec)
+		a := restart(t, h, h.clock.now().Add(time.Minute), "blocked", &rec)
 		pass(a)
 		if calls != 1 {
 			t.Errorf("toast calls %d after the restart, want the wait's one", calls)
@@ -371,7 +370,7 @@ func TestBlockedNoteWithdrawn(t *testing.T) {
 			t.Fatalf("precondition: notes %+v, want none and no outcome recorded", h.panes.fullNotes)
 		}
 		var rec withdrawRecorder
-		a := restart(t, h, h.now.Add(time.Minute), "blocked", &rec)
+		a := restart(t, h, h.clock.now().Add(time.Minute), "blocked", &rec)
 		rec.wait(t, key)
 		pass(a)
 		if got := rec.got(); !slices.Equal(got, []string{key}) {
@@ -466,7 +465,7 @@ func TestOwnerWaitingFacts(t *testing.T) {
 		if waitSinceNano(d.Since) != obsSince(h, "w1:p4") {
 			t.Fatalf("agent.waiting since %q, want the observation's %d", d.Since, obsSince(h, "w1:p4"))
 		}
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		h.status("w1:p4", func(p *port.Pane) { p.Status = "idle" })
 		pass(h)
 		pass(h)
@@ -474,7 +473,7 @@ func TestOwnerWaitingFacts(t *testing.T) {
 		if len(starts) != 1 || len(ends) != 1 || ends[0].Agent != "pj-rev" || ends[0].Since != d.Since {
 			t.Fatalf("starts %v ends %v, want the one wait ended by its since", starts, ends)
 		}
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		h.status("w1:p4", func(p *port.Pane) { p.Status = "blocked" })
 		assertResolved(t, h, "w1:p4")
 		pass(h)
@@ -514,7 +513,7 @@ func TestOwnerWaitingFacts(t *testing.T) {
 		if len(starts) != 1 || len(ends) != 0 {
 			t.Fatalf("starts %v ends %v, want the recorded wait kept, nothing new", starts, ends)
 		}
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		h.status("w1:p4", func(p *port.Pane) { p.Status = "idle" })
 		pass(h)
 		starts, ends = waitsOf(h)
@@ -640,14 +639,14 @@ func TestReviewScreenCacheNewWait(t *testing.T) {
 		p.Status, p.Note = status, note
 		h.a.event(context.Background(), port.Event{Kind: port.EventStatus, Pane: "w1:p4", Status: status, Agent: p.Agent, New: *p})
 	}
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	send("idle", "", "")
 	pass()
 	starts, ends = waitsOf()
 	if len(starts) != 1 || len(ends) != 1 || ends[0].Since != starts[0].Since {
 		t.Fatalf("starts %v ends %v, want the permission wait ended", starts, ends)
 	}
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	send("blocked", "question: which colour?", claudeQuestionScreen)
 	assertResolved(t, h, "w1:p4")
 	pass()
@@ -703,7 +702,7 @@ func TestReviewWaitingWithoutIntegrator(t *testing.T) {
 	if len(starts) != 1 || len(ends) != 0 || starts[0].Agent != "pj-lead" || starts[0].Dialog != "permission" {
 		t.Fatalf("starts %v ends %v, want pj-lead's one permission agent.waiting without an integrator", starts, ends)
 	}
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	h.status("w1:p3", func(p *port.Pane) { p.Status, p.Note = "idle", "" })
 	pass()
 	starts, ends = waitsOf()
@@ -711,7 +710,7 @@ func TestReviewWaitingWithoutIntegrator(t *testing.T) {
 		t.Fatalf("starts %v ends %v, want the wait ended by its since", starts, ends)
 	}
 	// A reconnect (a fresh snapshot) with the pane blocked at a question: a new wait starts.
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	p := h.pane("w1:p3")
 	p.Status, p.Note = "blocked", "question: which colour?"
 	h.panes.screen = "" // the note names the dialog; a screen text here would show on the idle lane pane too
@@ -723,7 +722,7 @@ func TestReviewWaitingWithoutIntegrator(t *testing.T) {
 		t.Fatalf("starts %v ends %v, want a second agent.waiting (question) after the reconnect", starts, ends)
 	}
 	// A reconnect with the pane idle: that wait ends too.
-	h.now = h.now.Add(time.Minute)
+	h.clock.add(time.Minute)
 	p.Status, p.Note = "idle", ""
 	h.connect()
 	pass()
@@ -758,7 +757,7 @@ func TestBlockedReadInFlightOldObservation(t *testing.T) {
 	ctx := context.Background()
 	perm := port.Pane{ID: "w1:p1", Agent: "claude", Status: "blocked", Note: "permission: approve Bash"}
 	question := port.Pane{ID: "w1:p1", Agent: "claude", Status: "blocked", Note: "question: which colour?"}
-	since1 := h.now.UnixNano()
+	since1 := h.clock.now().UnixNano()
 	since2 := since1 + int64(time.Minute)
 	type result struct{ dialog, question string }
 	old := make(chan result, 1)

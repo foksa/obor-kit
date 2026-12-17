@@ -28,7 +28,7 @@ func doneRig(t *testing.T) *harness {
 		port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Agent: "claude", Label: "pj-advisor", Status: "idle"},
 		port.Pane{ID: "w1:p4", Group: "pj", Cwd: h.root, Agent: "claude", Label: "pj-lead", Status: "idle"},
 		port.Pane{ID: "w1:p5", Group: "pj", Cwd: h.root, Agent: "claude", Label: "pj-int", Status: "idle"})
-	h.panes.last = h.now // their transcripts' last write: the done stretches start at t0
+	h.panes.last = h.clock.now() // their transcripts' last write: the done stretches start at t0
 	h.connect()
 	t.Cleanup(func() { h.proj().log.Close(); h.a.closeLog() })
 	return h
@@ -38,7 +38,7 @@ func doneRig(t *testing.T) *harness {
 func freshServe(t *testing.T, h *harness) {
 	t.Helper()
 	h.a.closeLog()
-	h.a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.now }}, h.panes, h.lanes)
+	h.a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.clock.now() }}, h.panes, h.lanes)
 	h.a.opt.Loop = func(root string) (*Loop, error) { return withCfg(root, &Loop{}), nil }
 	h.connect()
 }
@@ -103,11 +103,11 @@ func TestRoleDoneRule(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			h := doneRig(t)
-			t0 := h.now
+			t0 := h.clock.now()
 			if got := doneMsgs(t, h); len(got) != 0 {
 				t.Fatalf("precondition: done lines %+v before any pass", got)
 			}
-			h.now = h.now.Add(c.after)
+			h.clock.add(c.after)
 			fx := remindFx(h)
 			if c.fx != nil {
 				fx = c.fx(h)
@@ -130,7 +130,7 @@ func TestRoleDoneRule(t *testing.T) {
 			if !slices.Equal(agents, c.lines) {
 				t.Errorf("lined %q, want %q", agents, c.lines)
 			}
-			if _, _, ok := roleDoneRule(context.Background(), h.a, h.proj(), fx, h.now); ok != c.more {
+			if _, _, ok := roleDoneRule(context.Background(), h.a, h.proj(), fx, h.clock.now()); ok != c.more {
 				t.Errorf("the condition holds %t after the passes, want %t", ok, c.more)
 			}
 		})
@@ -144,7 +144,7 @@ func TestRoleDoneReminder(t *testing.T) {
 	t.Parallel()
 	pass := func(d time.Duration) lineStep {
 		return func(t *testing.T, h *harness) {
-			h.now = h.now.Add(d)
+			h.clock.add(d)
 			remindOnce(t, h)
 		}
 	}
@@ -154,7 +154,7 @@ func TestRoleDoneReminder(t *testing.T) {
 		}
 	}
 	work := func(_ *testing.T, h *harness) {
-		h.panes.last = h.now // the transcript's last write: a new stretch starts here
+		h.panes.last = h.clock.now() // the transcript's last write: a new stretch starts here
 		h.work("w1:p3", true)
 		h.work("w1:p5", true)
 	}
@@ -166,7 +166,7 @@ func TestRoleDoneReminder(t *testing.T) {
 		h.status("w1:p3", func(p *port.Pane) { p.Agent = "" }) // at its shell: obor restart pj-advisor --stop
 	}
 	flip := func(t *testing.T, h *harness) { // a viewed reply: done becomes idle (or the reverse), the same stretch
-		h.now = h.now.Add(30 * time.Minute)
+		h.clock.add(30 * time.Minute)
 		for _, id := range []string{"w1:p3", "w1:p5"} {
 			h.status(id, func(p *port.Pane) { p.Status = "done" })
 		}
@@ -245,7 +245,7 @@ func TestStatusDoneRoleHint(t *testing.T) {
 	if got := stopped(); got["pj-advisor"] != "" || got["pj-int"] != "" {
 		t.Fatalf("hints before roleDoneAfter: %q, want none", got)
 	}
-	h.now = h.now.Add(roleDoneAfter + time.Minute)
+	h.clock.add(roleDoneAfter + time.Minute)
 	got := stopped()
 	for _, agent := range []string{"pj-advisor", "pj-int"} {
 		if want := "obor restart " + agent + " --stop"; got[agent] != want {
@@ -298,13 +298,13 @@ func TestRoleDoneStretchOutlivesServe(t *testing.T) {
 	t.Run("reminded once, transcript unchanged: no second line", func(t *testing.T) {
 		t.Parallel()
 		h := doneRig(t)
-		h.now = h.now.Add(roleDoneAfter + time.Minute)
+		h.clock.add(roleDoneAfter + time.Minute)
 		remindOnce(t, h)
 		if got := doneLines(t, h); !slices.Equal(got, []string{"pj-advisor", "pj-int"}) {
 			t.Fatalf("the first pass's lines %q, want one per role agent", got)
 		}
 		freshServe(t, h)
-		h.now = h.now.Add(roleDoneAfter + time.Minute)
+		h.clock.add(roleDoneAfter + time.Minute)
 		remindOnce(t, h)
 		if got := doneLines(t, h); !slices.Equal(got, []string{"pj-advisor", "pj-int"}) {
 			t.Errorf("after a fresh serve and another hour: lines %q, want no second line for the same stretch", got)
@@ -313,9 +313,9 @@ func TestRoleDoneStretchOutlivesServe(t *testing.T) {
 	t.Run("restarted every 30 min for 2h: the first line still at t0+1h", func(t *testing.T) {
 		t.Parallel()
 		h := doneRig(t)
-		t0 := h.now
+		t0 := h.clock.now()
 		for i := 1; i <= 4; i++ {
-			h.now = t0.Add(time.Duration(i) * 30 * time.Minute)
+			h.clock.set(t0.Add(time.Duration(i) * 30 * time.Minute))
 			freshServe(t, h)
 			remindOnce(t, h)
 			if i == 1 {
@@ -334,15 +334,15 @@ func TestRoleDoneStretchOutlivesServe(t *testing.T) {
 	t.Run("works, then idle another hour: a second line", func(t *testing.T) {
 		t.Parallel()
 		h := doneRig(t)
-		h.now = h.now.Add(roleDoneAfter + time.Minute)
+		h.clock.add(roleDoneAfter + time.Minute)
 		remindOnce(t, h)
-		h.panes.last = h.now // the transcript is written: a new stretch starts here
+		h.panes.last = h.clock.now() // the transcript is written: a new stretch starts here
 		h.work("w1:p3", true)
 		h.work("w1:p5", true)
 		h.work("w1:p3", false)
 		h.work("w1:p5", false)
 		freshServe(t, h)
-		h.now = h.now.Add(roleDoneAfter + time.Minute)
+		h.clock.add(roleDoneAfter + time.Minute)
 		remindOnce(t, h)
 		want := []string{"pj-advisor", "pj-int", "pj-advisor", "pj-int"}
 		if got := doneLines(t, h); !slices.Equal(got, want) {
@@ -353,7 +353,7 @@ func TestRoleDoneStretchOutlivesServe(t *testing.T) {
 		t.Parallel()
 		h := doneRig(t)
 		h.panes.last = time.Time{} // a kind whose transcripts obor cannot read
-		h.now = h.now.Add(roleDoneAfter + time.Minute)
+		h.clock.add(roleDoneAfter + time.Minute)
 		freshServe(t, h)
 		remindOnce(t, h)
 		if got := doneLines(t, h); len(got) != 0 {
@@ -371,7 +371,7 @@ func TestRoleDoneStretchOutlivesServe(t *testing.T) {
 func TestRoleDoneDisconnected(t *testing.T) {
 	t.Parallel()
 	h := doneRig(t)
-	h.now = h.now.Add(roleDoneAfter + time.Minute) // connected, this would be a hint and a line
+	h.clock.add(roleDoneAfter + time.Minute) // connected, this would be a hint and a line
 	h.a.mu.Lock()
 	h.a.connected = false
 	h.a.mu.Unlock()
@@ -398,7 +398,7 @@ func TestRoleDoneDisconnected(t *testing.T) {
 
 	// The agent writes its transcript while serve is away: the reconnect dates the stretch from it, not from the pane
 	// serve saw last.
-	h.panes.last = h.now
+	h.panes.last = h.clock.now()
 	h.connect()
 	if got := hintsOf(t, h); got["pj-advisor"] != "" || got["pj-int"] != "" {
 		t.Errorf("hints right after the reconnect %q, want none: the stretch starts at the new activity", got)
@@ -407,7 +407,7 @@ func TestRoleDoneDisconnected(t *testing.T) {
 	if got := doneLines(t, h); len(got) != 0 {
 		t.Errorf("lines right after the reconnect %q, want none", got)
 	}
-	h.now = h.now.Add(roleDoneAfter + time.Minute)
+	h.clock.add(roleDoneAfter + time.Minute)
 	if got := hintsOf(t, h); got["pj-advisor"] != "obor restart pj-advisor --stop" {
 		t.Errorf("hint an hour after the reconnect %q, want the stop command", got["pj-advisor"])
 	}
@@ -437,7 +437,7 @@ func TestRoleDoneOpenCodeRecordedTranscript(t *testing.T) {
 	h.snap.Panes = append(h.snap.Panes,
 		port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Agent: "opencode", Label: "pj-advisor", Status: "idle"},
 		port.Pane{ID: "w1:p4", Group: "pj", Cwd: h.root, Agent: "claude", Label: "pj-lead", Status: "idle"})
-	t0 := h.now.Truncate(time.Second)
+	t0 := h.clock.now().Truncate(time.Second)
 	file := filepath.Join(t.TempDir(), "ses_oc1.jsonl")
 	if err := os.WriteFile(file, []byte(`{"type":"context","tokens":100}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -447,9 +447,9 @@ func TestRoleDoneOpenCodeRecordedTranscript(t *testing.T) {
 	}
 	h.connect()
 	t.Cleanup(func() { h.proj().log.Close(); h.a.closeLog() })
-	h.now = t0.Add(roleDoneAfter + time.Minute)
+	h.clock.set(t0.Add(roleDoneAfter + time.Minute))
 	cfg := loadCfg(t, h.root)
-	if got := h.a.doneRoles(cfg, h.now); len(got) != 0 {
+	if got := h.a.doneRoles(cfg, h.clock.now()); len(got) != 0 {
 		t.Fatalf("precondition: doneRoles before recording the session = %v, want empty", got)
 	}
 	if _, err := h.a.sessionCall(*wire.SessionRequest(h.root, store.Session{
@@ -458,7 +458,7 @@ func TestRoleDoneOpenCodeRecordedTranscript(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	got := h.a.doneRoles(cfg, h.now)
+	got := h.a.doneRoles(cfg, h.clock.now())
 	if at, ok := got["pj-advisor"]; !ok || !at.Equal(t0) {
 		t.Fatalf("doneRoles = %v, want pj-advisor at %v", got, t0)
 	}

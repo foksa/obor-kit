@@ -53,7 +53,7 @@ func TestUnknownObservationResetsTheTimers(t *testing.T) {
 		{name: "table older than its bound", // decisions on the cached table only: no scan for 12 min
 			unknown: func(h *harness) {},
 			gap: func(h *harness) {
-				h.now = h.now.Add(12 * minute)
+				h.clock.add(12 * minute)
 				h.a.check(context.Background(), false)
 			},
 			end: func(h *harness) {}},
@@ -200,7 +200,7 @@ func TestEventBurstSharesOneScan(t *testing.T) {
 	}
 	seq := h.lastSeq()
 	h.a.check(context.Background(), false) // the run loop's decision on the scanned table
-	h.now = h.now.Add(30 * time.Second)
+	h.clock.add(30 * time.Second)
 	h.a.check(context.Background(), false)
 	if c.scans() != 2 || len(h.facts(seq)) != 0 {
 		t.Errorf("the decisions on the cached table scanned (%d) or judged (%v)", c.scans()-2, h.facts(seq))
@@ -268,11 +268,11 @@ func TestLanesNote(t *testing.T) {
 	p := h.proj()
 	h.a.mu.Lock()
 	defer h.a.mu.Unlock()
-	if got := h.a.lanesNote(p, h.now.Add(30*time.Second)); got != "" {
+	if got := h.a.lanesNote(p, h.clock.now().Add(30*time.Second)); got != "" {
 		t.Errorf("a table one tick old: %q, want none", got)
 	}
 	p.scan.err = errors.New("git: index.lock exists")
-	if got, want := h.a.lanesNote(p, h.now.Add(2*time.Minute)), "lane table read 2m ago (last scan: git: index.lock exists)"; got != want {
+	if got, want := h.a.lanesNote(p, h.clock.now().Add(2*time.Minute)), "lane table read 2m ago (last scan: git: index.lock exists)"; got != want {
 		t.Errorf("an old table: %q, want %q", got, want)
 	}
 }

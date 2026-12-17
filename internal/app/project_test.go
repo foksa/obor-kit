@@ -46,7 +46,7 @@ func TestActivityKeepsAnUnansweredAsk(t *testing.T) {
 					h.panes.busy = true
 					h.tick(time.Minute)
 				case "transcript":
-					h.panes.last = h.now.Add(time.Second)
+					h.panes.last = h.clock.now().Add(time.Second)
 					h.tick(time.Minute)
 				}
 				if !strings.Contains(strings.Join(h.facts(0), "\n"), "T-1 resumed") {

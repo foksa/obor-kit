@@ -34,8 +34,8 @@ func TestStatusCarriesTheWaitOnTheOwner(t *testing.T) {
 		if as == nil || as.Waits == nil {
 			t.Fatalf("pj-l-01's row %+v, want a wait on the owner", as)
 		}
-		if as.Waits.Why != waitTaskInterrupted || as.Waits.Since != h.now.Unix() {
-			t.Errorf("the worker's wait %+v, want %q since %d", as.Waits, waitTaskInterrupted, h.now.Unix())
+		if as.Waits.Why != waitTaskInterrupted || as.Waits.Since != h.clock.now().Unix() {
+			t.Errorf("the worker's wait %+v, want %q since %d", as.Waits, waitTaskInterrupted, h.clock.now().Unix())
 		}
 		workerTurn(t, h, false) // its next turn began: the wait ends
 		if as := statusAgent(h.a, "pj-l-01"); as != nil && as.Waits != nil {

@@ -27,9 +27,9 @@ func TestLaneRowsProjectTheLog(t *testing.T) {
 	a, p := h.a, h.proj()
 	add := func(task string, attempt int, step, kind string, d any) event.Record {
 		t.Helper()
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		raw, _ := json.Marshal(d)
-		r, err := Append(a, h.root, event.Record{Task: task, Attempt: attempt, Step: step, Kind: kind, Data: raw}, h.now)
+		r, err := Append(a, h.root, event.Record{Task: task, Attempt: attempt, Step: step, Kind: kind, Data: raw}, h.clock.now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +91,7 @@ func TestLaneRowsProjectTheLog(t *testing.T) {
 	add("T-2", 1, event.StepPrepare, event.KindIntent, port.PrepareInput{})
 	add("T-2", 1, event.StepPrepare, event.KindResult, event.PrepareOut{Base: "b2"})
 	row2 := store.LaneRow{Lane: "L-01", Task: "T-2", Branch: "task/T-2", Base: "b2",
-		DispatchedAt: h.now.Add(-2 * time.Minute).Unix(), Type: "opus:high"}
+		DispatchedAt: h.clock.now().Add(-2 * time.Minute).Unix(), Type: "opus:high"}
 	table("the lane re-dispatched", row2)
 
 	// A replay of the same log writes the same table (the projection is idempotent).
@@ -99,7 +99,7 @@ func TestLaneRowsProjectTheLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.a.closeLog()
-	a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.now }}, h.panes, h.lanes)
+	a = newTestApp(Options{Root: h.root, Now: func() time.Time { return h.clock.now() }}, h.panes, h.lanes)
 	a.loadProject()
 	p = a.p
 	table("replayed", row2)
@@ -121,9 +121,9 @@ func TestLaneRowsBlockedFollowsTheFold(t *testing.T) {
 	a := h.a
 	add := func(task, step, kind string, d any) {
 		t.Helper()
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		raw, _ := json.Marshal(d)
-		if _, err := Append(a, h.root, event.Record{Task: task, Attempt: 1, Step: step, Kind: kind, Data: raw}, h.now); err != nil {
+		if _, err := Append(a, h.root, event.Record{Task: task, Attempt: 1, Step: step, Kind: kind, Data: raw}, h.clock.now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -193,9 +193,9 @@ func TestLaneRowLandedByAMergeOutside(t *testing.T) {
 	a, p := h.a, h.proj()
 	add := func(step, kind string, d any) {
 		t.Helper()
-		h.now = h.now.Add(time.Minute)
+		h.clock.add(time.Minute)
 		raw, _ := json.Marshal(d)
-		if _, err := Append(a, h.root, event.Record{Task: "T-1", Attempt: 1, Step: step, Kind: kind, Data: raw}, h.now); err != nil {
+		if _, err := Append(a, h.root, event.Record{Task: "T-1", Attempt: 1, Step: step, Kind: kind, Data: raw}, h.clock.now()); err != nil {
 			t.Fatal(err)
 		}
 	}
