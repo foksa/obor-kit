@@ -117,7 +117,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `cmd/obor`'s `kinds.go` registers; testkit's in a test binary); any other command runs. `Main`: the binary's side,
   one call with the request on stdin and the reply on stdout, which `cmd/obor` and the conformance test mains use.
 - `help`: the one list of obor commands (`help.Commands`: name, usage, description, group), printed by
-  `obor help` and shown by obor web's Help page, and README's "Install" and "Set up a project" sections (`Sections`).
+  `obor help` and shown by obor web's Help page, and README's "First steps", "Requirements", "Install" and "Set up a project" sections (`Sections`).
 - `selfexec`: a long-running obor process follows a new obor binary: `Candidate` (the binary the kit's shim
   would run now), `Watch.Changed`, `Exec` (the shim, in place). Callers: serve, web.
 - `store`: the project's SQLite database (`.obor/state/obor.db`) and the rules of one writer: `store.OpenRW` for
@@ -136,7 +136,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 
 - `sessions`: the agent CLIs' saved sessions and the machine-wide prune's one plan: `Discover` (each kind's store read-only: Claude's transcripts, Codex's state and history databases, OpenCode's database, agy's summaries and pi's files), `PlanSessions` (the two classes: probe leftovers and unrecorded worktree sessions; a session any project's store records, deleted or not, is serve's to delete, never prune's; never a live pane's or a root session without a fact) and `Delete` (the kinds' `agents.SessionDeleter`). `obor sessions prune` and the live probes' teardown share it.
 
-**bridge** — `agents` and the plugin bridge (`agents/plugin`):
+**bridge** — `agents`:
 **what** differs per agent CLI, as data and pure functions, with the caches the plugin kinds share (their CLI's model
 list, `agents.ModelCache`; the efforts it states, `agents.EffortsCache`, keyed by its binary); standard library only,
 imports no obor package but `internal/sysproc`, which runs its CLI's commands (`RunGroup`) as process groups — the
@@ -175,7 +175,7 @@ from `transcript.jsonl`, a limit's reset), `deliver` (`deliver.go`: agy's `agent
 agent's `obor` command wrote), and the hook transport (`hook.go`: `RunHook`, which `obor kind agy hook` runs with
 obor's hook in process; agy's event → `obor hook <name>` → agy's answer). `kinds/pi` (`obor-kind-pi`), linked the same
 way: package `kinds/pi/kind` is the manifest, `start` (`--approve`, `-e <kit>/pi/obor.js`, `--model <provider/id>`,
-`--thinking`, `--session` on a resume, then `--` and the prompt; `OBOR_PI_RESUME`), `install`
+`--thinking`, `--session-id` on a named or resumed start, then `--` and the prompt; `OBOR_PI_RESUME`), `install`
 (`where: start`: the extension registers obor's MCP server), `turn` (`last`, `session` and `context` from the session
 JSONL, a limit's reset; `turn.go`), `deliver` (one line to the session's inbox socket,
 recorded from `OBOR_PI_INBOX`
@@ -251,7 +251,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `ownerwrite.go` | the one admission rule of the owner's writes to an agent (prompt, interrupt, answer, start) from the CLI (`obor answer` among them) and obor web: the call's preamble, the agent's role class, the role table and the web's switch (`wire.Controls`, `wire.WebControls`), and the refusal of the agent as serve resolves its pane | `admit` |
 | `panes.go` | herdr events to projects, each pane's status as serve reads it (an idle or done agent at its kind's dialog on its screen is blocked, read again every 2 s while it lasts) | `App.connect` |
 | `pause.go` | the pause of a model or of all work, the rate-limit evidence | `proj.foldPause` |
-| `preview.go` | `obor merge preview`: whether a lane's work merges cleanly now | `App.mergePreview` |
+| `preview.go` | the worker's `merge_preview` MCP tool: whether its lane's work merges cleanly | `App.mergePreview` |
 | `project.go` | load, log, fold | `App.load` |
 | `prompt.go` | the send of a prompt to an agent and its delivery | `App.send` |
 | `prompts.go` | the `prompts` table's writes and prune | `App.prompt` |
@@ -357,7 +357,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 - `app/describe` (core, a leaf below `app`): a record as the readers word it, decoded with the types serve writes it
   with: `Describe` (`Described`, the event list's line and the facts the pages read), the event kinds
   (`Kind*`: the web's icons and filters), `NeedsText` (a needs-you fact's text) and `Age` (an age as obor status
-  writes it). It imports `app/event`, `app/review` and `app/wire` only, never `app`: the view, the web and `obor
+  writes it). It imports `agents`, `app/event`, `app/review` and `app/wire` only, never `app`: the view, the web and `obor
   events` read records here, so a change in the core does not select them.
 - Task state and the per-project event log (the `events` table of `.obor/state/obor.db`; intent before an effect,
   result after).
@@ -439,11 +439,11 @@ on a file missing from this table or a listed file that is gone); the entry is t
   app), the version rule (≥ 0.1.16) and `contract.go` (the commands and arguments obor sends, checked against a
   committed copy of `herdr-app commands`; `tests/conformance` compares the copy with the installed app). Only
   `internal/hc` imports it, for the hc layout; `herdrapptest` is its fake (test helper).
-- `mcp`: stdio shim from an agent to the app's socket; typed tools per role: the worker's `job_next`/`task_done`, the
+- `mcp`: stdio shim from an agent to the app's socket; typed tools per role: the worker's `job_next`/`task_done`/`merge_preview`, the
   integrator's jobs and verdicts. The lead gets no tools: its chat work goes through the CLI, one request path.
 - `guard`: the Claude Code hooks: PreToolUse (Bash parse, edit checks, the headless ban, every terminal CLI command but its reads outside the lead (`terminal.CLI.Reads`)), Stop (the worker's
   task_done, and every agent's live background run), StopFailure, SessionStart, UserPromptSubmit, whoami.
-- `setup`: make a project obor-ready (config, lanes, panes, roles, githooks, herdr/opencode plugin, MCP report; it
+- `setup`: make a project obor-ready (config, lanes, panes, roles, githooks, Claude plugin, agent kinds (`setup agents`), MCP report; it
   starts agents through the launcher's one start (`port.Launcher.Launch`, given setup's placement and refusing rather
   than stopping a running agent; a pane with no `--start` is the same launch with its `NoAgent` option: label the pane and
   type its env, start no agent) that `cmd/obor` injects as a `port.Launcher`, and asks the terminal for panes through
@@ -490,20 +490,21 @@ project state goes through `view`**:
 `obor status` (`--json` prints `view.Project` as is) and `obor web` render the same struct, so a field added for one
 appears in both; the narrow page reads share its mapping helpers, and there is no second Project builder.
 
-**test helpers** — `testkit` (fixture projects, the store helpers tests use, the workflow and terminal contract tables) and
-`herdr/herdrtest` (the fake herdr socket: scripted panes and plugins, and every request a test's client sent) and
+**test helpers** — `testkit` (fixture projects, the store helpers tests use, the workflow and terminal contract tables),
+`herdr/herdrtest` (the fake herdr socket: scripted panes and plugins, and every request a test's client sent),
 `hc/hctest` (an in-memory hc core: terminal records, the methods the hc client calls, events with seq, heartbeat and
-missed, and a shell that runs the programs a test names, with each send and key it got).
+missed, and a shell that runs the programs a test names, with each send and key it got), and
+`herdrapp/herdrapptest` (an in-memory herdr-app window: spaces and tabs, `ls`/`do`/`commands`/`--version` JSON replies,
+and every call a test's client made).
 
 **entry** — `cmd/obor`: flags and wiring only; `obor status`' rendering of
 `view.Project` (rendering only: no state is joined there); the
 thin `app.Specs`, `Lanes`, `Poster` adapters and the review git (`reviewGit`, `port.Review`) live here; `workflowOf`
 picks the workflow by merge.workflow (and `configFile`, `app.ConfigFile` on the main checkout's git); `terminal.go`
-builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold on its core), and no other production file imports
-`internal/herdr`, `internal/hc` or `internal/rex` (`TestOneTerminalBuilder`). The lead's chat commands are the same CLI (`status`, `dispatch`,
-`resume`, `drop`, `drive`, `land`, `spec`, `watch`, `pause`, `send`, `projects`, `brief`), beside `serve`, `mcp`,
-`setup`, `config` and the rest (`run`, `nightly`, `flakes`, `restart`, `lead`, `plugin`,
-`hook`, `whoami`).
+builds the project's terminal (`port.Terminal`: herdr, hc with serve's hold on its core, or rex), and no other production file imports
+`internal/herdr`, `internal/hc` or `internal/rex` (`TestOneTerminalBuilder`). The lead's chat commands use the same CLI;
+every subcommand `cmd/obor` dispatches is listed in `help.Commands` (`internal/help/help.go`, enforced by
+`TestHelpTableMatchesDispatch`).
 - `web` (`internal/web`): `obor web`'s HTTP server over the read model — the API (`/api/projects`,
   `/api/machine` (how many projects run and the stopped ones' names), `/api/view`, `/api/setup`, `/api/task`, `/api/tasks`, `/api/agent`, `/api/job`, `/api/cursor` (the store's newest seq, a page's starting cursor),
   `/api/help`: `help.Commands` and the kit's README sections, read at the request; `/api/docs` and `/api/doc`: the
