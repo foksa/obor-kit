@@ -9,6 +9,7 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-17 (trial default): **docs writers get our own `writing-docs` skill**, written from `docs/research/writing-skills.md` (no public skill adopted as is), and **the skill owns the writing rules**: AGENTS.md points to it. Easy to change: it is one skill file and one AGENTS.md sentence.
 - 2026-12-17 (owner): **docs are written by gemini** (`gemini:high`, gemini-4-neon), not deepseek: every task whose deliverable is docs text carries `Model: gemini:high`. The pre-v0.63.2 docs wave (T-2260, T-2261, T-2263..T-2265) runs on it; deepseek's T-2262 was discarded.
 - 2026-12-16 (owner): **how a task lands is configurable**, `merge.style` `merge` (default, the worker's commit plus a
   `--no-ff` merge carrying the spec) or `squash` (one commit). The owner's reason: both commits usually show the same
