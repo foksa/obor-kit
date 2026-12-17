@@ -17,3 +17,20 @@ Details, per CLI: the kit's `README.md`, "Customizing agents".
 After a change: `obor config validate` (it warns on a file left in `.obor/<kind>/`, naming the CLI's config file its
 setting belongs in), commit, and the next start of each agent picks it up (`obor restart <agent> --fresh` for a
 running role agent).
+
+## Connectors and artifacts
+
+Claude role agents (designer, researcher, advisor, any non-lane role) keep the owner's claude.ai connectors and Claude
+Code's own servers, beside the project's approved `.mcp.json` servers and obor's. Claude artifacts is one of these
+connectors (an artifact is private on publish). A lane worker starts strict: only the project's approved `.mcp.json`
+servers and obor's. To give a worker a server, declare it in `.mcp.json` and name it in `enabledMcpjsonServers` in
+`.claude/settings.json` (the table's MCP row). When a task needs a connector that is not an MCP server, give that part
+to a role agent.
+
+## Permissions for workers
+
+A worker in auto mode may refuse an action on the owner's device or outside the repo (`adb install`, a long device run)
+even when the lead relays the owner's approval. The durable fix is allow rules in the project's committed
+`.claude/settings.json` (`permissions.allow`): lanes read it through git, and it is the owner's call (ask first). One
+example rule: `"Bash(adb install:*)"`. Codex's equivalents are `approval_policy` and `sandbox_mode` in
+`.codex/config.toml`, OpenCode's are rules under `permission` in `opencode.json`, and pi asks for no permission.

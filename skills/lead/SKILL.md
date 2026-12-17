@@ -66,6 +66,9 @@ panes: never start, stop, message, relabel or close an obor agent or its pane th
   which files the task owns may be said as prose, for your planning (nothing enforces it: placement is checked at
   accept). A protected file the task must edit goes under "Protected files this task may edit" (exact paths, no
   globs). Change shared contracts yourself before dispatching tasks that depend on them.
+- **Shared hardware.** When checks, workers and the owner share one device (a phone, a GPU, a board), put a lock in the
+  project's device script, so two users wait instead of colliding. A spec that uses the device gets a time budget
+  line, so you plan for it up front: one device task at a time, `--after` chains.
 - **Split by files, not by source.** A fix wave (a review, a deep dive) or any list of changes: first write a table
   finding → files → task; findings whose files do not overlap are separate tasks, one per free lane. A dispatch
   reply's `idle: …` names lanes still free: use them or say why not.
@@ -85,6 +88,12 @@ panes: never start, stop, message, relabel or close an obor agent or its pane th
   `agents.roles.<role>`), `<model>:<effort>` names the effort too: `opus:high` runs opus at effort high. Add `--after T-yy[,T-zz]` and serve dispatches it once
   those are merged and a lane is free. A second `obor dispatch` of a waiting task replaces its request. `--force` takes a
   `dirty-free` lane. `FAIL obor serve is not running`: start it (`obor serve` in its own pane, in the project).
+- **Model fallback.** A `Model: a, b` line and an `agents.difficulty` list run a first and fall to b only while a is paused
+  (`obor pause --model`). A busy lane or a model at its limit does not fall to b. With no free lane the reply is
+  `WAITING <task> (queued): waiting for a free lane (<level>: <models>)`, and the task runs a once one is free; a usage
+  limit wakes the worker on a after its reset. A provider error on a (an auth or server error) is a needs-you for you:
+  serve does not guess that an error is lasting. Pause a and move the task to b (`obor pause --model a "<why>"`,
+  `obor dispatch T-xx --model b`).
 - "When Y, do X" is never only chat: an `--after` dispatch; when Y is a merge, a watch with `--note "<what to do>"`
   (the line you get says both); else a line in `BACKLOG.md`.
 - **Never end a turn unwired:** dispatch the next task, or answer serve's idle line — `obor idle "<why nothing>"`

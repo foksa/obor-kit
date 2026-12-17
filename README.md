@@ -240,7 +240,12 @@ Your MCP servers are not in `settings.json` but in `~/.claude.json`: a lane's ag
 (`--strict-mcp-config`), a role agent keeps them. A lane's start loads the project's approved `.mcp.json` servers and
 obor's own, through one `--mcp-config` holding them (`.mcp.json`'s servers its settings approve: `enableAllProjectMcpServers`,
 or a name in `enabledMcpjsonServers`; a `disabledMcpjsonServers` name never joins). Strict means those are all the
-agent loads: the MCP servers of other plugins and your claude.ai connectors are hidden too.
+agent loads: the MCP servers of other plugins and your claude.ai connectors are hidden too. Claude role agents
+(designer, researcher, advisor, any non-lane role) are not strict: they keep your claude.ai connectors and Claude
+Code's own servers, beside the project's approved `.mcp.json` servers and obor's. Claude artifacts is one of these
+connectors (an artifact is private on publish). To give a lane worker a server, declare it in `.mcp.json` and name it
+in `enabledMcpjsonServers` in `.claude/settings.json` (the first table row); a task that needs a connector that is not
+an MCP server has that part done by a role agent.
 
 Codex agents (all but the lead) keep your `~/.codex/config.toml` and get `-c` options over it: the switches of the
 Codex rows above. Codex has no option that deletes one of your keys: switch an entry off in the project's own
