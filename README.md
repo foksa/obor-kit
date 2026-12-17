@@ -2,7 +2,7 @@
 
 obor runs a small team of coding agents on one repository: a **lead** you talk to, **workers** that each implement
 one task in their own git worktree, an **integrator** that reviews and merges, and a **reviewer** from another model
-family. Every agent runs in a visible [herdr](https://github.com/herdrdev/herdr) terminal pane. A background process, `obor serve`,
+family. Every agent runs in a visible terminal pane ([herdr](https://github.com/herdrdev/herdr), `hc` or `rex`). A background process, `obor serve`,
 dispatches tasks, runs the merge checks, merges and tells the lead what needs a human.
 
 It ships as a Claude Code plugin (`obor`: the lead skill, role texts, guard hooks, an MCP server) plus one Go binary.
@@ -11,15 +11,15 @@ the lead and every role agent, accepted on herdr: `make conformance TIER=live KI
 
 > **Status:** early: built and used daily by one person on two projects. Expect rough edges and breaking changes
 > between minor versions; each release has an upgrade guide in `docs/UPGRADE-v<x.y>.md` (the current minor's in
-> `docs/`, older ones in the tag of their release: `git show v0.43.0:docs/UPGRADE-v0.43.md`). macOS: the Linux binaries
-> are built but untested.
+> `docs/`, older ones in the tag of their release: `git show v0.43.0:docs/UPGRADE-v0.43.md`). macOS primary;
+> Linux is supported with systemd user units and `hc` or `rex` (see [Linux](#linux)).
 
 ## How it works
 
 ```
 you ─── lead (Claude Code) ── writes a spec ── obor spec set T-12 .obor/drafts/T-12.md / obor dispatch T-12
                                                         │
-        obor serve ── picks the first free model of the spec's difficulty on the first free lane,
+        obor serve ── picks the first unpaused model of the spec's difficulty on the first free lane,
             │         cuts task/T-12 from the target branch
             │
             ├─ worker (lane L-01, its own worktree) ── implements, runs the task's checks, task_done
@@ -29,7 +29,7 @@ you ─── lead (Claude Code) ── writes a spec ── obor spec set T-12 
 
 - **Lanes** are a pool of identical worktrees (`../<repo>-wt/L-01`, …; `lanes.count` of them). A spec says
   `Difficulty: hard | medium | simple`; each level has a list of models (`agents.difficulty`), and dispatch runs the
-  first free model of that list on the first free lane. An optional `Model: <model>[, …]` line puts its models ahead
+  first unpaused model of that list on the first free lane. An optional `Model: <model>[, …]` line puts its models ahead
   of the level's list (the level's models stay the fallback); a model that is paused (`obor pause --model`) is
   skipped. `obor dispatch --model a,b` names the request's own list instead of the level's.
 - **The target branch** is `merge.target_branch` (`main` unless you set another; obor-kit itself uses `staging`). Tasks
@@ -45,7 +45,7 @@ you ─── lead (Claude Code) ── writes a spec ── obor spec set T-12 
   gets one when it merges. The reviewer, from another model family, reviews the merged work; its findings become fix
   tasks, and it verifies them. `obor status` and `obor web` show an open review's stage (reviewing, the lead's turn,
   fixes, verifying, approved).
-- **Guards** (Claude Code hooks, an OpenCode plugin) keep a worker inside its lane: no pushes, no edits outside its
+- **Guards** (Claude Code hooks, an OpenCode plugin, agy hooks, a pi extension) keep a worker inside its lane: no pushes, no edits outside its
   worktree, no edits to protected files unless its spec allows them.
 - **The lead never merges and never polls.** serve sends it one line when something needs it, and the lead answers
   with `obor resume` or `obor drop`.
@@ -54,8 +54,8 @@ you ─── lead (Claude Code) ── writes a spec ── obor spec set T-12 
 
 ## Requirements
 
-- [herdr](https://github.com/herdrdev/herdr) (0.9.5 or later), the terminal workspace the agents run in
-- [Claude Code](https://claude.com/claude-code) for the lead and the integrator; optionally Codex and OpenCode for workers and the reviewer
+- A supported terminal: [herdr](https://github.com/herdrdev/herdr) (0.9.5 or later; default on macOS), `hc` (0.1.21 or later, experimental; primary on Linux), or `rex` (experimental)
+- [Claude Code](https://claude.com/claude-code) (required by `obor init`; default for the lead and integrator); optionally Codex, OpenCode, agy (Antigravity CLI) or pi (experimental) for workers and any role (lead included)
 - git, jq, curl; macOS `/bin/bash` 3.2 is enough (no Go needed: the binary is downloaded)
 
 ## Install
@@ -205,7 +205,7 @@ the flag for it:
 obor's MCP server, the session id, the prompt, the model ref each role and difficulty level names (`<model>[:<effort>]`,
 e.g. `opus:high`) and the rest of `agents.kinds.<kind>.args` stay (change those in `.obor/config.json`: `agents.roles`,
 `agents.difficulty`, `agents.kinds.<kind>.args`). The policy flags are those args: `obor init` writes Claude's
-`--permission-mode auto`, Codex's `-s workspace-write -a never -c check_for_update_on_startup=false`, OpenCode's
+`--permission-mode auto`, Codex's `-s workspace-write -a never -c check_for_update_on_startup=false -c history.persistence=none`, OpenCode's
 `--auto` and agy's `--settings '{"agentMode":"auto"}'` (agy's mode auto, folded into the start's own settings file so
 obor's entries stay), and `obor setup agents` writes them for a kind with a model and no `args` key (`"args": []` means
 none). agy's args may not set `toolPermission`: they reach every agent, the lead included; a custom role's args may, since
@@ -231,7 +231,7 @@ Claude agents (all but the lead) start with `--setting-sources project,local --s
 `.obor/state/settings/<agent>.json`, is written at each start from your `settings.json`. They keep every key of it
 (`env`, hooks, `statusLine`, permissions, …) except: each plugin you enable is off (obor's own stays, and the
 project's own `enabledPlugins` decides for the plugins it names), an entry the project's own settings set is left to
-the project (the first Claude row above), and obor sets `remoteControlAtStartup` and `autoMemoryEnabled` false. They
+the project (the second Claude row above), and obor sets `remoteControlAtStartup` and `autoMemoryEnabled` false. They
 lose what is not in `settings.json`: your `~/.claude/CLAUDE.md`, your rules (`~/.claude/rules`), your skills
 (`~/.claude/skills`) and the skills Claude syncs from claude.ai do not reach them. `--settings` in
 `agents.kinds.claude.args` is no way around the file (obor passes its own `--settings`).
@@ -263,13 +263,14 @@ are plugins. The project's own OpenCode config still wins over all of it.
 The Codex and OpenCode trims are best effort, not a project-only view: whatever a CLI has no switch for stays visible.
 
 **Project skills and MCP servers.**
-- Skills: one tree, `.agents/skills/<name>/SKILL.md` (Codex and OpenCode read it), with `.claude/skills` a symlink to
-  `../.agents/skills` (Claude reads that). Keep the tree in `.agents/skills`, not in `.claude/skills`: OpenCode's
-  switch hides the project's `.claude/skills` too. The role text (`docs/agents/<role>.md`) names which skills a role
-  uses; every role sees all of them.
+- Skills: one tree, `.agents/skills/<name>/SKILL.md` (Codex, OpenCode, agy (gemini) and pi read it; pi also reads
+  `.pi/skills`), with `.claude/skills` a symlink to `../.agents/skills` (Claude reads that). Keep the tree in
+  `.agents/skills`, not in `.claude/skills`: OpenCode's switch hides the project's `.claude/skills` too. The role text
+  (`docs/agents/<role>.md`) names which skills a role uses; every role sees all of them.
 - MCP servers (say, a Blender server for a game project): each CLI's own project file. Claude: `.mcp.json`, with the
   approval row of the table (`enabledMcpjsonServers`) so a lane's agent loads it; Codex: `mcp_servers` in
-  `.codex/config.toml`; OpenCode: `mcp` in `opencode.json`.
+  `.codex/config.toml`; OpenCode: `mcp` in `opencode.json`; agy: `.agents/mcp_config.json`; pi: obor's extension
+  registers `.agents/mcp_config.json` servers at each start.
 
 ## Everyday commands
 
@@ -326,6 +327,35 @@ notifications, and per project a mute or kinds that differ from the machine's. E
 a file that does not load, or holds a key obor does not know, shows read only until it is fixed by hand. You may edit
 the file by hand too; of the agents, only a project's lead may write it, and obor's guard denies every other one.
 
+```json
+{
+  "version": 1,
+  "notifications": {
+    "kinds": {
+      "needs_you": true,
+      "dialog": true,
+      "lead_asks": false,
+      "idle": false,
+      "restart_failed": true
+    },
+    "lead_handles_needs": true,
+    "wait_delay": 60,
+    "click": "terminal",
+    "quiet": { "enabled": true, "from": "22:00", "to": "08:00" },
+    "projects": {
+      "my-project": {
+        "mute": "on",
+        "kinds": { "idle": true }
+      }
+    }
+  }
+}
+```
+
+Every key is optional (absent values use the defaults above, with no quiet hours and no project overrides). `wait_delay`
+takes `0..3600` seconds; `click` is `"terminal"` or `"web"` (macOS only; Linux ignores it); `quiet.from` and `quiet.to`
+are local `HH:MM` times that must differ; `projects.<name>.mute` is `"on"` or an RFC 3339 timestamp.
+
 ## Repository layout
 
 ```
@@ -333,10 +363,19 @@ bin/obor           the CLI shim: finds or downloads the Go binary and runs it
 cmd/obor, internal Go source (make build → dist/obor; make check → the full suite: nightly, before a release)
 kinds/             the kit's plugin kinds (claude, codex, opencode, agy, pi), linked into obor and answered in process
 opencode/          the OpenCode guard plugin
+pi/                the pi guard, MCP and inbox extension
+web/               obor web Svelte frontend (built into internal/web/dist)
 skills/            Claude Code skills: lead, setup
 hooks/             Claude Code hook wiring (every hook is `obor hook <name>`)
+githooks/          git hooks installed by `obor setup githooks`
+macos/             the signed `obor.app` launcher and macOS notifier
+linux/             desktop icons for the Linux launcher entry
 templates/         role texts, task spec, BACKLOG/decisions templates, config examples
 docs/              design (design.md, state-model.md, module-map.md), plans, decisions, the current upgrade guide
+tests/             conformance, release, upgrade and test-budget suites
+tools/             helper tools (`tools/affected`: affected-package selector for `make check-affected`)
+scripts/           release, signing, Linux container check and live conformance scripts
+mods/              optional external integrations (`needs-you-telegram`)
 ```
 
 obor is developed by its own swarm: `BACKLOG.md`, `docs/decisions.md` and `docs/plan/` are that project's working

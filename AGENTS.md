@@ -1,7 +1,7 @@
 # AGENTS.md — rules for coding agents
 
-obor-kit: a Claude Code plugin (`obor`) packaging a lead / integrator / worker / reviewer swarm that runs in herdr
-panes. Contracts: `docs/design.md` (lead-owned — don't change it; propose changes in `QUESTIONS.md`).
+obor-kit: a Claude Code plugin (`obor`) packaging a lead / integrator / worker / reviewer swarm that runs in terminal
+panes (`herdr`, `hc` or `rex`). Contracts: `docs/design.md` (lead-owned — don't change it; propose changes in `QUESTIONS.md`).
 
 ## Prime directive: keep it simple
 Small packages, one job each, readable top to bottom. Prefer: plain functions, explicit loops, early returns with a
@@ -37,7 +37,9 @@ none of this replaces the task, and "nothing to flag" needs no line.
 
 ## Layout
 `.claude-plugin/plugin.json` · `skills/` · `hooks/hooks.json` · `bin/obor` (the one bash shim) · `cmd/obor/` +
-`internal/` (Go) · `kinds/claude/`, `kinds/codex/`, `kinds/opencode/`, `kinds/agy/`, `kinds/pi/` (the kit's plugin kinds, linked into obor) · `macos/` (the signed app that gives obor its name in macOS) · `githooks/` · `templates/` · `tests/` · `docs/`
+`internal/` (Go) · `kinds/claude/`, `kinds/codex/`, `kinds/opencode/`, `kinds/agy/`, `kinds/pi/` (the kit's plugin kinds,
+linked into obor) · `opencode/` · `pi/` · `web/` · `macos/` (the signed app that gives obor its name in macOS) ·
+`linux/` · `githooks/` · `templates/` · `tests/` · `tools/` · `scripts/` · `mods/` · `docs/`
 (this repo's own process; your spec comes in your first prompt (`obor spec show T-xx`) — edit only in your lane;
 no per-file list is enforced: the integrator checks placement against `docs/module-map.md` at accept).
 
