@@ -21,7 +21,12 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   owner tested v0.62's click-to-terminal in another project: works. Also: nightly fixes (race, ETXTBSY, git_procs,
   CX-S3 passes over Codex Desktop), the six QUESTIONS.md design corrections (T-2249), `make ship` tells a project whose
   name has spaces (T-2250, after v0.63; "sony video converter" was told by hand).
-- **In flight:** nothing.
+- **In flight (12-17):** v0.63.2 built (`make release` ran at 0135cbbc9) but held by the owner: docs first. The docs
+  deep dive (`docs/reviews/DD-docs-2026-12-17.md`, 96 findings, gemini-written: verify each) waits on a writing skill
+  (owner: no docs writing before it; researcher on `docs/research/writing-skills.md`). Then respec the five docs tasks
+  (specs in `.obor/drafts/T-2260`, `T-2265..T-2268`: README+AGENTS, agent role docs, lead+setup skills, design.md,
+  state-model+module-map) as new ids with `Model: gemini:high` and the skill named, review, `make release V=0.63.2`
+  again, owner `make ship`.
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
   candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
