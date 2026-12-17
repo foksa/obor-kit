@@ -43,15 +43,20 @@ from its panes' labels; a tab with a shell in it is no kind's. `--tab <id>` spli
   once per repo). `… updated itself and exited …` → run the command the hint prints (`obor restart <agent> [--fresh] --pane <id>`,
   or `obor drive <T-xx>`).
 Rerunning `obor setup pane` for a lane whose agent runs is a no-op (`OK … already running`).
-`obor setup agents` caches each plugin kind's manifest (`.obor/state/kinds/`) and checks every kind's install;
-no kind installs anything outside the project. opencode lanes (`kind:
-opencode`, no Claude Code hooks) get obor's MCP server and its plugin (the file guard, the session context, and the
-hooks' answers: a stop's block nudges a missing `task_done`) from each start's generated config (`OPENCODE_CONFIG`, under
-`.obor/state/`), Claude and Codex from the plugin manifest and launch args. If an obor before v0.25 put a global
-opencode registration on the machine, remove it by hand: the `mcp.servers.obor` entry of
-`~/.config/opencode/opencode.json` and the `plugins/obor.js` link there (`$XDG_CONFIG_HOME` respected); restart
-opencode agents after it.
-Optional: offer a bug-triage agent (`agents.roles.triage` = a model ref like `<model>[:<effort>]`, then `obor setup role triage --new-tab triage`): the person reports bugs to it, it keeps `docs/BUGS.md` and hands fixes to the project's lead (`agents/triage.md`).
+Optional: offer a bug-triage agent (`agents.roles.triage` = a model ref like `<model>[:<effort>]`, then `obor setup role triage --new-tab triage`): the person reports bugs to it, it keeps `docs/BUGS.md` and hands fixes to the project's lead (`templates/agents/triage.md`, override in `docs/agents/triage.md`).
+
+## Other setup commands
+- `obor setup githooks [--remove]` — sets repo-local `core.hooksPath` to `<kit>/githooks` (chaining an existing project `hooksPath` or `.git/hooks` through `<kit>/githooks/chain` and `obor.hooksChain`); `--remove` restores the chained path or unsets `core.hooksPath` when it is obor's.
+- `obor setup agents` — fills missing seed kind args for configured kinds, caches each external plugin kind's manifest in `.obor/state/kinds/` (the kit's built-in kinds run in process), checks every kind's install, and writes project-file registrations when the config has a model of that kind (no kind installs anything outside the project):
+  - Claude: the plugin manifest (`mcpServers` and hooks).
+  - Codex: launch args (`-c mcp_servers.obor.*`).
+  - OpenCode: obor's MCP server and plugin (`<kit>/opencode`, providing the file guard, session context, and hook answers) from each start's generated config (`OPENCODE_CONFIG`, under `.obor/state/`).
+  - agy: `.agents/mcp_config.json` and `.agents/hooks.json`, written by `obor setup agents` and added to `rules.protected_files` (commit both).
+  - pi: `<kit>/pi/obor.js` loaded with `-e` at each start (registers obor's MCP server and carries hooks and inbox).
+- `obor setup mcp [--model <name>]` — read-only doctor: checks obor's MCP server (and any project hooks file) for each kind the project configures and runs `obor mcp --check`; `--model <name>` checks one model's effective start args.
+- `obor setup show` — read-only table of difficulty levels, models, effort, lanes, roles, owner confirmation, and any terminal version note.
+- `obor setup check` — runs the project's terminal check (see Terminals below).
+- `obor setup rename --name N --prefix P` — renames the project and its agents in `.obor/config.json`, `.obor/local.json`, and the terminal workspace/panes (moving `lanes.dir` when its path carries the old name). Refuses while the project's serve service job is installed (run `obor serve uninstall` first), while the service manager cannot be asked, or while serve or an agent runs.
 
 ## Terminals
 On any terminal: the project runs in the terminal `obor lead` (or `obor init`) is called from (herdr, the default, hc
@@ -68,8 +73,8 @@ and `obor setup check` runs the terminal's own check (`OK check: …` or `FAIL �
   fails when it holds another terminal's identity (`HERDR_`, `OBOR_`, `REX_`, a Claude session's markers: a core
   started from an obor pane, another terminal or a Claude session gives every terminal that one's identity): run
   `hc server restart --fresh` from a shell outside any pane. obor serve starts a core that is down from a scrubbed
-  environment and never restarts or stops one that runs. Codex runs with `--no-daemon` and OpenCode with
-  `--standalone` there (`obor config validate` refuses a model without them).
+  environment and never restarts or stops one that runs. Codex starts with `--no-daemon` and OpenCode with
+  `--standalone` on every terminal (each kind's fixed args).
 - **rex** (Rex, experimental): the project is a Rex session labelled with its name, a tab a window, a pane a terminal
   block; obor drives the server the `rex` CLI reaches by default. `obor setup check` (and `obor init`, serve's
   connect) fails when no `rex` is on `PATH`: put `/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS`

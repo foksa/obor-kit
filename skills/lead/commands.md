@@ -27,7 +27,7 @@ still live there it refuses, naming where, and starts nothing; typing it in the 
 ## obor status
 Read the line under serve's to see what runs without an agent: `running: gate T-xx (make -s check, 2m14s) · after_merge
 T-yy (make build, 12s)` (else `running: nothing`); a lane's state column is its task's phase, the same word the queue's
-`merge` line and web show: `dispatching`, `working`, `submitted`, `gating`, `gate pending`, `testing`, `test pending`,
+`merge` line and web show: `dispatching`, `working`, `driving`, `submitted`, `gating`, `gate pending`, `testing`, `test pending`,
 `review`, `reviewing`, `publish`, `merging`, `publish pending`, `needs-you`, `held` (the integrator's hold alone), or
 `dropping` (`obor drop` decided: the worker's stop and the lane's free run);
 an undelivered line names why: `undelivered: <why>`. `obor status --short` is just that line, serve's and needs-you (a status bar).
@@ -40,10 +40,12 @@ session.
 ## obor web
 `obor web` serves a page for every obor project on the machine at `http://127.0.0.1:6267/` (`--listen
 127.0.0.1:<port>` for another loopback port, or `<tailscale-ip>:<port>` for the tailnet: no login, and every tailnet
-device has full control, `web.control` included; any other host is refused). Its own process, never inside serve; on
-macOS launchd keeps it up as the machine's `obor.web` agent on loopback (`obor serve install` installs it, and a serve
-that launchd starts installs it at its start when its plist is missing), so a `--listen` by hand is for another port or
-the tailnet, and one on the agent's port only makes the agent fail to bind (its log says so).
+device has full control, `web.control` included; any other host is refused). Its own process, never inside serve; the
+platform's service manager keeps it up on loopback (launchd `obor.web` on macOS, systemd user unit `obor-web.service` on
+Linux; `obor serve install` installs it, and a service-started serve installs it at start when missing), so a `--listen`
+by hand is for another port or the tailnet, and one on the service's port only makes the service fail to bind (its log
+says so). `obor web open [--alert] [--target <t|a|p> <project> <id>]` opens the page (or a specific task, agent or
+project page) in the browser, starting the service first where a service manager is available.
 
 - The fleet page shows every project with its lanes, needs-you, queue and last full check, and their events together; a
   project's dashboard puts what needs you, the pipeline by stage, its lanes, watches, queue and role agents beside its
@@ -154,8 +156,11 @@ and kind. Nothing to do unless it changes your plan. The commit is on main: pull
 pause set or cleared there is the same as `obor pause`.
 
 ## obor serve restart
-`obor serve restart` restarts the project's serve through launchd and waits for the new one's answer (`RESTARTED <label>`,
-then `serve ready`). State is in the store, so running tasks carry on; serve also follows a new obor binary by itself.
+`obor serve restart` restarts the project's serve through the service manager (launchd on macOS, systemd user units on
+Linux) and waits for the new one's answer (`RESTARTED <label>`, then `serve ready`). State is in the store, so running
+tasks carry on; serve also follows a new obor binary by itself. The other `obor serve` subcommands are `install`
+(install and start the project's serve job and the machine's web job), `uninstall` (stop and remove the serve job; the
+web job goes with the last serve job), and `dump` (print serve's in-memory state JSON for debugging).
 
 ## A merged task's report
 `obor spec show <T-xx> --report` prints the task's latest `task_done` report with its attempt and time, merged or not
@@ -187,7 +192,9 @@ that time, whatever merged since; off, never.
 - `obor resume nightly "<why>"` — ends a `needs-you{full-check RED <sha7>}` in force; the why says what was done
   about it and is recorded on the `resumed` fact. Refused without a why, with a flag, or when no full-check RED
   needs-you is in force (naming the nightly needs-you that is). The next RED full check, scheduled or by hand, raises
-  a fresh needs-you.
+  a fresh needs-you. A `nightly failed: <err>` needs-you (after 3 infrastructure failures such as a lock, worktree or
+  git error) is not cleared by `obor resume nightly`: fix the cause and run `obor nightly`, or wait for the next
+  scheduled run.
 
 A hand run's verdict settles the needs-you at the next pass while it is in force: GREEN ends it, RED at another sha
 replaces it (the needs-you names the last full check). An acknowledged RED stays ended until a later full check is RED
@@ -294,7 +301,8 @@ The raw payloads are in `.obor/state/stop-failure.log`.
 
 ## obor spec set
 `obor spec set <T-xx> <file> [--note "<what changed>"]` stores the file's text as the task's spec; another text is the
-next rev. Replies `SET T-xx rev N` or `UNCHANGED T-xx rev N` (the same text), then a line `models: …` naming the models
+next rev (`obor spec show <T-xx> [--report]` prints the current rev or latest report; `obor spec list` lists stored
+specs). Replies `SET T-xx rev N` or `UNCHANGED T-xx rev N` (the same text), then a line `models: …` naming the models
 a dispatch would try, in order — the `Model:` line's, then the level's — each as `obor setup show` prints it, e.g.
 `models: opus:high (claude opus, effort high), sonnet (claude sonnet)`; nothing is sent to a working worker. A
 worker's `task_done` on a job it fetched at an older rev is refused once, with the rev and the note, and submits
@@ -356,7 +364,8 @@ set` refuses a model the config lacks) puts those models first, then the level's
 ended, the project out of `obor projects`, its hooks standing down (`STOPPED <name>`; files and config stay). A task in
 progress refuses it; `--force` goes on and keeps those tasks open in the log — `obor start` wakes the project and they
 continue there. `--free` also removes the project's clean worktrees under `lanes.dir` (configured lanes, role
-worktrees, `merge`, `merge-nightly`, any other registered worktree of the repo there), on an already-stopped project
+worktrees, `merge`, `merge-nightly`, any other registered worktree of the repo there) — while any task is open, every
+lane worktree is kept (clean or not), and one line names the open tasks — on an already-stopped project
 too: a dirty worktree is kept with a line naming it and why, each removed worktree's line shows the ignored files that
 go with it, and the last line is the total freed; `--dry-run` prints the same lines and removes nothing. Branches,
 config and the store stay, and `obor start` adds missing lanes, role worktrees and scratch back. It refuses from a
@@ -379,11 +388,13 @@ prints one line per step: `agents`, `serve`, `panes`, `worktrees`, `branches`, `
   not list as merged (listed; `--discard` removes those too; with serve down, which `--force` allows, every one).
   A worker's run is refused.
 - Order: the project's agents and serve stop (as `obor stop` does, with no marker and no pause left behind) and serve's
-  launchd agent is uninstalled, `obor.web` with the machine's last serve agent; the project's panes close in the
+  service job is uninstalled (launchd on macOS, systemd user unit on Linux), `obor.web` / `obor-web.service` with the
+  machine's last serve job; the project's panes close in the
   terminal (herdr: the panes labelled with the project's agents, the tabs go with their last pane; hc: the terminals
-  labelled `obor.project`, then herdr-app's tabs they leave empty and its project space) — never another project's
-  pane, nor the pane the command runs in (OBOR_PANE, else the terminal kind's own variable: herdr's pane id, hc's
-  terminal id), which stays in its tab and space; every worktree directly under `lanes.dir` (lanes, role worktrees, `merge`,
+  labelled `obor.project`, then herdr-app's tabs they leave empty and its project space; rex: the project session's
+  terminal blocks, and the session itself when empty) — never another project's
+  pane, nor the pane the command runs in (OBOR_PANE, else the terminal kind's own variable: herdr's `HERDR_PANE_ID`,
+  hc's `HC_TERMINAL_ID`, rex's `REX_BLOCK`), which stays in its tab and space; every worktree directly under `lanes.dir` (lanes, role worktrees, `merge`,
   `merge-nightly`) is removed, and the registration of one whose directory is gone; the `task/*` branches serve's prune
   takes (with `--discard` the rest) and the refs under `refs/obor/` are deleted, each line with the tip sha it had;
   `core.hooksPath` is unset (one that is not obor's stays); the project-scope plugin is uninstalled when
@@ -405,7 +416,7 @@ lane: serve sends it no jobs, its watchdog does not watch it, and a merge watch 
   (`<lane's worker>-drive`, role driver) in a pane placed as a lane's (a lanes tab), its first prompt one line saying what it
   is. Replies: `DRIVE T-xx → <LANE> (<agent>, <model>)`, the start's lines, then `OK T-xx: <agent> drives in lane
   <LANE> on task/T-xx; obor land T-xx when done`. No free lane is a refusal naming the lanes' states, never a wait.
-- A drive is new work only (owner 11-05): `obor drive <T-xx>` on a task that is not a drive (a worker's,
+- A drive is new work only: `obor drive <T-xx>` on a task that is not a drive (a worker's,
   whatever its state) is refused, `FAIL T-xx is not a drive; obor drive <name> starts one`, nothing recorded, the
   worker runs on. A worker's task is answered, moved (`obor dispatch <T-xx> --model`) or dropped, never taken over.
 - Retry: `obor drive <T-xx>` or `obor drive <name>` on a drive already starts its agent again on its recorded
@@ -427,3 +438,43 @@ lane: serve sends it no jobs, its watchdog does not watch it, and a merge watch 
   obor serve sends <agent> the answer`).
   Each answer is its own line; one still undelivered when the drive lands or is dropped closes unsent. Use it for
   direction: contracts, protected docs, queued work.
+
+## Other commands
+- `obor flakes` — prints tests that failed and then passed on a retry in the last 7 days.
+- `obor sessions prune [--dry-run] [--yes]` — deletes unrecorded sessions obor does not need machine-wide (stopped
+  projects included: probe leftovers and unrecorded worktree sessions; serve deletes recorded ones). Defaults to dry
+  run; `--yes` deletes them.
+- `obor run <name> [args…]` — runs a configured `commands.<name>` under its timeout (`obor run <name> --help` prints
+  its configured command line without running it).
+- `obor config [get <path> | validate]` — prints the effective config, reads one path, or validates the checkout's
+  config and CLI project files.
+- `obor events [--follow] [--all] [--after <seq> | end | <name>=<seq>[,…]] [--json]` — streams the event log (see
+  `docs/agents/integrations.md` for integration usage).
+- `obor version` — prints this binary's version and where it came from.
+- `obor setup <subcommand>` (`lane`, `pane`, `role`, `githooks`, `agents`, `mcp`, `show`, `check`, `rename`) — see
+  `skills/setup/SKILL.md`.
+
+## Other `[obor]` lines from serve
+- `[obor] <agent> finished <RV-n>: <reviews>/<file>.md — <result>` (or `(no Result line)`) — reviewer finished a review
+  or verify brief (`review-brief.md` §2–4).
+- `[obor] <tool> changed version: <new> (was <old>). …` — an agent CLI or terminal obor drives updated: watch its next
+  start and stop, and suspect it first if an agent stalls.
+- Project and watchdog needs-you lines (`[obor] needs-you …`, also shown by `obor status`):
+  - `disk: disk low: <N> GiB free on <root>` — holds gates and nightly while under 5 GiB free; free disk space (clears
+    once above 5 GiB).
+  - `trust: …` — serve-started fresh agent held at "Trust this folder?"; ask the owner to approve it in that pane
+    (clears once dismissed).
+  - `lane:<LANE>: … → obor setup lane <LANE>` — serve failed to add or set up a configured lane's worktree; fix the
+    error and run `obor setup lane <LANE>`.
+  - `serve:` (serve restart on the new obor binary failed: `<err>`) — automatic self-restart on a new binary failed;
+    check serve's log and run `obor serve restart`.
+  - `rule: rule <name> failed 3 passes in a row (serve's log names the errors)` — a serve rule failed repeatedly; check
+    serve's log.
+  - `loop: loop: <err>` — merge loop hit an adapter or lane-read error; check the error and terminal/config (clears on
+    the next clean pass).
+  - `<T-xx> (<LANE>): interrupted by the owner, waiting: obor resume <T-xx>` — an interrupted worker sat quiet; send a
+    line with `obor resume <T-xx> "<text>"` or let the owner continue in its pane.
+  - `<T-xx> (<LANE>): agent …` (not identified / ambiguous) — two panes claim the lane's agent; check `obor status` and
+    panes to stop or relabel the duplicate.
+- In `obor status` and obor web only (serve sends no lead line for it): `needs-you msg: …` — a queued line has waited
+  24 h for delivery or a `--fresh` brief failed to start; inspect `undelivered:` in `obor status` or re-brief.

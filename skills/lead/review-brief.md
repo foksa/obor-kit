@@ -7,7 +7,7 @@ verify (§4). The reviewer's rules and output format are in the kit's `templates
 ## 1. What serve collects
 `obor review start` (§2) gathers these facts itself when the review starts; they are listed so you can read them back:
 - **Reviews dir**: `obor config get .reviews.dir`, in the main checkout (the reviewer writes there from its role
-  worktree `<lanes.dir>/reviewer`) and gitignored: review files never enter the integration branch (owner 2026-10-30). The **previous review** is the newest `RV-xx closed · <sha>` commit
+  worktree `<lanes.dir>/reviewer`) and gitignored: review files never enter the integration branch. The **previous review** is the newest `RV-xx closed · <sha>` commit
   (`git log --grep='^RV-[0-9]* closed' -1 --format=%s`); `<prev-sha>` is the sha it names, and its body
   names the tasks its cycle **Covered** and the sha its review **Start**ed at.
 - **Next id**: the previous id + 1 (`RV-<n>`; the first is `RV-1`).
@@ -50,20 +50,22 @@ or workflow hits; for each give severity, likelihood (the real config or workflo
 probe/evidence, suggested fix and its cost in added code, and an Extent line: every other entry point / branch that
 shares the root cause, each marked checked or unchecked. A finding only a constructed case hits goes in a short "Not
 reported (constructed)" list instead: one line each, no fix proposal. What did this make redundant? Name it or confirm
-it is gone. Your worktree is at <sha> (check out any commit there); write only <reviews>/<RV-xx>.md in the main checkout
-<root>. The file's first line is `Result: approved | changes requested · <sha reviewed> · <scope>`. Do not commit.
+it is gone. Probe only under <probe dir>: use the shared GOCACHE and CARGO_TARGET_DIR; only when your sandbox cannot
+write them, point them under <probe dir> (emptied with it), never elsewhere. Your worktree is at <sha> (check out any
+commit there); write only <reviews>/<RV-xx>.md in the main checkout <root>. The file's first line is
+`Result: approved | changes requested · <sha reviewed> · <scope>`. Do not commit.
 Lead's note: <your --note>
 ```
 
 The accepted-findings part of the previous-review line is there only when `docs/accepted.md` exists in the main
 checkout: a project that accepted no finding has no file.
 
-Serve sends you `[obor] <reviewer agent> finished (briefed <age> ago)` once the reviewer has worked and is idle again
+Serve sends you `[obor] <reviewer agent> finished <RV-n>: <reviews>/<RV-n>.md — <result>` (for a verify,
+`<reviews>/<RV-n>-verify.md`; or `(no Result line)` when missing) once the reviewer has worked and is idle again
 (it reaches you as `SKILL.md` "Lines to you" says): nothing to watch.
 
 ## 3. When the review is written
-Read `<reviews>/<RV-xx>.md` in the main checkout; do not copy or commit it. Triage each finding (owner rule
-2026-10-27): likely, or unlikely with a small fix → a fix task (one goal each; the fix spec lists every Extent entry,
+Read `<reviews>/<RV-xx>.md` in the main checkout; do not copy or commit it. Triage each finding: likely, or unlikely with a small fix → a fix task (one goal each; the fix spec lists every Extent entry,
 one test each, and carries what it needs from the finding: the file is not on the branch). Unlikely and the fix adds
 complexity → no fix: accept it with `--accept` at the close (`docs/accepted.md`), one line with why, or remove the case
 instead (refuse the config) when that makes the code smaller. A probe that proves a constructed case is not by itself a
@@ -75,7 +77,7 @@ spec set` refuses the pair): dispatching it links it to the open review, nothing
 open | none is open)`); `obor spec set` does not check it. The free text is your note to the reviewer for that task
 (e.g. `Fixes: RV-xx #1, #3 — re-run with an old status JSON`). Do not close the review now: its verify (§4) needs the
 reviewer's session and the findings' context.
-At most two review rounds per feature (owner 2026-11-02): after the second verify, what is still open is accepted
+At most two review rounds per feature: after the second verify, what is still open is accepted
 with `--accept` at the close (`docs/accepted.md`), one line each, with its likelihood and fix cost, unless it is likely
 and its fix is small.
 
@@ -101,8 +103,9 @@ twice, or one pass late. The brief (each task's `Fixes:` free text as one line o
 The <RV-xx> findings were fixed in <T-x (<sha>), …>; <branch> is at <sha> (your worktree too). Re-run your probes for
 every finding and report fixed / incomplete / regressed per finding. Each merge in scope passed serve's merge gate (the
 checks the project configures for it): don't run the check or the suite; run probes and the tests a finding names. What
-did this make redundant? Name it or confirm it is gone. Write
-<reviews>/<RV-xx>-verify.md in the main checkout <root>. The file's first line is
+did this make redundant? Name it or confirm it is gone. Probe only under <probe dir>: use the shared GOCACHE and
+CARGO_TARGET_DIR; only when your sandbox cannot write them, point them under <probe dir> (emptied with it), never
+elsewhere. Write <reviews>/<RV-xx>-verify.md in the main checkout <root>. The file's first line is
 `Result: approved | changes requested · <sha reviewed> · <scope>`. Do not commit.
 Lead's note: <T-x>: <its Fixes: text>
 ```
@@ -111,7 +114,7 @@ invariant → the two-strike rule in the lead skill.
 
 ## 5. Close the cycle
 An approved review or verify whose notes, redundancy or design concerns you turn into a task has not "found
-nothing": dispatch that task with `Fixes: RV-xx` and close only after its verify (owner 11-09: the reviewer stays
+nothing": dispatch that task with `Fixes: RV-xx` and close only after its verify (the reviewer stays
 alive while a fix it asked for is open; closing first stops it, and an unlinked task is never verified).
 When a verify approves with nothing left to do (or the review found nothing): `obor review close "<summary>" [--accept "<line>"]…
 [--force]`. It is a call to serve (serve must be up), which

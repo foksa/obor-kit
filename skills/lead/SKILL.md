@@ -79,21 +79,22 @@ panes: never start, stop, message, relabel or close an obor agent or its pane th
   changes what it is building is a move (`obor dispatch T-xx --model <ref>`, a fresh attempt).
 - Every spec carries `Difficulty: hard|medium|simple` under its title (hard: state machines, crash/replay,
   concurrency, cross-package redesign; medium: a specified feature or fix in one or two packages; simple: mechanical
-  with a full oracle); `obor spec set` refuses one without. An optional `Model: <model>[, …]` line right under it (e.g.
-  `opus` vs `sonnet`) puts those models ahead of the level's.
-  `obor dispatch <T-xx>` runs the level's first model (config `agents.difficulty`) on the first free lane (every lane is
-  pooled); a model paused with `obor pause --model <name> [--for 3h] "<why>"` is skipped and the next one used; none
-  free, or every model paused: the task waits and the reply says why. There are no caps. `--model a,b` overrides the
-  level (a smoke test's model). Wherever a model is named (`Model:`, `--model`, config `agents.difficulty`,
-  `agents.roles.<role>`), `<model>:<effort>` names the effort too: `opus:high` runs opus at effort high. Add `--after T-yy[,T-zz]` and serve dispatches it once
-  those are merged and a lane is free. A second `obor dispatch` of a waiting task replaces its request. `--force` takes a
-  `dirty-free` lane. `FAIL obor serve is not running`: start it (`obor serve` in its own pane, in the project).
-- **Model fallback.** A `Model: a, b` line and an `agents.difficulty` list run a first and fall to b only while a is paused
-  (`obor pause --model`). A busy lane or a model at its limit does not fall to b. With no free lane the reply is
-  `WAITING <task> (queued): waiting for a free lane (<level>: <models>)`, and the task runs a once one is free; a usage
-  limit wakes the worker on a after its reset. A provider error on a (an auth or server error) is a needs-you for you:
-  serve does not guess that an error is lasting. Pause a and move the task to b (`obor pause --model a "<why>"`,
-  `obor dispatch T-xx --model b`).
+  with a full oracle); `obor spec set` refuses one without. Optional header lines between the title and the first
+  `## ` heading: `Model: <model>[, …]` (right under `Difficulty:`, e.g. `opus` vs `sonnet`, putting those models ahead
+  of the level's), `Priority: high` (puts a waiting dispatch first for the next free lane), and `Ref: <id>` (external
+  tracker id carried in `obor status --json` and `obor events --json`).
+- `obor dispatch <T-xx>` runs the first unpaused model of the spec's `Model:` list then `agents.difficulty` level on
+  the first free lane (every lane is pooled; no caps). A model paused with `obor pause --model <name> [--for 3h] "<why>"`
+  is skipped and the next one runs; a busy lane or a usage limit does not fall back to the next model. With no free lane
+  the reply is `WAITING <task> (queued): waiting for a free lane (<level>: <models>)` and the task runs the first
+  unpaused model once a lane frees; with every model paused it waits naming the pauses; a usage limit wakes the worker
+  after its reset. A provider error (auth or server error) raises a needs-you: serve does not guess it is lasting — pause
+  that model (`obor pause --model a "<why>"`) and move the task (`obor dispatch T-xx --model b`). `--model a,b`
+  overrides the level (a smoke test's model). Wherever a model is named (`Model:`, `--model`, config `agents.difficulty`,
+  `agents.roles.<role>`), `<model>:<effort>` names the effort too: `opus:high` runs opus at effort high. Add
+  `--after T-yy[,T-zz]` and serve dispatches it once those are merged and a lane is free. A second `obor dispatch` of a
+  waiting task replaces its request. `--force` takes a `dirty-free` lane. `FAIL obor serve is not running`: start it
+  (`obor serve` in its own pane, in the project).
 - "When Y, do X" is never only chat: an `--after` dispatch; when Y is a merge, a watch with `--note "<what to do>"`
   (the line you get says both); else a line in `BACKLOG.md`.
 - **Never end a turn unwired:** dispatch the next task, or answer serve's idle line — `obor idle "<why nothing>"`
@@ -122,10 +123,11 @@ terminal too.
   answer or resume, not after.
 - `obor resume <T-xx> ["<text>"] [--regate|--sendback]` — your one word to a task; serve picks what it does from the
   task's state, and each needs-you line names the form it takes:
-  - a worker's question (its `Blocked:` report; a question only in chat becomes one when the Stop hook makes the worker
-    report): the text is the answer, a line to the worker in the same attempt (`--regate` instead gates the lane as it
-    is: a Blocked "re-gate, not my diff"). A question you answer by typing into its pane stays open until the worker
-    submits or asks again;
+  - a worker's question (its `Blocked:` report, or an `unreported:` stop when it stops a second time without calling
+    `task_done`, e.g. a question in chat): the text is the answer, a line to the worker in the same attempt (`--regate`
+    instead gates the lane as it is: a Blocked "re-gate, not my diff"). A `Blocked:` question answered by typing into
+    its pane stays open until `obor resume`, submission, drop, or asking again; an `unreported:` needs-you ends as soon
+    as the worker's next turn starts (any prompt in its pane);
   - a stalled or stopped worker: the text is a line to it; a driving task: a line to the drive agent;
   - a finished task (green, under review): the text is the sendback's why (the review ends, the worker gets a fix job);
   - a merge-loop needs-you: what its cause takes once it is dealt with: held → your decision (required) goes into the
@@ -140,6 +142,9 @@ terminal too.
 - `obor dispatch <T-xx> --model <model>` on a working task moves it to that model in one command (`MOVING …`; same
   lane and branch, next attempt; serve stops the old worker, then starts the new model): no stop, drop and redispatch by hand (commands.md).
 - `obor pause [--for 3h] "<why>"` / `--clear` — refuse dispatches (quota, waiting on an answer).
+- Other project and watchdog needs-you lines (`disk`, `trust`, `lane:<LANE>`, `serve`, `rule`, `loop`, `msg` in
+  `obor status`, task `interrupted` / `agent` ambiguous) and `[obor]` tool-version lines: see `commands.md`,
+  "Other `[obor]` lines from serve".
 
 ## Reviews
 `obor review` with no argument shows the review state (the review card `obor status` shows); it starts nothing.
@@ -209,4 +214,4 @@ talking with you): write the Handoff section at the top of `BACKLOG.md`
 starts with `/obor:lead handoff` (a kind with no slash command: the skill-file prompt with `handoff` appended) and
 continues from those next steps.
 
-Hooks deny: `git push`, `pkill`/`killall`, `git commit -a` in the main checkout. Expect it in reports.
+Hooks deny: `git push`, `pkill`/`killall`, `git commit -a` in the main checkout, headless agent runs, `obor prompt`, `obor interrupt`, `obor answer`, and project `rules.deny_commands`. Expect it in reports.
