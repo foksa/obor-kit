@@ -2,6 +2,7 @@
 
 Role text: `templates/agents/advisor.md` in the obor kit.
 
-- ob-fable: Claude Fable, auto mode (writes only its answer file; owner 2026-10-27) (`agents.roles.advisor: "fable"`;
-  `obor restart ob-fable` restores it) — config
+- `agents.roles.advisor` is not configured in `.obor/config.json` (this project configures `gemini_advisor` and
+  `astra_advisor`). When configured (for example `"advisor": "fable"`), its agent name is `ob-advisor` (Claude Fable,
+  auto mode, writes only under `docs/research/` and `docs/plan/`; `obor restart ob-advisor` restores it) — config
   schema, hook semantics, plugin layout, hard bugs. Tighter usage limits: a few questions a day.

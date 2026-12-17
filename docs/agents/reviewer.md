@@ -2,7 +2,7 @@
 
 Role text: `templates/agents/reviewer.md` in the obor kit (the session start names its path).
 
-- ob-terra (Codex `gpt-6.1-terra` high, owner 2026-10-31) in its role worktree
+- `ob-rev` (Codex `gpt-6.1-terra`, `terra:xhigh`) in its role worktree
   `~/Work/obor-kit-wt/reviewer`. Reviews go to the main checkout's
   `docs/reviews/` (gitignored, never committed; its Codex start adds that dir with `--add-dir`); contracts:
   `docs/design.md`.

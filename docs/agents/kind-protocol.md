@@ -35,7 +35,7 @@ is not one) is refused, since the start owns them; the session it
 opens is named by the start's `name` (`--name`), and a project `.pi/mcp.json` server the project's committed MCP
 config does not declare is a warning (`project-warnings`). `pi/verified-version` names the pi the extension was verified on: a session's start
 warns once when the running pi is not that one, since a pi update may move a hook's event or a path rule. pi ignores
-`trim_user`: its agents keep the user's extensions, packages and skills (decisions 2026-11-28; pi's extensions are its
+`trim_user`: its agents keep the user's extensions, packages and skills (pi's extensions are its
 features); a project turns one off in its `.pi/settings.json`. From a tool it is headless whatever its arguments (pi
 starts print mode whenever stdin or stdout is no TTY), so the guard denies a pi command unless its first argument is
 one of its `except` forms, which run no agent: `--help`, `-h`, `--version`, `-v`, `--list-models`, `--export` or
@@ -76,7 +76,7 @@ definitions belong in `.mcp.json` (`mcp_project_file`), and its status is `termi
   (`agents.models.<model>.kind`, herdr's `--kind`). On herdr a kind's name must be one of herdr's agent kinds.
 - A kit kind (`claude`, `codex`, `opencode`, `agy`, `pi`: `config.KitKinds`) needs no line: obor answers it in process (`plugin.Local`
   has its handler), so no process runs, no manifest is cached, and `obor setup agents` and serve skip it. A plugin
-  line for a kit kind's name replaces it and runs as any plugin kind. `obor init` writes no line for them.
+  line for a kit kind's name overrides it and runs as any plugin kind. `obor init` writes no line for them.
 - `obor config validate` checks the file is executable and that its `describe` answers with a manifest of `<name>`.
 - obor serve runs `describe` and caches the reply (the **manifest**) as `.obor/state/kinds/<name>.json` at its start
   and again once the command's mtime (or its path) differs from the cached one; `obor init` and
@@ -106,7 +106,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 
 ## The calls
 
-| Call | Request fields | Reply | Replaces (`agents.Kind`) | When |
+| Call | Request fields | Reply | Implements (`agents.Kind`) | When |
 |---|---|---|---|---|
 | `describe` | — | the manifest (below) | `Name`, `Caps`, `Efforts`, `Vars`, `Stop`, `Headless`, `Transcript`, `InboxRecord`, `MCPRegistration.Lane` | `obor setup agents`, `obor config validate`, a changed command |
 | `start` | `env`, `kit`, `args`, `role_args`, `settings`, `resume`, `prompt`, `name`, `agent`, `effort`, `strict_mcp`, `trim_user`, `no_subagents`, `session`, `write_dirs`, `dir`, `root`, `probe_dir`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (`agents.Whole`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
@@ -177,10 +177,10 @@ pi `--approve`): it puts them in the `args` it returns, around the type's args g
 `agents.kinds.<kind>.args`). A custom role's `agents.roles.<name>.args.<kind>` travel apart, as the start's
 `role_args`, so a kind can tell them from the type's; a kind whose manifest does not name `role_args` gets them
 appended to `args`, after the type's. A policy flag an agent CLI's release or the owner may change is no fixed flag: the
-permission, approval and sandbox flags (Claude `--permission-mode auto`; Codex `-s workspace-write -a never` and
-`-c check_for_update_on_startup=false`; OpenCode `--auto`; agy `--settings '{"agentMode":"auto"}'`) are
-`agents.kinds.<kind>.args`, which `obor init` writes and `obor setup agents` fills when the key is absent
-(`config.UpgradeKindArgs`; `"args": []` means none and stays). A project's own non-empty list that does not set one of
+permission, approval, sandbox and startup flags (`config.SeedFlags`, `internal/config/models.go`; listed in
+`docs/design.md` "Config") are `agents.kinds.<kind>.args`, which `obor init` writes and `obor setup agents` fills when
+the key is absent (`config.UpgradeKindArgs`; `"args": []` means none and stays). A project's own non-empty list that
+does not set one of
 those flags gets a WARN from `obor config validate` and `obor setup agents`, naming the flag, what the CLI does without
 it and the value to add, unless the CLI's project config file sets the same setting; `"args": []` stays silent. agy
 takes the last `--settings` alone, so its kind folds the args' object into the start's own settings file instead of
@@ -282,7 +282,7 @@ What the CLI has no switch for stays visible.
 | `claim_release` | the kind answers `release-claims` and `release-orphan-claims` (`agents.ClaimReleaser`): clearing, in its own database, the resumable claim its CLI holds on a stopped agent's sessions; absent: no call is made |
 | `session_delete` | the kind answers `delete-session` (`agents.SessionDeleter`): deleting one of its CLI's saved sessions once obor is done with it; absent: its sessions stay (serve says so once) |
 | `transcript` | the glob of a session's transcript: `{sid}` the session id, `${VAR}` a variable of `env` (one empty, its `env_defaults` value aside: none) |
-| `inbox_record` | the variables whose values, as a JSON object, are a session's inbox record (written by the SessionStart hook from its env, and by any `obor` command run with them in its env but `obor hook`, `obor kind` and `obor mcp`; given back to `deliver` as `record`); one empty: no record. The writer asks `deliver` (empty `text`) for the record's socket, or `sent` (the kind sends with it), and keeps that beside the record: `obor serve` posts only while that socket is there, or while no send with a `sent` record was refused (a refusal marks it; the next `obor` command that records it clears the mark); else the lead's hooks take its lines |
+| `inbox_record` | the variables whose values, as a JSON object, are a session's inbox record (written by the SessionStart hook from its env, and by any `obor` command run with them in its env but `obor hook`, `obor kind`, `obor mcp` and `obor from`; given back to `deliver` as `record`); one empty: no record. The writer asks `deliver` (empty `text`) for the record's socket, or `sent` (the kind sends with it), and keeps that beside the record: `obor serve` posts only while that socket is there, or while no send with a `sent` record was refused (a refusal marks it; the next `obor` command that records it clears the mark); else the lead's hooks take its lines |
 | `inbox_socket` | `{socket, token}`: the variables of an inbox record that names its socket itself, `{"socket": <socket's value>, "token": <token's value>}` (`token` omitted when it names none or is empty); the socket's empty: no record. In place of `inbox_record` (Claude's: Claude Code's messaging socket and token); the guard reads the socket from the record directly, and only the SessionStart hook records it |
 | `not_ready` | `{pattern, why}`: a regular expression on the start's screen, `why` the reason; `{call: true}`: run `not-ready` per poll; absent: ready once started |
 | `typed` | every line is typed into the pane: `deliver` is never called |
@@ -302,13 +302,13 @@ What the CLI has no switch for stays visible.
 `AgentActivity.Turn` (`internal/app/activity.go`, answered by `internal/activity`) and `internal/app/stopped.go`
 (`turnsRead`: a worker's or role agent's stop and its end are read from the transcript). `terminal` and `hooks` change
 nothing yet: the terminal's agent detection still gives every pane its status. Claude: `terminal`, Codex `transcript`,
-OpenCode `terminal`.
+OpenCode `terminal`, agy `terminal`, pi `terminal`.
 
 ## Hook transport
 
 A kind's hooks reach obor as `obor hook <name>`: `hooks: native` is the CLI's own hooks file running it (Claude
 Code's plugin `hooks/hooks.json`), `hooks: plugin` is obor's plugin for the CLI, which maps the CLI's events to the
-same calls (`opencode/obor.js`; agy's transport, which the project's `.agents/hooks.json` runs as `obor kind agy
+same calls (`opencode/obor.js`, `pi/obor.js`; agy's transport, which the project's `.agents/hooks.json` runs as `obor kind agy
 hook`: that command answers in process, and agy's transport runs obor's hook in process too, so a tool call starts
 obor once after the shim). A transport reads its CLI's event, runs `obor hook <name>` with the event's JSON on stdin
 and reads the answer; a transport that only rewrites events holds none of obor's rules. The hooks read the agent from
@@ -352,7 +352,7 @@ A CLI's MCP tool call is `tool_name` `mcp` with the server's name in `tool_input
 config registers the server under; `obor` is obor's own, `mcpServers.obor`). The guard denies a lane-bound role — a
 worker, `obor drive` — any server the project does not declare, and a call that names none: allowed are the servers of
 the project's committed `.agents/mcp_config.json` (read from the main checkout; `obor`'s always among them), so obor
-lanes use the project's MCP servers only (`.agents/mcp_config.json`; owner 11-22); a missing or unreadable file allows
+lanes use the project's MCP servers only (`.agents/mcp_config.json`); a missing or unreadable file allows
 only `obor`. A lead's and a role agent's call: no opinion.
 
 A CLI's tool call that obor cannot guard is `tool_name` `unguarded`, with the CLI's tool in `tool_input.tool` and why

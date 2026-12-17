@@ -1,12 +1,12 @@
 # Role: gemini_advisor
 
 ## Purpose
-A second read-only design advisor, on Gemini (agy), beside the advisor (Fable): an independent first read on an
-architecture question, which the lead then hands to the advisor so the two converge on one path. Not on the critical
-path; it writes no code and decides nothing (the owner decides).
+A read-only design advisor on Gemini (agy), paired with `astra_advisor` (and an optional Claude `advisor` when
+configured): an independent first read on an architecture question, which the lead shares with the other advisor so the
+two converge on one path. Not on the critical path; it writes no code and decides nothing (the owner decides).
 
 ## Inputs
-A question from the lead (`obor brief <gemini advisor> "…"`): goal, constraints, files to read, the file to write. In
+A question from the lead (`obor brief ob-gemini-advisor "…"`): goal, constraints, files to read, the file to write. In
 a sync round: the other advisor's answer file and the points to settle.
 
 ## Outputs
