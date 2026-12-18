@@ -1,6 +1,8 @@
-// A minimal Telegram Bot API client: sendMessage and editMessageText over fetch. A 429 or 5xx (and a network error)
-// is retried with backoff, a 429 after the `retry_after` Telegram names; any other answer, or the last failed try, is
-// logged and given up: a lost push is better than a stuck feed. The token is in the URL, so it is never logged.
+// A minimal Telegram Bot API client: sendMessage and editMessageText over fetch, each call with a timeout (30 s by
+// default; a call that long-polls gets a timeout longer than the poll). A 429 or 5xx (and a network error, a timeout
+// included) is retried with backoff, a 429 after the `retry_after` Telegram names; any other answer, or the last
+// failed try, is logged and given up: a lost push is better than a stuck feed. The token is in the URL, so it is never
+// logged.
 export type TelegramOptions = {
   token: string;
   chatId: string;
@@ -9,6 +11,7 @@ export type TelegramOptions = {
   log?: (msg: string) => void;
   attempts?: number;
   backoffMs?: number; // the first backoff, doubled per try
+  timeoutMs?: number; // per call, default 30 s
 };
 
 type Reply = { ok?: boolean; description?: string; parameters?: { retry_after?: number }; result?: { message_id?: number } };
@@ -19,6 +22,7 @@ export class Telegram {
   private log: (msg: string) => void;
   private attempts: number;
   private backoffMs: number;
+  private timeoutMs: number;
 
   constructor(private o: TelegramOptions) {
     this.base = (o.baseUrl ?? "https://api.telegram.org").replace(/\/+$/, "");
@@ -26,6 +30,7 @@ export class Telegram {
     this.log = o.log ?? (() => {});
     this.attempts = o.attempts ?? 4;
     this.backoffMs = o.backoffMs ?? 1000;
+    this.timeoutMs = o.timeoutMs ?? 30_000;
   }
 
   // send returns the new message's id, or null when it gave up.
@@ -58,6 +63,7 @@ export class Telegram {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(this.timeoutMs),
         });
         status = res.status;
         reply = (await res.json().catch(() => ({}))) as Reply;

@@ -1,7 +1,7 @@
 // A fake Telegram Bot API on a local port (Bun.serve), for the tests: records every call, answers sendMessage with
 // a new message id and editMessageText with ok, unless a scripted reply is queued or the message id is marked gone.
 export type Call = { method: string; body: any };
-export type Scripted = { status: number; body: object };
+export type Scripted = { status: number; body: object } | { hang: true };
 
 export function fakeTelegram(token = "TEST-TOKEN") {
   const calls: Call[] = [];
@@ -16,7 +16,10 @@ export function fakeTelegram(token = "TEST-TOKEN") {
       const body = await req.json();
       calls.push({ method: m[2], body });
       const s = script.shift();
-      if (s) return Response.json(s.body, { status: s.status });
+      if (s) {
+        if ("hang" in s) return new Promise<Response>(() => {});
+        return Response.json(s.body, { status: s.status });
+      }
       if (m[2] === "sendMessage") return Response.json({ ok: true, result: { message_id: nextId++ } });
       if (gone.has(body.message_id)) {
         return Response.json({ ok: false, description: "Bad Request: message to edit not found" }, { status: 400 });

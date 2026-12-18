@@ -192,13 +192,8 @@ globalThis.fetch = ((input, init) => {
 
       let r = runSync(env, root, ["plugin", "add", pluginDir, "--yes"]);
       if (r.rc !== 0) throw new Error(`plugin add failed: ${r.out}${r.err}`);
-      for (const args of [
-        ["chat_id", "42"],
-        ["web_url", "http://kit.test:6267/"],
-      ]) {
-        r = runSync(env, root, ["plugin", "set", "needs-you-telegram", ...args]);
-        if (r.rc !== 0) throw new Error(`plugin set ${args[0]} failed: ${r.out}${r.err}`);
-      }
+      r = runSync(env, root, ["plugin", "set", "needs-you-telegram", "chat_id", "42"]);
+      if (r.rc !== 0) throw new Error(`plugin set chat_id failed: ${r.out}${r.err}`);
       r = runSync(env, root, ["plugin", "set", "needs-you-telegram", "bot_token"], token + "\n");
       if (r.rc !== 0) throw new Error(`plugin set bot_token failed: ${r.out}${r.err}`);
 
@@ -243,12 +238,7 @@ globalThis.fetch = ((input, init) => {
       expect(sent).toHaveLength(1);
       expect(sent[0].body).toMatchObject({
         chat_id: "42",
-        text: [
-          "🔔 alpha · ob-l-01 · T-7",
-          "permission",
-          "permission: approve Bash",
-          "http://kit.test:6267/#/t/alpha/T-7",
-        ].join("\n"),
+        text: ["🔔 alpha · ob-l-01 · T-7", "permission", "permission: approve Bash"].join("\n"),
       });
       const st1 = await waitFor("the wait stored as sent at cursor 3", (): any => {
         const st = readJson(pluginStatePath);

@@ -26,11 +26,6 @@
       "required": true
     },
     {
-      "key": "web_url",
-      "title": "obor web's address as the phone reaches it",
-      "type": "string"
-    },
-    {
       "key": "push_after_min",
       "title": "Minutes a wait stands before its push",
       "type": "number",

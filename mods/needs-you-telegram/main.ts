@@ -39,7 +39,7 @@ function loadSettings(): Settings {
   return {
     token: raw.bot_token,
     chatId: raw.chat_id,
-    webUrl: webBase(raw.web_url, process.env.OBOR_WEB_URL),
+    webUrl: webBase(process.env.OBOR_WEB_URL),
     pushAfterMin,
   };
 }

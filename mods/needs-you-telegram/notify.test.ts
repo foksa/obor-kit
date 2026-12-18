@@ -404,11 +404,10 @@ describe("helpers", () => {
     expect(linkFor("", "p", "T-1")).toBe("");
   });
 
-  test("webBase: the setting wins over OBOR_WEB_URL, either is used without a trailing slash, neither gives none", () => {
-    expect(webBase("http://setting.test:8787/", "https://env.test")).toBe("http://setting.test:8787");
-    expect(webBase(undefined, "https://env.test/")).toBe("https://env.test");
-    expect(webBase("", "https://env.test")).toBe("https://env.test");
-    expect(webBase(undefined, undefined)).toBe("");
-    expect(webBase("", "")).toBe("");
+  test("webBase: OBOR_WEB_URL is used without a trailing slash; unset gives none", () => {
+    expect(webBase("https://env.test/")).toBe("https://env.test");
+    expect(webBase("https://env.test///")).toBe("https://env.test");
+    expect(webBase(undefined)).toBe("");
+    expect(webBase("")).toBe("");
   });
 });

@@ -8,7 +8,7 @@ afterEach(() => {
   tg.reset();
 });
 
-function client(extra: { attempts?: number; baseUrl?: string } = {}) {
+function client(extra: { attempts?: number; baseUrl?: string; timeoutMs?: number } = {}) {
   const sleeps: number[] = [];
   const logs: string[] = [];
   const c = new Telegram({
@@ -64,6 +64,15 @@ describe("send", () => {
     expect(await c.send("hi")).toBeNull();
     expect(tg.calls).toHaveLength(1);
     expect(sleeps).toEqual([]);
+  });
+
+  test("a call that never answers times out as a network error and is retried", async () => {
+    tg.script.push({ hang: true });
+    const { c, sleeps, logs } = client({ timeoutMs: 20 });
+    expect(await c.send("hi")).toBe(100);
+    expect(tg.calls).toHaveLength(2); // the stalled call, then the retry
+    expect(sleeps).toEqual([1000]);
+    expect(logs[0]).toContain("telegram sendMessage:");
   });
 
   test("a network error is retried and never logs the token", async () => {

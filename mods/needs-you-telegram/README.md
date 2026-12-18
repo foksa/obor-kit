@@ -18,7 +18,6 @@ obor plugin set needs-you-telegram
 with no echo, and an empty answer leaves an optional setting unset. Set one setting at a time with:
 
 ```sh
-obor plugin set needs-you-telegram web_url http://my-mac.tailnet.ts.net:6267
 obor plugin set needs-you-telegram push_after_min 5
 obor plugin set needs-you-telegram bot_token
 ```
@@ -35,12 +34,10 @@ value at the prompts:
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | `bot_token` |
 | `TELEGRAM_CHAT_ID` | `chat_id` |
-| `OBOR_WEB_URL` | `web_url` (optional) |
 | `PUSH_AFTER_MIN` | `push_after_min` (optional; default 5) |
 
 Enter `bot_token` at the no-echo prompt, never on a command line. The README and obor never print or copy the
-token. When `web_url` is empty, the message link uses `OBOR_WEB_URL`, the address obor web hands the plugin (its
-Tailscale Serve address when there is one). When neither is set, the message goes out without a link.
+token.
 
 ## What it does
 
@@ -57,7 +54,7 @@ Tailscale Serve address when there is one). When neither is set, the message goe
   🔔 obor-kit · ob-l-01 · T-2046
   permission
   asks: may I run npm install?
-  http://<web_url or OBOR_WEB_URL>/#/t/obor-kit/T-2046
+  <OBOR_WEB_URL>/#/t/obor-kit/T-2046
   ```
 
   The title is project, agent and (for a lane's worker) its task; then the dialog kind and the pane's note or
@@ -88,11 +85,9 @@ knows the address other devices use. It ends on INT or TERM and stops its childr
 | --- | --- | --- | --- |
 | `bot_token` | `secret`, required | | Bot token from @BotFather |
 | `chat_id` | `string`, required | | Chat id the message goes to |
-| `web_url` | `string` | | obor web's address as the phone reaches it; wins over `OBOR_WEB_URL` |
 | `push_after_min` | `number`, minimum 1 | `5` | Minutes a wait stands pending before its push |
 
-`OBOR_WEB_URL` is where obor web answers from the device that reads the message: the Mac's Tailscale serve address
-with the port `obor web --listen` serves on, not `127.0.0.1`. A `web_url` setting wins over it; with neither, the
+`OBOR_WEB_URL` is the address of the `tailscale serve` rule that leads to obor web. With no `OBOR_WEB_URL`, the
 message carries no link.
 
 ## Make the bot
