@@ -1,0 +1,41 @@
+{
+  "api": 1,
+  "name": "needs-you-telegram",
+  "version": "1.0.0",
+  "description": "An agent's wait on the owner, as a Telegram message",
+  "min_obor": "0.64.0",
+  "platforms": ["darwin", "linux"],
+  "run": {"command": ["bun", "run", "main.ts"]},
+  "needs": {
+    "programs": ["bun"],
+    "network": ["api.telegram.org"],
+    "obor": ["events --all"]
+  },
+  "settings": [
+    {
+      "key": "bot_token",
+      "title": "Bot token",
+      "type": "secret",
+      "required": true,
+      "description": "From @BotFather"
+    },
+    {
+      "key": "chat_id",
+      "title": "Chat id",
+      "type": "string",
+      "required": true
+    },
+    {
+      "key": "web_url",
+      "title": "obor web's address as the phone reaches it",
+      "type": "string"
+    },
+    {
+      "key": "push_after_min",
+      "title": "Minutes a wait stands before its push",
+      "type": "number",
+      "default": 5,
+      "min": 1
+    }
+  ]
+}

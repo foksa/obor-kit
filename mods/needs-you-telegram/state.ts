@@ -2,8 +2,7 @@
 // waits still pending or sent but unanswered, by agent and the wait's since. One file, written atomically
 // (temp file, then rename); every write is synchronous, so handling never interleaves one.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 
 export type Sent = { id: number; text: string };
 
@@ -25,8 +24,6 @@ type File = { projects: Record<string, ProjectState> };
 
 // waitKey is a wait's key in a project's waits: its agent and its since.
 export const waitKey = (agent: string, since: string) => `${agent}|${since}`;
-
-export const defaultStatePath = () => join(homedir(), ".obor", "mods", "needs-you-telegram", "state.json");
 
 export class State {
   private data: File;

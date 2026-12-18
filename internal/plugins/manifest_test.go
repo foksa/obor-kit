@@ -14,15 +14,15 @@ import (
 func baseManifest() map[string]any {
 	return map[string]any{
 		"api":         1,
-		"name":        "needs-you-telegram",
+		"name":        "demo-plugin",
 		"version":     "1.0.0",
-		"description": "An agent's wait on the owner, as a Telegram message",
+		"description": "An agent's wait on the owner, as a chat message",
 		"min_obor":    "0.60.0",
 		"platforms":   []any{"darwin", "linux"},
 		"run":         map[string]any{"command": []any{"bun", "run", "main.ts"}},
 		"needs": map[string]any{
 			"programs": []any{"bun"},
-			"network":  []any{"api.telegram.org"},
+			"network":  []any{"api.example.org"},
 			"obor":     []any{"events --all"},
 		},
 		"settings": []any{
@@ -72,8 +72,8 @@ func TestParseManifest(t *testing.T) {
 	}{
 		{name: "the full manifest parses",
 			check: func(t *testing.T, m plugins.Manifest) {
-				if m.API != 1 || m.Name != "needs-you-telegram" || m.Version != "1.0.0" ||
-					m.Description != "An agent's wait on the owner, as a Telegram message" || m.MinObor != "0.60.0" {
+				if m.API != 1 || m.Name != "demo-plugin" || m.Version != "1.0.0" ||
+					m.Description != "An agent's wait on the owner, as a chat message" || m.MinObor != "0.60.0" {
 					t.Errorf("manifest = %+v", m)
 				}
 				if strings.Join(m.Platforms, ",") != "darwin,linux" {
@@ -83,7 +83,7 @@ func TestParseManifest(t *testing.T) {
 					t.Errorf("run.command %v", m.Run.Command)
 				}
 				if len(m.Needs.Programs) != 1 || m.Needs.Programs[0] != "bun" ||
-					len(m.Needs.Network) != 1 || m.Needs.Network[0] != "api.telegram.org" ||
+					len(m.Needs.Network) != 1 || m.Needs.Network[0] != "api.example.org" ||
 					len(m.Needs.Obor) != 1 || m.Needs.Obor[0] != "events --all" {
 					t.Errorf("needs %+v", m.Needs)
 				}
@@ -235,7 +235,7 @@ func TestParseManifest(t *testing.T) {
 				`unknown key "settings[5].choices[0].bogus" ignored`,
 			},
 			check: func(t *testing.T, m plugins.Manifest) {
-				if m.Name != "needs-you-telegram" || len(m.Settings) != 6 {
+				if m.Name != "demo-plugin" || len(m.Settings) != 6 {
 					t.Errorf("known keys did not apply: %+v", m)
 				}
 			}},
@@ -403,7 +403,7 @@ func TestRunCommandLine(t *testing.T) {
 func TestValidName(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]bool{
-		"a": true, "needs-you-telegram": true, "0": true, "a-b-c": true,
+		"a": true, "demo-plugin": true, "0": true, "a-b-c": true,
 		"": false, "A": false, "a/b": false, "a_b": false, "../x": false,
 		strings.Repeat("a", 64): true, strings.Repeat("a", 65): false,
 	} {
@@ -422,7 +422,7 @@ func TestLoadManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, warnings, err := plugins.LoadManifest(path, "0.63.2")
-	if err != nil || len(warnings) != 0 || m.Name != "needs-you-telegram" {
+	if err != nil || len(warnings) != 0 || m.Name != "demo-plugin" {
 		t.Fatalf("LoadManifest = %+v, %q, %v", m, warnings, err)
 	}
 	if _, _, err := plugins.LoadManifest(filepath.Join(dir, "absent.json"), "0.63.2"); err == nil || !strings.Contains(err.Error(), "cannot read") {

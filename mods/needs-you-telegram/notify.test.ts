@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { handleLine, linkFor, sweepWaits, trim } from "./notify";
+import { handleLine, linkFor, sweepWaits, trim, webBase } from "./notify";
 import type { NotifyDeps } from "./notify";
 import { State, waitKey } from "./state";
 
@@ -99,6 +99,14 @@ describe("agent.waiting", () => {
     nowMs = T0 + 5 * MIN;
     await sweepWaits(deps, "alpha");
     expect(sent).toEqual([["🔔 alpha · pj-rev", `${WEB}/#/p/alpha`].join("\n")]);
+  });
+
+  test("no web base: the message goes out without a link", async () => {
+    deps.webUrl = "";
+    await handleLine(waitRec(11, { agent: "pj-rev" }), deps);
+    nowMs = T0 + 5 * MIN;
+    await sweepWaits(deps, "alpha");
+    expect(sent).toEqual([["🔔 alpha · pj-rev · T-7", "permission", "permission: approve Bash"].join("\n")]);
   });
 
   test("a long note is cut to one phone-sized line", async () => {
@@ -393,5 +401,14 @@ describe("helpers", () => {
     expect(linkFor(WEB, "p", "lane:L-01")).toBe(`${WEB}/#/p/p`);
     expect(linkFor(WEB, "p", "review")).toBe(`${WEB}/#/p/p`);
     expect(linkFor(WEB, "p", "")).toBe(`${WEB}/#/p/p`);
+    expect(linkFor("", "p", "T-1")).toBe("");
+  });
+
+  test("webBase: the setting wins over OBOR_WEB_URL, either is used without a trailing slash, neither gives none", () => {
+    expect(webBase("http://setting.test:8787/", "https://env.test")).toBe("http://setting.test:8787");
+    expect(webBase(undefined, "https://env.test/")).toBe("https://env.test");
+    expect(webBase("", "https://env.test")).toBe("https://env.test");
+    expect(webBase(undefined, undefined)).toBe("");
+    expect(webBase("", "")).toBe("");
   });
 });

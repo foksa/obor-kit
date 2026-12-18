@@ -32,8 +32,17 @@ export function trim(s: string, max: number, tail = false): string {
   return tail ? "…" + t.slice(t.length - max + 1) : t.slice(0, max - 1) + "…";
 }
 
-// A task id gets its page; no task (or a key that is no task) gets the project's page, names encoded.
+// webBase is the link's base: the web_url setting when set, else OBOR_WEB_URL from the environment, without
+// trailing slashes; "" when neither is set and messages carry no link.
+export function webBase(setting: unknown, env: string | undefined): string {
+  const base = typeof setting === "string" && setting !== "" ? setting : (env ?? "");
+  return base.replace(/\/+$/, "");
+}
+
+// A task id gets its page; no task (or a key that is no task) gets the project's page, names encoded. No base
+// gives no link.
 export function linkFor(webUrl: string, project: string, task: string): string {
+  if (!webUrl) return "";
   const p = encodeURIComponent(project);
   return /^[A-Za-z]+-\d+[a-z]?$/.test(task) ? `${webUrl}/#/t/${p}/${encodeURIComponent(task)}` : `${webUrl}/#/p/${p}`;
 }
