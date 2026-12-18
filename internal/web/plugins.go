@@ -4,7 +4,7 @@ package web
 // settings), GET /api/plugins/log, POST /api/plugins/save (one plugin's settings, all or nothing) and POST
 // /api/plugins/enable. The supervisor of the obor web that runs the plugins reads what the two writes change from the
 // files, so any obor web takes them. A stored secret is in no answer: a setting of type secret has Set and no Value, the
-// log and the last output line have their secrets taken out (plugins.LogLines), and no error repeats a value. The
+// supervisor takes the secrets out of the log and the last output line when it writes them, and no error repeats a value. The
 // texts of a manifest were cleaned when it was parsed; the others are cleaned here.
 
 import (
@@ -173,9 +173,7 @@ func (s *Server) pluginRow(r *http.Request, e plugins.Entry, state plugins.State
 	row.State, row.Reason = word, plugins.Clean(reason)
 	row.NeedsYou, row.OnSave = st.NeedsOwner(e.Enabled), st.OnSave(e.Enabled)
 	row.Since, row.NextStart, row.Restarts = unixOrZero(st.Since), unixOrZero(st.NextStart), st.Restarts
-	if line, err := plugins.ShownLine(env, e, st.LastLine); err == nil {
-		row.LastLine = line
-	}
+	row.LastLine = plugins.Clean(st.LastLine)
 	if merr != nil {
 		row.ManifestError = plugins.ManifestReason(merr)
 		return row
@@ -334,7 +332,7 @@ func (s *Server) pluginLogAPI(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	lines, err := plugins.LogTail(s.envOf(), e, pluginLogLines)
+	lines, err := plugins.LogTail(s.envOf(), e.Name, pluginLogLines)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, pluginError(err))
 		return

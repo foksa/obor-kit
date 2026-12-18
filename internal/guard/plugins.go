@@ -11,8 +11,8 @@ import (
 
 // obor's plugins are the owner's: a plugin is code that runs as the owner, outside every lane and review. These rows
 // deny every agent with a role, the lead included, the obor plugin verbs that write, a write to the plugin list or the
-// plugins' directory, and a read of a plugin's settings files (they hold the owner's secrets). It is the accident guard
-// of the package comment: an interpreter or a script file is not seen.
+// plugins' directory, and a read of a plugin's settings files (they hold the owner's secrets) and of its log files (obor
+// plugin logs shows them). It is the accident guard of the package comment: an interpreter or a script file is not seen.
 
 // pluginAsk is what an agent does instead.
 const pluginAsk = "give the owner the command to run in a plain terminal tab (obor plugin list and obor plugin logs are yours to run)"
@@ -70,7 +70,8 @@ func (g *guard) checkPluginWrite(arg, dir string) {
 }
 
 // checkPluginRead denies a read of arg (relative to dir) when it is a plugin's settings file, the owner's or the
-// effective copy a start writes. tree: the reader walks a directory, so one that holds such files counts too.
+// effective copy a start writes, or one of its log files. tree: the reader walks a directory, so one that holds such
+// files counts too.
 func (g *guard) checkPluginRead(arg, dir string, tree bool) {
 	_, plugs := g.pluginPaths()
 	if len(arg) > maxPath || !slices.ContainsFunc(plugs, exists) {
@@ -88,13 +89,17 @@ func (g *guard) checkPluginRead(arg, dir string, tree bool) {
 				deny(p + " is or holds a plugin's settings file: it has the owner's secrets, so no obor agent (the lead " +
 					"included) reads it; " + pluginAsk)
 			}
+			if len(below) == 2 && (matches(below[1], plugins.LogFile) || matches(below[1], plugins.LogPrevFile)) {
+				deny(p + " is a plugin's log file: no obor agent (the lead included) reads it as a file; run " +
+					"obor plugin logs <name>, which is yours to run")
+			}
 		}
 	}
 }
 
 // pluginReads checks every word of the command W, run in dir, as a file it reads: which commands read a file is an open
-// list, so a word that names a settings file is enough. A word also names what follows its = or @ (--file=<path>, curl's
-// -d @<path>).
+// list, so a word that names a settings or log file is enough. A word also names what follows its = or @ (--file=<path>,
+// curl's -d @<path>).
 func (g *guard) pluginReads(W []string, dir string) {
 	tree := readsTree(base(W[0]), W[1:])
 	for _, w := range W[1:] {

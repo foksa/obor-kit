@@ -16,6 +16,12 @@ const (
 	EffectiveSettingsFile = "settings.effective.json"
 )
 
+// A plugin's log in its directory, and the one moved aside at its size.
+const (
+	LogFile     = "log"
+	LogPrevFile = "log.1"
+)
+
 // stateHome is project.StateHome(env), refused when it is not absolute.
 func stateHome(env project.Env) (string, error) {
 	home := project.StateHome(env)
@@ -108,7 +114,7 @@ func LogPath(env project.Env, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "log"), nil
+	return filepath.Join(dir, LogFile), nil
 }
 
 // LogPrevPath is ~/.obor/plugins/<name>/log.1, the rotated log.
@@ -117,7 +123,7 @@ func LogPrevPath(env project.Env, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "log.1"), nil
+	return filepath.Join(dir, LogPrevFile), nil
 }
 
 // CodeDir is ~/.obor/plugins/<name>/src/<commit>, a git plugin's code at its pinned commit.

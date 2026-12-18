@@ -66,7 +66,7 @@ func e2ePluginSets(now time.Time) map[string][]e2ePlugin {
 	form := e2ePlugin{entry: git("form"), state: running, version: "1.2.0", description: "Every kind of setting",
 		rest:     e2eRun + `,"needs":{"programs":["bun"],"network":["api.example.com"],"obor":["events --all"]},"colour":"red",` + e2eFormSettings,
 		settings: `{"token":"stored-token-never-shown","key":"stored-key-never-shown","address":"https://calendar.example/one"}`,
-		log:      "obor: started pid 8123\nfollowing 6 projects\nsend failed: 401, token stored-token-never-shown\n"}
+		log:      "obor: started pid 8123\nfollowing 6 projects\nsend failed: 401, token •••\n"}
 	return map[string][]e2ePlugin{
 		"none": nil,
 		"form": {form},

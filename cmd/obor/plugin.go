@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -1139,34 +1140,30 @@ func pluginLogs(io *pluginIO, args []string) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	lines := &plugins.LogLines{Env: io.env, Entry: l.Plugins[i]}
-	write := func(b []byte) error {
-		shown, err := lines.Add(b)
-		for _, line := range shown {
+	show := func(b []byte) {
+		for _, line := range plugins.LogLines(b) {
 			fmt.Fprintln(io.out, line)
 		}
-		return err
 	}
 	if !follow {
-		f, err := lines.Open()
-		if err != nil {
-			return io.failErr(err)
-		}
-		if f == nil {
-			return 0
-		}
-		defer f.Close()
-		b, err := stdiio.ReadAll(f)
-		if err != nil {
+		b, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return io.fail("cannot read %s: %v", path, err)
 		}
-		if err := write(b); err != nil {
-			return io.failErr(err)
-		}
+		show(b)
 		return 0
 	}
-	if err := pumpLog(io.ctx, path, lines.Open, write, io.flush); err != nil {
-		return io.failErr(err)
+	var rest []byte // the line that has not ended
+	write := func(b []byte) {
+		end := bytes.LastIndexByte(b, '\n') + 1
+		if end > 0 {
+			show(append(rest, b[:end]...))
+			rest = nil
+		}
+		rest = append(rest, b[end:]...)
+	}
+	if err := pumpLog(io.ctx, path, write, io.flush); err != nil {
+		return io.fail("cannot read %s: %v", path, err)
 	}
 	return 0
 }
@@ -1191,28 +1188,32 @@ func pluginLogsArgs(args []string) (name string, follow, ok bool) {
 	return name, follow, name != ""
 }
 
-// pumpLog hands write the log at path from its start, then follows appends until ctx ends or a step fails, handling
-// truncation and rotation. openLog opens the log (nil: there is none).
-func pumpLog(ctx context.Context, path string, openLog func() (*os.File, error), write func([]byte) error, flush func()) error {
+// pumpLog hands write the log at path from its start, then follows appends until ctx ends or the log cannot be opened,
+// handling truncation and rotation.
+func pumpLog(ctx context.Context, path string, write func([]byte), flush func()) error {
 	var failed error
 	var f *os.File
 	open := func() {
 		if f != nil {
 			_ = f.Close()
 		}
-		f, failed = openLog()
+		var err error
+		if f, err = os.Open(path); err != nil {
+			f = nil
+			if !errors.Is(err, os.ErrNotExist) {
+				failed = err
+			}
+		}
 	}
 	read := func() {
-		if f == nil || failed != nil {
+		if f == nil {
 			return
 		}
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := f.Read(buf)
 			if n > 0 {
-				if failed = write(buf[:n]); failed != nil {
-					return
-				}
+				write(buf[:n])
 				if flush != nil {
 					flush()
 				}
@@ -1228,9 +1229,6 @@ func pumpLog(ctx context.Context, path string, openLog func() (*os.File, error),
 	defer tick.Stop()
 	for {
 		if failed != nil {
-			if f != nil {
-				_ = f.Close()
-			}
 			return failed
 		}
 		select {
@@ -1257,9 +1255,7 @@ func pumpLog(ctx context.Context, path string, openLog func() (*os.File, error),
 		}
 		ffi, ferr := f.Stat()
 		if ferr != nil || !os.SameFile(fi, ffi) {
-			if read(); failed != nil {
-				continue
-			}
+			read()
 			open()
 			read()
 			continue

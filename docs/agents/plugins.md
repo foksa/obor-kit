@@ -102,7 +102,7 @@ The owner's values are stored in `~/.obor/plugins/<name>/settings.json` (mode `0
 - Keys are the manifest's setting `key` strings; values have their declared JSON types (`string` for `string`, `secret`, and `choice`; JSON number for `number`; JSON boolean for `boolean`).
 - Optional settings with neither an owner value nor a `default` are omitted from the JSON object.
 - When a setting changes, the supervisor restarts the plugin and writes a fresh effective settings file before the new start.
-- **Secrets:** `type: "secret"` values are read with no echo on a terminal (or from stdin), never accepted on argv, never printed by obor, and redacted (`•••`) in `state.json`'s `last_line`. Do not print secret values to stdout or stderr: raw plugin output goes straight to the log file.
+- **Secrets:** `type: "secret"` values are read with no echo on a terminal (or from stdin), never accepted on argv, never printed by obor, and replaced by `•••` in the plugin's output before it reaches the log file and `state.json`'s `last_line` (see Logs). Do not print secret values to stdout or stderr: a value in a form that obor does not know, such as base64, is written as printed.
 
 ## Stop signal and restarts
 
@@ -113,6 +113,8 @@ The owner's values are stored in `~/.obor/plugins/<name>/settings.json` (mode `0
 ## Logs
 
 The supervisor writes the plugin's stdout and stderr together to `~/.obor/plugins/<name>/log` (mode `0600`), interleaved with supervisor lines prefixed `obor: ` (such as `obor: started pid 12345`, `obor: exited 1, next start in 2 s`, `obor: stopping pid 12345`).
+
+Plugin output is written as plain text, without control characters and escape sequences, and each secret as `•••` (`internal/plugins/logmask.go`): as it is, URL-escaped and as a quoted string holds it, each line of a secret by itself. The secrets are the ones the run was started with and the ones `settings.json` holds now; while `settings.json` cannot be read, all output is `•••`. A line is written when it ends, when it is longer than 64 KiB (without an end that can begin a secret), or when the plugin ends.
 
 When `log` would exceed 5 MiB (`5 << 20` bytes), the supervisor moves it to `~/.obor/plugins/<name>/log.1` and opens a fresh `log`, bounding total log size to 10 MiB (`internal/plugins/log.go`). Inspect logs with `obor plugin logs <name>` (`-f` to follow).
 

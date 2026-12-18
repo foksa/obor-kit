@@ -320,47 +320,62 @@ func ValidName(name string) bool {
 func Clean(s string) string {
 	var b strings.Builder
 	rs := []rune(s)
-	for i := 0; i < len(rs); i++ {
-		r := rs[i]
-		switch {
-		case r == 0x1b:
-			i = skipEscape(rs, i)
-		case r == 0x9b:
-			if end, ok := csiEnd(rs, i+1); ok {
-				i = end
-			}
-		case r == 0x9d || r == 0x90 || r == 0x98 || r == 0x9e || r == 0x9f:
-			if end, ok := stringEnd(rs, i+1); ok {
-				i = end
-			}
-		case unicode.IsControl(r), isBidi(r), r == '\u2028', r == '\u2029':
-		default:
-			b.WriteRune(r)
-		}
+	kept, _ := cleanRunes(rs)
+	for _, i := range kept {
+		b.WriteRune(rs[i])
 	}
 	return b.String()
 }
 
-// skipEscape skips the escape sequence that starts at rs[i] (an ESC) and returns its last index. An
-// unterminated CSI or string loses only its introducer, so the text after it stays visible.
-func skipEscape(rs []rune, i int) int {
-	if i+1 >= len(rs) {
-		return i
+// cleanRunes is the indexes of the runes of rs that Clean keeps, and the index where the first escape sequence
+// begins that rs does not end: len(rs) for none.
+func cleanRunes(rs []rune) (kept []int, open int) {
+	open = len(rs)
+	for i := 0; i < len(rs); i++ {
+		r, from, ended := rs[i], i, true
+		switch {
+		case r == 0x1b:
+			i, ended = skipEscape(rs, i)
+		case r == 0x9b:
+			var end int
+			if end, ended = csiEnd(rs, i+1); ended {
+				i = end
+			}
+		case r == 0x9d || r == 0x90 || r == 0x98 || r == 0x9e || r == 0x9f:
+			var end int
+			if end, ended = stringEnd(rs, i+1); ended {
+				i = end
+			}
+		case unicode.IsControl(r), isBidi(r), r == '\u2028', r == '\u2029':
+		default:
+			kept = append(kept, i)
+		}
+		if !ended {
+			open = min(open, from)
+		}
 	}
+	return kept, open
+}
+
+// skipEscape skips the escape sequence that starts at rs[i] (an ESC) and returns its last index; ok false when rs does
+// not end it. An unterminated CSI or string loses only its introducer, so the text after it stays visible.
+func skipEscape(rs []rune, i int) (last int, ok bool) {
+	if i+1 >= len(rs) {
+		return i, false
+	}
+	var end int
 	switch rs[i+1] {
 	case '[':
-		if end, ok := csiEnd(rs, i+2); ok {
-			return end
-		}
-		return i + 1
+		end, ok = csiEnd(rs, i+2)
 	case ']', 'P', 'X', '^', '_':
-		if end, ok := stringEnd(rs, i+2); ok {
-			return end
-		}
-		return i + 1
+		end, ok = stringEnd(rs, i+2)
 	default:
-		return i + 1
+		return i + 1, true
 	}
+	if !ok {
+		return i + 1, false
+	}
+	return end, true
 }
 
 // csiEnd is the last index of the CSI sequence whose parameters start at start; ok false when the

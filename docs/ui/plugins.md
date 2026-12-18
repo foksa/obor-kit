@@ -102,8 +102,8 @@ edits its foot sticks to the window's bottom, so a long form can be saved from a
 
 **Log.** The last 200 lines, newest at the bottom, the plugin's output and obor's own lines together. It follows while
 open and stops when the reader scrolls up or presses Pause. `obor plugin logs <name>` has the rest. Empty: "Nothing
-written yet." obor web replaces every stored secret's value with dots before sending a line: a plugin that prints its
-own token must not break "obor never shows a stored secret".
+written yet." The supervisor replaces every stored secret's value with dots before it writes a line: a plugin that
+prints its own token must not break "obor never shows a stored secret".
 
 **Manage.** What it is, then the commands.
 - Source, the ref it follows, the commit and its date, the command it runs. A linked directory shows its path and "No

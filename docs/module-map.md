@@ -61,14 +61,14 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   checked against its manifest (`ParseSettings`, `ReadSettings`, `SaveSettings`, `ApplyDefaults`,
   `MissingRequired`, `ValidateSettings`, `CheckSettings`, `ReadStored`, which reads it value by value, the never-printing
   `Secret` and `Values`), and the paths under `project.StateHome`. `State.Shown` is a listed plugin's state on
-  the Settings page, and `change.go` has the page's changes of the list. `LogLines` (`logmask.go`) is the one way to a log's lines, for `obor plugin
-  logs` and the page (`LogTail`): cleaned, every stored secret as dots, an unfinished line held back, and a log that begins
-  inside a line continued from `log.1`. Each file is written under a lock with a revision check and a private 0600
+  the Settings page, and `change.go` has the page's changes of the list. `LogLines` (`logread.go`) is a log's bytes as the lines `obor
+  plugin logs` and the page (`LogTail`) show: cleaned of control characters. Each file is written under a lock with a revision check and a private 0600
   write in a 0700 directory. `Supervisor` runs the plugins (`obor web` starts it, `cmd/obor/webplugins.go`): one per
   machine, by `supervisor.lock`; `Run` is its one deciding goroutine, which reads the list and the settings files every
   second and makes the processes match. `host.check` (`check.go`) is what must hold before a start and the environment,
   built from a list; `launch` (`process.go`) a plugin's process group; `pluginLog` (`log.go`) its bounded log, whose only
-  writer is obor web. A plugin reads `settings.effective.json` (`EffectiveSettingsPath`), the owner's values with the
+  writer is obor web; it writes a plugin's output through `mask` (`logmask.go`), each stored secret as dots, and keeps
+  back an unfinished line. A plugin reads `settings.effective.json` (`EffectiveSettingsPath`), the owner's values with the
   manifest's defaults. `state.json` records each group's processes by pid and start time, so the next obor web ends what
   one that died left running (`ownGroup`) and no other program. Before each start of a git plugin `host.pinned`
   (`checkout.go`) has `CompareCheckout` hold its files against the recorded commit's tree, which `cmd/obor` lists with git

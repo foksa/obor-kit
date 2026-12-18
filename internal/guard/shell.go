@@ -42,7 +42,7 @@ import (
 //   - writers: > >> &> >| <> targets, tee, rm, mv and cp targets (incl. <dir>/<source basename>), sed -i, git
 //     checkout/restore paths (non-workers; workers can't run them at all): each goes through checkWrite, the same
 //     path policy as the editor tools (protected files, the role's write profile, a final symlink at its target).
-//   - readers of a plugin's settings file: any word of a command, a < source or a for loop's word that names one
+//   - readers of a plugin's settings or log file: any word of a command, a < source or a for loop's word that names one
 //     (plugins.go), since which commands read a file is an open list.
 //   - a GitReadOnly role runs only the git subcommands gitRead classifies as reads, and a reviewer or deep
 //     dive also a checkout or switch to a commit in its own role worktree (headCheckout).

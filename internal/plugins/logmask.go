@@ -1,265 +1,212 @@
 package plugins
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
+	"math"
 	"net/url"
-	"os"
-	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"obor/internal/project"
 )
 
-// A plugin can print its own token, and agents may read a log, so no line of one is shown as it was written: LogLines
-// is the one way to it, for `obor plugin logs` and the Settings page.
+// A plugin can print its own token, so pluginLog writes its output through a mask: the log files and state.json hold
+// text with every stored secret as dots.
 
-// tailWindow is how much of the end of a log and of log.1 is read.
-const tailWindow = 1 << 20
-
-// LogLines turns the bytes of the listed plugin Entry's log into the lines obor shows: plain text, every stored secret
-// replaced by dots.
-type LogLines struct {
-	Env   project.Env
-	Entry Entry
-	rest  []byte // the line that has not ended
-	skip  bool   // the next bytes go on with a line whose beginning is not known: it can begin inside a secret
+// mask finds secrets in a plugin's output.
+type mask struct {
+	forms   [256][]string // what is hidden, by its first byte
+	longest int           // the longest form's bytes
+	all     bool          // the secrets are not known, so all text is hidden
 }
 
-// Open opens the log at its start, for Add to be given what it holds, nil when there is none. The log is moved aside at
-// its size, not at a line's end, so its first bytes can go on with a line that log.1 begins: Open has that beginning.
-func (l *LogLines) Open() (*os.File, error) {
-	f, before, cut, err := openLog(l.Env, l.Entry.Name)
-	if err != nil || f == nil {
-		return nil, err
-	}
-	end := bytes.LastIndexByte(before, '\n')
-	l.rest, l.skip = slices.Clone(before[end+1:]), cut && end < 0
-	if l.skip {
-		l.rest = nil
-	}
-	return f, nil
-}
-
-// Add is the lines that end in p, the log's next bytes. The line that has not ended is kept for the next call: it can
-// stop inside a secret. The stored secrets are read after p was, so one set meanwhile is not missed; when they cannot be
-// read there are no lines.
-func (l *LogLines) Add(p []byte) ([]string, error) {
-	if l.skip {
-		end := bytes.IndexByte(p, '\n')
-		if end < 0 {
-			return nil, nil
+// newMask hides each of secrets, each of its lines by itself: as it is, as a URL or a quoted string holds it, and all of
+// these as cleaned text.
+func newMask(secrets []string) *mask {
+	m := &mask{}
+	seen := map[string]bool{"": true}
+	add := func(form string) {
+		if !seen[form] {
+			seen[form] = true
+			m.forms[form[0]] = append(m.forms[form[0]], form)
+			m.longest = max(m.longest, len(form))
 		}
-		p, l.skip = p[end+1:], false
 	}
-	l.rest = append(l.rest, p...)
-	end := bytes.LastIndexByte(l.rest, '\n')
-	if end < 0 {
-		if len(l.rest) > maxLog { // too long to keep
-			l.rest, l.skip = nil, true
-		}
-		return nil, nil
-	}
-	secrets, err := storedSecrets(l.Env, l.Entry)
-	if err != nil {
-		return nil, fmt.Errorf("%w: its log is not shown, a secret could be in it", err)
-	}
-	mask := newMask(secrets)
-	lines := strings.Split(string(l.rest[:end]), "\n")
-	for i, line := range lines {
-		lines[i] = mask.Replace(plain(line))
-	}
-	l.rest = slices.Clone(l.rest[end+1:])
-	return lines, nil
-}
-
-// LogTail is the last n lines of the listed plugin e's log as LogLines shows them, each bounded. None: nothing is
-// written yet.
-func LogTail(env project.Env, e Entry, n int) ([]string, error) {
-	f, b, cut, err := openLog(env, e.Name)
-	if err != nil {
-		return nil, err
-	}
-	if f != nil {
-		defer f.Close()
-		last, over, err := tailOf(f, tailWindow)
-		if err != nil {
-			return nil, err
-		}
-		if over {
-			b, cut = nil, true
-		}
-		b = append(b, last...)
-	}
-	lines, err := (&LogLines{Env: env, Entry: e, skip: cut}).Add(b)
-	if err != nil {
-		return nil, err
-	}
-	lines = lines[max(0, len(lines)-n):]
-	for i, line := range lines {
-		lines[i] = bounded(line, maxLineKept)
-	}
-	return lines, nil
-}
-
-// ShownLine is line, one of the listed plugin e's output that its state file holds, as LogLines shows it.
-func ShownLine(env project.Env, e Entry, line string) (string, error) {
-	if line == "" {
-		return "", nil
-	}
-	secrets, err := storedSecrets(env, e)
-	if err != nil {
-		return "", err
-	}
-	return newMask(secrets).Replace(plain(line)), nil
-}
-
-// openLog opens the log of the plugin name (nil: there is none) and reads the end of log.1 that it goes on from, with
-// whether log.1 holds more. A log moved aside between the two reads would be taken for its own beginning, so they are read
-// again then.
-func openLog(env project.Env, name string) (f *os.File, before []byte, cut bool, err error) {
-	path, err := LogPath(env, name)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	prev, err := LogPrevPath(env, name)
-	if err != nil {
-		return nil, nil, false, err
-	}
-	for {
-		f, err = os.Open(path)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, nil, false, fmt.Errorf("obor: cannot read %s: %v", path, err)
-		}
-		if err != nil {
-			f = nil
-		}
-		if before, cut, err = readTail(prev, tailWindow); err != nil {
-			if f != nil {
-				_ = f.Close()
-			}
-			return nil, nil, false, err
-		}
-		if f == nil {
-			return nil, before, cut, nil
-		}
-		opened, err := f.Stat()
-		if err == nil {
-			if now, err := os.Stat(path); err == nil && os.SameFile(opened, now) {
-				return f, before, cut, nil
-			}
-		}
-		_ = f.Close()
-	}
-}
-
-// readTail is the last max bytes of the file at path, and whether it holds more. No file is no bytes.
-func readTail(path string, max int64) (b []byte, cut bool, err error) {
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, fmt.Errorf("obor: cannot read %s: %v", path, err)
-	}
-	defer f.Close()
-	return tailOf(f, max)
-}
-
-// tailOf is the last max bytes of f, and whether it holds more.
-func tailOf(f *os.File, max int64) (b []byte, cut bool, err error) {
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, false, fmt.Errorf("obor: cannot read %s: %v", f.Name(), err)
-	}
-	from := fi.Size() - max
-	if from < 0 {
-		from = 0
-	}
-	if b, err = io.ReadAll(io.NewSectionReader(f, from, max)); err != nil {
-		return nil, false, fmt.Errorf("obor: cannot read %s: %v", f.Name(), err)
-	}
-	return b, from > 0, nil
-}
-
-// storedSecrets is every value on disk that e's log must not show: the secrets of its settings file and of the effective
-// copy its process was started with, which can still hold a value the owner has replaced since. A key that the manifest
-// does not declare can have been a secret in another version of it, so its text counts, and without a manifest every
-// text does.
-func storedSecrets(env project.Env, e Entry) ([]string, error) {
-	m, _, err := EntryManifest(env, e, "")
-	if err != nil {
-		m = Manifest{}
-	}
-	decl := settingsByKey(m)
-	owner, err := SettingsPath(env, e.Name)
-	if err != nil {
-		return nil, err
-	}
-	effective, err := EffectiveSettingsPath(env, e.Name)
-	if err != nil {
-		return nil, err
-	}
-	var secrets []string
-	for _, path := range []string{owner, effective} {
-		raw, _, err := readRaw(path)
-		if err != nil {
-			return nil, err
-		}
-		for key, value := range raw {
-			s, declared := decl[key]
-			if declared && s.Type != TypeSecret {
-				continue
-			}
-			var text string
-			if json.Unmarshal(value, &text) == nil {
-				secrets = append(secrets, text)
-			} else if declared { // written by hand as another type
-				secrets = append(secrets, string(value))
+	for _, secret := range secrets {
+		for line := range strings.Lines(secret) {
+			for _, part := range []string{strings.TrimSpace(line), strings.TrimSpace(plain(line))} {
+				quoted := strconv.Quote(part)
+				add(spaced(part))
+				add(url.QueryEscape(part))
+				add(url.PathEscape(part))
+				add(quoted[1 : len(quoted)-1])
 			}
 		}
 	}
-	return secrets, nil
+	return m
 }
 
-// maskOf is the mask of the secrets in values.
-func maskOf(values Values) *strings.Replacer {
+// hide is the text s of one line as the log holds it: plain, each secret in it as dots. Its first hidden bytes are
+// dots too. open: the line goes on after s. rest is then the end of s that is not in shown, because a secret or an
+// escape sequence can begin there, and the next call's s begins with it and has the first next bytes hidden.
+func (m *mask) hide(s string, hidden int, open bool) (shown, rest string, next int) {
+	if open {
+		s, rest = cutRune(s)
+	}
+	s = spaced(s)
+	// Two views are searched: s itself, as an escape sequence can swallow a secret's first character, and s cleaned, as
+	// one can stand inside a secret.
+	dots := make([]bool, len(s))
+	cover(dots, 0, min(hidden, len(s)))
+	m.find(s, func(from, to int) { cover(dots, from, to) })
+	var rs []rune
+	var at []int // where each rune begins
+	for i, r := range s {
+		rs, at = append(rs, r), append(at, i)
+	}
+	at = append(at, len(s))
+	kept, unended := cleanRunes(rs)
+	end := len(s) // of what is shown
+	if open && unended < len(rs) {
+		end = at[unended]
+		kept, _ = cleanRunes(rs[:unended])
+	}
+	var text strings.Builder
+	var from []int // where each byte of text is in s
+	for _, i := range kept {
+		for k := at[i]; k < at[i+1]; k++ {
+			text.WriteByte(s[k])
+			from = append(from, k)
+		}
+	}
+	clean := text.String()
+	m.find(clean, func(a, b int) { cover(dots, from[a], from[b-1]+1) })
+	if open {
+		end = min(end, m.begins(s))
+		if i := m.begins(clean); i < len(clean) {
+			end = min(end, from[i])
+		}
+	}
+
+	var out strings.Builder
+	was := false
+	for i, k := range from {
+		if k >= end {
+			break
+		}
+		if dots[k] && !was {
+			out.WriteString("•••")
+		} else if !dots[k] {
+			out.WriteByte(clean[i])
+		}
+		was = dots[k]
+	}
+	for next = max(0, hidden-end); end+next < len(s) && dots[end+next]; {
+		next++
+	}
+	held := s[end:]
+	if len(held) > maxHeld/2 { // escape sequences alone could make it any length
+		held = plain(held)
+		next = min(next, len(held))
+	}
+	rest = held + rest
+	if m.all {
+		next = math.MaxInt // a secret can go on in the rest of the line
+	}
+	return out.String(), rest, next
+}
+
+// find calls found with each place in s that holds a secret.
+func (m *mask) find(s string, found func(from, to int)) {
+	if m.all {
+		if s != "" {
+			found(0, len(s))
+		}
+		return
+	}
+	for i := range len(s) {
+		longest := 0
+		for _, form := range m.forms[s[i]] {
+			if len(form) > longest && strings.HasPrefix(s[i:], form) {
+				longest = len(form)
+			}
+		}
+		if longest > 0 {
+			found(i, i+longest)
+		}
+	}
+}
+
+// begins is where the end of s starts that can be the beginning of a secret: len(s) for none.
+func (m *mask) begins(s string) int {
+	for i := max(0, len(s)-m.longest+1); i < len(s); i++ {
+		for _, form := range m.forms[s[i]] {
+			if len(form) > len(s)-i && strings.HasPrefix(form, s[i:]) {
+				return i
+			}
+		}
+	}
+	return len(s)
+}
+
+// cover sets dots from from to to.
+func cover(dots []bool, from, to int) {
+	for i := from; i < to; i++ {
+		dots[i] = true
+	}
+}
+
+// cutRune is s without the bytes at its end that begin a character, and these.
+func cutRune(s string) (whole, begun string) {
+	for i := len(s) - 1; i >= max(0, len(s)-utf8.UTFMax); i-- {
+		if utf8.RuneStart(s[i]) {
+			if !utf8.FullRuneInString(s[i:]) {
+				return s[:i], s[i:]
+			}
+			break
+		}
+	}
+	return s, ""
+}
+
+// secretsIn is the secrets in values.
+func secretsIn(values Values) []string {
 	var secrets []string
 	for _, v := range values {
 		if s, ok := v.(Secret); ok {
 			secrets = append(secrets, s.Reveal())
 		}
 	}
-	return newMask(secrets)
+	return secrets
 }
 
-// newMask replaces each of secrets with dots in a line that plain made: each line of a secret by itself, as it is and as
-// a URL or a quoted string holds it.
-func newMask(secrets []string) *strings.Replacer {
-	var forms []string
-	for _, secret := range secrets {
-		for line := range strings.Lines(secret) {
-			if part := strings.TrimSpace(plain(line)); part != "" {
-				quoted := strconv.Quote(part)
-				forms = append(forms, part, url.QueryEscape(part), url.PathEscape(part), quoted[1:len(quoted)-1])
-			}
+// storedSecrets is the secrets in raw, e's settings file. A key that the manifest does not declare can have been a
+// secret in another version of it, so its text counts, and without a manifest every text does.
+func storedSecrets(env project.Env, e Entry, raw map[string]json.RawMessage) []string {
+	m, _, err := EntryManifest(env, e, "")
+	if err != nil {
+		m = Manifest{}
+	}
+	decl := settingsByKey(m)
+	var secrets []string
+	for key, value := range raw {
+		s, declared := decl[key]
+		if declared && s.Type != TypeSecret {
+			continue
+		}
+		var text string
+		if json.Unmarshal(value, &text) == nil {
+			secrets = append(secrets, text)
+		} else if declared { // written by hand as another type
+			secrets = append(secrets, string(value))
 		}
 	}
-	// The replacer takes the first form that fits at a place, so the longest comes first: a secret that begins with
-	// another one is replaced whole.
-	slices.SortFunc(forms, func(a, b string) int { return len(b) - len(a) })
-	pairs := make([]string, 0, 2*len(forms))
-	for _, form := range forms {
-		pairs = append(pairs, form, "•••")
-	}
-	return strings.NewReplacer(pairs...)
+	return secrets
 }
 
-// plain is a line of a plugin's output as text to show: valid, its tabs as spaces, and cleaned.
-func plain(s string) string {
-	return Clean(strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\t", "  "))
-}
+// spaced is s as valid text, its tabs as spaces.
+func spaced(s string) string { return strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\t", "  ") }
+
+// plain is a line of a plugin's output as text to show: spaced and cleaned.
+func plain(s string) string { return Clean(spaced(s)) }

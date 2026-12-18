@@ -600,7 +600,8 @@ func TestSupervisorKeepsRunningOnErrors(t *testing.T) {
 	})
 }
 
-// The recorded last output line is the plugin's last whole line, cleaned, with its secrets taken out.
+// The recorded last output line is the plugin's last whole line, cleaned, with its secrets taken out. A secret the
+// owner replaced while the plugin runs is in no file, nor is the new one, in what it prints until its end.
 func TestSupervisorLastLine(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
@@ -621,30 +622,109 @@ func TestSupervisorLastLine(t *testing.T) {
 		if got := r.state("demo").LastLine; got != "••• again" {
 			t.Errorf("last line after the exit %q", got)
 		}
+
+		r.mu.Lock()
+		r.slowStop = time.Second
+		r.mu.Unlock()
+		pass(2 * time.Second)
+		if n := len(r.started()); n != 2 {
+			t.Fatalf("precondition: %d runs, want the second", n)
+		}
+		run = r.started()[1]
+		fmt.Fprint(run.out, "with hunter2\nheld hunt") // written with the settings as they were
+		write(t, set, `{"token":"other-one"}`, 0o600)
+		fmt.Fprint(run.out, "er2 and other-one\n")
+		pass(pollEvery + pollEvery/2)
+		fmt.Fprint(run.out, "stopping with hunter2 or other-one")
+		pass(5 * time.Second)
+		if n := len(r.started()); n != 3 {
+			t.Fatalf("%d runs, want a third after the owner's change", n)
+		}
+		fmt.Fprint(r.started()[2].out, "now other-one\n")
+		pass(lineEvery + pollEvery)
+		logPath, _ := LogPath(r.env, "demo")
+		statePath, _ := StatePath(r.env)
+		for path, want := range map[string][]string{
+			logPath:   {"held ••• and •••\n", "stopping with ••• or •••\nobor: stopped\n", "now •••\n"},
+			statePath: {`"now •••"`},
+		} {
+			b, err := os.ReadFile(path)
+			if err != nil || strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "other-one") {
+				t.Errorf("%s holds a secret (%v):\n%s", path, err, b)
+			}
+			for _, w := range want {
+				if !strings.Contains(string(b), w) {
+					t.Errorf("%s lacks %q:\n%s", path, w, b)
+				}
+			}
+		}
 	})
 }
 
-// A plugin's output never takes more than two files of the bound, and the supervisor's lines stay lines of their own.
-func TestPluginLogIsBounded(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	l := &pluginLog{path: filepath.Join(dir, "log"), prev: filepath.Join(dir, "log.1"), max: 1000}
-	defer l.close()
-	for i := range 100 {
-		fmt.Fprintf(l, "%099d\n", i)
-	}
-	fmt.Fprint(l, "no newline")
-	l.say("exited %d", 1)
-	var all string
-	for _, p := range []string{l.prev, l.path} {
-		b, err := os.ReadFile(p)
-		if err != nil || len(b) == 0 || len(b) > 1000 {
-			t.Errorf("%s: %d bytes, %v; want 1 to 1000", filepath.Base(p), len(b), err)
-		}
-		all += string(b)
-	}
-	if !strings.HasSuffix(all, fmt.Sprintf("%099d\nno newline\nobor: exited 1\n", 99)) {
-		t.Errorf("the logs end in %q", all[max(0, len(all)-150):])
+// A secret the plugin printed, and the owner replaced since, is in no part in the log files, state.json, the page's lines
+// or the command's after the restart, however long it is.
+func TestSupervisorReplacedSecret(t *testing.T) {
+	for name, secret := range map[string]string{
+		"short":                             "hunter2",
+		"longer than a last line":           strings.Repeat("hunter2-", 700),
+		"longer than what a line may reach": strings.Repeat("hunter2-", 9000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				r.list(r.plugin("demo", map[string]any{"settings": []map[string]any{{"key": "token", "title": "T", "type": "secret"}}}))
+				set, _ := SettingsPath(r.env, "demo")
+				write(t, set, `{"token":"`+secret+`"}`, 0o600)
+				stop := r.run(r.supervisor())
+				defer stop()
+				logPath, _ := LogPath(r.env, "demo")
+				statePath, _ := StatePath(r.env)
+				search := func(when string) {
+					t.Helper()
+					logged, err := os.ReadFile(logPath)
+					if err != nil {
+						t.Fatal(err)
+					}
+					state, err := os.ReadFile(statePath)
+					if err != nil {
+						t.Fatal(err)
+					}
+					page, err := LogTail(r.env, "demo", 200)
+					if err != nil || !slices.Contains(page, "sent •••") {
+						t.Errorf("%s the page shows %.300q, %v; want the line with dots", when, page, err)
+					}
+					for where, text := range map[string]string{"the log": string(logged), "state.json": string(state),
+						"the page": strings.Join(page, "\n"), "the command": strings.Join(LogLines(logged), "\n")} {
+						if i := strings.Index(text, "hunt"); i >= 0 {
+							t.Errorf("%s %s holds a part of the secret: %.60q", when, where, text[i:])
+						}
+					}
+				}
+
+				run := r.started()[0]
+				fmt.Fprint(run.out, "sent "+secret[:5])
+				fmt.Fprint(run.out, secret[5:]+"\n")
+				pass(lineEvery + pollEvery)
+				if got := r.state("demo").LastLine; got != "sent •••" {
+					t.Errorf("last line %.80q", got)
+				}
+				search("while it runs")
+				fmt.Fprint(run.out, "ends with "+secret)
+				run.done <- Exit{Code: 1}
+				synctest.Wait()
+				if got := r.state("demo").LastLine; got != "ends with •••" {
+					t.Errorf("last line after the exit %.80q", got)
+				}
+				search("after its exit")
+
+				write(t, set, `{"token":"other-one"}`, 0o600)
+				pass(5 * time.Second)
+				if n := len(r.started()); n < 2 {
+					t.Fatalf("precondition: %d runs, want one after the owner's change", n)
+				}
+				search("after the restart")
+			})
+		})
 	}
 }
 

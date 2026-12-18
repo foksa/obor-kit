@@ -14,6 +14,7 @@ const (
 	pluginVerbWhy  = "is the owner's: a plugin is code that runs as the owner"
 	pluginWriteWhy = "holds obor's plugins"
 	pluginReadWhy  = "a plugin's settings file"
+	pluginLogWhy   = "a plugin's log file: no obor agent (the lead included) reads it as a file; run obor plugin logs <name>"
 )
 
 // pluginRoles is every kind of role with its cwd: a worker, the role agents, a custom role and the lead.
@@ -92,7 +93,8 @@ func pluginHome(t *testing.T, f *fx) (home string, env []string) {
 		}
 	}
 	for _, p := range []string{filepath.Join(home, ".obor", "plugins.json"), filepath.Join(dir, plugins.SettingsFile),
-		filepath.Join(dir, plugins.EffectiveSettingsFile), filepath.Join(dir, "log")} {
+		filepath.Join(dir, plugins.EffectiveSettingsFile), filepath.Join(dir, plugins.LogFile), filepath.Join(dir, plugins.LogPrevFile),
+		filepath.Join(dir, "data", "log")} {
 		if err := os.WriteFile(p, []byte("{}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -243,8 +245,44 @@ func TestPluginSettingsReadsDeniedToEveryRole(t *testing.T) {
 	check(t, f.Project, cases, env...)
 }
 
-// What is no settings file stays readable: the list, the state, a plugin's log and code, a listing of the directory,
-// and a settings.json elsewhere.
+// A read of a plugin's log, or of the one moved aside, is denied to every role by the Read and Grep tools and by any
+// shell word that names it, and the refusal names the command that shows it; the owner's session reads it.
+func TestPluginLogReadsDeniedToEveryRole(t *testing.T) {
+	t.Parallel()
+	f := fixture(t)
+	home, env := pluginHome(t, f)
+	P, L := f.P, f.L
+	var cases []tc
+	for _, p := range []string{
+		home + "/.obor/plugins/demo/log",
+		"~/.obor/plugins/demo/log",
+		"~/.obor/plugins/demo/log.1",
+		"~/.obor/plugins/demo/data/../log",
+		L + "/log-link",
+		L + "/dir-link/demo/log.1",
+	} {
+		for role, cwd := range pluginRoles(f) {
+			cases = append(cases, edit(role, cwd, "Read", p, pluginLogWhy), grepTool(role, cwd, p, pluginLogWhy),
+				bash(role, cwd, "tail -n 5 "+p, pluginLogWhy), bash(role, cwd, "cat < "+p, pluginLogWhy))
+		}
+		cases = append(cases, edit("-", P, "Read", p, ""), grepTool("-", P, p, ""), bash("-", P, "cat "+p, ""))
+	}
+	for _, cmd := range []string{
+		"cat ~/.obor/plugins/*/log*",
+		"cd ~/.obor/plugins/demo && tail -f log",
+		"grep token ~/.obor/plugins/demo/log.?",
+		"cp ~/.obor/plugins/demo/log /tmp/notes.txt",
+	} {
+		for role, cwd := range pluginRoles(f) {
+			cases = append(cases, bash(role, cwd, cmd, pluginLogWhy))
+		}
+		cases = append(cases, bash("-", P, cmd, ""))
+	}
+	check(t, f.Project, cases, env...)
+}
+
+// What is no settings or log file stays readable: the list, the state, a plugin's code and data, a listing of the
+// directory, and a settings.json or a log elsewhere.
 func TestPluginOtherReadsAllowed(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -253,8 +291,8 @@ func TestPluginOtherReadsAllowed(t *testing.T) {
 	check(t, f.Project, []tc{
 		edit("worker", L, "Read", "~/.obor/plugins/demo/settings.json", pluginReadWhy), // precondition: the rule is on
 		edit("worker", L, "Read", "~/.obor/plugins.json", ""),
-		edit("worker", L, "Read", "~/.obor/plugins/demo/log", ""),
-		edit("worker", L, "Read", L+"/log-link", ""),
+		edit("worker", L, "Read", "~/.obor/plugins/demo/data/log", ""),
+		edit("worker", L, "Read", "log", ""),
 		edit("worker", L, "Read", "~/.obor/settings.json", ""),
 		edit("worker", L, "Read", "settings.json", ""),
 		grepTool("worker", L, "", ""),
@@ -262,8 +300,7 @@ func TestPluginOtherReadsAllowed(t *testing.T) {
 		grepTool("lead", P, "~/.obor/plugins/demo/data", ""),
 		bash("lead", P, "cat ~/.obor/plugins.json ~/.obor/plugins/state.json", ""),
 		bash("lead", P, "ls ~/.obor/plugins ~/.obor/plugins/demo", ""),
-		bash("lead", P, "tail -n 5 ~/.obor/plugins/demo/log", ""),
-		bash("lead", P, "grep token ~/.obor/plugins/demo/log", ""),
+		bash("lead", P, "obor plugin logs demo | tail -n 5", ""),
 		bash("lead", P, "rg token ~/.obor/plugins/demo/data", ""),
 		bash("lead", P, "cat settings.json", ""),
 		bash("lead", P, "grep -r settings.json .", ""),

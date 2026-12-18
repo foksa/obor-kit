@@ -126,7 +126,7 @@ func TestPluginsRoute(t *testing.T) {
 	s, env, now := pluginServer(t, `{"token":"`+tokenSecret+`","chat":"42","minutes":0,"stopped":false}`)
 	saveState(t, env, "form", plugins.PluginState{State: plugins.StateFailing, Restarts: 7,
 		LastExit: &plugins.Exit{Code: 1, At: now.Add(-time.Second)}, NextStart: now.Add(59 * time.Second),
-		LastLine: "refused " + tokenSecret})
+		LastLine: "refused •••\x07"})
 	r := get(t, s.Handler(), "/api/plugins")
 	if r.Code != http.StatusOK {
 		t.Fatalf("GET /api/plugins: %d %s", r.Code, r.Body.String())
@@ -459,11 +459,10 @@ func TestPluginBeingRemoved(t *testing.T) {
 	}
 }
 
-// TestPluginLogRoute: the last 200 lines, cleaned, each stored secret as dots; a settings file that does not load keeps
-// the log back.
+// TestPluginLogRoute: the last 200 lines, cleaned.
 func TestPluginLogRoute(t *testing.T) {
 	t.Parallel()
-	s, env, _ := pluginServer(t, `{"token":"`+tokenSecret+`","key":"`+keySecret+`","chat":"42"}`)
+	s, env, _ := pluginServer(t, "")
 	h := s.Handler()
 	var ans PluginLog
 	decode(t, get(t, h, "/api/plugins/log?name=form"), &ans)
@@ -474,18 +473,10 @@ func TestPluginLogRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, path, strings.Repeat("old\n", 300)+"\x1b[31msent\x1b[0m "+tokenSecret+" "+keySecret+" to 42\n")
-	r := get(t, h, "/api/plugins/log?name=form")
-	noSecret(t, "the log", r)
-	decode(t, r, &ans)
-	if len(ans.Lines) != pluginLogLines || ans.Lines[pluginLogLines-1] != "sent ••• ••• to 42" {
+	writeFile(t, path, strings.Repeat("old\n", 300)+"\x1b[31msent\x1b[0m ••• to 42\n")
+	decode(t, get(t, h, "/api/plugins/log?name=form"), &ans)
+	if len(ans.Lines) != pluginLogLines || ans.Lines[pluginLogLines-1] != "sent ••• to 42" {
 		t.Errorf("%d lines ending in %q", len(ans.Lines), ans.Lines[len(ans.Lines)-1])
-	}
-	writeFile(t, settingsPath(t, env, "form"), `{"token":"`+tokenSecret)
-	r = get(t, h, "/api/plugins/log?name=form")
-	noSecret(t, "a log with no readable settings", r)
-	if r.Code != http.StatusInternalServerError {
-		t.Errorf("a log with no readable settings: %d %s, want 500", r.Code, r.Body.String())
 	}
 }
 

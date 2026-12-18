@@ -90,7 +90,6 @@ type unit struct {
 
 	proc      *process // nil while nothing runs
 	stopping  bool     // proc was told to end
-	values    Values   // the settings proc was started with
 	url       string   // the address proc was started with
 	startedAt time.Time
 	startAt   time.Time // the next start, or the next try to remove it; zero for none
@@ -292,7 +291,7 @@ func (s *Supervisor) keyOf(e Entry) string {
 func (s *Supervisor) logOf(name string) *pluginLog {
 	path, _ := LogPath(s.Env, name) // the list's names are valid
 	prev, _ := LogPrevPath(s.Env, name)
-	return &pluginLog{path: path, prev: prev, max: maxLog}
+	return &pluginLog{env: s.Env, path: path, prev: prev, max: maxLog}
 }
 
 // changed applies a change to u: what runs is stopped first, and the backoff and the counts start over.
@@ -406,7 +405,7 @@ func (s *Supervisor) advance(ctx context.Context) {
 		}
 		if !now.Before(u.lineAt) {
 			u.lineAt = now.Add(lineEvery)
-			u.readLine(false)
+			u.readLine()
 		}
 	}
 }
@@ -424,10 +423,10 @@ func (s *Supervisor) remove(u *unit) {
 	delete(s.units, name)
 }
 
-// readLine records the plugin's last output line, its secrets taken out.
-func (u *unit) readLine(ended bool) {
-	if line := u.log.lastLine(ended); line != "" {
-		u.st.LastLine = bounded(maskOf(u.values).Replace(line), maxLastLineLen)
+// readLine records the plugin's last output line.
+func (u *unit) readLine() {
+	if line := u.log.lastLine(); line != "" {
+		u.st.LastLine = line
 	}
 }
 
@@ -460,6 +459,7 @@ func (s *Supervisor) start(ctx context.Context, u *unit) {
 	var p *process
 	err = h.prepare(u.entry.Name, spec.values)
 	if err == nil {
+		u.log.begin(u.entry, spec.values)
 		p, err = s.launch(spec, u.log, s.grace)
 	}
 	now := time.Now()
@@ -468,7 +468,7 @@ func (s *Supervisor) start(ctx context.Context, u *unit) {
 		u.st = PluginState{State: StateCannotStart, Reason: bounded(StartErrorReason(err), maxReasonLen)}
 		return
 	}
-	u.proc, u.stopping, u.values, u.url = p, false, spec.values, s.url
+	u.proc, u.stopping, u.url = p, false, s.url
 	u.startedAt, u.membersAt, u.lineAt = now, now.Add(membersFirst), now.Add(lineEvery)
 	if u.st.LastExit != nil {
 		u.st.Restarts++
@@ -510,6 +510,7 @@ func (s *Supervisor) recordGroup(ctx context.Context, u *unit) {
 func (s *Supervisor) ended(u *unit, e Exit) {
 	now := time.Now()
 	u.proc = nil
+	u.log.finish()
 	u.st.PID, u.st.PGID, u.st.PIDStart, u.st.Members, u.st.Since = 0, 0, "", nil, time.Time{}
 	if u.stopping {
 		u.stopping = false
@@ -517,7 +518,7 @@ func (s *Supervisor) ended(u *unit, e Exit) {
 		s.settle(u)
 		return
 	}
-	u.readLine(true)
+	u.readLine()
 	if now.Sub(u.startedAt) >= stableAfter {
 		u.exits, u.delay = 0, 0
 	} else {

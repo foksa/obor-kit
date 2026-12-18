@@ -7,48 +7,120 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"obor/internal/project"
 )
 
 // maxLog is the size a plugin's log is moved aside at: log and log.1 together hold at most twice this.
 const maxLog = 5 << 20
 
-// maxLineKept is how much of an output line is kept for the last output line.
-const maxLineKept = 4096
+// maxHeld is how much of an output line that has not ended is kept back. Of a longer one only an end that can be the
+// beginning of a secret is.
+const maxHeld = 64 << 10
 
 // pluginLog is a plugin's log: its output and the supervisor's own lines. obor web is its one writer, so its size is
 // bounded whatever a plugin writes. A log that cannot be written loses lines and never stops the plugin: Write takes
-// everything.
+// everything. The output is written as plain text, line by line, each stored secret as dots.
 type pluginLog struct {
+	env        project.Env
 	path, prev string
 	max        int64
 
 	mu   sync.Mutex
 	f    *os.File
 	size int64
-	mid  bool   // the file ends inside a line
-	cur  []byte // the output line being written, its first maxLineKept bytes
-	last string // the last output line that is not blank
+	mid  bool // the file ends inside a line
+
+	entry Entry    // the plugin, as it was started
+	run   []string // the secrets it was started with
+	mask  *mask    // hides run and what the settings file of revision rev holds; nil: not made yet
+	rev   string
+
+	held   []byte // the end of the output that is not written yet
+	hidden int    // how many of the next bytes belong to a secret whose beginning is written as dots
+	inside bool   // held goes on with a line whose beginning is written
+	last   string // the last output line that is not blank
 }
 
-// Write appends a plugin's output.
+// begin tells the log that e starts with the settings values: its output can hold their secrets.
+func (l *pluginLog) begin(e Entry, values Values) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.entry, l.run, l.mask = e, secretsIn(values), nil
+}
+
+// Write takes a plugin's output. The line that has not ended is kept back: it can stop inside a secret.
 func (l *pluginLog) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.append(p)
-	for rest := p; len(rest) > 0; {
-		line, after, ended := bytes.Cut(rest, []byte("\n"))
-		if room := maxLineKept - len(l.cur); room > 0 {
-			l.cur = append(l.cur, line[:min(room, len(line))]...)
-		}
-		if ended {
-			if s := outputLine(l.cur); s != "" {
-				l.last = s
-			}
-			l.cur = l.cur[:0]
-		}
-		rest = after
+	l.held = append(l.held, p...)
+	if len(l.held) > maxHeld || bytes.IndexByte(p, '\n') >= 0 {
+		l.flush()
 	}
 	return len(p), nil
+}
+
+// finish writes what is kept back: the plugin has ended, so nothing follows it.
+func (l *pluginLog) finish() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.held) > 0 {
+		l.flush()
+		shown, _, _ := l.masks().hide(string(l.held), l.hidden, false)
+		l.output(shown)
+	}
+	l.held, l.hidden, l.inside = nil, 0, false
+}
+
+// flush writes the lines of held that have ended, and of a line longer than maxHeld what can be written. The caller
+// holds mu.
+func (l *pluginLog) flush() {
+	mask := l.masks()
+	end := bytes.LastIndexByte(l.held, '\n') + 1
+	var out strings.Builder
+	for line := range bytes.Lines(l.held[:end]) {
+		shown, _, _ := mask.hide(string(line[:len(line)-1]), l.hidden, false)
+		l.note(shown)
+		out.WriteString(shown + "\n")
+		l.hidden, l.inside = 0, false
+	}
+	l.append([]byte(out.String()))
+	l.held = bytes.Clone(l.held[end:])
+	if len(l.held) > maxHeld {
+		shown, rest, hidden := mask.hide(string(l.held), l.hidden, true)
+		l.output(shown)
+		l.held, l.hidden, l.inside = []byte(rest), hidden, true
+	}
+}
+
+// output writes shown, a part of an output line.
+func (l *pluginLog) output(shown string) {
+	l.note(shown)
+	l.append([]byte(shown))
+}
+
+// note keeps shown as the last output line, unless it goes on with one or is blank.
+func (l *pluginLog) note(shown string) {
+	if s := strings.TrimSpace(shown); s != "" && !l.inside {
+		l.last = bounded(s, maxLastLineLen)
+	}
+}
+
+// masks is the mask for output that has been read: it hides the secrets this run was started with and the ones the
+// settings file holds now. A file that cannot be read can hold any, so all text is hidden then.
+func (l *pluginLog) masks() *mask {
+	path, err := SettingsPath(l.env, l.entry.Name)
+	if err != nil {
+		return &mask{all: true}
+	}
+	raw, rev, err := readRaw(path)
+	if err != nil {
+		return &mask{all: true}
+	}
+	if l.mask == nil || rev != l.rev {
+		l.mask, l.rev = newMask(append(storedSecrets(l.env, l.entry, raw), l.run...)), rev
+	}
+	return l.mask
 }
 
 // say appends one line of the supervisor's own, on a line of its own.
@@ -62,17 +134,10 @@ func (l *pluginLog) say(format string, args ...any) {
 	l.append([]byte(line))
 }
 
-// lastLine is the plugin's last output line that is not blank. An unfinished line counts once the plugin has ended:
-// before that it can stop inside a secret, which a mask would not know.
-func (l *pluginLog) lastLine(ended bool) string {
+// lastLine is the plugin's last output line that is not blank, as the log holds it.
+func (l *pluginLog) lastLine() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if ended {
-		if s := outputLine(l.cur); s != "" {
-			l.last = s
-		}
-		l.cur = l.cur[:0]
-	}
 	return l.last
 }
 
@@ -132,9 +197,6 @@ func (l *pluginLog) open(flag int) bool {
 	l.f, l.size, l.mid = f, fi.Size(), false
 	return true
 }
-
-// outputLine is b as a last output line: valid text, cleaned and trimmed.
-func outputLine(b []byte) string { return strings.TrimSpace(plain(string(b))) }
 
 // bounded is s cut to max characters.
 func bounded(s string, max int) string {
