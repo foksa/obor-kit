@@ -72,6 +72,9 @@ presses a dialog's keys at a blocked agent, and fit gives a fitted pane its own 
 help`'s. The first three are yours alone: the guard refuses them to every agent, the lead included (an agent's word to
 another agent goes through obor's lines: `obor brief`, `obor resume`, `obor tell-lead`).
 
+## obor plugin
+Agents (the lead included) cannot add, update, remove, enable, disable, restart, or configure plugins, write under `~/.obor/plugins.json` or `~/.obor/plugins/`, or read a plugin's settings files (`settings.json`, `settings.effective.json`): a plugin runs as the owner outside every lane and review, so both the guard and the CLI deny those actions. When the owner wants a plugin installed or changed, give them the `obor plugin …` command to run in a plain terminal tab. `obor plugin list` and `obor plugin logs <name> [-f]` are read-only and open to agents.
+
 ## obor watch
 Clean merges stay quiet for you; a merge you must act on (restart serve after it, dispatch by hand, tell the owner)
 is a watch, never a shell loop over `git log` or a background wait. A "when Y, do X" whose Y is a merge is a watch

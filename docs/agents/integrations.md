@@ -128,13 +128,8 @@ obor events --follow --json --after "$cursor" | while read -r line; do
 done
 ```
 
-## Mods: the reference example
+## Plugins: packaging an integration
 
-`mods/needs-you-telegram/` is obor's first mod: a Bun script, outside the binary, that pushes a wait on the owner's
-input (an agent at a dialog in its pane, `agent.waiting` still open after `PUSH_AFTER_MIN` minutes) to Telegram and
-marks the message answered on `agent.waiting.ended`. It uses only what any integration has: one
-`obor events --follow --all --json` child with a per-project cursor (`--after end` on a first run,
-`<name>=<seq>,…` from its state file after that, each record naming its `project`), restarted with a backoff when
-it exits, and a settings file outside the repo. Its README says how to
-run it; `docs/research/first-mod-gaps.md` lists what it had to work around, the next extension points. It lives in the
-kit until the feed's event names are a documented, versioned contract; then it moves to a repo of its own.
+To run an integration machine-wide under `obor web` with declared settings, logs, and crash restarts, package it as a plugin: see `docs/agents/plugins.md` for the `obor-plugin.json` manifest, environment variables, settings file, stop signal, and API 1 contract.
+
+`mods/needs-you-telegram/` is the reference plugin: a Bun script, outside the binary, that pushes an agent's wait on the owner's input (`agent.waiting` still open after `push_after_min` minutes) to Telegram and marks the message answered on `agent.waiting.ended`. It runs one `obor events --follow --all --json` child with per-project cursors (`--after end` on a first run, `<name>=<seq>,…` from `OBOR_PLUGIN_DATA/state.json` after that), reads its settings from `OBOR_PLUGIN_SETTINGS`, and restarts its child with backoff when it exits. See `mods/needs-you-telegram/README.md` to add and configure it.

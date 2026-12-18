@@ -76,7 +76,7 @@ web/                            obor web Svelte source, built into `internal/web
 macos/, linux/                  signed `obor.app` on macOS; desktop icons on Linux
 githooks/                       pre-commit, pre-push (obor setup githooks)
 templates/                      BACKLOG.md, decisions.md, task spec, agents/<role>.md (role texts, read in place), AGENTS.md section, config examples
-mods/                           optional sidecar integrations (e.g. `needs-you-telegram`)
+mods/                           optional machine-wide plugins (e.g. `needs-you-telegram`)
 tools/, scripts/                repo build, release and check helpers — not shipped
 tests/                          Go probes (`go/`), conformance and release tests; unit/integration tests sit in
                                 their packages
@@ -596,7 +596,7 @@ allows silently.
 1. **Stop — lead / integrator: never a block.** Nothing wakes the lead: the owner asks, and each needs-you reaches
    the owner as an owner note (serve's; "Owner notifications"). The handoff reminder rides on each prompt (UserPromptSubmit, see
    "Wrong-tab guard").
-2. **PreToolUse guards** (matcher `Bash|Edit|Write|MultiEdit|NotebookEdit`; deny = exit 2 + reason on stderr, or the
+2. **PreToolUse guards** (matcher `Bash|Edit|Write|NotebookEdit|Read|Grep`; deny = exit 2 + reason on stderr, or the
    `permissionDecision: deny` JSON):
    - universal (Bash): `git push` and pushing `gh` commands (`gh pr create`, `gh repo create … --push`, `gh repo sync
      <repo>`) — except for a role listed in `rules.may_push` that is not a worker (user 2026-10-10: a lead that cannot
@@ -610,6 +610,13 @@ allows silently.
      `alone`: also two matching at once via `&`, `xargs -P`, `parallel`, background units) — for every role (owner
      2026-11-05; obor-kit's config carries the Go load-run rule: `go test -count>1`/`-race`,
      `*.test -test.count>1`/`-test.race`, two test commands at once).
+   - plugins, every agent with a role (the lead included; only a role-less session in the main checkout is exempt;
+     `internal/guard/plugins.go`, `shell.go`, `guard.go`): denies every `obor plugin` verb except reads (`list`, `logs`,
+     `help`, `-h`, `--help`; unknown verbs count as writes); denies writes (Edit/Write/NotebookEdit and shell writes) to
+     `~/.obor/plugins.json`, `~/.obor/plugins/`, anything under it, or any parent directory holding it (such as `rm -rf
+     ~/.obor`); and denies reads (Read, Grep, and shell reads, including recursive/tree readers over a directory holding
+     them) of any plugin's `settings.json` or `settings.effective.json`, which hold the owner's secrets. Accident guard
+     only: an interpreter or script file is not inspected.
    - worker (Bash): git writes (`commit`, `merge`, `rebase`, `reset --hard`, `checkout`/`switch` to another branch,
      `stash`, `push`); redirections / `sed -i` / `mv` / `cp` / `tee` whose target is a protected file.
    - reviewer, deep dive (Bash): `checkout`/`switch` to a commit only in their own role worktree; no branch, no
@@ -692,6 +699,32 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
   manager runs it, `web: could not ask <backend>` when the manager cannot be queried, or `web: not running (obor serve
   install)` when its job is missing or not loaded; no line on a host without a service manager (`launchd` on macOS,
   `systemd --user` on Linux).
+- **Machine-wide plugins (`internal/plugins`, `cmd/obor/plugin.go`, `plugin_update.go`, `webplugins.go`):** `obor web`
+  runs the machine's plugin supervisor (`docs/agents/plugins.md` is the author contract).
+  - **The list** (`~/.obor/plugins.json`, version 1): records each plugin's `name`, `source`, `linked`, `ref`, `path`,
+    `commit`, `enabled`, and `restarts`, written atomically (mode `0600`, final symlink refused) under a file lock with
+    a revision check. A linked directory is recorded by absolute path; a git repository (`https://`, `ssh://`,
+    `file://`, SCP syntax, or GitHub `owner/repo`) is cloned to `~/.obor/plugins/<name>/src/<commit>` with hooks,
+    symlinks, and submodules disabled and pinned to its full commit. `obor plugin add|remove|update|enable|disable|restart|set`
+    refuses any caller with `OBOR_ROLE` set (owner in a plain terminal tab only); `add` and `update` confirm before code
+    runs (`--yes` does not skip confirmation when an update changes `run.command`, `needs`, or `settings`), and `set`
+    stores owner values in `~/.obor/plugins/<name>/settings.json` (mode `0600`), reading `secret` values with no echo or
+    from stdin, never from argv.
+  - **The supervisor** (`internal/plugins/supervisor.go`): one per machine, whichever `obor web` holds
+    `~/.obor/plugins/supervisor.lock` (a second `obor web` finds the lock held and runs none; on takeover after a dead
+    `obor web`, it ends recorded process groups still running from `~/.obor/plugins/state.json`). It polls the list and
+    settings files every 1 s, and polls `OBOR_WEB_URL` (the reachable Tailscale address for other devices, if any) every
+    30 s. Before each start it checks enabled, git checkout bytes/mode/kind against the pinned commit (`changed on disk`
+    on mismatch), `obor-plugin.json` (`api`, `min_obor`, `platforms`, `name`), `needs.programs` and `run.command[0]` on
+    `obor web`'s `PATH`, and required settings (`needs settings`); writes effective settings (owner values plus manifest
+    defaults) to `~/.obor/plugins/<name>/settings.effective.json` (mode `0600`) and ensures
+    `~/.obor/plugins/<name>/data/` (mode `0700`); and launches `run.command` in its own process group with a built
+    environment (no `OBOR_ROLE`, `OBOR_LANE`, `OBOR_PANE`, or terminal variables). Stdout, stderr, and supervisor lines
+    go to `~/.obor/plugins/<name>/log` (rotated at 5 MiB to `log.1`). Stops send `SIGTERM` to the group, 5 s grace, then
+    `SIGKILL` (bounded at 10 s when `obor web` exits or follows a new binary). Unexpected exits restart with 1 s–60 s
+    exponential backoff, reset after a 30 s run; 5 consecutive exits without a 30 s run set `failing` (retrying every
+    60 s) and post one owner note (kind `plugin`; `changed on disk` posts one too), withdrawn when resolved. State is
+    saved in `~/.obor/plugins/state.json`.
 
 ## Serve's work: merge and dispatch
 Serve dispatches waiting tasks (`obor dispatch … --after`), gates, merges, runs the nightly full check
@@ -793,8 +826,8 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   screen's last lines.
   Every agent the observation finds blocked (lead, workers, role agents) also gets one fact `agent.waiting{agent,
   task, pane, dialog, note, since}` per wait (task key `msg`) and `agent.waiting.ended` when the wait ends: the feed's record of a
-  wait on the owner's input, for consumers such as the phone mod (`mods/needs-you-telegram`, which pushes a wait still
-  open after `PUSH_AFTER_MIN` minutes); status, the web and the lead's lines ignore them.
+  wait on the owner's input, for consumers such as the Telegram plugin (`mods/needs-you-telegram`, which pushes a wait still
+  open after `push_after_min` minutes); status, the web and the lead's lines ignore them.
 - **Dispatch:** refuses a lane with uncommitted leftovers (`dirty-free` → FAIL unless `--force`).
 - **Low disk** (`internal/app/disk.go`): free space on the project volume below 5 GiB (`diskLow`, checked every 3
   minutes and before starting a gate or nightly) raises `needs-you{disk low: <N> GiB free on <root>}` (task key `disk`)
@@ -1070,7 +1103,7 @@ follow the new binary automatically ("Following a new obor binary"); `obor serve
 `bin/obor` is a small self-contained bash shim (no other kit file sourced):
 - **Self-host**: inside an obor checkout (main or lane worktree: `bin/obor` plus a plugin.json named `obor`) it
   re-execs the main checkout's `bin/obor`, so a lane never runs its own stale build; `OBOR_NO_SELF_HOST=1 ./bin/obor`
-  runs a lane's own; kit-owned callers (hooks, mods) pin `OBOR_NO_SELF_HOST=1`.
+  runs a lane's own; kit-owned callers (hooks, MCP servers) pin `OBOR_NO_SELF_HOST=1`.
 - **Binary:** the kit's dev build `dist/obor` when present (run as is: a stale one says `unknown subcommand`, `make
   build` fixes it), else `~/.obor/bin/obor-<version>-<os>-<arch>`, version = the kit's `VERSION`;
   missing → fetched from `bin/release-url` with curl and checked against `bin/checksums.txt` (`make
@@ -1125,7 +1158,8 @@ desktop backend (macOS: the signed obor.app's spool; Linux: D-Bus), else the ter
 fallback (macOS osascript). The chain is chosen once per owner; a click opens obor web on the note's page, or on
 macOS the note's terminal pane (the click, below).
 - **Kinds:** `needs_you`, `dialog` (an agent at a permission prompt, question or trust dialog), `lead_asks`
-  (`obor idle --owner`), `idle`, `restart_failed`, `terminal_gone`. Off by default: `idle`, `lead_asks`.
+  (`obor idle --owner`), `idle`, `restart_failed`, `terminal_gone`, `internet_open` (Tailscale Funnel), `plugin`
+  (a plugin `failing` or `changed on disk`). Off by default: `idle`, `lead_asks`.
 - **`terminal_gone`:** once a serve has found its terminal not running for 5 minutes: "<terminal> isn't running:
   <projects> are waiting for it", and why serve could not start it when its start failed.
   - The delay counts from that serve's own first failed subscribe, so a Mac that boots during an outage gives the

@@ -214,4 +214,4 @@ talking with you): write the Handoff section at the top of `BACKLOG.md`
 starts with `/obor:lead handoff` (a kind with no slash command: the skill-file prompt with `handoff` appended) and
 continues from those next steps.
 
-Hooks deny: `git push`, `pkill`/`killall`, `git commit -a` in the main checkout, headless agent runs, `obor prompt`, `obor interrupt`, `obor answer`, and project `rules.deny_commands`. Expect it in reports.
+Hooks deny: `git push`, `pkill`/`killall`, `git commit -a` in the main checkout, headless agent runs, `obor prompt`, `obor interrupt`, `obor answer`, `obor plugin` writes and plugin settings reads (`commands.md`), and project `rules.deny_commands`. Expect it in reports.
