@@ -34,13 +34,13 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   them) → T-2282 (update, pin), T-2283 (guard), T-2285 (the phone notifier as a plugin) → T-2284 (docs, gemini). The
   designer draws the Settings page part (`docs/ui/plugins.md`); its tasks come after the owner sees it. The owner's proof:
   add the notifier, restart the Mac, a wait reaches the phone with no terminal open.
-- **With the owner (12-18):** serve starts `herdr server` itself (as it does hc); cost of moving the herdr projects to hc.
-  The phone notifier and the tailnet `obor web --listen` are down since the restart.
+- T-2286: serve starts `herdr server` itself (owner 12-18). Moving a herdr project to hc or Rex needs no study (owner):
+  stop it, then `obor lead` in the other terminal. The phone notifier and the tailnet `obor web --listen` are down since
+  the 12-17 restart.
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
   candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
-  open. (4) Possible herdr TUI retirement (owner 12-15): if so, the researcher costs moving obor-kit, axis-alies,
-  foksa-dev to hc/Rex.
+  open. (4) Possible herdr TUI retirement (owner 12-15).
 - **Ask the owner:** agents and their credentials in the Linux guest (live agent tiers): not without the owner's
   word. Rex's server licence: none found online.
 - **Disk:** 36 GiB free on 12-15 after the frees; another `needs-you disk` → `make -s trim-go-cache` and stale

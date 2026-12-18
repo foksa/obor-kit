@@ -9,6 +9,8 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-18 (owner): **serve starts herdr's server when its project runs in herdr** ("if we have projects that need
+  them"), as it does hc's and Rex's (T-2286).
 - 2026-12-18 (owner): **obor gets a generic plugin system** ("we need to do it in generic way. I won't want to have to
   change code for each plugin"), third parties thought through; "yes, build first version" (T-2279..T-2285). It replaces
   the 12-09 trial default's "no plugin layer now"; Go stays. Trial defaults, from `docs/research/plugin-system-advice.md`:
