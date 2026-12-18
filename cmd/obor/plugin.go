@@ -23,7 +23,7 @@ import (
 )
 
 // pluginVerbs are the plugin verbs the help text and dispatch know, in help order.
-var pluginVerbs = []string{"add", "list", "remove", "enable", "disable", "restart", "set", "logs"}
+var pluginVerbs = []string{"add", "list", "remove", "update", "enable", "disable", "restart", "set", "logs"}
 
 // pluginIO is one plugin command run: where it reads and writes, whether stdin is a terminal, its environment and
 // its clock. Tests call pluginRun with these directly; pluginCmd fills them from the process.
@@ -172,6 +172,8 @@ func pluginRun(args []string, io *pluginIO) int {
 		return pluginList(io)
 	case "remove":
 		return pluginRemove(io, rest)
+	case "update":
+		return pluginUpdate(io, rest)
 	case "enable":
 		return pluginSetEnabled(io, rest, true)
 	case "disable":
@@ -372,7 +374,7 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	}
 	screen.write(io.out)
 	if !opts.yes {
-		answer, err := askAdd(io)
+		answer, err := askYes(io, "Add it?")
 		if err != nil {
 			return io.failErr(err)
 		}
@@ -391,52 +393,17 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		return io.failErr(err)
 	}
 	fmt.Fprintf(io.out, "OK plugin %s added (linked directory %s)\n", m.Name, info.record)
-	return afterPluginAdd(io, m)
+	return askMissingSettings(io, m)
 }
 
 func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
-	home := project.StateHome(io.env)
-	if !filepath.IsAbs(home) {
-		return io.fail("obor plugin add: plugins path: HOME is unset and OBOR_STATE_HOME does not give an absolute path (%q)", home)
-	}
-	var homeExisted bool
-	if fi, err := os.Stat(home); err == nil && fi.IsDir() {
-		homeExisted = true
-	}
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		return io.fail("obor plugin add: cannot prepare %s: %v", home, err)
-	}
-	workspace, err := os.MkdirTemp(home, ".plugin-add-*")
-	if err != nil {
-		return io.fail("obor plugin add: cannot stage the checkout: %v", err)
-	}
-	var cleanupOnce sync.Once
-	cleanup := func() {
-		cleanupOnce.Do(func() {
-			_ = os.RemoveAll(workspace)
-			if !homeExisted {
-				_ = os.Remove(home) // only when empty
-			}
-		})
-	}
-	unregister := io.registerCleanup(cleanup)
-	defer func() {
-		cleanup()
-		unregister()
-	}()
-	repo, tmplDir, err := gitCloneSource(io, info, workspace)
+	f, done, err := fetchPlugin(io, "add", info, opts.ref, opts.path)
+	defer done()
 	if err != nil {
 		return io.failErr(err)
 	}
-	commit, err := gitResolveAndCheckout(io, repo, tmplDir, opts.ref, opts.path)
-	if err != nil {
-		return io.failErr(err)
-	}
-	pluginRoot, err := resolveCheckoutPluginRoot(repo, opts.path)
-	if err != nil {
-		return io.failErr(err)
-	}
-	m, warnings, err := plugins.LoadManifest(plugins.ManifestPath(pluginRoot), version.Version)
+	commit := f.commit
+	m, warnings, err := plugins.LoadManifest(plugins.ManifestPath(f.root), version.Version)
 	if err != nil {
 		return io.failErr(err)
 	}
@@ -447,7 +414,7 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	if hasPlugin(l, m.Name) {
 		return io.fail("plugin %q is already in the list", m.Name)
 	}
-	meta := gitCommitInfo(io, repo, tmplDir, commit)
+	meta := gitCommitInfo(io, f.repo, f.tmplDir, commit)
 	path := opts.path
 	if path != "" {
 		path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
@@ -458,7 +425,7 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	}
 	screen.write(io.out)
 	if !opts.yes {
-		answer, err := askAdd(io)
+		answer, err := askYes(io, "Add it?")
 		if err != nil {
 			return io.failErr(err)
 		}
@@ -477,10 +444,10 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		return io.failErr(err)
 	}
 	parent := filepath.Dir(codeDir)
-	if err := mkdirPrivate(home, parent); err != nil {
+	if err := mkdirPrivate(project.StateHome(io.env), parent); err != nil {
 		return io.fail("obor plugin add: cannot prepare %s: %v", parent, err)
 	}
-	if err := os.Rename(repo, codeDir); err != nil {
+	if err := os.Rename(f.repo, codeDir); err != nil {
 		return io.fail("obor plugin add: cannot place the checkout at %s: %v", codeDir, err)
 	}
 	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
@@ -496,7 +463,7 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		return io.failErr(err)
 	}
 	fmt.Fprintf(io.out, "OK plugin %s added (%s at %s)\n", m.Name, info.record, shortCommit(commit))
-	return afterPluginAdd(io, m)
+	return askMissingSettings(io, m)
 }
 
 func hasPlugin(l plugins.List, name string) bool {
@@ -508,10 +475,10 @@ func hasPlugin(l plugins.List, name string) bool {
 	return false
 }
 
-// afterPluginAdd asks for the newly recorded plugin's missing required settings at a terminal; without one (for
+// askMissingSettings asks for an added or updated plugin's missing required settings at a terminal; without one (for
 // example --yes in a script) it only prints the needs-settings line and reads nothing. Empty answers leave the
 // setting unset and that line lists what is still missing.
-func afterPluginAdd(io *pluginIO, m plugins.Manifest) int {
+func askMissingSettings(io *pluginIO, m plugins.Manifest) int {
 	if io.tty {
 		values, err := askRequiredSettings(io, m)
 		if err != nil {
@@ -520,7 +487,11 @@ func afterPluginAdd(io *pluginIO, m plugins.Manifest) int {
 		reportMissingSettings(io, m, values)
 		return 0
 	}
-	reportMissingSettings(io, m, plugins.Values{})
+	values, _, err := plugins.ReadSettings(io.env, m)
+	if err != nil {
+		return io.failErr(err)
+	}
+	reportMissingSettings(io, m, values)
 	return 0
 }
 
@@ -603,9 +574,9 @@ func askSetting(io *pluginIO, values plugins.Values, s plugins.Setting, secretAl
 	return io.readLine()
 }
 
-// askAdd asks "Add it? [y/N]" and returns whether the answer is yes; empty or anything else is no.
-func askAdd(io *pluginIO) (bool, error) {
-	fmt.Fprint(io.out, "Add it? [y/N] ")
+// askYes asks question with "[y/N]" and returns whether the answer is yes; empty or anything else is no.
+func askYes(io *pluginIO, question string) (bool, error) {
+	fmt.Fprint(io.out, question+" [y/N] ")
 	io.flush()
 	line, err := io.readLine()
 	if err != nil {
@@ -637,6 +608,13 @@ type gitMeta struct {
 	subject string
 	files   int
 }
+
+// What the add and the update screen both say.
+const (
+	allEventsNeed = "events --all"
+	allEventsText = "   (reads every project's events: tasks, agents' questions, pane text)"
+	noSandboxLine = "obor does not sandbox plugins: this code runs as you and can read your files."
+)
 
 func (s pluginAddScreen) write(w stdiio.Writer) {
 	m := s.manifest
@@ -674,8 +652,8 @@ func (s pluginAddScreen) write(w stdiio.Writer) {
 		if len(m.Needs.Obor) > 0 {
 			line := cleanJoin(m.Needs.Obor)
 			for _, need := range m.Needs.Obor {
-				if need == "events --all" {
-					line += "   (reads every project's events: tasks, agents' questions, pane text)"
+				if need == allEventsNeed {
+					line += allEventsText
 					break
 				}
 			}
@@ -699,7 +677,7 @@ func (s pluginAddScreen) write(w stdiio.Writer) {
 	if s.projectCheckout != "" {
 		fmt.Fprintf(w, "warning: that directory is inside an obor project's checkout (%s): its agents can change the code that runs\n", plugins.Clean(s.projectCheckout))
 	}
-	fmt.Fprintln(w, "obor does not sandbox plugins: this code runs as you and can read your files.")
+	fmt.Fprintln(w, noSandboxLine)
 }
 
 func cleanJoin(xs []string) string {

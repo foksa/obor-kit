@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -158,14 +159,100 @@ func pluginGitEnv(tmplDir string) []string {
 }
 
 func pluginGit(io *pluginIO, dir, tmplDir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(io.ctx, 2*time.Minute)
-	defer cancel()
-	full := append(pluginGitConfigArgs(), args...)
-	return project.GitCtxEnv(ctx, dir, pluginGitEnv(tmplDir), full...)
+	return pluginGitCtx(io.ctx, dir, pluginGitEnv(tmplDir), args...)
 }
 
-// gitCloneSource clones info into a fresh checkout in workspace with no checkout yet, returning the repository,
-// the empty template directory and any error.
+// pluginGitCtx is one git command under the settings of a plugin source, with env as its environment.
+func pluginGitCtx(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	return project.GitCtxEnv(ctx, dir, env, append(pluginGitConfigArgs(), args...)...)
+}
+
+// checkoutChanges counts the files of the checkout at dir that are not as commit has them (plugins.CompareCheckout).
+// git only lists the commit: the checkout's own .git can have changed too, so nothing in it may fetch a missing object
+// (which runs the remote's commands) or stand in for another one.
+func checkoutChanges(ctx context.Context, dir, commit string) (int, error) {
+	env := append(pluginGitEnv(""), "GIT_ALLOW_PROTOCOL=none", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1")
+	out, err := pluginGitCtx(ctx, dir, env, "--git-dir="+filepath.Join(dir, ".git"), "ls-tree", "-r", "-z", "--full-tree", commit)
+	if err != nil {
+		return 0, err
+	}
+	tree, err := parseTree(out)
+	if err != nil {
+		return 0, err
+	}
+	return plugins.CompareCheckout(ctx, dir, tree)
+}
+
+// parseTree reads the output of git ls-tree -z.
+func parseTree(out string) ([]plugins.TreeEntry, error) {
+	var tree []plugins.TreeEntry
+	for _, rec := range strings.Split(out, "\x00") {
+		if rec == "" {
+			continue
+		}
+		meta, path, ok := strings.Cut(rec, "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) < 3 {
+			return nil, fmt.Errorf("git ls-tree answered %q", plugins.Clean(rec))
+		}
+		tree = append(tree, plugins.TreeEntry{Mode: fields[0], Object: fields[2], Path: path})
+	}
+	return tree, nil
+}
+
+// fetchedPlugin is a plugin's commit checked out in a staging directory under the state home.
+type fetchedPlugin struct {
+	workspace string // the staging directory
+	repo      string // the checkout in it
+	tmplDir   string // the empty template directory
+	root      string // the plugin's root in the checkout
+	commit    string
+}
+
+// fetchPlugin fetches ref of info into a fresh staging directory and checks it out; path is the plugin's root in it.
+// done removes the staging directory, and a signal that ends the command does too; it is never nil.
+func fetchPlugin(io *pluginIO, verb string, info pluginSource, ref, path string) (f fetchedPlugin, done func(), err error) {
+	done = func() {}
+	home := project.StateHome(io.env)
+	if !filepath.IsAbs(home) {
+		return f, done, fmt.Errorf("obor plugin %s: plugins path: HOME is unset and OBOR_STATE_HOME does not give an absolute path (%q)", verb, home)
+	}
+	homeExisted := false
+	if fi, err := os.Stat(home); err == nil && fi.IsDir() {
+		homeExisted = true
+	}
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return f, done, fmt.Errorf("obor plugin %s: cannot prepare %s: %v", verb, home, err)
+	}
+	if f.workspace, err = os.MkdirTemp(home, ".plugin-"+verb+"-*"); err != nil {
+		return f, done, fmt.Errorf("obor plugin %s: cannot stage the checkout: %v", verb, err)
+	}
+	cleanup := sync.OnceFunc(func() {
+		_ = os.RemoveAll(f.workspace)
+		if !homeExisted {
+			_ = os.Remove(home) // only when empty
+		}
+	})
+	unregister := io.registerCleanup(cleanup)
+	done = func() { cleanup(); unregister() }
+	if f.repo, f.tmplDir, err = gitCloneSource(io, info, f.workspace); err != nil {
+		return f, done, err
+	}
+	if f.commit, err = gitResolveAndCheckout(io, f.repo, f.tmplDir, ref, path); err != nil {
+		return f, done, err
+	}
+	f.root, err = resolveCheckoutPluginRoot(f.repo, path)
+	return f, done, err
+}
+
+// rawAttributes makes a checkout write each file's bytes as the commit holds them, whatever its .gitattributes say: no
+// filter, line ending, encoding or keyword. $GIT_DIR/info/attributes comes before every other attributes file.
+const rawAttributes = "* -text -ident !eol !filter !working-tree-encoding\n"
+
+// gitCloneSource clones info into workspace with nothing checked out yet, returning the repository, the empty template
+// directory and any error.
 func gitCloneSource(io *pluginIO, info pluginSource, workspace string) (repo, tmplDir string, err error) {
 	tmplDir = filepath.Join(workspace, "templates")
 	if err := os.Mkdir(tmplDir, 0o700); err != nil {
@@ -175,6 +262,13 @@ func gitCloneSource(io *pluginIO, info pluginSource, workspace string) (repo, tm
 	args := []string{"clone", "--no-checkout", "--no-recurse-submodules", "--", info.clone, repo}
 	if _, err := pluginGit(io, workspace, tmplDir, args...); err != nil {
 		return "", "", fmt.Errorf("obor: cannot fetch %s: %s", plugins.Clean(info.record), plugins.Clean(err.Error()))
+	}
+	attributes := filepath.Join(repo, ".git", "info", "attributes")
+	if err := os.MkdirAll(filepath.Dir(attributes), 0o700); err != nil {
+		return "", "", fmt.Errorf("obor: cannot prepare the checkout: %v", err)
+	}
+	if err := os.WriteFile(attributes, []byte(rawAttributes), 0o600); err != nil {
+		return "", "", fmt.Errorf("obor: cannot prepare the checkout: %v", err)
 	}
 	return repo, tmplDir, nil
 }
@@ -272,37 +366,25 @@ func checkCommitTree(io *pluginIO, repo, tmplDir, commit, rootPath string) error
 	if err != nil {
 		return fmt.Errorf("obor: cannot read the commit's tree: %s", plugins.Clean(err.Error()))
 	}
-	type treeEntry struct{ mode, path string }
-	var entries []treeEntry
-	for _, rec := range strings.Split(out, "\x00") {
-		if rec == "" {
-			continue
-		}
-		meta, path, ok := strings.Cut(rec, "\t")
-		if !ok {
-			continue
-		}
-		fields := strings.Fields(meta)
-		if len(fields) < 3 {
-			continue
-		}
-		entries = append(entries, treeEntry{mode: fields[0], path: path})
+	entries, err := parseTree(out)
+	if err != nil {
+		return fmt.Errorf("obor: cannot read the commit's tree: %v", err)
 	}
 	for _, e := range entries {
-		if e.mode != "120000" && e.mode != "160000" {
+		if e.Mode != plugins.ModeSymlink && e.Mode != plugins.ModeModule {
 			continue
 		}
-		if !treeEntryUnderRoot(e.path, rootPath) {
+		if !treeEntryUnderRoot(e.Path, rootPath) {
 			continue
 		}
-		if e.mode == "120000" {
-			return fmt.Errorf("obor: the commit has a symlink %q: a git plugin holds no symlinks", plugins.Clean(e.path))
+		if e.Mode == plugins.ModeSymlink {
+			return fmt.Errorf("obor: the commit has a symlink %q: a git plugin holds no symlinks", plugins.Clean(e.Path))
 		}
-		return fmt.Errorf("obor: the commit has a submodule %q: a git plugin holds no symlinks or submodules", plugins.Clean(e.path))
+		return fmt.Errorf("obor: the commit has a submodule %q: a git plugin holds no symlinks or submodules", plugins.Clean(e.Path))
 	}
 	if rootPath != "" {
 		for _, e := range entries {
-			if e.path == rootPath && e.mode == "040000" {
+			if e.Path == rootPath && e.Mode == plugins.ModeTree {
 				return nil
 			}
 		}

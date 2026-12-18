@@ -5,13 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
 	"runtime"
 	"strconv"
 	"sync"
 	"time"
 
+	"obor/internal/osnotify"
 	"obor/internal/project"
+	"obor/internal/settings"
 	"obor/internal/sysproc"
 )
 
@@ -41,17 +44,25 @@ type Supervisor struct {
 	// WebURL is obor web's address for other devices, "" for none; ok false when that is not known, and the last
 	// known address stays. nil: there is never one.
 	WebURL func(context.Context) (url string, ok bool)
+	// Checkout counts the files in dir, a git plugin's checkout, that are not as commit has them. A git plugin starts
+	// only when there is none: without Checkout none starts.
+	Checkout func(ctx context.Context, dir, commit string) (changed int, err error)
+	// Notify shows the owner a note: an osnotify.UnavailableError when nothing showed, any other error when it may have.
+	// Withdraw takes the one shown under key away. nil: no notes.
+	Notify   func(context.Context, osnotify.Note) error
+	Withdraw func(ctx context.Context, key string) error
 
 	// A test replaces these; Run sets the ones left out.
 	launch    func(startSpec, io.Writer, time.Duration) (*process, error)
 	processes func(context.Context) ([]sysproc.Process, error)
 	grace     time.Duration
 
-	lock   *project.Lock // held while this supervisor runs the plugins
-	lockAt time.Time     // the next try for the lock
-	units  map[string]*unit
-	exits  chan exited
-	said   map[string]string // the last line said per subject
+	lock     *project.Lock // held while this supervisor runs the plugins
+	lockAt   time.Time     // the next try for the lock
+	units    map[string]*unit
+	exits    chan exited
+	listRead bool              // the list has loaded once: units is what it holds
+	said     map[string]string // the last line said per subject
 
 	saved   State  // what state.json holds
 	rev     string // and its revision
@@ -61,6 +72,11 @@ type Supervisor struct {
 	asked   time.Time // the first question
 	askAt   time.Time // the next question
 	answers int
+
+	noted    map[string]string // the state each plugin's note tells of, by name
+	told     chan func()       // what follows a note that was sent or withdrawn
+	telling  bool
+	settings settings.Settings // the last that loaded
 }
 
 // unit is one plugin as the supervisor runs it.
@@ -81,6 +97,7 @@ type unit struct {
 	exits     int       // in a row, with no stable run between them
 	membersAt time.Time // the next look at proc's group
 	lineAt    time.Time // the next look at its output
+	noteAt    time.Time // the next try of its note
 }
 
 type exited struct {
@@ -107,6 +124,7 @@ func (s *Supervisor) Run(ctx context.Context) {
 	}
 	s.units, s.said = map[string]*unit{}, map[string]string{}
 	s.exits, s.urls = make(chan exited), make(chan webURL, 1)
+	s.noted, s.told = map[string]string{}, make(chan func())
 	if s.Shim == "" {
 		s.say("shim", "the kit's bin/obor is not known: no plugin runs")
 		return
@@ -116,6 +134,7 @@ func (s *Supervisor) Run(ctx context.Context) {
 			s.reconcile()
 			s.askURL(ctx)
 			s.advance(ctx)
+			s.notes(ctx)
 			s.save()
 		}
 		wake := time.NewTimer(time.Until(s.nextWake()))
@@ -129,6 +148,9 @@ func (s *Supervisor) Run(ctx context.Context) {
 			if a.ok {
 				s.url = a.url
 			}
+		case done := <-s.told:
+			s.telling = false
+			done()
 		case <-wake.C:
 		}
 		wake.Stop()
@@ -191,7 +213,8 @@ func (s *Supervisor) holds(ctx context.Context) bool {
 	return true
 }
 
-// takeOver ends the process groups state.json records that still run, and reads the last known address.
+// takeOver ends the process groups state.json records that still run, and reads the last known address and which notes
+// the owner has.
 func (s *Supervisor) takeOver(ctx context.Context) error {
 	st, rev, err := ReadState(s.Env)
 	if err != nil {
@@ -218,6 +241,7 @@ func (s *Supervisor) takeOver(ctx context.Context) error {
 		wg.Wait()
 	}
 	s.saved, s.rev, s.url = st, rev, st.WebURL
+	maps.Copy(s.noted, st.Noted)
 	return nil
 }
 
@@ -230,6 +254,7 @@ func (s *Supervisor) reconcile() {
 		return
 	}
 	s.quiet("list")
+	s.listRead = true
 	listed := map[string]bool{}
 	for _, e := range list.Plugins {
 		listed[e.Name] = true
@@ -377,18 +402,33 @@ func (u *unit) readLine(ended bool) {
 	}
 }
 
-// start checks u and starts it, or records why not. A start the system refused is tried again; a failed check waits for
-// a change.
+// start checks u and starts it, or records why not. A start the system refused and a checkout that is not its commit
+// are tried again; any other failed check waits for a change.
 func (s *Supervisor) start(ctx context.Context, u *unit) {
 	u.startAt = time.Time{}
-	h := host{env: s.Env, goos: runtime.GOOS, version: s.Version, shim: s.Shim, webURL: s.url}
+	h := host{env: s.Env, goos: runtime.GOOS, version: s.Version, shim: s.Shim, webURL: s.url, checkout: s.Checkout}
+	state, reason, err := h.pinned(ctx, u.entry)
+	if ctx.Err() != nil { // obor web ends: the check was cut off and says nothing
+		return
+	}
+	if state != "" {
+		if next := (PluginState{State: state, Reason: bounded(reason, maxReasonLen)}); !reflect.DeepEqual(u.st, next) {
+			u.st = next
+			u.log.say("not started: %s", reason)
+			if err != nil {
+				u.log.say("%s", Clean(err.Error()))
+			}
+		}
+		u.startAt = time.Now().Add(backoffMax)
+		return
+	}
 	spec, state, reason := h.check(u.entry)
 	if state != "" {
 		u.st = PluginState{State: state, Reason: bounded(reason, maxReasonLen)}
 		return
 	}
 	var p *process
-	err := h.prepare(u.entry.Name, spec.values)
+	err = h.prepare(u.entry.Name, spec.values)
 	if err == nil {
 		p, err = s.launch(spec, u.log, s.grace)
 	}
@@ -520,7 +560,10 @@ func (s *Supervisor) save() {
 	for name, u := range s.units {
 		next.Plugins[name] = u.st
 	}
-	if s.rev != "" && reflect.DeepEqual(next, State{Plugins: s.saved.Plugins, WebURL: s.saved.WebURL}) {
+	if len(s.noted) > 0 {
+		next.Noted = maps.Clone(s.noted)
+	}
+	if s.rev != "" && reflect.DeepEqual(next, State{Plugins: s.saved.Plugins, WebURL: s.saved.WebURL, Noted: s.saved.Noted}) {
 		return
 	}
 	rev, err := SaveState(s.Env, s.rev, next)

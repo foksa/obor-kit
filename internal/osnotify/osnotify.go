@@ -119,12 +119,13 @@ const (
 	KindRestartFailed Kind = "restart_failed"
 	KindTerminalGone  Kind = "terminal_gone"
 	KindInternetOpen  Kind = "internet_open"
+	KindPlugin        Kind = "plugin"
 )
 
 // kinds is every note kind, the closed set Valid checks membership in and Kinds lists: the one
 // writing of the set, so a reader over every kind (the settings defaults, a page's effective
 // kinds) cannot drift from what Valid accepts.
-var kinds = []Kind{KindNeedsYou, KindDialog, KindLeadAsks, KindIdle, KindRestartFailed, KindTerminalGone, KindInternetOpen}
+var kinds = []Kind{KindNeedsYou, KindDialog, KindLeadAsks, KindIdle, KindRestartFailed, KindTerminalGone, KindInternetOpen, KindPlugin}
 
 // Kinds is every note kind, in the order above.
 func Kinds() []Kind { return slices.Clone(kinds) }

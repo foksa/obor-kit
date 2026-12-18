@@ -445,9 +445,9 @@ func TestPluginAddGitHooksAndFilterNeverRun(t *testing.T) {
 	base := testkit.Dir(t)
 	repo := filepath.Join(base, "repo")
 	pluginInitRepo(t, repo)
-	pluginWrite(t, filepath.Join(repo, ".gitattributes"), "*.txt filter=evil\n", 0o644)
+	pluginWrite(t, filepath.Join(repo, ".gitattributes"), "*.txt filter=evil text eol=crlf ident\n", 0o644)
 	pluginWrite(t, filepath.Join(repo, "obor-plugin.json"), pluginManifestJSON("filtered", "1.0.0")+"\n", 0o644)
-	pluginWrite(t, filepath.Join(repo, "data.txt"), "raw bytes\n", 0o644)
+	pluginWrite(t, filepath.Join(repo, "data.txt"), "raw $Id$ bytes\n", 0o644)
 	commit := pluginGitCommit(t, repo, "files")
 	// The source repository's own config defines a filter and a hook that would leave markers if used.
 	filterMarker := filepath.Join(base, "filter-ran")
@@ -471,8 +471,11 @@ func TestPluginAddGitHooksAndFilterNeverRun(t *testing.T) {
 		t.Fatalf("list = %+v, %v", l, err)
 	}
 	codeDir, _ := plugins.CodeDir(env, "filtered", commit)
-	if b, err := os.ReadFile(filepath.Join(codeDir, "data.txt")); err != nil || string(b) != "raw bytes\n" {
-		t.Errorf("checked-out data.txt = %q, %v; want raw bytes (filter must not run)", b, err)
+	if b, err := os.ReadFile(filepath.Join(codeDir, "data.txt")); err != nil || string(b) != "raw $Id$ bytes\n" {
+		t.Errorf("checked-out data.txt = %q, %v; want raw bytes (no filter, line ending or keyword)", b, err)
+	}
+	if n, err := checkoutChanges(t.Context(), codeDir, commit); n != 0 || err != nil {
+		t.Errorf("a fresh checkout: %d files differ from its commit, %v", n, err)
 	}
 	if b, err := os.ReadFile(filepath.Join(codeDir, ".git", "config")); err == nil &&
 		(strings.Contains(string(b), "filter.evil") || strings.Contains(string(b), "hooksPath")) {

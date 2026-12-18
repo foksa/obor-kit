@@ -1,9 +1,11 @@
 package plugins
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +29,17 @@ type host struct {
 	version string // this obor's
 	shim    string // OBOR_BIN
 	webURL  string // OBOR_WEB_URL, "" for none
+	path    string // whose PATH env has, as a reason names it; "" is WebPath
+	// checkout is Supervisor.Checkout
+	checkout func(ctx context.Context, dir, commit string) (int, error)
+}
+
+// StartRefusal is why a plugin named name cannot start on this machine from dir, whose manifest is m: another name, the
+// platform or a program that is not there. "" when none of them keeps it from a start; its settings are not looked at.
+// env is a terminal command's.
+func StartRefusal(env project.Env, name, dir string, m Manifest) string {
+	_, reason := host{env: env, goos: runtime.GOOS, path: TerminalPath}.runnable(name, dir, m)
+	return reason
 }
 
 // check is everything that must hold before e starts: its start, or the state and reason that keep it from one. It
@@ -46,19 +59,7 @@ func (h host) check(e Entry) (spec startSpec, state, reason string) {
 	if err != nil {
 		return startSpec{}, StateCannotStart, manifestReason(err)
 	}
-	// The settings and paths are keyed by name: a manifest with another name would read another plugin's.
-	if m.Name != e.Name {
-		return startSpec{}, StateCannotStart, OtherNameReason(m.Name, e.Name)
-	}
-	if len(m.Platforms) > 0 && !slices.Contains(m.Platforms, h.goos) {
-		return startSpec{}, StateCannotStart, PlatformReason(m.Platforms, h.goos)
-	}
-	for _, p := range m.Needs.Programs {
-		if _, reason := h.program(dir, p); reason != "" {
-			return startSpec{}, StateCannotStart, reason
-		}
-	}
-	program, reason := h.program(dir, m.Run.Command[0])
+	program, reason := h.runnable(e.Name, dir, m)
 	if reason != "" {
 		return startSpec{}, StateCannotStart, reason
 	}
@@ -75,6 +76,23 @@ func (h host) check(e Entry) (spec startSpec, state, reason string) {
 	}
 	return startSpec{program: program, command: m.Run.Command, dir: dir, env: env,
 		values: ApplyDefaults(m, values)}, "", ""
+}
+
+// runnable is the program that the manifest m in dir runs as the plugin name, or the reason why it cannot run here.
+func (h host) runnable(name, dir string, m Manifest) (program, reason string) {
+	// The settings and paths are keyed by name: a manifest with another name would read another plugin's.
+	if m.Name != name {
+		return "", OtherNameReason(m.Name, name)
+	}
+	if len(m.Platforms) > 0 && !slices.Contains(m.Platforms, h.goos) {
+		return "", PlatformReason(m.Platforms, h.goos)
+	}
+	for _, p := range m.Needs.Programs {
+		if _, reason := h.program(dir, p); reason != "" {
+			return "", reason
+		}
+	}
+	return h.program(dir, m.Run.Command[0])
 }
 
 // manifestReason words a manifest that does not load.
@@ -94,8 +112,12 @@ func manifestReason(err error) string {
 }
 
 // program is the path that name runs: a name with a slash is in the plugin's directory dir (or absolute), any other is
-// on obor web's PATH. reason says why there is none.
+// on env's PATH. reason says why there is none.
 func (h host) program(dir, name string) (path, reason string) {
+	whose := h.path
+	if whose == "" {
+		whose = WebPath
+	}
 	if strings.Contains(name, "/") {
 		if !filepath.IsAbs(name) {
 			name = filepath.Join(dir, name)
@@ -107,10 +129,10 @@ func (h host) program(dir, name string) (path, reason string) {
 	}
 	p, err := project.LookPath(h.env.Get("PATH"), name)
 	if err != nil {
-		return "", MissingProgramReason(name)
+		return "", MissingProgramReason(name, whose)
 	}
 	if p, err = filepath.Abs(p); err != nil { // an empty PATH entry is obor web's directory, not the plugin's
-		return "", MissingProgramReason(name)
+		return "", MissingProgramReason(name, whose)
 	}
 	return p, ""
 }

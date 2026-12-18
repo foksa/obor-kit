@@ -82,6 +82,8 @@ type State struct {
 	Plugins map[string]PluginState `json:"plugins,omitempty"`
 	// WebURL is the last known OBOR_WEB_URL, "" while there is none: it stays when Tailscale cannot be asked.
 	WebURL string `json:"web_url,omitempty"`
+	// Noted is the state, failing or changed on disk, that each plugin's owner note tells of, while there is one.
+	Noted map[string]string `json:"noted,omitempty"`
 }
 
 // Describe is the state's word and its reason line as the CLI and obor web show them at now: one place
@@ -230,9 +232,15 @@ func NeedsSettingsReason(titles []string) string {
 	return fmt.Sprintf("%s, %s and %d more", clean[0], clean[1], len(clean)-2)
 }
 
-// MissingProgramReason is "bun is not on obor web's PATH".
-func MissingProgramReason(program string) string {
-	return Clean(program) + " is not on obor web's PATH"
+// Whose PATH a program is looked for on, as MissingProgramReason words it.
+const (
+	WebPath      = "obor web's PATH"
+	TerminalPath = "this terminal's PATH"
+)
+
+// MissingProgramReason is "bun is not on obor web's PATH", path naming whose it is.
+func MissingProgramReason(program, path string) string {
+	return Clean(program) + " is not on " + path
 }
 
 // NoProgramReason is "its program ./main is not there or cannot be run", for a command that names a path.
@@ -291,15 +299,24 @@ func ManifestLoadReason(err error) string {
 
 // ChangedOnDiskReason is "3 files differ from 3f9c2ab · not started".
 func ChangedOnDiskReason(files int, commit string) string {
-	short := commit
-	if len(short) > 7 {
-		short = short[:7]
-	}
 	word := "files differ"
 	if files == 1 {
 		word = "file differs"
 	}
-	return fmt.Sprintf("%d %s from %s · not started", files, word, Clean(short))
+	return fmt.Sprintf("%d %s from %s · not started", files, word, reasonCommit(commit))
+}
+
+// UnreadableCommitReason is "its commit 3f9c2ab cannot be read · not started": nothing tells whether its files are it.
+func UnreadableCommitReason(commit string) string {
+	return "its commit " + reasonCommit(commit) + " cannot be read · not started"
+}
+
+// reasonCommit is a commit as a reason shows it: its first 7 characters.
+func reasonCommit(commit string) string {
+	if len(commit) > 7 {
+		commit = commit[:7]
+	}
+	return Clean(commit)
 }
 
 // ReadState reads the plugin state file: a missing file is the zero State and AbsentRev; the returned rev is
@@ -361,13 +378,18 @@ func SaveState(env project.Env, base string, s State) (string, error) {
 }
 
 // ValidateState checks s: version 1 (absent is 1), every plugin name valid, its state one of the plugin states,
-// pids and restarts not negative, and its strings in bounds.
+// pids and restarts not negative, its strings in bounds, and each note about a state that has one.
 func ValidateState(s State) error {
 	if s.Version != nil && *s.Version != 1 {
 		return fmt.Errorf("version %d (only version 1 is supported)", *s.Version)
 	}
 	if err := checkText(s.WebURL, "web_url", maxWebURLLen); err != nil {
 		return err
+	}
+	for name, state := range s.Noted {
+		if !ValidName(name) || !noteState(state) {
+			return fmt.Errorf("noted.%s: %q is not a state with a note", name, state)
+		}
 	}
 	for name, p := range s.Plugins {
 		at := "plugins." + name

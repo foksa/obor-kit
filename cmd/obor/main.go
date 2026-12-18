@@ -256,7 +256,7 @@ var commands = map[string][]string{
 	"lead":      nil,
 	"send":      nil,
 	"projects":  nil,
-	"plugin":    {"add", "list", "remove", "enable", "disable", "restart", "set", "logs"},
+	"plugin":    {"add", "list", "remove", "update", "enable", "disable", "restart", "set", "logs"},
 	"brief":     nil,
 	"dispatch":  nil,
 	"drop":      nil,

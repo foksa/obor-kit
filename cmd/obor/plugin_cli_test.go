@@ -91,6 +91,7 @@ func TestPluginOwnerOnly(t *testing.T) {
 		}{
 			{[]string{"add", dir, "--yes"}, "plugin add"},
 			{[]string{"remove", "demo"}, "plugin remove"},
+			{[]string{"update", "demo"}, "plugin update"},
 			{[]string{"enable", "demo"}, "plugin enable"},
 			{[]string{"disable", "demo"}, "plugin disable"},
 			{[]string{"restart", "demo"}, "plugin restart"},
@@ -324,7 +325,7 @@ func TestPluginListStatesAndWeb(t *testing.T) {
 		{State: plugins.StateStopping},
 		{State: plugins.StateDisabled},
 		{State: plugins.StateNeedsSettings, Reason: "Chat id is not set"},
-		{State: plugins.StateCannotStart, Reason: plugins.MissingProgramReason("bun")},
+		{State: plugins.StateCannotStart, Reason: plugins.MissingProgramReason("bun", plugins.WebPath)},
 		{State: plugins.StateFailing, LastExit: exit, NextStart: now.Add(60 * time.Second), Restarts: 7},
 		{State: plugins.StateChangedOnDisk, Reason: plugins.ChangedOnDiskReason(3, strings.Repeat("a", 40))},
 	}
@@ -734,5 +735,73 @@ func TestPluginArgsUsage(t *testing.T) {
 		if rc != 2 {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q; want 2", args, rc, out.String(), errw.String())
 		}
+	}
+}
+
+// TestPluginUpdateLinkedAndUsage checks that a linked plugin follows its directory, by name, with --all and with no
+// argument, that an unknown name is refused, and the argument forms that are no update.
+func TestPluginUpdateLinkedAndUsage(t *testing.T) {
+	t.Parallel()
+	home, env := pluginStateHome(t)
+	dir := filepath.Join(home, "src")
+	writePluginManifest(t, dir, demoManifest)
+	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
+		{Name: "demo", Source: dir, Linked: true, Enabled: true},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	follows := "OK plugin demo follows its directory " + dir
+	for _, c := range []struct {
+		args []string
+		rc   int
+		want string
+	}{
+		{[]string{"update", "demo"}, 0, follows},
+		{[]string{"update", "--all", "--yes"}, 0, follows},
+		{[]string{"update"}, 0, follows},
+		{[]string{"update", "other"}, 1, `no plugin named "other"`},
+		{[]string{"update", "demo", "--all"}, 2, help.Usage("plugin update")},
+		{[]string{"update", "demo", "other"}, 2, help.Usage("plugin update")},
+		{[]string{"update", "--force"}, 2, help.Usage("plugin update")},
+	} {
+		var out bytes.Buffer
+		if rc := pluginRun(c.args, &pluginIO{env: env, out: &out, err: &out}); rc != c.rc || !strings.Contains(out.String(), c.want) {
+			t.Errorf("%v: exit %d, %q; want %d and %q", c.args, rc, out.String(), c.rc, c.want)
+		}
+	}
+}
+
+// TestPluginAsksForMore checks that every change of the command, the needs and the settings has its line, a removal and
+// a setting's new words included, and that nothing else has one.
+func TestPluginAsksForMore(t *testing.T) {
+	t.Parallel()
+	min := 1.0
+	old := plugins.Manifest{Name: "demo", Version: "1", Description: "a", Run: plugins.Run{Command: []string{"bun", "main.ts"}},
+		Needs:    plugins.Needs{Programs: []string{"bun", "curl"}},
+		Settings: []plugins.Setting{{Key: "a", Title: "A", Type: plugins.TypeNumber, Min: &min}, {Key: "b", Title: "B", Type: plugins.TypeString}}}
+	same := old
+	same.Version, same.Description = "2", "b"
+	same.Needs.Programs = []string{"curl", "bun"}
+	same.Settings = []plugins.Setting{old.Settings[1], old.Settings[0]}
+	if got := asksForMore(old, same); len(got) != 0 {
+		t.Errorf("a new version, description and order ask for %q", got)
+	}
+	m := old
+	m.Run.Command = []string{"bun", "main.ts", "--all"}
+	m.Needs = plugins.Needs{Programs: []string{"bun"}, Network: []string{"example.org"}, Obor: []string{"events --all"}}
+	m.Settings = []plugins.Setting{{Key: "a", Title: "Your bank password", Type: plugins.TypeNumber, Min: &min},
+		{Key: "c", Title: "C", Type: plugins.TypeSecret, Required: true, Description: "why"}}
+	want := []string{
+		"runs      bun main.ts --all   (was bun main.ts)",
+		"programs  - curl",
+		"network   + example.org",
+		"obor      + events --all   (reads every project's events: tasks, agents' questions, pane text)",
+		`setting   ~ a (number, min 1) "Your bank password"`,
+		`            was a (number, min 1) "A"`,
+		`setting   + c (secret, required) "C": why`,
+		"setting   - b",
+	}
+	if got := asksForMore(old, m); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("asks for more:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

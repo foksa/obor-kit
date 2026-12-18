@@ -226,7 +226,7 @@ func TestStateReasonWords(t *testing.T) {
 		{"needs settings two", plugins.NeedsSettingsReason([]string{"Bot token", "Chat id"}), "Bot token and Chat id are not set"},
 		{"needs settings three", plugins.NeedsSettingsReason([]string{"Bot token", "Chat id", "Web url"}), "Bot token, Chat id and one more"},
 		{"needs settings four", plugins.NeedsSettingsReason([]string{"A", "B", "C", "D"}), "A, B and 2 more"},
-		{"missing program", plugins.MissingProgramReason("bun"), "bun is not on obor web's PATH"},
+		{"missing program", plugins.MissingProgramReason("bun", plugins.WebPath), "bun is not on obor web's PATH"},
 		{"obor version", plugins.OborVersionReason("0.66.0", "0.64.0"), "it needs obor 0.66.0 or later; this is 0.64.0"},
 		{"platform", plugins.PlatformReason([]string{"darwin", "linux"}, "windows"), "it runs only on darwin and linux; this is windows"},
 		{"api numbers", plugins.APIReason(2, 1), "it needs plugin api 2; this obor speaks api 1"},

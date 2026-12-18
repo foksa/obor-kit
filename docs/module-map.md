@@ -66,7 +66,11 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   built from a list; `launch` (`process.go`) a plugin's process group; `pluginLog` (`log.go`) its bounded log, whose only
   writer is obor web. A plugin reads `settings.effective.json` (`EffectiveSettingsPath`), the owner's values with the
   manifest's defaults. `state.json` records each group's processes by pid and start time, so the next obor web ends what
-  one that died left running (`ownGroup`) and no other program.
+  one that died left running (`ownGroup`) and no other program. Before each start of a git plugin `host.pinned`
+  (`checkout.go`) has `CompareCheckout` hold its files against the recorded commit's tree, which `cmd/obor` lists with git
+  (`checkoutChanges`); a mismatch is looked at again every 60 s. `notes.go` keeps one owner note per plugin that is
+  `failing` or `changed on disk`, by `settings.Decide`. `StartRefusal` and `DropStaleSettings` are `obor plugin update`'s
+  (`cmd/obor/plugin_update.go`), whose checkout comes from `add`'s `fetchPlugin`.
 - `config`: effective config. `config.Load(root) (*Config, error)` (every command's, serve's: an unknown key is ignored
   with a warning); `LoadReader` (obor status, obor stop/start, web: the warning returned);
   `LoadForValidate` (obor config validate, the one strict place: a FAIL line per unknown key); `Validate` (removed keys
@@ -111,7 +115,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   alone).
   `TargetKind.Route` is a target's route letter, read by the spool and by the click opener.
   `Note.Kind` is the closed set of note kinds the settings file keys on (`KindNeedsYou`, `KindDialog`,
-  `KindLeadAsks`, `KindIdle`, `KindRestartFailed`, `KindTerminalGone`, `KindInternetOpen`); the spool and platform backends ignore it.
+  `KindLeadAsks`, `KindIdle`, `KindRestartFailed`, `KindTerminalGone`, `KindInternetOpen`, `KindPlugin`); the spool and platform backends ignore it.
   `Alert`: a macOS alert, for `obor web open --alert`. `ReadPresence` (`presence.go`): the Mac's front app, lock and
   input idle time (`lsappinfo`, `ioreg`, full paths, no environment; none off macOS), and `Presence.Looking`, the
   owner-at-the-Mac half of serve's "is the owner looking at this pane" (cmd/obor's `lookerOf` adds the terminal's

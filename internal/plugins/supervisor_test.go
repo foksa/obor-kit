@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"obor/internal/osnotify"
 	"obor/internal/sysproc"
 )
 
@@ -33,6 +34,10 @@ type rig struct {
 	refuse    error // what a launch answers
 	slowStop  time.Duration
 	processes []sysproc.Process
+	differ    int      // what the check of a git plugin's checkout answers
+	unread    error    // and its error
+	show      error    // what the desktop answers a note with
+	told      []string // the notes shown and withdrawn, in order
 }
 
 // fakeRun is one launched process.
@@ -147,7 +152,24 @@ func (r *rig) started() []*fakeRun {
 // supervisor is a supervisor over the rig's fakes.
 func (r *rig) supervisor() *Supervisor {
 	return &Supervisor{Env: r.env, Shim: "/kit/bin/obor", Version: "v0.64.0", Out: r.out, launch: r.launch,
-		processes: r.table}
+		processes: r.table,
+		Checkout: func(context.Context, string, string) (int, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.differ, r.unread
+		},
+		Notify: func(_ context.Context, n osnotify.Note) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.told = append(r.told, "note "+n.Key+": "+n.Title+": "+n.Body)
+			return r.show
+		},
+		Withdraw: func(_ context.Context, key string) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.told = append(r.told, "withdraw "+key)
+			return nil
+		}}
 }
 
 // run starts s and returns what stops it and waits for its end.

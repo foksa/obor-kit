@@ -303,7 +303,7 @@ Trust dialogs: obor's start answers them; one it does not answer waits in the te
 Settings in obor web's sidebar holds what belongs to this machine rather than to a project, in
 `~/.obor/settings.json` (`$OBOR_STATE_HOME/settings.json` when that is set). Its section is notifications: each kind of
 note on or off (something needs you, an agent at a dialog, the lead asking you, an idle project, a failed background
-restart, a terminal that is gone, obor web open to the internet; idle and the lead's questions are off by default, and a needs-you goes only while no lead runs), how long a
+restart, a terminal that is gone, obor web open to the internet, a plugin that does not run; idle and the lead's questions are off by default, and a needs-you goes only while no lead runs), how long a
 dialog or the lead's question waits before its note, daily quiet hours, a test note through this machine's desktop
 notifications, and per project a mute or kinds that differ from the machine's. Each change saves the file at once;
 a file that does not load, or holds a key obor does not know, shows read only until it is fixed by hand. You may edit
@@ -320,7 +320,8 @@ the file by hand too; of the agents, only a project's lead may write it, and obo
       "idle": false,
       "restart_failed": true,
       "terminal_gone": true,
-      "internet_open": true
+      "internet_open": true,
+      "plugin": true
     },
     "lead_handles_needs": true,
     "wait_delay": 60,

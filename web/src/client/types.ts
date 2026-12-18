@@ -776,7 +776,7 @@ export type EndCode = "" | "no_agent" | "no_project" | "not_identified" | "unrea
 // The machine settings (~/.obor/settings.json, internal/settings): the file's sparse shape, as GET /api/settings sends
 // it and POST /api/settings/save takes it whole. A key left out is the default (SettingsAnswer.defaults).
 // NoteKind is a kind of owner note (osnotify.Kind; lib/settings.ts KINDS lists them in Go's order).
-export type NoteKind = "needs_you" | "dialog" | "lead_asks" | "idle" | "restart_failed" | "terminal_gone" | "internet_open";
+export type NoteKind = "needs_you" | "dialog" | "lead_asks" | "idle" | "restart_failed" | "terminal_gone" | "internet_open" | "plugin";
 export type NoteKinds = Partial<Record<NoteKind, boolean>>;
 
 export interface Settings {

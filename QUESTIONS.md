@@ -19,3 +19,14 @@
   runs them; any other tries the lock again every 30 s.
 - "Following a new obor binary": `obor web` stops its plugins before it exits or execs, in at most 10 s.
 - `~/.obor/plugins/state.json` is written by that `obor web` only.
+
+## T-2282: `docs/design.md` does not name the plugin note
+
+"Owner notifications" lists the note kinds and the settings file's keys. Proposed:
+
+- **Kinds:** add `plugin` to both lists (on by default).
+- A bullet after `internet_open`: "**`plugin`:** while a plugin is `failing` or `changed on disk`, one note from the
+  `obor web` that runs the plugins, on the desktop path alone. It is the machine's, of no project. Quiet hours hold it; it
+  goes after them if the state is still there. `noted` in `~/.obor/plugins/state.json` records it, so a restart of `obor web`
+  sends no second one. It is withdrawn once a run lasts 30 s, the files are the commit's again, or the plugin is switched
+  off or removed."

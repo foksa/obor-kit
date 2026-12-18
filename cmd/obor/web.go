@@ -86,7 +86,7 @@ func webCmd(args []string) int {
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
 	}()
-	stopPlugins := startPlugins(ctx, project.OSEnv, ln.Addr())
+	stopPlugins := startPlugins(ctx, project.OSEnv, ln.Addr(), ws.Notify, ws.Withdraw)
 	defer stopPlugins()
 	var followed atomic.Bool
 	if next := binaryWatch(project.OSEnv); next != nil {

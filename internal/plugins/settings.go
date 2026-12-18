@@ -71,6 +71,43 @@ func ReadSettings(env project.Env, m Manifest) (Values, string, error) {
 	return v, rev, nil
 }
 
+// DropStaleSettings takes out of name's settings.json every value that m does not accept: a setting it does not have, or
+// a value of another type or range. One such value keeps the whole file from being read. It returns the keys it dropped.
+func DropStaleSettings(env project.Env, m Manifest) ([]string, error) {
+	path, err := SettingsPath(env, m.Name)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("obor: cannot read %s: %v", path, err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("obor: %s: settings must be a JSON object", path)
+	}
+	decl, kept := settingsByKey(m), Values{}
+	var dropped []string
+	for key, value := range raw {
+		if s, ok := decl[key]; ok {
+			if v, err := parseValue(s, value); err == nil {
+				kept[key] = v
+				continue
+			}
+		}
+		dropped = append(dropped, key)
+	}
+	if len(dropped) == 0 {
+		return nil, nil
+	}
+	sort.Strings(dropped)
+	_, err = SaveSettings(env, m, config.Rev(b), kept)
+	return dropped, err
+}
+
 // SaveSettings writes values, exactly as given, to ~/.obor/plugins/<m.Name>/settings.json under a bounded lock,
 // checking base against the file's fresh revision (ErrConflict) and validating values against m (ErrInvalid).
 // ApplyDefaults is the caller's step when the manifest's defaults belong in the file. The file is 0600 in a 0700

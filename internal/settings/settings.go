@@ -571,8 +571,8 @@ func eligible(s Settings, project string, kind osnotify.Kind, now time.Time, lea
 // otherwise it shows. The returned reason is the log line for
 // a note that does not show ("off in settings", "muted", "the lead handles it", "quiet hours";
 // "" when shown). A project with no entry uses the machine's kinds only. dialog, lead_asks,
-// restart_failed, terminal_gone and internet_open are unaffected by the lead check. An internet_open
-// note is the machine's, of no project (project "").
+// restart_failed, terminal_gone, internet_open and plugin are unaffected by the lead check. An
+// internet_open and a plugin note are the machine's, of no project (project "").
 func Decide(s Settings, project string, kind osnotify.Kind, now time.Time, leadRuns bool) (Outcome, string) {
 	if ok, reason := eligible(s, project, kind, now, leadRuns); !ok {
 		return OutcomeDropped, reason

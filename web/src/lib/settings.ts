@@ -10,7 +10,7 @@ import type {
 } from "../client/types";
 
 // KINDS is every note kind, in Go's order (osnotify.Kinds; internal/web's types test compares the two).
-export const KINDS = ["needs_you", "dialog", "lead_asks", "idle", "restart_failed", "terminal_gone", "internet_open"] as const satisfies readonly NoteKind[];
+export const KINDS = ["needs_you", "dialog", "lead_asks", "idle", "restart_failed", "terminal_gone", "internet_open", "plugin"] as const satisfies readonly NoteKind[];
 
 // KIND_TEXT is each kind's row: its name, what raises it, its short name in a project's summary, and its note's title
 // for project p.
@@ -57,10 +57,17 @@ export const KIND_TEXT: Record<NoteKind, { name: string; what: string; short: st
     short: "open to the internet",
     title: () => "obor: open to the internet",
   },
+  plugin: {
+    name: "A plugin does not run",
+    what: "it ended five times in a row, or its files changed on disk · one note per plugin, gone once it runs again",
+    short: "plugin",
+    title: () => "obor: plugin <name> is failing",
+  },
 };
 
-// PROJECT_KINDS are the kinds a project can set for itself: the internet note is the machine's, of no project.
-export const PROJECT_KINDS: readonly NoteKind[] = KINDS.filter((k) => k !== "internet_open");
+// PROJECT_KINDS are the kinds a project can set for itself: the internet and the plugin note are the machine's, of no
+// project.
+export const PROJECT_KINDS: readonly NoteKind[] = KINDS.filter((k) => k !== "internet_open" && k !== "plugin");
 
 // DELAYED are the kinds that wait the delay before their note goes.
 export const DELAYED: readonly NoteKind[] = ["dialog", "lead_asks"];
