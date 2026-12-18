@@ -274,6 +274,7 @@ func (b *e2eBackend) settingsAPI(w http.ResponseWriter, r *http.Request) {
 // e2eReach are the recorded answers of tailscale status --json and tailscale serve status --json, by name.
 var e2eReach = map[string]struct{ status, serve string }{
 	"no-rule":    {rvRunning, `{}`},
+	"listen":     {rvRunning, `{}`}, // the direct listener on the Mac's Tailscale address
 	"serve":      {rvRunning, rvServeRoot},
 	"funnel":     {rvRunning, rvFunnelRoot},
 	"other-port": {rvRunning, `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8788"}}}}}`},
@@ -290,16 +291,21 @@ var e2eReach = map[string]struct{ status, serve string }{
 	"could-not-ask":  {"", ""},
 }
 
-// reachOf is Server.Reach: the named recorded answer as obor web words it for its default port.
-func (b *e2eBackend) reachOf(ctx context.Context, _ int) Reach {
+// reachOf is Server.Reach: the named recorded answer as obor web words it for its listener, or for the Mac's
+// Tailscale address when the state is the direct listener.
+func (b *e2eBackend) reachOf(ctx context.Context, listen string) Reach {
 	b.mu.Lock()
 	rec := e2eReach[b.reach]
 	missing := b.reach == "not-installed"
+	direct := b.reach == "listen"
 	b.mu.Unlock()
 	if missing {
 		return notInstalled(errors.New("no tailscale CLI: neither tailscale on PATH nor " + tailscaleApp))
 	}
-	r, _ := tailscaleReach(ctx, DefaultPort, tailscaleBin{path: "tailscale", word: "tailscale"},
+	if direct {
+		listen = rvListen
+	}
+	r, _ := tailscaleReach(ctx, listen, tailscaleBin{path: "tailscale", word: "tailscale"},
 		func(_ context.Context, _ string, args ...string) ([]byte, error) {
 			if rec.status == "" {
 				return nil, errors.New("timed out")

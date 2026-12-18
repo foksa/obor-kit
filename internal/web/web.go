@@ -108,9 +108,9 @@ type Server struct {
 	// Listen is the address obor web listens on (cmd/obor sets it): a Host that is this address itself, IP and port
 	// (the Mac's Tailscale address, ListenAddr), is one of its names too ("": none).
 	Listen string
-	// Reach answers GET /api/reach: whether other devices can open this obor web at the server's local port
+	// Reach answers GET /api/reach: whether other devices can open this obor web at the server's listen address
 	// (default: TailscaleReach). A test injects it, so no test runs the tailscale CLI.
-	Reach func(ctx context.Context, port int) Reach
+	Reach func(ctx context.Context, listen string) Reach
 	// Call is a request to the serve of the project at root (default: wire.Verdict on its socket; no socket:
 	// errServeDown).
 	Call func(ctx context.Context, root string, r wire.Req) (string, error)
@@ -1182,9 +1182,46 @@ func TailscaleName(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return tailscaleName(ctx, func(ctx context.Context) ([]byte, error) {
-		return tailscaleExec(ctx, bin.path, "status", "--json")
-	})
+	return tailscaleName(ctx, bin, tailscaleExec)
+}
+
+// tailscaleName is TailscaleName's read: one bounded `tailscale status --json` read and parse, then the name from it.
+func tailscaleName(ctx context.Context, bin tailscaleBin, run tailscaleCmd) (string, error) {
+	st, err := tailscaleStatusRead(ctx, bin, run)
+	if err != nil {
+		return "", err
+	}
+	return tailscaleNameOf(st)
+}
+
+// tailscaleSelfName is the machine's own DNS name from a parsed status, lower case and with no trailing dot.
+func tailscaleSelfName(st tailscaleStatus) string {
+	return strings.ToLower(strings.TrimSuffix(st.Self.DNSName, "."))
+}
+
+// tailscaleNameOf is the machine's own DNS name from a parsed status, or an error when it has none.
+func tailscaleNameOf(st tailscaleStatus) (string, error) {
+	name := tailscaleSelfName(st)
+	if name == "" {
+		return "", errors.New("tailscale status --json: no Self.DNSName (is Tailscale logged in?)")
+	}
+	return name, nil
+}
+
+// tailscaleStatusRead is one bounded `tailscale status --json` read (within tailscaleWait) and parse. TailscaleName,
+// whose Host check cmd/obor retries until Tailscale answers, and the reach reader share it.
+func tailscaleStatusRead(ctx context.Context, bin tailscaleBin, run tailscaleCmd) (tailscaleStatus, error) {
+	ctx, cancel := context.WithTimeout(ctx, tailscaleWait)
+	defer cancel()
+	out, err := run(ctx, bin.path, "status", "--json")
+	if err != nil {
+		return tailscaleStatus{}, errors.New(tailscaleCmdErr(ctx, "tailscale status --json", err))
+	}
+	var st tailscaleStatus
+	if err := json.Unmarshal(out, &st); err != nil {
+		return tailscaleStatus{}, fmt.Errorf("tailscale status --json: %w", err)
+	}
+	return st, nil
 }
 
 // tailscaleBin is the tailscale CLI obor web runs and the word its copy commands use: tailscale when it is on PATH,
@@ -1250,26 +1287,6 @@ func firstLine(s string) string {
 		s = s[:i]
 	}
 	return strings.TrimSpace(s)
-}
-
-// tailscaleName is TailscaleName's read: run (one `tailscale status --json`) bounded by tailscaleWait, and its output
-// parsed for the machine's own name.
-func tailscaleName(ctx context.Context, run func(context.Context) ([]byte, error)) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, tailscaleWait)
-	defer cancel()
-	out, err := run(ctx)
-	if err != nil {
-		return "", fmt.Errorf("tailscale status --json: %w", err)
-	}
-	var st tailscaleStatus
-	if err := json.Unmarshal(out, &st); err != nil {
-		return "", fmt.Errorf("tailscale status --json: %v", err)
-	}
-	name := strings.ToLower(strings.TrimSuffix(st.Self.DNSName, "."))
-	if name == "" {
-		return "", errors.New("tailscale status --json: no Self.DNSName (is Tailscale logged in?)")
-	}
-	return name, nil
 }
 
 // logf writes one of obor web's own lines to Server.Log (os.Stderr when nil).

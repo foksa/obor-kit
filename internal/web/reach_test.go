@@ -22,13 +22,18 @@ func forgetTailscaleReach() {
 
 // recorded JSON for the reach table: made-up names and addresses, never any machine's.
 const (
-	rvName = "mac.tailnet-abc.ts.net"
+	rvName   = "mac.tailnet-abc.ts.net"
+	rvListen = "100.101.102.103:6267"
 
 	rvRunning = `{"Version":"1.80.0","BackendState":"Running","Self":{"ID":"node-abc","DNSName":"mac.tailnet-abc.ts.net.","TailscaleIPs":["100.64.0.10","fd7a:115c:a1e0::10"],"Online":true},"Peer":{},"User":{}}`
 
 	rvServeRoot = `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:6267"}}}},"AllowFunnel":{"mac.tailnet-abc.ts.net:443":false}}`
 
 	rvFunnelRoot = `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:6267"}}}},"AllowFunnel":{"mac.tailnet-abc.ts.net:443":true}}`
+
+	rvServeHere = `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://100.101.102.103:6267"}}}},"AllowFunnel":{"mac.tailnet-abc.ts.net:443":false}}`
+
+	rvFunnelHere = `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://100.101.102.103:6267"}}}},"AllowFunnel":{"mac.tailnet-abc.ts.net:443":true}}`
 
 	rvStopped = `{"BackendState":"Stopped","Self":{"DNSName":"mac.tailnet-abc.ts.net.","TailscaleIPs":["100.64.0.10"]}}`
 )
@@ -316,7 +321,7 @@ func TestTailscaleReachTable(t *testing.T) {
 				return []byte(c.status), nil
 			}
 			start := time.Now()
-			got, rulesKnown := tailscaleReach(ctx, port, bin, run)
+			got, rulesKnown := tailscaleReach(ctx, fmt.Sprintf("127.0.0.1:%d", port), bin, run)
 			if (c.hangStatus || c.hangServe) && time.Since(start) > time.Second {
 				t.Errorf("a hanging command took %v, want the read bounded", time.Since(start))
 			}
@@ -386,6 +391,188 @@ func TestTailscaleReachTable(t *testing.T) {
 	}
 }
 
+// TestTailscaleReachListeners: the reach table beside both listeners (loopback and the Mac's Tailscale address):
+// no rule, a rule here, a rule to another port, Funnel, and Tailscale stopped. It says each row's title, warning,
+// commands, addresses and why a non-matching rule is only listed elsewhere. Made-up names only; no test runs
+// tailscale.
+func TestTailscaleReachListeners(t *testing.T) {
+	serve443 := ReachAddress{Address: "https://" + rvName, Kind: ReachKindServe, Off: "tailscale serve --https=443 off"}
+	funnel443 := ReachAddress{Address: "https://" + rvName, Kind: ReachKindFunnel, Off: "tailscale funnel --https=443 off"}
+	direct := ReachAddress{Address: "http://" + rvListen, Kind: ReachKindListen}
+	otherPort := `{"TCP":{"443":{"HTTPS":true}},"Web":{"` + rvName + `:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8788"}}}},"AllowFunnel":{"` + rvName + `:443":false}}`
+	serveHere, funnelHere := rvServeHere, rvFunnelHere
+	for _, c := range []struct {
+		name       string
+		listen     string
+		status     string
+		serve      string
+		serveErr   error
+		wantState  ReachState
+		wantTitle  string
+		wantWarn   string
+		wantAddrs  []ReachAddress
+		wantOn     string
+		wantOnNote string
+		wantOff    string
+		wantOther  int
+		wantAddr   string // the other rule's address
+		wantURL    string // the plugin address
+		wantReason []string
+	}{
+		{
+			name: "loopback: no rule", listen: DefaultListen, status: rvRunning, serve: `{}`,
+			wantState: ReachNoRule, wantTitle: "Only this machine can open obor web",
+			wantAddrs: []ReachAddress{}, wantOn: "tailscale serve --bg 6267", wantOnNote: "There is no login",
+			wantReason: []string{"no tailscale serve rule", "127.0.0.1:6267"},
+		},
+		{
+			name: "loopback: rule here", listen: DefaultListen, status: rvRunning, serve: rvServeRoot,
+			wantState: ReachServe, wantTitle: "Your tailnet can open obor web", wantWarn: reachOnTailnet,
+			wantAddrs: []ReachAddress{serve443}, wantOn: "tailscale serve --bg 6267",
+			wantOff: "This page then stops on your other devices. Only this machine can turn it on again.", wantURL: "https://" + rvName,
+		},
+		{
+			name: "loopback: rule to another port", listen: DefaultListen, status: rvRunning, serve: otherPort,
+			wantState: ReachOtherPort, wantTitle: "Other devices cannot open obor web",
+			wantAddrs: []ReachAddress{}, wantOn: "tailscale serve --bg 6267",
+			wantOnNote: "Check first what uses port 8788", wantOther: 8788, wantAddr: "https://" + rvName,
+			wantReason: []string{"8788", "not obor web's port 6267"},
+		},
+		{
+			name: "loopback: Funnel rule here", listen: DefaultListen, status: rvRunning, serve: rvFunnelRoot,
+			wantState: ReachFunnel, wantTitle: "Anyone on the internet can open obor web", wantWarn: reachOnInternet,
+			wantAddrs: []ReachAddress{funnel443}, wantOn: "tailscale serve --bg 6267",
+			wantOff: "Then look here again: your tailnet may still have a way in.", wantURL: "https://" + rvName, wantReason: []string{"Funnel"},
+		},
+		{
+			name: "loopback: Tailscale stopped", listen: DefaultListen, status: rvStopped, serve: `{}`,
+			wantState: ReachStopped, wantTitle: "Only this machine can open obor web",
+			wantAddrs: []ReachAddress{}, wantOn: "tailscale serve --bg 6267", wantOnNote: "Tailscale then forwards https://" + rvName + "/ to obor web",
+			wantReason: []string{"Tailscale is stopped", "Start Tailscale first"},
+		},
+		{
+			name: "tailnet listener: no rule", listen: rvListen, status: rvRunning, serve: `{}`,
+			wantState: ReachListen, wantTitle: "Your tailnet can open obor web", wantWarn: reachOnTailnet,
+			wantAddrs: []ReachAddress{direct}, wantURL: "http://" + rvListen, wantReason: []string{"started by hand with --listen; it ends with that process"},
+		},
+		{
+			name: "tailnet listener: rule here", listen: rvListen, status: rvRunning, serve: serveHere,
+			wantState: ReachListen, wantTitle: "Your tailnet can open obor web", wantWarn: reachOnTailnet,
+			wantAddrs:  []ReachAddress{direct, serve443},
+			wantOff:    "A rule turned off does not end the direct listener: it stays open until this obor web ends.",
+			wantURL:    "https://" + rvName,
+			wantReason: []string{"started by hand with --listen; it ends with that process"},
+		},
+		{
+			name: "tailnet listener: rule to another port", listen: rvListen, status: rvRunning, serve: otherPort,
+			wantState: ReachListen, wantTitle: "Your tailnet can open obor web", wantWarn: reachOnTailnet,
+			wantAddrs: []ReachAddress{direct}, wantOther: 8788, wantAddr: "https://" + rvName, wantURL: "http://" + rvListen,
+			wantReason: []string{"started by hand with --listen; it ends with that process", "A rule forwards https://" + rvName + "/ to port 8788, not obor web's port 6267."},
+		},
+		{
+			name: "tailnet listener: loopback rule on the same port leads elsewhere", listen: rvListen, status: rvRunning, serve: rvServeRoot,
+			wantState: ReachListen, wantTitle: "Your tailnet can open obor web", wantWarn: reachOnTailnet,
+			wantAddrs: []ReachAddress{direct}, wantOther: DefaultPort, wantAddr: "https://" + rvName, wantURL: "http://" + rvListen,
+			wantReason: []string{"started by hand with --listen; it ends with that process", "A rule forwards https://" + rvName + "/ to another address, not this obor web at " + rvListen + "."},
+		},
+		{
+			name: "tailnet listener: Funnel rule here", listen: rvListen, status: rvRunning, serve: funnelHere,
+			wantState: ReachFunnel, wantTitle: "Anyone on the internet can open obor web", wantWarn: reachOnInternet,
+			wantAddrs:  []ReachAddress{direct, funnel443},
+			wantOff:    "Then look here again: your tailnet may still have a way in.",
+			wantURL:    "https://" + rvName,
+			wantReason: []string{"Funnel"},
+		},
+		{
+			name: "tailnet listener: Funnel rule to loopback does not lead here", listen: rvListen, status: rvRunning, serve: rvFunnelRoot,
+			wantState: ReachListen, wantTitle: "Your tailnet can open obor web", wantWarn: reachOnTailnet,
+			wantAddrs: []ReachAddress{direct}, wantOther: DefaultPort, wantAddr: "https://" + rvName, wantURL: "http://" + rvListen,
+			wantReason: []string{"started by hand with --listen; it ends with that process", "A rule forwards https://" + rvName + "/ to another address, not this obor web at " + rvListen + "."},
+		},
+		{
+			name: "tailnet listener: Tailscale stopped", listen: rvListen, status: rvStopped, serve: `{}`,
+			wantState: ReachStopped, wantTitle: "Other devices cannot open obor web: Tailscale is stopped",
+			wantAddrs: []ReachAddress{direct}, wantURL: "http://" + rvListen,
+			wantReason: []string{"direct listener is in place", "http://" + rvListen + "/ works again once Tailscale runs"},
+		},
+		{
+			name: "tailnet listener: rules cannot be read, Tailscale runs", listen: rvListen, status: rvRunning, serveErr: errors.New("serve broke"),
+			wantState: ReachListen, wantTitle: "Your tailnet can open obor web", wantWarn: reachOnTailnet,
+			wantAddrs: []ReachAddress{direct}, wantURL: "http://" + rvListen,
+			wantReason: []string{"started by hand with --listen; it ends with that process", "could not read its rules", "serve broke", "Funnel rule may be open"},
+		},
+		{
+			name: "tailnet listener: rules cannot be read, Tailscale stopped", listen: rvListen, status: rvStopped, serveErr: errors.New("serve broke"),
+			wantState: ReachStopped, wantTitle: "Other devices cannot open obor web: Tailscale is stopped",
+			wantAddrs: []ReachAddress{direct}, wantURL: "http://" + rvListen,
+			wantReason: []string{"direct listener is in place", "http://" + rvListen + "/ works again once Tailscale runs", "could not read its rules", "serve broke", "Funnel rule may be open"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bin := tailscaleBin{path: "/fake/tailscale", word: "tailscale"}
+			run := func(ctx context.Context, path string, args ...string) ([]byte, error) {
+				if path != bin.path {
+					t.Errorf("path = %q, want %q", path, bin.path)
+				}
+				if d, ok := ctx.Deadline(); !ok || time.Until(d) > tailscaleWait {
+					t.Errorf("command %v has no deadline within %v", args, tailscaleWait)
+				}
+				if len(args) > 0 && args[0] == "serve" {
+					if c.serveErr != nil {
+						return nil, c.serveErr
+					}
+					return []byte(c.serve), nil
+				}
+				return []byte(c.status), nil
+			}
+			got, rulesKnown := tailscaleReach(context.Background(), c.listen, bin, run)
+			if wantRulesKnown := c.serveErr == nil; rulesKnown != wantRulesKnown {
+				t.Errorf("rulesKnown = %v, want %v", rulesKnown, wantRulesKnown)
+			}
+			if got.State != c.wantState {
+				t.Errorf("state = %q, want %q (reason %q)", got.State, c.wantState, got.Reason)
+			}
+			if got.Title != c.wantTitle {
+				t.Errorf("title = %q, want %q", got.Title, c.wantTitle)
+			}
+			if got.Warning != c.wantWarn {
+				t.Errorf("warning = %q, want %q", got.Warning, c.wantWarn)
+			}
+			if got.On != c.wantOn {
+				t.Errorf("on = %q, want %q", got.On, c.wantOn)
+			}
+			if (got.OnNote != "") != (c.wantOnNote != "") || !strings.Contains(got.OnNote, c.wantOnNote) {
+				t.Errorf("on note = %q, want it to contain %q", got.OnNote, c.wantOnNote)
+			}
+			if got.OffNote != c.wantOff {
+				t.Errorf("off note = %q, want %q", got.OffNote, c.wantOff)
+			}
+			if len(got.Addresses) != len(c.wantAddrs) {
+				t.Fatalf("addresses = %+v, want %+v", got.Addresses, c.wantAddrs)
+			}
+			for i := range c.wantAddrs {
+				if got.Addresses[i] != c.wantAddrs[i] {
+					t.Errorf("addresses[%d] = %+v, want %+v", i, got.Addresses[i], c.wantAddrs[i])
+				}
+			}
+			if got.OtherPort != c.wantOther || got.OtherAddress != c.wantAddr {
+				t.Errorf("other = port %d address %q, want port %d address %q", got.OtherPort, got.OtherAddress, c.wantOther, c.wantAddr)
+			}
+			if got.Name != rvName {
+				t.Errorf("name = %q, want %q", got.Name, rvName)
+			}
+			if url, ok := ReachURL(got); url != c.wantURL || !ok {
+				t.Errorf("plugin URL = %q, %v; want %q, true", url, ok, c.wantURL)
+			}
+			for _, want := range c.wantReason {
+				if !strings.Contains(got.Reason, want) {
+					t.Errorf("reason = %q, want it to contain %q", got.Reason, want)
+				}
+			}
+		})
+	}
+}
+
 // TestTailscaleReachNoCLI: neither tailscale on PATH nor Tailscale's Mac app is not-installed with the reason and no
 // commands or addresses.
 func TestTailscaleReachNoCLI(t *testing.T) {
@@ -397,7 +584,7 @@ func TestTailscaleReachNoCLI(t *testing.T) {
 	forgetTailscaleReach()
 	t.Setenv("PATH", t.TempDir())
 	tailscaleApp = filepath.Join(t.TempDir(), "Tailscale")
-	got := TailscaleReach(context.Background(), DefaultPort)
+	got := TailscaleReach(context.Background(), DefaultListen)
 	if got.State != ReachNotInstalled || !strings.Contains(got.Reason, "obor finds no Tailscale") ||
 		len(got.Addresses) != 0 || got.On != "" {
 		t.Errorf("with no CLI: %+v, want not-installed naming why and no commands or addresses", got)
@@ -462,40 +649,107 @@ func TestTailscaleReachCachesAndKeepsLastKnown(t *testing.T) {
 	tailscaleCacheFor = 5 * time.Second
 	wantAddr := []ReachAddress{{Address: "https://" + rvName, Kind: ReachKindServe, Off: "tailscale serve --https=443 off"}}
 
-	first := TailscaleReach(context.Background(), DefaultPort)
+	first := TailscaleReach(context.Background(), DefaultListen)
 	if first.State != ReachServe || len(first.Addresses) != 1 || first.Addresses[0] != wantAddr[0] || calls != 2 {
 		t.Fatalf("first read = %+v after %d commands, want serve with %+v and two commands", first, calls, wantAddr)
 	}
-	second := TailscaleReach(context.Background(), DefaultPort)
+	second := TailscaleReach(context.Background(), DefaultListen)
 	if second.State != first.State || len(second.Addresses) != 1 || second.Addresses[0] != first.Addresses[0] || calls != 2 {
 		t.Errorf("second read = %+v after %d commands, want the cached answer and no command", second, calls)
 	}
 
 	clock = clock.Add(6 * time.Second)
 	state = "Stopped"
-	stopped := TailscaleReach(context.Background(), DefaultPort)
+	stopped := TailscaleReach(context.Background(), DefaultListen)
 	if stopped.State != ReachStopped || len(stopped.Addresses) != 1 || stopped.Addresses[0] != wantAddr[0] || calls != 4 {
 		t.Errorf("stopped read = %+v after %d commands, want stopped with the rule's address still listed", stopped, calls)
 	}
 
 	clock = clock.Add(6 * time.Second)
 	failStatus = true
-	cannotAsk := TailscaleReach(context.Background(), DefaultPort)
+	cannotAsk := TailscaleReach(context.Background(), DefaultListen)
 	if cannotAsk.State != ReachCouldNotAsk || len(cannotAsk.Addresses) != 1 || cannotAsk.Addresses[0] != wantAddr[0] || calls != 5 {
 		t.Errorf("could-not-ask read = %+v after %d commands, want could-not-ask keeping the last known address", cannotAsk, calls)
 	}
 
 	clock = clock.Add(6 * time.Second)
 	failStatus, state, serveJSON = false, "Running", `{}`
-	gone := TailscaleReach(context.Background(), DefaultPort)
+	gone := TailscaleReach(context.Background(), DefaultListen)
 	if gone.State != ReachNoRule || len(gone.Addresses) != 0 || calls != 7 {
 		t.Errorf("rule gone read = %+v after %d commands, want no-rule with no addresses", gone, calls)
 	}
 
 	serveJSON = rvServeRoot
-	other := TailscaleReach(context.Background(), 8787)
+	other := TailscaleReach(context.Background(), "127.0.0.1:8787")
 	if other.State != ReachOtherPort || other.OtherPort != DefaultPort || calls != 9 {
 		t.Errorf("another port = %+v after %d commands, want a fresh read for that port (other-port %d)", other, calls, DefaultPort)
+	}
+}
+
+// TestTailscaleReachKeepsDirectListenerAcrossCache: on a Tailscale-address listener the direct address is in every
+// answer, also when the serve rules cannot be read; a previous answer's rules stay, a previous not-installed answer
+// does not remove the direct address, and the direct address is listed once.
+func TestTailscaleReachKeepsDirectListenerAcrossCache(t *testing.T) {
+	find, run, now, every := tailscaleFind, tailscaleExec, tailscaleNow, tailscaleCacheFor
+	t.Cleanup(func() {
+		tailscaleFind, tailscaleExec, tailscaleNow, tailscaleCacheFor = find, run, now, every
+		forgetTailscaleReach()
+	})
+	forgetTailscaleReach()
+	clock := time.Unix(1700000000, 0)
+	tailscaleNow = func() time.Time { return clock }
+	tailscaleCacheFor = 5 * time.Second
+	bin := tailscaleBin{path: "/fake/tailscale", word: "tailscale"}
+	findErr, serveErr := errors.New("no tailscale CLI"), error(nil)
+	tailscaleFind = func() (tailscaleBin, error) {
+		if findErr != nil {
+			return tailscaleBin{}, findErr
+		}
+		return bin, nil
+	}
+	tailscaleExec = func(ctx context.Context, path string, args ...string) ([]byte, error) {
+		if len(args) > 0 && args[0] == "serve" {
+			if serveErr != nil {
+				return nil, serveErr
+			}
+			return []byte(rvServeHere), nil
+		}
+		return []byte(rvRunning), nil
+	}
+	const listen = "http://" + rvListen
+	direct := ReachAddress{Address: listen, Kind: ReachKindListen}
+	rule := ReachAddress{Address: "https://" + rvName, Kind: ReachKindServe, Off: "tailscale serve --https=443 off"}
+
+	missing := TailscaleReach(context.Background(), rvListen)
+	if missing.State != ReachNotInstalled || len(missing.Addresses) != 0 {
+		t.Fatalf("not-installed read = %+v, want not-installed with no addresses", missing)
+	}
+	clock = clock.Add(6 * time.Second)
+	findErr, serveErr = nil, errors.New("serve broke")
+	unread := TailscaleReach(context.Background(), rvListen)
+	if unread.State != ReachListen || len(unread.Addresses) != 1 || unread.Addresses[0] != direct {
+		t.Fatalf("rules unreadable after not-installed = %+v, want listen with only the direct address", unread)
+	}
+	if url, ok := ReachURL(unread); url != listen || !ok {
+		t.Errorf("plugin URL with rules unreadable = %q, %v; want %q, true", url, ok, listen)
+	}
+	clock = clock.Add(6 * time.Second)
+	serveErr = nil
+	known := TailscaleReach(context.Background(), rvListen)
+	if known.State != ReachListen || len(known.Addresses) != 2 || known.Addresses[0] != direct || known.Addresses[1] != rule {
+		t.Fatalf("rules read = %+v, want listen with the direct address and the matching rule", known)
+	}
+	clock = clock.Add(6 * time.Second)
+	serveErr = errors.New("serve broke")
+	kept := TailscaleReach(context.Background(), rvListen)
+	if kept.State != ReachListen || len(kept.Addresses) != 2 || kept.Addresses[0] != direct || kept.Addresses[1] != rule {
+		t.Errorf("rules unreadable after a rule was known = %+v, want the direct address once and the last known rule", kept)
+	}
+	if url, ok := ReachURL(kept); url != "https://"+rvName || !ok {
+		t.Errorf("plugin URL with last known rule = %q, %v; want %q, true", url, ok, "https://"+rvName)
+	}
+	if !strings.Contains(kept.Reason, "could not read its rules") || strings.Contains(kept.Reason, "no tailscale serve rule") {
+		t.Errorf("rules unreadable reason = %q, want it to say the rules could not be read", kept.Reason)
 	}
 }
 
@@ -529,14 +783,14 @@ func TestTailscaleReachDoesNotCacheCallerCancel(t *testing.T) {
 	tailscaleCacheFor = time.Minute
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan Reach, 1)
-	go func() { done <- TailscaleReach(ctx, DefaultPort) }()
+	go func() { done <- TailscaleReach(ctx, DefaultListen) }()
 	<-entered
 	cancel()
 	canceled := <-done
 	if canceled.State != ReachCouldNotAsk || !strings.Contains(canceled.Reason, "canceled") {
 		t.Fatalf("canceled read = %+v, want could-not-ask saying canceled", canceled)
 	}
-	fresh := TailscaleReach(context.Background(), DefaultPort)
+	fresh := TailscaleReach(context.Background(), DefaultListen)
 	if fresh.State != ReachServe || len(fresh.Addresses) != 1 {
 		t.Errorf("fresh read after the canceled one = %+v, want serve with its address", fresh)
 	}
@@ -545,25 +799,71 @@ func TestTailscaleReachDoesNotCacheCallerCancel(t *testing.T) {
 	}
 }
 
-// TestReachAPIReturnsReach: GET /api/reach answers the server's reach read for its listen port (DefaultPort when no
-// --listen), with state, reason, addresses and commands.
+// TestReachURL: the plugin address is the first https rule address, else the direct http listener address, whether
+// Tailscale runs or not; with neither there is none, and an answer that does not tell is not known.
+func TestReachURL(t *testing.T) {
+	at := func(urls ...string) (out []ReachAddress) {
+		for _, u := range urls {
+			out = append(out, ReachAddress{Address: u})
+		}
+		return out
+	}
+	direct := func(u string) []ReachAddress {
+		return []ReachAddress{{Address: u, Kind: ReachKindListen}}
+	}
+	withDirect := func(u string, rules ...string) []ReachAddress {
+		return append(direct(u), at(rules...)...)
+	}
+	const listen = "http://100.101.102.103:6267"
+	for _, c := range []struct {
+		name string
+		r    Reach
+		url  string
+		ok   bool
+	}{
+		{"a rule", Reach{State: ReachServe, Addresses: at("https://a.ts.net", "https://a.ts.net:8443")}, "https://a.ts.net", true},
+		{"http before https", Reach{State: ReachServe, Addresses: at("http://a.ts.net", "https://a.ts.net:8443/")}, "https://a.ts.net:8443", true},
+		{"stopped, with a rule", Reach{State: ReachStopped, Addresses: at("https://a.ts.net")}, "https://a.ts.net", true},
+		{"could not ask, the last rule kept", Reach{State: ReachCouldNotAsk, Addresses: at("https://a.ts.net")}, "https://a.ts.net", true},
+		{"could not ask", Reach{State: ReachCouldNotAsk}, "", false},
+		{"starting", Reach{State: ReachStarting}, "", false},
+		{"signed out", Reach{State: ReachSignedOut}, "", false},
+		{"no rule", Reach{State: ReachNoRule}, "", true},
+		{"stopped, no rule", Reach{State: ReachStopped}, "", true},
+		{"not installed", Reach{State: ReachNotInstalled}, "", true},
+		{"direct listener, no rule", Reach{State: ReachListen, Addresses: direct(listen)}, listen, true},
+		{"direct listener with a rule here", Reach{State: ReachListen, Addresses: withDirect(listen, "https://a.ts.net")}, "https://a.ts.net", true},
+		{"direct listener with a rule elsewhere", Reach{State: ReachListen, Addresses: direct(listen), OtherPort: 8788, OtherAddress: "https://a.ts.net"}, listen, true},
+		{"direct listener with a Funnel rule here", Reach{State: ReachFunnel, Addresses: withDirect(listen, "https://a.ts.net")}, "https://a.ts.net", true},
+		{"stopped direct listener", Reach{State: ReachStopped, Addresses: direct(listen)}, listen, true},
+		{"could not ask, direct listener kept", Reach{State: ReachCouldNotAsk, Addresses: direct(listen)}, listen, true},
+	} {
+		if url, ok := ReachURL(c.r); url != c.url || ok != c.ok {
+			t.Errorf("%s: %q, %v; want %q, %v", c.name, url, ok, c.url, c.ok)
+		}
+	}
+}
+
+// TestReachAPIReturnsReach: GET /api/reach answers the server's reach read for its listen address (DefaultListen
+// when no --listen), with state, reason, addresses and commands.
 func TestReachAPIReturnsReach(t *testing.T) {
 	for _, c := range []struct {
 		listen string
+		asked  string
 		port   int
 		local  string
 	}{
-		{"", DefaultPort, "http://127.0.0.1:6267/"},
-		{"127.0.0.1:8787", 8787, "http://127.0.0.1:8787/"},
-		{"100.64.0.10:9000", 9000, "http://100.64.0.10:9000/"},
+		{"", DefaultListen, DefaultPort, "http://127.0.0.1:6267/"},
+		{"127.0.0.1:8787", "127.0.0.1:8787", 8787, "http://127.0.0.1:8787/"},
+		{"100.64.0.10:9000", "100.64.0.10:9000", 9000, "http://100.64.0.10:9000/"},
 	} {
 		_, _, s := fixture(t)
 		s.Listen = c.listen
 		want := Reach{State: ReachServe, Name: rvName, On: "tailscale serve --bg " + fmt.Sprint(c.port),
 			Addresses: []ReachAddress{{Address: "https://" + rvName, Kind: ReachKindServe, Off: "tailscale serve --https=443 off"}}}
-		s.Reach = func(ctx context.Context, port int) Reach {
-			if port != c.port {
-				t.Errorf("listen %q: reach asked for port %d, want %d", c.listen, port, c.port)
+		s.Reach = func(ctx context.Context, listen string) Reach {
+			if listen != c.asked {
+				t.Errorf("listen %q: reach asked for %q, want %q", c.listen, listen, c.asked)
 			}
 			return want
 		}
@@ -588,7 +888,7 @@ func TestOriginAcceptsRulePorts(t *testing.T) {
 	name := rvName
 	_, _, s := fixture(t)
 	s.SetTailscale(name)
-	s.Reach = func(context.Context, int) Reach {
+	s.Reach = func(context.Context, string) Reach {
 		return Reach{State: ReachServe, Name: name, Addresses: []ReachAddress{
 			{Address: "https://" + name + ":8443", Kind: ReachKindServe, Off: "tailscale serve --https=8443 off"},
 			{Address: "https://" + name + ":9443/obor", Kind: ReachKindServe, Off: "tailscale serve --https=9443 --set-path=/obor off"},

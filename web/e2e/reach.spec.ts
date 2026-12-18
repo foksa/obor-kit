@@ -20,6 +20,8 @@ const STATES: State[] = [
     copies: [`${HOST}/`, "tailscale funnel --https=443 off"], says: ["through tailscale funnel", "your tailnet may still have a way in"] },
   { name: "serve", title: "Your tailnet can open obor web", warning: "Every device on your tailnet can open this page and has full control",
     copies: [`${HOST}/`, "tailscale serve --https=443 off"], says: ["through tailscale serve", "Only this machine can turn it on again."] },
+  { name: "listen", title: "Your tailnet can open obor web", warning: "Every device on your tailnet can open this page and has full control",
+    copies: ["http://100.101.102.103:6267/"], says: ["started by hand with --listen; it ends with that process"] },
   { name: "several", title: "Anyone on the internet can open obor web", warning: "Anyone who finds this address has full control",
     copies: [`${HOST}:8443/`, `${HOST}/`, `${HOST}:10000/`, "tailscale funnel --https=8443 off", "tailscale serve --https=443 off"],
     says: [`${HOST}:10000/ is open for as long as its tailscale serve runs in a terminal`] },

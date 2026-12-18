@@ -685,7 +685,11 @@ func TestTailscaleName(t *testing.T) {
 		{"a command that fails", "", "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			run := func(ctx context.Context) ([]byte, error) {
+			bin := tailscaleBin{path: "/fake/tailscale", word: "tailscale"}
+			run := func(ctx context.Context, path string, args ...string) ([]byte, error) {
+				if path != bin.path || strings.Join(args, " ") != "status --json" {
+					t.Errorf("ran %q %v, want %q status --json", path, args, bin.path)
+				}
 				if d, ok := ctx.Deadline(); !ok || time.Until(d) > tailscaleWait {
 					t.Errorf("the read's context has no deadline within %v", tailscaleWait)
 				}
@@ -694,7 +698,7 @@ func TestTailscaleName(t *testing.T) {
 				}
 				return []byte(c.out), nil
 			}
-			got, err := tailscaleName(context.Background(), run)
+			got, err := tailscaleName(context.Background(), bin, run)
 			if got != c.want || (err != nil) != c.fail {
 				t.Errorf("tailscaleName() = %q, %v; want %q, an error: %v", got, err, c.want, c.fail)
 			}

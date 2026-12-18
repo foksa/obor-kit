@@ -70,7 +70,7 @@ func TestTailscaleNameLearnedAfterStartServesHost(t *testing.T) {
 		}
 		return name, nil
 	}
-	ws := &web.Server{Reach: func(context.Context, int) web.Reach {
+	ws := &web.Server{Reach: func(context.Context, string) web.Reach {
 		return web.Reach{State: web.ReachServe, Name: name, Addresses: []web.ReachAddress{{Address: "https://" + name, Kind: web.ReachKindServe}}}
 	}}
 	h := ws.Handler()

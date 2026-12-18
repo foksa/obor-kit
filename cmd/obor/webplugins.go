@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -48,25 +47,9 @@ var tailscaleReach = web.TailscaleReach
 
 // pluginURL asks for OBOR_WEB_URL: the address at which other devices open the obor web that listens on addr.
 func pluginURL(addr net.Addr) func(context.Context) (string, bool) {
-	port := 0
-	if a, ok := addr.(*net.TCPAddr); ok {
-		port = a.Port
+	listen := ""
+	if addr != nil {
+		listen = addr.String()
 	}
-	return func(ctx context.Context) (string, bool) { return reachURL(tailscaleReach(ctx, port)) }
-}
-
-// reachURL is the https address of r's first rule that leads to obor web, "" for none. It follows the rule, not whether
-// Tailscale runs. ok is false when r does not tell whether there is one: Tailscale could not be asked, or it does not
-// know this machine's name yet.
-func reachURL(r web.Reach) (url string, ok bool) {
-	for _, a := range r.Addresses {
-		if strings.HasPrefix(a.Address, "https://") {
-			return strings.TrimSuffix(a.Address, "/"), true
-		}
-	}
-	switch r.State {
-	case web.ReachCouldNotAsk, web.ReachStarting, web.ReachSignedOut:
-		return "", false
-	}
-	return "", true
+	return func(ctx context.Context) (string, bool) { return web.ReachURL(tailscaleReach(ctx, listen)) }
 }

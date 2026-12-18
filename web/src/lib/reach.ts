@@ -7,6 +7,7 @@ import type { Tone } from "./format";
 export function reachTone(r: Reach): Tone {
   switch (r.state) {
     case "funnel": return "bad";
+    case "listen":
     case "serve": return "ok";
     case "starting": return "info";
     case "no-rule":
@@ -16,7 +17,8 @@ export function reachTone(r: Reach): Tone {
   }
 }
 
-// waysIn are the rules open now, the internet's first ([] while no way in is open, whatever rules are in place).
+// waysIn are the direct listener and rules open now, the internet's first ([] while no way in is open, whatever
+// rules are in place).
 export function waysIn(r: Reach): ReachAddress[] {
   if (!r.warning) return [];
   return [...r.addresses.filter((a) => a.kind === "funnel"), ...r.addresses.filter((a) => a.kind !== "funnel")];

@@ -888,19 +888,20 @@ export interface NotifyInfo {
 
 // ReachState is whether other devices can open this obor web (web.ReachState).
 export type ReachState =
-  "funnel" | "serve" | "other-port" | "no-rule" | "stopped" | "starting" | "signed-out" | "not-installed" | "could-not-ask";
+  "funnel" | "listen" | "serve" | "other-port" | "no-rule" | "stopped" | "starting" | "signed-out" | "not-installed" | "could-not-ask";
 
-// ReachAddress is one Tailscale rule that leads to obor web: its address with no closing slash, and the command that
-// turns it off ("": the rule runs in a terminal's foreground and has none).
+// ReachAddress is one way into obor web: the direct Tailscale listener or a serve or Funnel rule that leads to it.
+// Its address has no closing slash; off is the command that turns a rule off ("" for the direct listener and a rule
+// in a terminal's foreground).
 export interface ReachAddress {
   address: string;
-  kind: "serve" | "funnel";
+  kind: "listen" | "serve" | "funnel";
   off: string;
 }
 
-// Reach is GET /api/reach: the state in Go's words (title, reason), the rules that lead to obor web, the commands, and
-// what follows them. warning and off_note come exactly while a way in is open; on_note where the on command is offered.
-// addresses are the rules, open or not.
+// Reach is GET /api/reach: the state in Go's words (title, reason), the ways into obor web, the commands, and what
+// follows them. warning comes while a way in is open; off_note follows the off commands; on_note where the on command
+// is offered. addresses are the ways in, open or not.
 export interface Reach {
   state: ReachState;
   title: string;

@@ -53,7 +53,7 @@ func follows(t *testing.T, changed func() bool, rec *execRec) {
 	}
 	selfExec = rec.exec
 	tailscaleName = func(context.Context) (string, error) { return "", errors.New("a test's Mac has no Tailscale") }
-	tailscaleReach = func(context.Context, int) web.Reach { return web.Reach{State: web.ReachNotInstalled} }
+	tailscaleReach = func(context.Context, string) web.Reach { return web.Reach{State: web.ReachNotInstalled} }
 	t.Cleanup(func() { binaryWatch, selfExec, tailscaleName, tailscaleReach = w, x, tn, tr })
 }
 

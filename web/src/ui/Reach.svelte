@@ -9,6 +9,7 @@
 
   let { reach, error = "" }: { reach: Reach | null; error?: string } = $props();
   const open = $derived(reach ? waysIn(reach) : []);
+  const offWays = $derived(open.filter((way) => way.kind !== "listen"));
 </script>
 
 {#if !reach}
@@ -28,21 +29,21 @@
 
     {#each open as way (way.address + way.kind)}
       <div class="part">
-        <p class="small muted">through <code>tailscale {way.kind}</code></p>
+        {#if way.kind !== "listen"}<p class="small muted">through <code>tailscale {way.kind}</code></p>{/if}
         <Command text={way.address + "/"} />
       </div>
     {/each}
 
     {#if reach.warning}<p class="warning"><strong>No login.</strong> {reach.warning}</p>{/if}
 
-    {#if open.length}
+    {#if offWays.length}
       <div class="part">
-        <p class="small muted">To turn {open.length > 1 ? "them" : "it"} off, in a terminal tab on this machine:</p>
-        {#each open as way (way.address + way.kind)}
+        <p class="small muted">To turn {offWays.length > 1 ? "them" : "it"} off, in a terminal tab on this machine:</p>
+        {#each offWays as way (way.address + way.kind)}
           {#if way.off}<Command text={way.off} />
           {:else}<p class="small muted"><code>{way.address}/</code> is open for as long as its <code>tailscale {way.kind}</code> runs in a terminal: end it there with Ctrl-C.</p>{/if}
         {/each}
-        <p class="small muted">{reach.off_note}</p>
+        {#if reach.off_note}<p class="small muted">{reach.off_note}</p>{/if}
       </div>
     {:else if reach.on_note && reach.on}
       <div class="part">

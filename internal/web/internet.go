@@ -89,10 +89,10 @@ func (n *internetNote) saw(ctx context.Context, r Reach) {
 	switch r.State {
 	case ReachFunnel:
 		open = true
+	case ReachListen, ReachStopped:
+		gone = r.rulesKnown && !hasKind(r.Addresses, ReachKindFunnel)
 	case ReachServe, ReachOtherPort, ReachNoRule:
 		gone = true
-	case ReachStopped:
-		gone = r.rulesKnown && !hasKind(r.Addresses, ReachKindFunnel)
 	}
 	if !open && !gone {
 		return

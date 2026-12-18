@@ -36,7 +36,7 @@ type internetRig struct {
 // start is one obor web of the rig: its server, and the end of it.
 func (g *internetRig) start(listen string) (*Server, func()) {
 	s := &Server{Listen: listen, Log: &g.log, Env: testkit.MapEnv(map[string]string{"OBOR_STATE_HOME": g.home, "HOME": g.home}),
-		Reach: func(context.Context, int) Reach {
+		Reach: func(context.Context, string) Reach {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			g.asked++
@@ -123,6 +123,8 @@ func TestInternetNoteWithdrawnOnlyWhenTheRuleIsGone(t *testing.T) {
 		gone bool
 	}{
 		{"a serve rule left", Reach{State: ReachServe, Addresses: funnelOpen.Addresses[:1]}, true},
+		{"a direct listener left", Reach{State: ReachListen, rulesKnown: true}, true},
+		{"a direct listener, rules not known", Reach{State: ReachListen}, false},
 		{"the rule leads to another port", Reach{State: ReachOtherPort}, true},
 		{"stopped, the rule removed", Reach{State: ReachStopped, rulesKnown: true}, true},
 		{"stopped, the rule there", funnelStopped, false},

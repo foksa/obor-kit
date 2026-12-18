@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -59,35 +61,17 @@ func TestWebRunsPluginsAndStopsThemFirst(t *testing.T) {
 	}
 }
 
-// OBOR_WEB_URL is the first https address of a rule that leads to obor web, whether Tailscale runs or not; with no such
-// rule there is none, and an answer that does not tell is not known.
-func TestReachURL(t *testing.T) {
-	t.Parallel()
-	at := func(urls ...string) (out []web.ReachAddress) {
-		for _, u := range urls {
-			out = append(out, web.ReachAddress{Address: u})
-		}
-		return out
+func TestPluginURL(t *testing.T) {
+	old := tailscaleReach
+	t.Cleanup(func() { tailscaleReach = old })
+	const listen = "100.101.102.103:6267"
+	var asked string
+	tailscaleReach = func(_ context.Context, l string) web.Reach {
+		asked = l
+		return web.Reach{State: web.ReachListen, Addresses: []web.ReachAddress{{Address: "http://" + listen, Kind: web.ReachKindListen}}}
 	}
-	for _, c := range []struct {
-		name string
-		r    web.Reach
-		url  string
-		ok   bool
-	}{
-		{"a rule", web.Reach{State: web.ReachServe, Addresses: at("https://a.ts.net", "https://a.ts.net:8443")}, "https://a.ts.net", true},
-		{"http before https", web.Reach{State: web.ReachServe, Addresses: at("http://a.ts.net", "https://a.ts.net:8443/")}, "https://a.ts.net:8443", true},
-		{"stopped, with a rule", web.Reach{State: web.ReachStopped, Addresses: at("https://a.ts.net")}, "https://a.ts.net", true},
-		{"could not ask, the last rule kept", web.Reach{State: web.ReachCouldNotAsk, Addresses: at("https://a.ts.net")}, "https://a.ts.net", true},
-		{"could not ask", web.Reach{State: web.ReachCouldNotAsk}, "", false},
-		{"starting", web.Reach{State: web.ReachStarting}, "", false},
-		{"signed out", web.Reach{State: web.ReachSignedOut}, "", false},
-		{"no rule", web.Reach{State: web.ReachNoRule}, "", true},
-		{"stopped, no rule", web.Reach{State: web.ReachStopped}, "", true},
-		{"not installed", web.Reach{State: web.ReachNotInstalled}, "", true},
-	} {
-		if url, ok := reachURL(c.r); url != c.url || ok != c.ok {
-			t.Errorf("%s: %q, %v; want %q, %v", c.name, url, ok, c.url, c.ok)
-		}
+	got, ok := pluginURL(&net.TCPAddr{IP: net.ParseIP("100.101.102.103"), Port: 6267})(context.Background())
+	if asked != listen || got != "http://"+listen || !ok {
+		t.Errorf("pluginURL on %s asked %q and got %q, %v; want %q, %q, true", listen, asked, got, ok, listen, "http://"+listen)
 	}
 }

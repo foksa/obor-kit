@@ -141,25 +141,30 @@ Tailscale; the card shows the command to copy. The section's line says that this
 
 ### States
 
-Tailscale's own state is read first (the last six rows), then the rules: Funnel before serve, and a rule that leads to
-obor web before one that leads elsewhere.
+Tailscale's own state is read first (the last six rows). When Tailscale runs, a Funnel rule that leads to this listener
+keeps its red state; a listener on the Mac's Tailscale address has its own state before the other rules; then serve,
+other-port and no-rule apply.
 
 | State | Colour | Shown | Command to copy |
 | --- | --- | --- | --- |
 | A Funnel rule forwards to obor web | red | "Anyone on the internet can open obor web", the address, the no-login warning for the internet | Off: `tailscale funnel --https=443 off`, then "look here again: your tailnet may still have a way in" |
+| obor web listens on the Mac's Tailscale address | green | "Your tailnet can open obor web", the `http://` address with Copy, the no-login warning, and "started by hand with `--listen`; it ends with that process" | None; a matching rule beside it keeps its off command |
 | A serve rule forwards to obor web, Tailscale runs | green | "Your tailnet can open obor web", the `https://` address with Copy, the no-login warning | Off: `tailscale serve --https=443 off` |
-| A rule forwards to another port | amber | "Other devices cannot open obor web", the address and the port it leads to | On, with "Check first what uses port 8788: the address is the same, so that program may lose it" |
+| A rule forwards elsewhere (another port, or loopback while obor web listens on the Tailscale address) | amber | "Other devices cannot open obor web", the address and the port it leads to | On, with "Check first what uses port 8788: the address is the same, so that program may lose it" |
 | No rule | grey | "Only this machine can open obor web" | On: `tailscale serve --bg 6267`, with the address it gives, and that there is no login |
-| Tailscale stopped, rule there | amber | "Tailscale is stopped", and that the address works again once it runs | |
+| Tailscale stopped, a rule or direct listener there | amber | "Tailscale is stopped", and that the address works again once it runs | |
 | Tailscale stopped, no rule | grey | "Start Tailscale first" | On |
 | Tailscale starting | blue | "shows here in a moment" | |
 | Signed out, or the machine waits for approval | amber | Which, and where to fix it | |
 | Not installed | grey | "obor finds no Tailscale on this machine" | |
 | obor could not ask | amber | "Not known whether other devices can open obor web", and why. Never "only this machine" | |
 
-- The first four rows need Tailscale running. A Funnel rule while Tailscale is stopped shows the stopped state with
+- The first five rows need Tailscale running. A Funnel rule while Tailscale is stopped shows the stopped state with
   "starting it opens obor web to the whole internet".
-- Several rules that lead to obor web, on other ports or paths, are all listed, each with its own off command.
+- A serve or Funnel rule leads to this listener only when its target is this listener. A rule to loopback does not
+  lead to an obor web listening on the Tailscale address and is listed as leading elsewhere; a Funnel rule that leads
+  to this listener keeps its red state and note.
+- Several ways in that lead to obor web, on other ports or paths, are all listed, each rule with its own off command.
 - The on command uses https, so the tailnet needs HTTPS certificates switched on once; README's "HTTPS over the tailnet"
   has that step, and the card links to it in Help.
 - `tailscale` is written as obor found it: the bare name when it is on `PATH`, else the Mac app's full path, quoted for a
@@ -179,10 +184,11 @@ when the way in is back.
 
 ### `OBOR_WEB_URL`
 
-A plugin gets the `https://` address, without a closing slash, as `OBOR_WEB_URL`. It is absent while there is none.
+A plugin gets the first `https://` rule address, else the direct `http://` listener address, without a closing slash, as
+`OBOR_WEB_URL`. It is absent while there is none.
 
-- It follows the **rule**, not whether Tailscale runs at that moment: stopping Tailscale must not restart every plugin, and
-  a link sent meanwhile works once Tailscale is back.
+- It follows the **way in**, not whether Tailscale runs at that moment: stopping Tailscale must not restart every plugin,
+  and a link sent meanwhile works once Tailscale is back.
 - A changed, new or removed address restarts the running plugins, as a changed setting does. When obor cannot ask
   Tailscale, the last known address stays.
 - With a Funnel rule it is the same address.
@@ -205,12 +211,14 @@ None of this exists yet. Go decides every state, reason and time; the page prese
 | `GET /api/plugins/log?name=` | The last 200 lines, cleaned, secrets replaced |
 | `POST /api/plugins/save` | `{name, base, set, clear}`. 409 with the current answer, 400 with a message per key. No message repeats a secret |
 | `POST /api/plugins/enable` | `{name, enabled}` |
-| `GET /api/reach` | The state and reason, each address with its kind (serve, Funnel) and its off command, the on command, and the other port when a rule leads elsewhere |
+| `GET /api/reach` | The state and reason, each way in with its kind (listen, serve, Funnel) and its off command, the on command, and the other port when a rule leads elsewhere |
 
 - `log` is a route the research does not list.
 - The two `POST` routes join `writeRoutes` and the guard's `webWriteRoutes`, so no agent can call them.
 - `GET /api/reach` reads `tailscale status --json` (`BackendState`, the machine's name) and `tailscale serve status --json`
-  (the rules). A stopped Tailscale still lists its addresses and its rule, so only `BackendState` `Running` counts as open.
+  (the rules). A stopped Tailscale still lists its addresses and ways in, so only `BackendState` `Running` counts as
+  open. A rule counts only when its target is this listener; the direct Tailscale listener is listed as kind `listen`
+  while obor web listens on that address.
 - obor web asks Tailscale every 30 s while a plugin is enabled or this page is open, and answers the page from the last
   result: the read can take seconds.
 

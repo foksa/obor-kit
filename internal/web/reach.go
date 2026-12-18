@@ -1,7 +1,8 @@
 package web
 
-// Other devices' way into obor web: one function answers whether a `tailscale serve` or Funnel rule lets other
-// devices open this obor web, at which addresses, and if not, why. It reads `tailscale status --json` and
+// Other devices' way into obor web: one function answers whether other devices can open this obor web, directly
+// when it listens on the Mac's Tailscale address or through a `tailscale serve` or Funnel rule that forwards to its
+// listener address, at which addresses, and if not, why. It reads `tailscale status --json` and
 // `tailscale serve status --json` and never changes Tailscale's configuration or starts Tailscale. The answer is
 // cached for a short time and each read has a timeout, so a missing or hanging tailscale delays neither a page nor
 // obor web's start.
@@ -15,6 +16,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
@@ -26,46 +28,50 @@ import (
 )
 
 // ReachState is the state Reach answers with. Tailscale's own state is read first (CouldNotAsk, SignedOut, Starting,
-// Stopped, NotInstalled), then the rules: Funnel before serve, and a rule that leads to obor web before one that
-// leads elsewhere.
+// Stopped, NotInstalled); when Tailscale runs, a Funnel rule that leads to this listener is red, a listener on the
+// Tailscale address has its own state before the other rules, then serve, other-port and no-rule.
 type ReachState string
 
 // The states Reach answers with, as docs/ui/plugins.md "Other devices" reads them.
 const (
-	ReachFunnel       ReachState = "funnel"        // a Funnel rule forwards to obor web
-	ReachServe        ReachState = "serve"         // a serve rule forwards to obor web, Tailscale runs
-	ReachOtherPort    ReachState = "other-port"    // a rule forwards to another port
-	ReachNoRule       ReachState = "no-rule"       // no rule forwards to obor web
-	ReachStopped      ReachState = "stopped"       // Tailscale is stopped (Addresses non-empty: a rule is there)
+	ReachFunnel       ReachState = "funnel"        // a Funnel rule forwards to this listener
+	ReachListen       ReachState = "listen"        // obor web listens on the Mac's Tailscale address
+	ReachServe        ReachState = "serve"         // a serve rule forwards to this listener, Tailscale runs
+	ReachOtherPort    ReachState = "other-port"    // a rule forwards elsewhere
+	ReachNoRule       ReachState = "no-rule"       // no rule forwards to this listener
+	ReachStopped      ReachState = "stopped"       // Tailscale is stopped (Addresses non-empty: a rule or listener is there)
 	ReachStarting     ReachState = "starting"      // Tailscale is starting
 	ReachSignedOut    ReachState = "signed-out"    // signed out, or the machine waits for approval
 	ReachNotInstalled ReachState = "not-installed" // no tailscale CLI on PATH or Tailscale's Mac app
 	ReachCouldNotAsk  ReachState = "could-not-ask" // Tailscale's state or rules could not be read
 )
 
-// The kinds of a rule that leads to obor web.
+// The kinds of a way into obor web: the direct listener on the Mac's Tailscale address, or a serve or Funnel rule.
 const (
+	ReachKindListen = "listen"
 	ReachKindServe  = "serve"
 	ReachKindFunnel = "funnel"
 )
 
-// ReachAddress is one serve or Funnel rule that leads to obor web's root: its address (without a closing slash; a
-// rule mounted on a path keeps the path), its kind (serve or funnel) and the command that turns that rule off.
+// ReachAddress is one way into obor web: the direct Tailscale listener or a serve or Funnel rule that leads to it.
+// Its address has no closing slash (a rule mounted on a path keeps the path); its kind is listen, serve or funnel,
+// and its off command turns a rule off ("" for the direct listener and a rule in a terminal's foreground).
 type ReachAddress struct {
 	Address string `json:"address"`
 	Kind    string `json:"kind"`
 	Off     string `json:"off"`
 }
 
-// Reach is GET /api/reach: the state in words (Title, and Reason under it), the rules that lead to obor web (each with
-// its kind and off command, primary first), the command that turns a rule on, the machine's Tailscale DNS name, and the
-// other port and address when a rule leads elsewhere. Addresses is empty when no known rule reaches obor web; it stays
-// at the last known rules when Tailscale cannot be asked (OBOR_WEB_URL's rule, not whether Tailscale runs at that
+// Reach is GET /api/reach: the state in words (Title, and Reason under it), the ways into obor web (each with its kind
+// and off command, primary first), the command that turns a rule on, the machine's Tailscale DNS name, and the other
+// port and address when a rule leads elsewhere. Addresses is empty when no known way in reaches obor web; it stays at
+// the last known ways when Tailscale cannot be asked (OBOR_WEB_URL's addresses, not whether Tailscale runs at that
 // moment).
 //
-// Warning is who has full control with no login: set exactly while a way in is open (ReachServe, ReachFunnel). OffNote
-// is what follows the off commands, set with it. OnNote is what the on command gives; "" where the Settings page offers
-// no on command. Local is the address this machine itself opens obor web at (the server's, not Tailscale's).
+// Warning is who has full control with no login: set exactly while a way in is open (ReachListen, ReachServe,
+// ReachFunnel). OffNote is what follows the off commands, set with them. OnNote is what the on command gives; "" where
+// the Settings page offers no on command. Local is the address this machine itself opens obor web at (the server's,
+// not Tailscale's).
 type Reach struct {
 	State        ReachState     `json:"state"`
 	Title        string         `json:"title"`
@@ -81,6 +87,27 @@ type Reach struct {
 	OtherAddress string         `json:"other_address,omitempty"`
 	// rulesKnown is whether this read read the rules: false where Addresses is empty or the last known one's.
 	rulesKnown bool `json:"-"`
+}
+
+// ReachURL is the address at which other devices open r, without a closing slash: its first https rule address,
+// else the direct http listener address, "" for none. It follows the way in, not whether Tailscale runs. ok is false
+// when r does not tell (Tailscale could not be asked, starting or signed out, with no known address).
+func ReachURL(r Reach) (url string, ok bool) {
+	for _, a := range r.Addresses {
+		if strings.HasPrefix(a.Address, "https://") {
+			return strings.TrimSuffix(a.Address, "/"), true
+		}
+	}
+	for _, a := range r.Addresses {
+		if a.Kind == ReachKindListen && strings.HasPrefix(a.Address, "http://") {
+			return strings.TrimSuffix(a.Address, "/"), true
+		}
+	}
+	switch r.State {
+	case ReachCouldNotAsk, ReachStarting, ReachSignedOut:
+		return "", false
+	}
+	return "", true
 }
 
 // The words of Reach that several states share.
@@ -102,14 +129,14 @@ var tailscaleCacheFor = 5 * time.Second
 // tailscaleNow is the cache's clock; a test replaces it.
 var tailscaleNow = time.Now
 
-// tailscaleCached is TailscaleReach's last answer, keyed by the port it was read for; the last known rules stay
-// here when a later read cannot ask Tailscale.
+// tailscaleCached is TailscaleReach's last answer, keyed by the listener address it was read for; the last known ways
+// in stay here when a later read cannot ask Tailscale.
 var tailscaleCached struct {
-	mu    sync.Mutex
-	at    time.Time
-	port  int
-	known bool
-	ans   Reach
+	mu     sync.Mutex
+	at     time.Time
+	listen string
+	known  bool
+	ans    Reach
 }
 
 // reachAPI is GET /api/reach: the state, its words, the addresses and the commands for the page.
@@ -125,26 +152,78 @@ func (s *Server) reach(ctx context.Context) Reach {
 	if read == nil {
 		read = TailscaleReach
 	}
-	r := read(ctx, s.listenPort())
-	r.Local = "http://" + cmp.Or(s.Listen, DefaultListen) + "/"
+	listen := cmp.Or(s.Listen, DefaultListen)
+	r := read(ctx, listen)
+	r.Local = "http://" + listen + "/"
 	if ctx.Err() == nil {
 		s.reached.put(r)
 	}
 	return r
 }
 
-// listenPort is the local TCP port obor web listens on: Server.Listen's port (DefaultPort when Listen is empty).
-func (s *Server) listenPort() int {
-	addr := s.Listen
-	if addr == "" {
-		addr = DefaultListen
+// reachListen is the address obor web listens on as TailscaleReach reads it: the default listen when listen is "",
+// its host and port, whether the host is loopback or a Tailscale IP, and that IP.
+type reachListen struct {
+	addr     string
+	host     string
+	port     int
+	ip       netip.Addr
+	hasIP    bool
+	loopback bool
+	tailnet  bool
+}
+
+// parseReachListen parses a --listen value as the listener TailscaleReach matches rules against.
+func parseReachListen(listen string) reachListen {
+	if listen == "" {
+		listen = DefaultListen
 	}
-	if _, p, err := net.SplitHostPort(addr); err == nil {
-		if n, err := strconv.Atoi(p); err == nil && n > 0 {
-			return n
+	l := reachListen{addr: listen, port: DefaultPort}
+	host, portText, err := net.SplitHostPort(listen)
+	if err != nil {
+		return l
+	}
+	l.host = host
+	if n, err := strconv.Atoi(portText); err == nil && n > 0 {
+		l.port = n
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		l.ip, l.hasIP = ip, true
+		l.loopback = ip.IsLoopback()
+		l.tailnet = Tailnet(host)
+	} else if strings.EqualFold(host, "localhost") {
+		l.host = "localhost"
+		l.loopback = true
+	}
+	return l
+}
+
+// listenPort is the local TCP port obor web listens on (DefaultPort when Listen is empty or has none).
+func (s *Server) listenPort() int { return parseReachListen(s.Listen).port }
+
+// targetIsHere is whether a proxy handler's target host, port and root path forwards to this listener. A loopback
+// listener takes localhost and its own loopback IP (and any loopback IP when it listens on localhost, which can
+// resolve to either family); a Tailscale-address listener takes exactly its own IP.
+func (l reachListen) targetIsHere(host string, port int, root bool) bool {
+	if host == "" || port != l.port || !root {
+		return false
+	}
+	if l.tailnet {
+		ip, err := netip.ParseAddr(host)
+		return err == nil && ip.Unmap() == l.ip
+	}
+	if l.loopback {
+		if host == "localhost" {
+			return true
 		}
+		ip, err := netip.ParseAddr(host)
+		if err != nil || !ip.Unmap().IsLoopback() {
+			return false
+		}
+		return l.host == "localhost" || !l.hasIP || ip.Unmap() == l.ip
 	}
-	return DefaultPort
+	return strings.EqualFold(host, l.host)
 }
 
 // ruleOrigin is whether origin is the https origin of a rule that leads to this obor web (Reach.Addresses): a page
@@ -184,19 +263,17 @@ func canonicalPort(port string) string {
 // tailscaleCmd is one bounded run of the tailscale CLI: its stdout, or the error. A test supplies a fake.
 type tailscaleCmd func(ctx context.Context, path string, args ...string) ([]byte, error)
 
-// TailscaleReach answers whether other devices can open this obor web at local port: its state, reason, the rules
-// that lead to obor web (each with its kind and off command), the command that turns one on, and the other port when
-// a rule leads elsewhere. port is obor web's local TCP port (0: DefaultPort). It reads `tailscale status --json` and
+// TailscaleReach answers whether other devices can open this obor web listening on listen ("" is DefaultListen): its
+// state, reason, the ways in that lead to it (each with its kind and off command), the command that turns a rule on,
+// and the other port when a rule leads elsewhere. It reads `tailscale status --json` and
 // `tailscale serve status --json` (the CLI on PATH, else Tailscale's Mac app) within one tailscaleWait, and caches
 // the answer for tailscaleCacheFor. It only reads: Tailscale's configuration is never changed, nor is Tailscale
-// started. When Tailscale cannot be asked, the last known rules stay.
-func TailscaleReach(ctx context.Context, port int) Reach {
-	if port <= 0 {
-		port = DefaultPort
-	}
+// started. When Tailscale cannot be asked, the last known ways in stay.
+func TailscaleReach(ctx context.Context, listen string) Reach {
+	l := parseReachListen(listen)
 	now := tailscaleNow()
 	tailscaleCached.mu.Lock()
-	if tailscaleCached.known && tailscaleCached.port == port && now.Before(tailscaleCached.at.Add(tailscaleCacheFor)) {
+	if tailscaleCached.known && tailscaleCached.listen == l.addr && now.Before(tailscaleCached.at.Add(tailscaleCacheFor)) {
 		ans := tailscaleCached.ans
 		tailscaleCached.mu.Unlock()
 		return ans
@@ -208,20 +285,32 @@ func TailscaleReach(ctx context.Context, port int) Reach {
 	if err != nil {
 		ans = notInstalled(err)
 	} else {
-		ans, rulesKnown = tailscaleReach(ctx, port, bin, tailscaleExec)
+		ans, rulesKnown = tailscaleReach(ctx, l.addr, bin, tailscaleExec)
 	}
 	if ctx.Err() != nil { // the caller's own cancel or deadline: never poison the shared cache
 		return ans
 	}
 	tailscaleCached.mu.Lock()
-	if tailscaleCached.known && tailscaleCached.port == port && !rulesKnown {
+	if tailscaleCached.known && tailscaleCached.listen == l.addr && !rulesKnown {
 		prev := tailscaleCached.ans
 		if ans.Name == "" {
 			ans.Name = prev.Name
 		}
-		ans.Addresses, ans.OtherPort, ans.OtherAddress = prev.Addresses, prev.OtherPort, prev.OtherAddress
+		if l.tailnet {
+			merged := make([]ReachAddress, 0, 1+len(prev.Addresses))
+			merged = append(merged, ReachAddress{Address: "http://" + l.addr, Kind: ReachKindListen})
+			for _, a := range prev.Addresses {
+				if a.Kind != ReachKindListen {
+					merged = append(merged, a)
+				}
+			}
+			ans.Addresses = merged
+		} else {
+			ans.Addresses = prev.Addresses
+		}
+		ans.OtherPort, ans.OtherAddress = prev.OtherPort, prev.OtherAddress
 	}
-	tailscaleCached.known, tailscaleCached.at, tailscaleCached.port, tailscaleCached.ans = true, tailscaleNow(), port, ans
+	tailscaleCached.known, tailscaleCached.at, tailscaleCached.listen, tailscaleCached.ans = true, tailscaleNow(), l.addr, ans
 	tailscaleCached.mu.Unlock()
 	return ans
 }
@@ -272,35 +361,35 @@ type tailscaleHandler struct {
 }
 
 // tailscaleReach is TailscaleReach's read: status, then serve rules, both within tailscaleWait and both through run.
-// rulesKnown is false when the rules could not be read, so the caller keeps the last known rules.
-func tailscaleReach(ctx context.Context, port int, bin tailscaleBin, run tailscaleCmd) (Reach, bool) {
+// rulesKnown is false when the rules could not be read, so the caller keeps the last known ways in.
+func tailscaleReach(ctx context.Context, listen string, bin tailscaleBin, run tailscaleCmd) (Reach, bool) {
+	l := parseReachListen(listen)
 	ctx, cancel := context.WithTimeout(ctx, tailscaleWait)
 	defer cancel()
 	on := ""
-	if bin.word != "" {
-		on = bin.word + " serve --bg " + strconv.Itoa(port)
+	if !l.tailnet && bin.word != "" {
+		on = bin.word + " serve --bg " + strconv.Itoa(l.port)
 	}
 	couldNotAsk := func(why string) Reach {
 		return Reach{State: ReachCouldNotAsk, Title: reachNotKnown, Addresses: []ReachAddress{}, On: on,
 			Reason: "could not ask Tailscale: " + why}
 	}
-	out, err := run(ctx, bin.path, "status", "--json")
+	st, err := tailscaleStatusRead(ctx, bin, run)
 	if err != nil {
-		return couldNotAsk(tailscaleCmdErr(ctx, "tailscale status --json", err)), false
-	}
-	var st tailscaleStatus
-	if err := json.Unmarshal(out, &st); err != nil {
-		return couldNotAsk("tailscale status --json: " + err.Error()), false
+		return couldNotAsk(err.Error()), false
 	}
 	switch st.BackendState {
 	case "Running", "Stopped", "Starting", "NoState", "NeedsLogin", "NeedsMachineAuth":
 	default:
 		return couldNotAsk(fmt.Sprintf("BackendState %q is not one obor knows", st.BackendState)), false
 	}
-	name := strings.ToLower(strings.TrimSuffix(st.Self.DNSName, "."))
+	name := tailscaleSelfName(st)
 	serveOut, serr := run(ctx, bin.path, "serve", "status", "--json")
 	rulesKnown := false
 	var addresses []ReachAddress
+	if l.tailnet {
+		addresses = []ReachAddress{{Address: "http://" + l.addr, Kind: ReachKindListen}}
+	}
 	var otherPort int
 	var otherAddress string
 	serveProblem := ""
@@ -315,7 +404,9 @@ func tailscaleReach(ctx context.Context, port int, bin tailscaleBin, run tailsca
 			serveProblem = "tailscale serve status --json: " + err.Error()
 		} else {
 			rulesKnown = true
-			addresses, otherPort, otherAddress = tailscaleRules(sv, name, port, bin.word)
+			rules, op, oa := tailscaleRules(sv, name, l, bin.word)
+			addresses = append(addresses, rules...)
+			otherPort, otherAddress = op, oa
 		}
 	}
 	if addresses == nil {
@@ -326,13 +417,26 @@ func tailscaleReach(ctx context.Context, port int, bin tailscaleBin, run tailsca
 	switch st.BackendState {
 	case "Running":
 		switch {
-		case serr != nil || serveProblem != "":
-			r.State, r.Title = ReachCouldNotAsk, reachNotKnown
-			r.Reason = "could not ask Tailscale: " + serveProblem
 		case hasKind(addresses, ReachKindFunnel):
 			r.State, r.Title = ReachFunnel, "Anyone on the internet can open obor web"
 			r.Reason = "A Tailscale Funnel rule forwards to obor web."
 			r.Warning, r.OffNote = reachOnInternet, "Then look here again: your tailnet may still have a way in."
+		case l.tailnet:
+			r.State, r.Title = ReachListen, "Your tailnet can open obor web"
+			r.Reason = "obor web was started by hand with --listen; it ends with that process."
+			if !rulesKnown {
+				r.Reason += " obor could not read its rules: " + serveProblem + " (a Funnel rule may be open)."
+			}
+			if otherPort > 0 {
+				r.Reason += " " + elsewhereReason(otherAddress, otherPort, l)
+			}
+			r.Warning = reachOnTailnet
+			if hasRule(addresses) {
+				r.OffNote = "A rule turned off does not end the direct listener: it stays open until this obor web ends."
+			}
+		case serr != nil || serveProblem != "":
+			r.State, r.Title = ReachCouldNotAsk, reachNotKnown
+			r.Reason = "could not ask Tailscale: " + serveProblem
 		case len(addresses) > 0:
 			r.State, r.Title = ReachServe, "Your tailnet can open obor web"
 			r.Warning = reachOnTailnet
@@ -342,11 +446,11 @@ func tailscaleReach(ctx context.Context, port int, bin tailscaleBin, run tailsca
 			}
 		case otherPort > 0:
 			r.State, r.Title = ReachOtherPort, reachCannot
-			r.Reason = fmt.Sprintf("A rule forwards %s/ to port %d, not obor web's port %d.", otherAddress, otherPort, port)
+			r.Reason = elsewhereReason(otherAddress, otherPort, l)
 			r.OnNote = onNote(r)
 		default:
 			r.State, r.Title = ReachNoRule, reachOnlyHere
-			r.Reason = fmt.Sprintf("Tailscale runs, and no tailscale serve rule forwards to 127.0.0.1:%d.", port)
+			r.Reason = fmt.Sprintf("Tailscale runs, and no tailscale serve rule forwards to %s.", l.addr)
 			r.OnNote = onNote(r)
 		}
 	case "Stopped":
@@ -356,9 +460,19 @@ func tailscaleReach(ctx context.Context, port int, bin tailscaleBin, run tailsca
 			r.Reason = "A Funnel rule is in place: starting Tailscale opens obor web to the whole internet, at " +
 				firstFunnel(addresses) + "/."
 		case len(addresses) > 0:
-			r.Reason = "The rule is in place: " + addresses[0].Address + "/ works again once Tailscale runs."
+			if addresses[0].Kind == ReachKindListen {
+				r.Reason = "The direct listener is in place: " + addresses[0].Address + "/ works again once Tailscale runs."
+			} else {
+				r.Reason = "The rule is in place: " + addresses[0].Address + "/ works again once Tailscale runs."
+			}
+			if !rulesKnown {
+				r.Reason += " obor could not read its rules: " + serveProblem + " (a Funnel rule may be open)."
+			}
+			if otherPort > 0 {
+				r.Reason += " " + elsewhereReason(otherAddress, otherPort, l)
+			}
 		case !rulesKnown:
-			r.Reason = "obor could not read its rules: " + serveProblem
+			r.Reason = "obor could not read its rules: " + serveProblem + " (a Funnel rule may be open)."
 		default:
 			r.Title = reachOnlyHere
 			r.Reason = "Tailscale is stopped, and no rule forwards to obor web. Start Tailscale first."
@@ -375,6 +489,14 @@ func tailscaleReach(ctx context.Context, port int, bin tailscaleBin, run tailsca
 		r.Reason = "Approve it in the Tailscale admin console."
 	}
 	return r, rulesKnown
+}
+
+// elsewhereReason words a rule that forwards to something other than this listener, for another port or address.
+func elsewhereReason(otherAddress string, otherPort int, l reachListen) string {
+	if otherPort == l.port {
+		return fmt.Sprintf("A rule forwards %s/ to another address, not this obor web at %s.", otherAddress, l.addr)
+	}
+	return fmt.Sprintf("A rule forwards %s/ to port %d, not obor web's port %d.", otherAddress, otherPort, l.port)
 }
 
 // onNote is what r's on command gives: the address it forwards, or the program that has that address now.
@@ -402,12 +524,13 @@ func tailscaleCmdErr(ctx context.Context, what string, err error) string {
 	return what + ": " + tailscaleErrText(err)
 }
 
-// tailscaleRules reads serve's rules, background then foreground: every handler that proxies to obor web's root (on
-// any mounted path, whose mount Tailscale strips before proxying) is a rule leading to obor web, with its kind and
-// off command (empty for a foreground rule, which has no off command); a proxy to another port is the "other port"
-// (its address too), the one at the address the on command takes (https, port 443, the root) before any other. Addresses are primary first: https before http, root mount before a path, port 443 first, then
+// tailscaleRules reads serve's rules, background then foreground: every handler that proxies to this listener's
+// root (on any mounted path, whose mount Tailscale strips before proxying) is a rule leading to obor web, with its
+// kind and off command (empty for a foreground rule, which has no off command); any other handler with a target is
+// the "other" (its port and address too), the one at the address the on command takes (https, port 443, the root)
+// before any other. Addresses are primary first: https before http, root mount before a path, port 443 first, then
 // numeric port. Only rules for this machine's name count when the name is known.
-func tailscaleRules(sv tailscaleServe, name string, port int, word string) (addresses []ReachAddress, otherPort int, otherAddress string) {
+func tailscaleRules(sv tailscaleServe, name string, l reachListen, word string) (addresses []ReachAddress, otherPort int, otherAddress string) {
 	type candidate struct {
 		ReachAddress
 		scheme      string
@@ -436,9 +559,10 @@ func tailscaleRules(sv tailscaleServe, name string, port int, word string) (addr
 			}
 			for _, mount := range slices.Sorted(maps.Keys(rule.Handlers)) {
 				h := rule.Handlers[mount]
-				targetPort, root := proxyTarget(h.Proxy)
+				targetHost, targetPort, root := proxyTarget(h.Proxy)
 				addr := ruleAddress(host, servePort, mount, cfg.TCP)
-				if targetPort == port && root && addr != "" {
+				here := targetPort > 0 && addr != "" && l.targetIsHere(targetHost, targetPort, root)
+				if here {
 					kind := ReachKindServe
 					if sv.AllowFunnel[hp] || cfg.AllowFunnel[hp] {
 						kind = ReachKindFunnel
@@ -453,7 +577,7 @@ func tailscaleRules(sv tailscaleServe, name string, port int, word string) (addr
 					})
 					continue
 				}
-				if targetPort > 0 && targetPort != port && (otherPort == 0 || addr == "https://"+host) {
+				if targetPort > 0 && !here && (targetPort != l.port || root) && (otherPort == 0 || addr == "https://"+host) {
 					otherPort, otherAddress = targetPort, addr
 				}
 			}
@@ -502,6 +626,11 @@ func tailscaleRules(sv tailscaleServe, name string, port int, word string) (addr
 	return addresses, otherPort, otherAddress
 }
 
+// hasRule is whether addresses lists a serve or Funnel rule beside the direct listener.
+func hasRule(addresses []ReachAddress) bool {
+	return slices.ContainsFunc(addresses, func(a ReachAddress) bool { return a.Kind != ReachKindListen })
+}
+
 // hasKind is whether any address is of kind.
 func hasKind(addresses []ReachAddress, kind string) bool {
 	return slices.ContainsFunc(addresses, func(a ReachAddress) bool { return a.Kind == kind })
@@ -517,28 +646,28 @@ func firstFunnel(addresses []ReachAddress) string {
 	return ""
 }
 
-// proxyTarget is the local port a serve handler's Proxy forwards to, and whether it forwards to its root (no path
-// beyond "/"). A handler that is not an HTTP proxy has port 0.
-func proxyTarget(proxy string) (port int, root bool) {
+// proxyTarget is the host and local port a serve handler's Proxy forwards to, and whether it forwards to its root
+// (no path beyond "/"). A handler that is not an HTTP proxy has port 0. A bare port forwards to localhost.
+func proxyTarget(proxy string) (host string, port int, root bool) {
 	raw := strings.TrimSpace(proxy)
 	if raw == "" {
-		return 0, false
+		return "", 0, false
 	}
 	if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-		return n, true
+		return "localhost", n, true
 	}
 	if !strings.Contains(raw, "://") {
 		raw = "http://" + raw
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return 0, false
+		return "", 0, false
 	}
 	scheme := strings.ToLower(u.Scheme)
 	switch scheme {
 	case "http", "https", "https+insecure", "https-insecure":
 	default:
-		return 0, false
+		return "", 0, false
 	}
 	p := u.Port()
 	if p == "" {
@@ -550,11 +679,13 @@ func proxyTarget(proxy string) (port int, root bool) {
 	}
 	n, err := strconv.Atoi(p)
 	if err != nil || n <= 0 {
-		return 0, false
+		return "", 0, false
 	}
-	host := strings.ToLower(u.Hostname())
-	local := host == "127.0.0.1" || host == "localhost" || host == "::1"
-	return n, local && (u.Path == "" || u.Path == "/")
+	host = strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", 0, false
+	}
+	return host, n, u.Path == "" || u.Path == "/"
 }
 
 // ruleAddress is a serve rule's address: its https (or http, when the port's TCP handler says so) origin, without
