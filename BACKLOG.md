@@ -31,7 +31,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   herdr's waited 21 h. In flight: T-2276 (the nightly runs with no terminal; a note after 5 min without one), T-2277 (the
   Linux checks start the `container` service; `TestInboxRegistrationIsBounded`). The 12-18 nightly: race 0.
 - **With the owner (12-18):** serve starts `herdr server` itself (as it does hc); cost of moving the herdr projects to hc;
-  the phone notifier out of its herdr pane (owner: no pane for something like a plugin). It and the tailnet
+  the phone notifier out of its herdr pane. Owner: **a generic plugin system** (`obor plugin add` or similar, no obor code
+  per plugin, third parties thought through); advisor on `docs/research/plugin-system-advice.md`, then the owner reads it,
+  then the designer. The notifier and the tailnet
   `obor web --listen` are down since the restart.
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
