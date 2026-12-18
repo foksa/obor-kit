@@ -114,7 +114,8 @@ func desktopOf(env project.Env, open func(ctx context.Context, t osnotify.Target
 // notifyChain is the one notification chain, built once per owner (serve, the detached restart) for the terminal
 // named term whose panes are p. It holds only what exists: desk's backend when the platform has one, the
 // terminal's own toast when the adapter has one (port.Notifier), and desk's script fallback when the platform
-// has one and the terminal has no toast (a terminal's own toast answers last: its answer is final). The returned
+// has one and the terminal has no toast (a terminal's own toast answers last: its answer is final). p nil is the
+// desktop path alone, for a note that cannot go through the terminal. The returned
 // function names the backend that showed the note, or that gave the answer.
 func notifyChain(desk osnotify.Desktop, term string, p port.Panes) func(ctx context.Context, n osnotify.Note) (string, error) {
 	var backends []notifyBackend

@@ -559,7 +559,7 @@ func writeServe(w io.Writer, s view.Serve, now time.Time) {
 			line += "; merge loop off (no integrator role)"
 		}
 		if !s.Terminal {
-			line += "; terminal: not connected"
+			line += "; terminal: " + terminalDown(s.Outage, now)
 		}
 		fmt.Fprintln(w, line)
 		if s.Skew != "" {
@@ -569,6 +569,21 @@ func writeServe(w io.Writer, s view.Serve, now time.Time) {
 			fmt.Fprintf(w, "serve: event log broken: %s\n", s.LogError)
 		}
 	}
+}
+
+// terminalDown is the state of a terminal serve is not connected to, with its outage (nil: none) and how long it has
+// lasted at now.
+func terminalDown(o *wire.OutageStatus, now time.Time) string {
+	if o == nil {
+		return "not connected"
+	}
+	state := "not connected"
+	if o.Down {
+		state = "not running"
+	}
+	since := time.Unix(o.Since, 0)
+	return fmt.Sprintf("%s %s since %s (%s)", o.Terminal, state, since.Local().Format("Jan 2 15:04"),
+		describe.Age(now.Sub(since)))
 }
 
 // writeWeb is the machine's web job's line under serve's: its manager runs it (its pid and the page's address),

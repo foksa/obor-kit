@@ -312,6 +312,15 @@ func (c *Config) TerminalKind() string {
 	return terminal.Default.Name
 }
 
+// KindAt is TerminalKind of the project at root, read with no config load.
+func KindAt(root string) (string, error) {
+	kind, err := readKind(root)
+	if err != nil {
+		return "", err
+	}
+	return (&Config{kind: kind}).TerminalKind(), nil
+}
+
 // KindRecorded is whether KindFile was there at the config's load.
 func (c *Config) KindRecorded() bool { return c != nil && c.kind.recorded }
 

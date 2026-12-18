@@ -100,6 +100,9 @@ type Options struct {
 	// backend; a terminal toast cannot withdraw): a key never shown or already removed is no error (nil: nothing
 	// can be withdrawn).
 	Withdraw func(ctx context.Context, key string) error
+	// Outage is how serve tells the owner that its terminal is not running (outage.go; nil: the outage is not
+	// recorded, noted or in the status).
+	Outage *TerminalOutage
 	// Settings loads the machine settings (settings.Load of the serve's environment in production) at each
 	// note decision, with its unknown-key warnings; nil: the zero policy (every kind on, no mute, no
 	// quiet hours), so a test that sets no loader never reads the real file.
@@ -131,6 +134,7 @@ type App struct {
 	logMu     sync.Mutex // serializes logf's writes to Options.Out and the lines themselves (logf)
 	since     time.Time  // when New made it: obor status's "serve: up since"
 	connected bool
+	outage    outage           // the terminal's outage (outage.go; zero: none)
 	streams   int              // terminal streams connected (connect): a pass that saw one end ran on no snapshot of it
 	termVer   string           // the terminal serve is connected to (or was last): its snapshot's version
 	termNote  string           // that snapshot's note: the adapter's sentence on a terminal newer than it knows ("" otherwise)

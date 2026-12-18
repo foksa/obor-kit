@@ -17,12 +17,21 @@ export interface Running {
   cuts?: string; // a pending serve restart past its wait: the work it cuts
 }
 
+// OutageStatus is serve without its terminal: since when (unix seconds), and whether the terminal is not running (down) or
+// refuses serve.
+export interface OutageStatus {
+  terminal: string;
+  since: number;
+  down: boolean;
+}
+
 export interface Serve {
   up: boolean;
   since?: string;
   error?: string;
   terminal: boolean;
   terminal_note?: string;
+  outage?: OutageStatus;
   skew?: string;
   project: boolean;
   starting?: boolean; // serve has read no terminal snapshot yet: its agents are not known
@@ -767,7 +776,7 @@ export type EndCode = "" | "no_agent" | "no_project" | "not_identified" | "unrea
 // The machine settings (~/.obor/settings.json, internal/settings): the file's sparse shape, as GET /api/settings sends
 // it and POST /api/settings/save takes it whole. A key left out is the default (SettingsAnswer.defaults).
 // NoteKind is a kind of owner note (osnotify.Kind; lib/settings.ts KINDS lists them in Go's order).
-export type NoteKind = "needs_you" | "dialog" | "lead_asks" | "idle" | "restart_failed";
+export type NoteKind = "needs_you" | "dialog" | "lead_asks" | "idle" | "restart_failed" | "terminal_gone";
 export type NoteKinds = Partial<Record<NoteKind, boolean>>;
 
 export interface Settings {

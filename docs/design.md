@@ -693,6 +693,16 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
 Serve dispatches waiting tasks (`obor dispatch … --after`), gates, merges, runs the nightly full check
 (`nightly.at`) and sends each needs-you as an owner note ("Owner notifications"); `obor status` shows needs-you, serve up/down, the last
 full check and the pause.
+
+**With no terminal** (its stream ended, or serve started with it down) serve stays up, subscribes again at most 5 s
+apart and works from the fresh snapshot once the terminal is back. Meanwhile:
+- Every step that reads panes or agents waits: no task takes its next step, and no line reaches the lead.
+- The nightly runs at its time, because it needs the repository alone. A needs-you or a line to the lead that its end
+  raises is recorded, and the line is delivered once the terminal is back.
+- `obor status` names the outage on serve's line: `terminal: herdr not running since Dec 17 05:10 (21h)`, or
+  `not connected` in place of `not running` when the terminal runs and refuses the subscription.
+- After 5 minutes the owner gets one note (`terminal_gone`, "Owner notifications").
+
 - **merge** (Go `internal/checks`, run by obor serve's gate; `obor nightly` and the after-merge commands share its runner):
   scratch worktree detached at the target; `--no-ff --no-commit`; `lanes.links` symlinked into the scratch;
   `lane_setup`, `merge.compile` each under its timeout (without `merge.compile`, a moved candidate runs `merge.check`
@@ -934,7 +944,7 @@ proves the skipped code can't depend on the changed code (e.g. an import-directi
   never RED; an interrupted run leaves the worktree for the next run to reset, and the next run adds it when missing);
   prints `NIGHTLY GREEN …` / `NIGHTLY RED …` last. `nightly.at` is its
   switch: set (`"HH:MM"`), serve runs it every night at that time, whatever merged since (it runs more than
-  the merge gate); unset, never. The lead or the owner switches it with `obor nightly on HH:MM` / `obor nightly off`
+  the merge gate) and with or without a terminal; unset, never. The lead or the owner switches it with `obor nightly on HH:MM` / `obor nightly off`
   (serve's `config_set`: one commit on main; counts from serve's next pass, no restart; a run in progress is not
   stopped). Serve records the outcome (`docs/state-model.md` row 45); `obor status` prints the next run (`nightly
   check at HH:MM (in …)`, or `nightly: off (obor nightly on HH:MM)`) and the last full check and its age.
@@ -1093,7 +1103,21 @@ desktop backend (macOS: the signed obor.app's spool; Linux: D-Bus), else the ter
 fallback (macOS osascript). The chain is chosen once per owner; a click opens obor web on the note's page, or on
 macOS the note's terminal pane (the click, below).
 - **Kinds:** `needs_you`, `dialog` (an agent at a permission prompt, question or trust dialog), `lead_asks`
-  (`obor idle --owner`), `idle`, `restart_failed`. Off by default: `idle`, `lead_asks`.
+  (`obor idle --owner`), `idle`, `restart_failed`, `terminal_gone`. Off by default: `idle`, `lead_asks`.
+- **`terminal_gone`:** once a serve has found its terminal not running for 5 minutes: "<terminal> isn't running:
+  <projects> are waiting for it".
+  - The delay counts from that serve's own first failed subscribe, so a Mac that boots during an outage gives the
+    owner 5 minutes to start the terminal.
+  - It takes the desktop path alone (obor.app or osascript on macOS, D-Bus on Linux), never the terminal's toast.
+  - Each project's serve is its own process, so the note belongs to the terminal: its key is `terminal/<kind>`, and the
+    serves share one record of the outage, `${OBOR_STATE_HOME:-~/.obor}/terminal-gone-<kind>.json`. The first serve to
+    find the note due claims it in the record and posts it. A serve that restarts reads the claim and posts nothing.
+  - It names the projects on that terminal kind whose serve runs, less those whose settings turn the kind off or mute
+    the project. While no project may show it (quiet hours included), no serve claims it: it goes once one may, if the
+    terminal is still gone.
+  - The first serve to find the terminal back removes the record and withdraws the note, and so does the serve that
+    posted it: a D-Bus note can be closed only by the process that posted it. On Linux a note whose serve restarted
+    meanwhile stays until it expires (10 minutes). An osascript note cannot be withdrawn.
 - **The decision** (`settings.Decide`, one function every path calls, the quiet summary included): kind off → dropped;
   a `needs_you` while the project's lead runs and `lead_handles_needs` (default true) → dropped, the lead acts on it;
   project muted → dropped; quiet hours → held (not `restart_failed`); else shown. Settings change what the owner is
@@ -1128,7 +1152,7 @@ macOS the note's terminal pane (the click, below).
 - **The file:** `~/.obor/settings.json` (machine-wide, `internal/settings/settings.go`, version 1; per-project mute and
   kinds keyed by the registry's name), edited on obor web's Settings page or by hand; the lead may write it, the guard
   denies every other role. Keys: `version` (`1`), `notifications.kinds` (`needs_you`, `dialog`, `lead_asks`, `idle`,
-  `restart_failed`), `notifications.lead_handles_needs` (default `true`), `notifications.wait_delay` (`0..3600`, default
+  `restart_failed`, `terminal_gone`), `notifications.lead_handles_needs` (default `true`), `notifications.wait_delay` (`0..3600`, default
   `60`), `notifications.click` (`"terminal"` default, or `"web"`), `notifications.quiet.{enabled,from,to}` (`"HH:MM"`
   local), and `notifications.projects.<name>.{mute,kinds}` (`mute`: `"on"` or RFC 3339 timestamp). A file that
   does not load: each serve keeps its last good read; a serve with none uses the defaults.

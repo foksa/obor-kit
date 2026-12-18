@@ -171,18 +171,23 @@ func (a *App) notifyOutcome(ctx context.Context, p *proj, n osnotify.Note) (stri
 // is none of the settings kinds (the quiet hours' morning summary, quiet.go, whose items already
 // passed settings.Eligible in quietItems). shown is whether a backend took the note.
 func (a *App) showNote(ctx context.Context, p *proj, n osnotify.Note) (bool, error) {
+	return a.showThrough(ctx, a.opt.Notify, p.terminal, n)
+}
+
+// showThrough is showNote's delivery through notify (nil: no path), backend the name logged when notify names none.
+func (a *App) showThrough(ctx context.Context, notify func(context.Context, osnotify.Note) (string, error), backend string,
+	n osnotify.Note) (bool, error) {
 	var err error
 	var ns *port.NotShown
 	result := "shown"
 	shown := true
-	backend := p.terminal
 	switch {
-	case a.opt.Notify == nil:
+	case notify == nil:
 		result = "not shown: no notification path"
 		shown = false
 	default:
 		var shownBy string
-		shownBy, err = a.opt.Notify(ctx, n)
+		shownBy, err = notify(ctx, n)
 		if shownBy != "" {
 			backend = shownBy
 		}

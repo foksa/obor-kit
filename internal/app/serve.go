@@ -76,12 +76,12 @@ func (a *App) logf(format string, args ...any) {
 // look wakes the merge loop (its own goroutine: a gate takes minutes). The terminal down (at the start, or its socket gone
 // under the stream) never ends it: one line when the terminal goes away, subscribes again with a backoff (Retry
 // doubling up to RetryMax), one line when it is back, then it works from the fresh snapshot; the socket requests
-// and the merge loop's goroutine go on meanwhile. It returns once the merge loop has stopped and the socket requests
-// in progress, canceled, have ended (their process groups cleaned up). The binary watch (follow.go) has its own timer,
-// the terminal connected or not. A stream whose snapshot shows panes of the project that lost their program since serve last
-// saw them (with a terminal that cannot tell which: the first stream after a lost connection, port.NotRunning, or
-// serve's first when the terminal restarted since serve last connected to it) starts the restore of those panes
-// (restore.go).
+// and the merge loop's goroutine go on meanwhile, the ticks too (awaitTerminal: the nightly, the owner's note). It
+// returns once the merge loop has stopped and the socket requests in progress, canceled, have ended (their process
+// groups cleaned up). The binary watch (follow.go) has its own timer, the terminal connected or not. A stream whose
+// snapshot shows panes of the project that lost their program since serve last saw them (with a
+// terminal that cannot tell which: the first stream after a lost connection, port.NotRunning, or serve's first when the
+// terminal restarted since serve last connected to it) starts the restore of those panes (restore.go).
 func (a *App) Serve(ctx context.Context) error {
 	defer a.shutdown()
 	tick := time.NewTicker(a.opt.Tick)
@@ -130,10 +130,8 @@ func (a *App) Serve(ctx context.Context) error {
 				}
 			}
 			ended = nil
-			select {
-			case <-ctx.Done():
-			case <-time.After(wait):
-			}
+			a.terminalMissing(err)
+			a.awaitTerminal(ctx, wait, tick.C)
 			wait = min(2*wait, a.opt.RetryMax)
 			continue
 		}
@@ -144,6 +142,7 @@ func (a *App) Serve(ctx context.Context) error {
 			a.logf("terminal stream ended: %v; subscribed again", ended)
 		}
 		wait, down, ended = a.opt.Retry, false, nil
+		a.terminalFound(first)
 		call := a.restoreWhy(st.Snapshot, first, lost)
 		a.connect(ctx, st.Snapshot, call.why != "")
 		a.connectRestore(ctx, &wg, st.Snapshot, call)

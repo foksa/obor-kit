@@ -48,7 +48,7 @@ describe("stepsOf: README's First steps", () => {
   });
   it("shows the Requirements list in place of the sentence that links to it, the rest of the paragraph after it", () => {
     const needed = readme.find((s) => s.title === "Requirements")!.body;
-    expect(needed, "precondition: the list").toMatch(/^- \[herdr\]/);
+    expect(needed, "precondition: the list").toMatch(/^- A supported terminal: \[herdr\]\(/);
     const [first] = of(steps[0], "text");
     expect(first.startsWith(needed + "\n\nRun `claude` once")).toBe(true);
     expect(first).not.toContain("#requirements");

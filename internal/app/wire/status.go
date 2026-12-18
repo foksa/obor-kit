@@ -13,10 +13,20 @@ type Status struct {
 	Since        string `json:"since,omitempty"`         // when this serve started (RFC 3339)
 	Connected    bool   `json:"connected"`               // the terminal subscription is live
 	TerminalNote string `json:"terminal_note,omitempty"` // the adapter's note on a terminal newer than it knows
+	// Outage is the terminal's outage while the subscription is down (nil: none).
+	Outage *OutageStatus `json:"outage,omitempty"`
 	// Skew names the agents whose calls carry another obor release than serve's, with both versions ("": none),
 	// compared by release. A reader prints it.
 	Skew    string         `json:"skew,omitempty"`
 	Project *ProjectStatus `json:"project,omitempty"` // the served project once loaded (nil before)
+}
+
+// OutageStatus is serve without its terminal: the terminal kind's name, since when (unix seconds), and whether it is
+// not running (Down) or runs and refuses the subscription.
+type OutageStatus struct {
+	Terminal string `json:"terminal"`
+	Since    int64  `json:"since"`
+	Down     bool   `json:"down"`
 }
 
 // ProjectStatus is the served project: its observed agents, whether the merge loop runs for it and its open tasks,

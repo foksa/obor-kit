@@ -148,6 +148,8 @@ type loopRig struct {
 	// settings is Options.Settings, the injected machine-settings loader (nil: the zero policy, so rig
 	// rows that set none read no real file); set before start, its answer may change during the test
 	settings func() (settings.Settings, []string, error)
+	// outage is Options.Outage, how serve tells the owner of the terminal's outage (nil: it does not); set before start
+	outage *app.TerminalOutage
 	// exit is Options.Exit, the socket's exit request (nil: none); set before start
 	exit func()
 	// looking is the loop's Looking, whether the owner looks at a pane (nil: nobody looks); set before start
@@ -473,7 +475,7 @@ func (r *loopRig) launch() {
 	r.app = app.New(app.Options{Root: r.p.Root, Tick: tick, Retry: 5 * time.Millisecond, RetryMax: 40 * time.Millisecond,
 		StepRetry: retry, StepRetryMax: retryMax, DriveWait: r.driveWait,
 		Now: r.clock.Now, Out: r.out, Inboxed: r.inbox.recorded, Exit: r.exit, Binary: r.binary, Follow: tick, Env: r.env, Settings: r.settings,
-		Withdraw: r.withdraw,
+		Withdraw: r.withdraw, Outage: r.outage,
 		Activity: activity.New(activity.Options{Home: r.home, Info: at.Info, Procs: quietProcs}), Screen: at.Screen,
 		Refresh: port.Refreshed,
 		Loop: func(root string) (*app.Loop, error) {

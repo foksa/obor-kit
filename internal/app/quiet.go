@@ -54,7 +54,7 @@ func quietMember(it quietItem, start, end time.Time) bool {
 		if !it.observed {
 			return false
 		}
-	default: // idle, restart_failed and no kind: never a summary item
+	default: // idle, restart_failed, terminal_gone and no kind: never a summary item
 		return false
 	}
 	if !it.eligible || it.message {
@@ -67,7 +67,7 @@ func quietMember(it quietItem, start, end time.Time) bool {
 // quietNote is the summary note for members (already the period's members, in any order): needs-you
 // items first, the body its first three short texts plus "+n" for the rest, the title naming a
 // needs-you when one is among them. Its target is the project page and its key is
-// "<project>/quiet/<end unix>". Its own kind is none of the five settings kinds, so its delivery
+// "<project>/quiet/<end unix>". Its own kind is none of the settings kinds, so its delivery
 // skips the settings decision (showQuiet): each item already passed settings.Eligible, the one
 // eligibility notify takes apart from quiet hours.
 func quietNote(p *proj, members []quietItem, end time.Time) osnotify.Note {

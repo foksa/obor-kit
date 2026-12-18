@@ -131,6 +131,8 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 		Kinds: kinds.now, Inboxed: inboxed(root), Exit: stop, Binary: serveBinary(binaryWatch(env)), Tick: serveTick, Follow: serveTick,
 		Activity: activity.New(activity.Options{Info: term.Control.ProcessInfo}), Screen: term.Control.Screen, Notify: notify,
 		Withdraw: desk.Withdraw,
+		Outage: &app.TerminalOutage{Terminal: cfg.TerminalKind(), Env: env,
+			Waiting: func() []string { return servedOn(env, cfg.TerminalKind()) }, Notify: notifyChain(desk, "", nil)},
 		Settings: func() (settings.Settings, []string, error) { return settings.Load(env) },
 		Env:      env.Get},
 		term.Panes, checks.Lanes{})
@@ -176,6 +178,18 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 		return 1
 	}
 	return 0 // only a test's selfExec returns nil
+}
+
+// servedOn is the names of the machine's projects on the terminal kind whose serve runs, in name order. A project whose
+// kind cannot be read is left out.
+func servedOn(env project.Env, kind string) []string {
+	var names []string
+	for _, p := range project.Projects(env) {
+		if k, err := config.KindAt(p.Root); err == nil && k == kind && project.NewLock(app.FlockFile(p.Root)).Held() {
+			names = append(names, p.Name)
+		}
+	}
+	return names
 }
 
 // serveTick is the app's tick and its binary watch's (0: their default, 30 s); a test shortens it.

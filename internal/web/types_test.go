@@ -40,6 +40,7 @@ var goStructs = map[string]reflect.Type{
 	"Background":           reflect.TypeOf(view.Background{}),
 	"Running":              reflect.TypeOf(view.Running{}),
 	"Serve":                reflect.TypeOf(view.Serve{}),
+	"OutageStatus":         reflect.TypeOf(wire.OutageStatus{}),
 	"Job":                  reflect.TypeOf(view.Job{}),
 	"Task":                 reflect.TypeOf(view.Task{}),
 	"Lane":                 reflect.TypeOf(view.Lane{}),

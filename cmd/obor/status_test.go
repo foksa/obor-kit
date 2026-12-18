@@ -1122,6 +1122,13 @@ func TestStatusOverServe(t *testing.T) {
 	ss.Project = &wire.ProjectStatus{Name: "pj", Root: p.Root, Merging: true, LogError: "disk full"}
 	_, text = statusWith(t, p, g, ss, nil, now)
 	matchLine(t, text, `^serve: up since .*; terminal: not connected$`, "terminal down")
+	ss.Outage = &wire.OutageStatus{Terminal: "herdr", Since: now.Add(-21 * time.Hour).Unix(), Down: true}
+	_, text = statusWith(t, p, g, ss, nil, now)
+	matchLine(t, text, `^serve: up since .*; terminal: herdr not running since \w+ \d+ \d\d:\d\d \(21h\)$`, "terminal not running")
+	ss.Outage.Down = false
+	_, text = statusWith(t, p, g, ss, nil, now)
+	matchLine(t, text, `^serve: up since .*; terminal: herdr not connected since .* \(21h\)$`, "terminal refuses serve")
+	ss.Outage = nil
 	matchLine(t, text, `^serve: event log broken: disk full$`, "log error")
 	ss.Project = nil
 	_, text = statusWith(t, p, g, ss, nil, now)

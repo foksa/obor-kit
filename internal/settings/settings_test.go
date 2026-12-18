@@ -119,6 +119,11 @@ func TestDecide(t *testing.T) {
 		{name: "restart_failed goes through quiet hours",
 			s:       settings.Settings{Notifications: settings.Notifications{Quiet: quiet}},
 			project: "proj", kind: osnotify.KindRestartFailed, at: now, want: settings.OutcomeShown},
+		{name: "a terminal_gone note shows by default, the lead running or not",
+			s: settings.Settings{}, project: "proj", kind: osnotify.KindTerminalGone, at: now, lead: true, want: settings.OutcomeShown},
+		{name: "quiet hours hold a terminal_gone note",
+			s:       settings.Settings{Notifications: settings.Notifications{Quiet: quiet}},
+			project: "proj", kind: osnotify.KindTerminalGone, at: now, want: settings.OutcomeHeld, reason: "quiet hours"},
 		{name: "a kind off drops inside quiet hours, held it is not",
 			s: settings.Settings{Notifications: settings.Notifications{
 				Kinds: kinds(osnotify.KindDialog, false), Quiet: quiet}},

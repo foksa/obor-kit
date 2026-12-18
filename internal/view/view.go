@@ -88,6 +88,8 @@ type Serve struct {
 	Error        string `json:"error,omitempty"`         // why it is down
 	Terminal     bool   `json:"terminal"`                // serve's terminal subscription is live
 	TerminalNote string `json:"terminal_note,omitempty"` // the adapter's note on a terminal newer than it knows
+	// Outage is the terminal's outage while Terminal is false (nil: none).
+	Outage *wire.OutageStatus `json:"outage,omitempty"`
 	// Skew names the agents whose calls carry another obor release than serve's, with both versions ("" when none;
 	// wire.Status.Skew). The reader prints it.
 	Skew     string `json:"skew,omitempty"`
@@ -288,6 +290,7 @@ func serveOf(v *Project, ss wire.Status, err error, p *checks.LaneTable, bg map[
 		return ps
 	}
 	v.Serve.Up, v.Serve.Since, v.Serve.Terminal, v.Serve.TerminalNote, v.Serve.Skew = true, ss.Since, ss.Connected, ss.TerminalNote, ss.Skew
+	v.Serve.Outage = ss.Outage
 	v.Serve.SinceTime, _ = time.Parse(time.RFC3339, ss.Since)
 	if x := ss.Project; x != nil && filepath.Clean(x.Root) == filepath.Clean(p.Root) {
 		ps, v.Serve.Project, v.Serve.Starting = *x, true, x.Starting

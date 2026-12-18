@@ -113,7 +113,8 @@ func TestSettingsGETNoFile(t *testing.T) {
 	d := ans.Defaults.Notifications
 	if d.WaitDelay == nil || *d.WaitDelay != 60 || d.LeadHandlesNeeds == nil || !*d.LeadHandlesNeeds ||
 		d.Kinds[osnotify.KindIdle] || d.Kinds[osnotify.KindLeadAsks] || !d.Kinds[osnotify.KindDialog] ||
-		!d.Kinds[osnotify.KindNeedsYou] || !d.Kinds[osnotify.KindRestartFailed] {
+		!d.Kinds[osnotify.KindNeedsYou] || !d.Kinds[osnotify.KindRestartFailed] ||
+		!d.Kinds[osnotify.KindTerminalGone] {
 		t.Errorf("defaults %+v, want idle and lead_asks off, the rest on, 60s, the lead handling needs", d)
 	}
 	if d.Click != settings.ClickTerminal || ans.ClickFocus {
@@ -140,8 +141,8 @@ func TestSettingsGETNoFile(t *testing.T) {
 		if st.Muted || st.MuteUntil != 0 || st.MuteUntilText != "" {
 			t.Errorf("project %+v, want not muted", st)
 		}
-		if st.Kinds[osnotify.KindIdle] || !st.Kinds[osnotify.KindDialog] || len(st.Kinds) != 5 {
-			t.Errorf("project %+v, want the default effective kinds over all five", st)
+		if st.Kinds[osnotify.KindIdle] || !st.Kinds[osnotify.KindDialog] || len(st.Kinds) != 6 {
+			t.Errorf("project %+v, want the default effective kinds over all six", st)
 		}
 	}
 	if ans.Projects[2].Name != "old" || !ans.Projects[2].Stopped || ans.Projects[0].Stopped {

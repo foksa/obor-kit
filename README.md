@@ -336,7 +336,8 @@ the file by hand too; of the agents, only a project's lead may write it, and obo
       "dialog": true,
       "lead_asks": false,
       "idle": false,
-      "restart_failed": true
+      "restart_failed": true,
+      "terminal_gone": true
     },
     "lead_handles_needs": true,
     "wait_delay": 60,

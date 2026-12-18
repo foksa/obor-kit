@@ -327,18 +327,24 @@ func (a *App) mergeLoop(ctx context.Context) {
 // each task driven as far as it goes now, in passOrder (the waiting ones last: a task they wait for may merge in the
 // same pass), a configured lane's missing worktree started off the pass (laneAddPass), then the ticks, then the
 // verify's read (the rule pass and every reader see it). It needs a terminal
-// snapshot (the integrator's pane). It returns the pass's adapters (nil:
-// the pass did not run, or its adapters or checkout failed), the rule pass's (mergeLoop runs it right after: its lines,
-// the done reminder's among them, go out at the next pass's deliveries, which their record wakes).
+// snapshot (the integrator's pane): with none, the pass is the nightly's step alone, which reads no pane
+// (passOffline). It returns the pass's adapters (nil:
+// the pass did not run or had no terminal, or its adapters or checkout failed), the rule pass's (mergeLoop runs it
+// right after: its lines, the done reminder's among them, go out at the next pass's deliveries, which their record
+// wakes).
 func (a *App) advance(ctx context.Context) *Loop {
 	a.mu.Lock()
 	p := a.p
-	run := p != nil && p.merging && a.connected
+	run, up := p != nil && p.merging, a.connected
 	a.mu.Unlock()
 	if p != nil && a.followBinary(ctx, p) { // a project with no merge loop follows a new binary too
 		return nil // serve ends now
 	}
 	if !run {
+		return nil
+	}
+	if !up {
+		a.passOffline(ctx, p)
 		return nil
 	}
 	fx, err := a.loopOf(p)
@@ -380,6 +386,18 @@ func (a *App) advance(ctx context.Context) *Loop {
 	a.reviewDueTick(ctx, p, fx)
 	a.verifyRead(ctx, p, fx) // the verify's round and due: the rule pass and every reader see one pass's read
 	return fx
+}
+
+// passOffline is a pass with no terminal: the nightly, which needs the repository alone. What its end raises (a
+// needs-you, the lead's line) is recorded by this pass and the rule pass; the lines go out once the terminal is back.
+func (a *App) passOffline(ctx context.Context, p *proj) {
+	fx, err := a.loopOf(p)
+	a.loopStatus(ctx, p, &p.badLoop, err)
+	if err != nil {
+		a.logf("merge loop of %s: %v", p.name, err)
+		return
+	}
+	a.nightly(ctx, p, fx)
 }
 
 // record appends the fact r with data and folds it, in one a.mu section (the append is inside mu: the live fold order

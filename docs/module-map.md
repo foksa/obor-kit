@@ -32,6 +32,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   the machine's list of obor projects by name (`projects.go`: `Register`, `Projects` (running), `Listed` (stopped
   ones too, marked), `RootOf`); a stopped project (`stopped.go`: `Stopped`, `WriteStopMarker`,
   `BeginStart`/`EndStart`: obor stop / obor start; `Unregister`: obor uninstall);
+  the machine's record of a terminal kind's outage (`outage.go`: `BeginOutage`, `ClaimOutageNote`, `EndOutage`);
   `sweep.go`: the nightly sweep of `.obor` (daily backups past the newest 7 dates, gzip'd or the older
   uncompressed ones, and only after a successful backup; files of lanes and agents the config does not
   names, the retired state names, the cache files of a kit kind the config answers in process, old drafts, the logs
@@ -96,7 +97,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   alone).
   `TargetKind.Route` is a target's route letter, read by the spool and by the click opener.
   `Note.Kind` is the closed set of note kinds the settings file keys on (`KindNeedsYou`, `KindDialog`,
-  `KindLeadAsks`, `KindIdle`, `KindRestartFailed`); the spool and platform backends ignore it.
+  `KindLeadAsks`, `KindIdle`, `KindRestartFailed`, `KindTerminalGone`); the spool and platform backends ignore it.
   `Alert`: a macOS alert, for `obor web open --alert`. `ReadPresence` (`presence.go`): the Mac's front app, lock and
   input idle time (`lsappinfo`, `ioreg`, full paths, no environment; none off macOS), and `Presence.Looking`, the
   owner-at-the-Mac half of serve's "is the owner looking at this pane" (cmd/obor's `lookerOf` adds the terminal's
@@ -250,6 +251,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `ownerprompt.go` | the owner's own prompt (`obor prompt`, `obor web`) typed untagged into the lead's, a role agent's or a drive agent's pane, its own refusals' codes, its fact, the lead's owner-wait ended | `App.ownerPromptCall` |
 | `ownerwrite.go` | the one admission rule of the owner's writes to an agent (prompt, interrupt, answer, start) from the CLI (`obor answer` among them) and obor web: the call's preamble, the agent's role class, the role table and the web's switch (`wire.Controls`, `wire.WebControls`), and the refusal of the agent as serve resolves its pane | `admit` |
 | `panes.go` | herdr events to projects, each pane's status as serve reads it (an idle or done agent at its kind's dialog on its screen is blocked, read again every 2 s while it lasts) | `App.connect` |
+| `outage.go` | serve with no terminal: the outage in `obor status`, the owner's one note per terminal, the wait between two subscribes | `App.awaitTerminal` |
 | `pause.go` | the pause of a model or of all work, the rate-limit evidence | `proj.foldPause` |
 | `preview.go` | the worker's `merge_preview` MCP tool: whether its lane's work merges cleanly | `App.mergePreview` |
 | `project.go` | load, log, fold | `App.load` |

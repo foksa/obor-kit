@@ -13,7 +13,8 @@ import (
 
 // The nightly full check (docs/state-model.md row 45): nightly.at is its switch, the lead's
 // (obor nightly on HH:MM | off, through config_set): set, the merge loop runs what obor nightly runs every night at or
-// after that time, in its own worktree (not the scratch), while no gate or publish runs. Off stops new runs, not
+// after that time, in its own worktree (not the scratch), while no gate or publish runs, the terminal connected or not
+// (passOffline). Off stops new runs, not
 // settling: every pass settles a result's missing needs-you and a hand GREEN, on or off. Nothing else decides whether
 // it runs (the nightly runs more than the merge gate: check_milestone, the store backup, then
 // nightly.also_run, each non-gating). The Loop is built each pass from the config as it is,

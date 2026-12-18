@@ -375,6 +375,10 @@ func TestNotifyChain(t *testing.T) {
 			calls: []string{"app", "osascript"}},
 		{name: "a desktop error ends the chain", goos: "darwin", terms: all, deskErr: boom,
 			backend: "app", wantErr: "boom", calls: []string{"app"}},
+		{name: "the desktop path alone: the app shows", goos: "darwin", terms: []string{""}, backend: "app",
+			calls: []string{"app"}},
+		{name: "the desktop path alone, no app: osascript shows", goos: "darwin", terms: []string{""}, deskErr: noApp,
+			backend: "osascript", calls: []string{"app", "osascript"}},
 		{name: "no desktop backend: herdr's toast shows", goos: "plan9", terms: herdrOnly,
 			backend: "herdr", calls: []string{"herdr"}},
 		{name: "no desktop backend and no toast: nothing to show through", goos: "plan9", terms: bare,
@@ -387,7 +391,7 @@ func TestNotifyChain(t *testing.T) {
 				var p port.Panes
 				if term == terminals.Herdr.Name {
 					p = chainOwnPanes{name: term, err: c.ownErr, calls: &calls}
-				} else {
+				} else if term != "" { // "": no panes, the desktop path alone
 					p = chainBarePanes{}
 				}
 				desk := chainDesktop(c.goos, c.deskErr, c.scriptErr, &calls)

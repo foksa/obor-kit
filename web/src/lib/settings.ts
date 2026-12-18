@@ -10,7 +10,7 @@ import type {
 } from "../client/types";
 
 // KINDS is every note kind, in Go's order (osnotify.Kinds; internal/web's types test compares the two).
-export const KINDS = ["needs_you", "dialog", "lead_asks", "idle", "restart_failed"] as const satisfies readonly NoteKind[];
+export const KINDS = ["needs_you", "dialog", "lead_asks", "idle", "restart_failed", "terminal_gone"] as const satisfies readonly NoteKind[];
 
 // KIND_TEXT is each kind's row: its name, what raises it, its short name in a project's summary, and its note's title
 // for project p.
@@ -44,6 +44,12 @@ export const KIND_TEXT: Record<NoteKind, { name: string; what: string; short: st
     what: "a scheduled obor restart or stop of an agent did not run · shows in quiet hours too",
     short: "restart failed",
     title: (p) => `obor: ${p}: <agent> restart failed`,
+  },
+  terminal_gone: {
+    name: "The terminal is not running",
+    what: "serve has had no terminal for 5 min · one note for every project that waits for it",
+    short: "terminal gone",
+    title: () => "obor: no terminal",
   },
 };
 
