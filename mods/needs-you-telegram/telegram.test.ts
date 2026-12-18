@@ -3,9 +3,12 @@ import { fakeTelegram } from "./fake-telegram";
 import { Telegram } from "./telegram";
 
 const tg = fakeTelegram();
+let raw: { stop: () => void } | null = null;
 afterAll(() => tg.stop());
 afterEach(() => {
   tg.reset();
+  raw?.stop();
+  raw = null;
 });
 
 function client(extra: { attempts?: number; baseUrl?: string; timeoutMs?: number } = {}) {
@@ -20,6 +23,39 @@ function client(extra: { attempts?: number; baseUrl?: string; timeoutMs?: number
     ...extra,
   });
   return { c, sleeps, logs };
+}
+
+type Raw = { stall: true } | { status: number; body: string };
+
+// A Telegram server that answers from a script of exact bodies or a body that stalls after its headers, then
+// answers normally. One per test; afterEach stops it.
+function rawTelegram(replies: Raw[]) {
+  const calls: { method: string; body: any }[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const m = /^\/bot([^/]+)\/(\w+)$/.exec(new URL(req.url).pathname);
+      if (!m) return new Response("not found", { status: 404 });
+      const body = await req.json();
+      calls.push({ method: m[2], body });
+      const r = replies.shift();
+      if (r && "stall" in r) {
+        return new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('{"ok":'));
+            },
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (r) return new Response(r.body, { status: r.status });
+      if (m[2] === "sendMessage") return Response.json({ ok: true, result: { message_id: 100 } });
+      return Response.json({ ok: true, result: { message_id: body.message_id } });
+    },
+  });
+  raw = { stop: () => server.stop(true) };
+  return { url: `http://127.0.0.1:${server.port}`, calls };
 }
 
 describe("send", () => {
@@ -99,5 +135,49 @@ describe("edit", () => {
     expect(await c.edit(55, "done")).toBe(false);
     expect(tg.calls).toHaveLength(1);
     expect(logs.at(-1)).toContain("not found");
+  });
+});
+
+describe("unreadable bodies", () => {
+  test("a 200 whose body stalls on send is a network error, retried, then succeeds on a whole answer", async () => {
+    const srv = rawTelegram([{ stall: true }]);
+    const { c, sleeps, logs } = client({ baseUrl: srv.url, timeoutMs: 20 });
+    expect(await c.send("hi")).toBe(100);
+    expect(srv.calls.map((x) => x.method)).toEqual(["sendMessage", "sendMessage"]);
+    expect(sleeps).toEqual([1000]);
+    expect(logs[0]).toContain("telegram sendMessage:");
+    expect(logs.some((l) => l.includes("http none"))).toBe(true);
+  });
+
+  test("a 200 whose body stalls on edit is a network error, retried, then succeeds on a whole answer", async () => {
+    const srv = rawTelegram([{ stall: true }]);
+    const { c, sleeps, logs } = client({ baseUrl: srv.url, timeoutMs: 20 });
+    expect(await c.edit(55, "done")).toBe(true);
+    expect(srv.calls.map((x) => x.method)).toEqual(["editMessageText", "editMessageText"]);
+    expect(srv.calls[0].body).toMatchObject({ chat_id: "42", message_id: 55, text: "done" });
+    expect(sleeps).toEqual([1000]);
+    expect(logs[0]).toContain("telegram editMessageText:");
+    expect(logs.some((l) => l.includes("http none"))).toBe(true);
+  });
+
+  test("every try stalls: send null, edit false", async () => {
+    const srv = rawTelegram([{ stall: true }, { stall: true }, { stall: true }, { stall: true }]);
+    const { c, sleeps, logs } = client({ baseUrl: srv.url, timeoutMs: 20, attempts: 2 });
+    expect(await c.send("hi")).toBeNull();
+    expect(srv.calls).toHaveLength(2);
+    expect(await c.edit(55, "done")).toBe(false);
+    expect(srv.calls).toHaveLength(4);
+    expect(sleeps).toEqual([1000, 1000]);
+    expect(logs.filter((l) => l.includes("gave up (http none"))).toHaveLength(2);
+  });
+
+  test("a 500 with a body that is not JSON is still retried by its status", async () => {
+    const srv = rawTelegram([{ status: 500, body: "<html>oops</html>" }]);
+    const { c, sleeps, logs } = client({ baseUrl: srv.url });
+    expect(await c.send("hi")).toBe(100);
+    expect(srv.calls).toHaveLength(2);
+    expect(sleeps).toEqual([1000]);
+    expect(logs[0]).toContain("http 500");
+    expect(logs.some((l) => l.includes("http none"))).toBe(false);
   });
 });

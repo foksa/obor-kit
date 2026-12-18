@@ -1,7 +1,8 @@
 // A minimal Telegram Bot API client: sendMessage and editMessageText over fetch, each call with a timeout (30 s by
 // default; a call that long-polls gets a timeout longer than the poll). A 429 or 5xx (and a network error, a timeout
 // included) is retried with backoff, a 429 after the `retry_after` Telegram names; any other answer, or the last
-// failed try, is logged and given up: a lost push is better than a stuck feed. The token is in the URL, so it is never
+// failed try, is logged and given up: a lost push is better than a stuck feed. A 2xx whose body cannot be read (a
+// timeout, a broken stream, not JSON) is a network error, not a success. The token is in the URL, so it is never
 // logged.
 export type TelegramOptions = {
   token: string;
@@ -15,6 +16,10 @@ export type TelegramOptions = {
 };
 
 type Reply = { ok?: boolean; description?: string; parameters?: { retry_after?: number }; result?: { message_id?: number } };
+
+function timedOut(e: unknown): boolean {
+  return (e as { name?: string } | null)?.name === "TimeoutError";
+}
 
 export class Telegram {
   private base: string;
@@ -66,7 +71,18 @@ export class Telegram {
           signal: AbortSignal.timeout(this.timeoutMs),
         });
         status = res.status;
-        reply = (await res.json().catch(() => ({}))) as Reply;
+        try {
+          reply = (await res.json()) as Reply;
+        } catch (e) {
+          // A 2xx whose body fails (timeout, broken stream, not JSON) is a network error: logged, status 0 and
+          // retried as one. A 429, 5xx or 4xx with an unreadable body keeps its handling by status, except a
+          // timeout, which is a network error too.
+          if (res.ok || timedOut(e)) {
+            status = 0;
+            throw e;
+          }
+          reply = {};
+        }
         if (res.ok && reply.ok !== false) return reply;
       } catch (e) {
         this.log(`telegram ${method}: ${this.scrub(String((e as Error)?.message ?? e))}`);
