@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-18 (owner said yes to the lead's proposal; trial default): **the `tailscale serve` rule stays the one way into
+  obor web from other devices**; no address switch and no second listener. Settings shows its state and the commands, and
+  plugins get the address as `OBOR_WEB_URL` (T-2281, T-2287, `docs/ui/plugins.md`).
 - 2026-12-18 (owner): **serve starts herdr's server when its project runs in herdr** ("if we have projects that need
   them"), as it does hc's and Rex's (T-2286).
 - 2026-12-18 (owner): **obor gets a generic plugin system** ("we need to do it in generic way. I won't want to have to

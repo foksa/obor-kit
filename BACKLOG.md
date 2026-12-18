@@ -35,8 +35,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   designer draws the Settings page part (`docs/ui/plugins.md`); its tasks come after the owner sees it. The owner's proof:
   add the notifier, restart the Mac, a wait reaches the phone with no terminal open.
 - T-2286: serve starts `herdr server` itself (owner 12-18). Moving a herdr project to hc or Rex needs no study (owner):
-  stop it, then `obor lead` in the other terminal. The phone notifier and the tailnet `obor web --listen` are down since
-  the 12-17 restart.
+  stop it, then `obor lead` in the other terminal. The phone notifier is down since the 12-17 restart,
+  and Tailscale was stopped by it (the owner turns it on). T-2287: obor web reads the `tailscale serve` rule's state.
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
   candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
