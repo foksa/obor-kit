@@ -66,6 +66,7 @@ type Supervisor struct {
 
 	saved   State  // what state.json holds
 	rev     string // and its revision
+	path    string // the PATH at Run's start, recorded in state.json
 	url     string // the last known address for other devices
 	urls    chan webURL
 	asking  bool
@@ -125,6 +126,7 @@ func (s *Supervisor) Run(ctx context.Context) {
 	s.units, s.said = map[string]*unit{}, map[string]string{}
 	s.exits, s.urls = make(chan exited), make(chan webURL, 1)
 	s.noted, s.told = map[string]string{}, make(chan func())
+	s.path = s.Env.Get("PATH")
 	if s.Shim == "" {
 		s.say("shim", "the kit's bin/obor is not known: no plugin runs")
 		return
@@ -433,7 +435,8 @@ func (u *unit) readLine(ended bool) {
 // are tried again; any other failed check waits for a change.
 func (s *Supervisor) start(ctx context.Context, u *unit) {
 	u.startAt = time.Time{}
-	h := host{env: s.Env, goos: runtime.GOOS, version: s.Version, shim: s.Shim, webURL: s.url, checkout: s.Checkout}
+	h := host{env: s.Env, goos: runtime.GOOS, version: s.Version, shim: s.Shim, webURL: s.url,
+		path: pathLookup{value: s.path, recorded: true}, checkout: s.Checkout}
 	state, reason, err := h.pinned(ctx, u.entry)
 	if ctx.Err() != nil { // obor web ends: the check was cut off and says nothing
 		return
@@ -588,14 +591,14 @@ func (s *Supervisor) shutdown() {
 // save writes state.json when it would change. A write that fails is said and tried again at the next wake; it stops no
 // plugin.
 func (s *Supervisor) save() {
-	next := State{Plugins: map[string]PluginState{}, WebURL: s.url}
+	next := State{Plugins: map[string]PluginState{}, WebURL: s.url, Path: s.path}
 	for name, u := range s.units {
 		next.Plugins[name] = u.st
 	}
 	if len(s.noted) > 0 {
 		next.Noted = maps.Clone(s.noted)
 	}
-	if s.rev != "" && reflect.DeepEqual(next, State{Plugins: s.saved.Plugins, WebURL: s.saved.WebURL, Noted: s.saved.Noted}) {
+	if s.rev != "" && reflect.DeepEqual(next, State{Plugins: s.saved.Plugins, WebURL: s.saved.WebURL, Path: s.saved.Path, Noted: s.saved.Noted}) {
 		return
 	}
 	rev, err := SaveState(s.Env, s.rev, next)

@@ -29,17 +29,129 @@ type host struct {
 	version string // this obor's
 	shim    string // OBOR_BIN
 	webURL  string // OBOR_WEB_URL, "" for none
-	path    string // whose PATH env has, as a reason names it; "" is WebPath
+	path    pathLookup
 	// checkout is Supervisor.Checkout
 	checkout func(ctx context.Context, dir, commit string) (int, error)
 }
 
-// StartRefusal is why a plugin named name cannot start on this machine from dir, whose manifest is m: another name, the
-// platform or a program that is not there. "" when none of them keeps it from a start; its settings are not looked at.
-// env is a terminal command's.
-func StartRefusal(env project.Env, name, dir string, m Manifest) string {
-	_, reason := host{env: env, goos: runtime.GOOS, path: TerminalPath}.runnable(name, dir, m)
+// pathLookup is the PATH a plugin's programs are looked up on and whose it is, as a reason names it.
+type pathLookup struct {
+	value    string // the PATH value
+	recorded bool   // obor web recorded it in state.json; false: this terminal's PATH, because none is recorded
+}
+
+// missingProgram is a program a start check did not find on the PATH it looked on, and whose PATH that was.
+type missingProgram struct {
+	name     string
+	path     string
+	recorded bool
+}
+
+// reason is the state reason for a missing program: "bun is not on obor web's PATH"; when no PATH is recorded, it
+// says this terminal's was used instead.
+func (m missingProgram) reason() string {
+	if m.recorded {
+		return MissingProgramReason(m.name, WebPath)
+	}
+	return MissingProgramReason(m.name, TerminalPath) + " (no PATH is recorded yet: obor web has not run)"
+}
+
+// macAppPATH is the PATH macOS gives an app (internal/service systemPATH): a web job with it is not current when a
+// terminal with another PATH runs obor serve install, and macOS protects those directories from links.
+const macAppPATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+// detail is the CLI refusal for a missing program: the reason, the directories on the PATH, and what to do.
+func (m missingProgram) detail(goos string) string {
+	dirs := pathDirs(m.path)
+	what := "no directories"
+	if len(dirs) > 0 {
+		what = "directories " + strings.Join(dirs, ", ")
+	}
+	head, prog := m.reason()+"; "+what+"; ", Clean(m.name)
+	switch {
+	case !m.recorded:
+		return head + "put a link to " + prog + " into one of those directories"
+	case goos == "darwin" && m.path == macAppPATH:
+		return head + "run obor serve install in a project from a terminal whose PATH has " + prog +
+			" (obor web's PATH is macOS's app PATH, which macOS protects)"
+	default:
+		return head + "obor serve install keeps a job that differs only in PATH: put a link to " + prog +
+			" into one of those directories"
+	}
+}
+
+// pathDirs lists the directories of a PATH value for a person, an empty entry as ".".
+func pathDirs(path string) []string {
+	var dirs []string
+	for _, dir := range filepath.SplitList(path) {
+		if dir == "" {
+			dir = "."
+		}
+		dirs = append(dirs, Clean(dir))
+	}
+	return dirs
+}
+
+// StartRefusal is why a plugin named name cannot start from dir, whose manifest is m, on the PATH value path:
+// another name, the platform, or a program that is not on path. recorded says whether obor web recorded path
+// (false: this terminal's PATH is used because none is recorded). "" when none of them keeps it from a start; its
+// settings are not looked at.
+func StartRefusal(path string, recorded bool, name, dir string, m Manifest) string {
+	_, reason, missing := runnable(runtime.GOOS, name, dir, m, pathLookup{value: path, recorded: recorded})
+	if missing != nil {
+		return missing.detail(runtime.GOOS)
+	}
 	return reason
+}
+
+// runnable is the program that the manifest m in dir runs as the plugin name on path, or the reason why it cannot
+// run here: another name, the platform, or a program (run.command[0] or a needs program) not on path. missing is
+// set when the reason is a program not on the PATH.
+func runnable(goos, name, dir string, m Manifest, path pathLookup) (program, reason string, missing *missingProgram) {
+	// The settings and paths are keyed by name: a manifest with another name would read another plugin's.
+	if m.Name != name {
+		return "", OtherNameReason(m.Name, name), nil
+	}
+	if len(m.Platforms) > 0 && !slices.Contains(m.Platforms, goos) {
+		return "", PlatformReason(m.Platforms, goos), nil
+	}
+	for _, p := range m.Needs.Programs {
+		if c := lookupProgram(dir, p, path); c.program == "" {
+			return "", c.reason, c.missing
+		}
+	}
+	c := lookupProgram(dir, m.Run.Command[0], path)
+	return c.program, c.reason, c.missing
+}
+
+// programCheck is what looking a program up on a PATH found: its path, or why there is none.
+type programCheck struct {
+	program string
+	reason  string
+	missing *missingProgram
+}
+
+// lookupProgram finds name on path: a name with a slash is in the plugin's directory dir (or absolute); any other
+// is on path's directories. Its program is "", and reason says why, when there is none.
+func lookupProgram(dir, name string, path pathLookup) programCheck {
+	if strings.Contains(name, "/") {
+		if !filepath.IsAbs(name) {
+			name = filepath.Join(dir, name)
+		}
+		if fi, err := os.Stat(name); err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
+			return programCheck{reason: NoProgramReason(name)}
+		}
+		return programCheck{program: name}
+	}
+	p, err := project.LookPath(path.value, name)
+	if err == nil {
+		p, err = filepath.Abs(p) // an empty PATH entry is obor web's directory, not the plugin's
+	}
+	if err != nil {
+		missing := &missingProgram{name: name, path: path.value, recorded: path.recorded}
+		return programCheck{reason: missing.reason(), missing: missing}
+	}
+	return programCheck{program: p}
 }
 
 // check is everything that must hold before e starts: its start, or the state and reason that keep it from one. It
@@ -59,7 +171,7 @@ func (h host) check(e Entry) (spec startSpec, state, reason string) {
 	if err != nil {
 		return startSpec{}, StateCannotStart, manifestReason(err)
 	}
-	program, reason := h.runnable(e.Name, dir, m)
+	program, reason, _ := runnable(h.goos, e.Name, dir, m, h.path)
 	if reason != "" {
 		return startSpec{}, StateCannotStart, reason
 	}
@@ -78,23 +190,6 @@ func (h host) check(e Entry) (spec startSpec, state, reason string) {
 		values: ApplyDefaults(m, values)}, "", ""
 }
 
-// runnable is the program that the manifest m in dir runs as the plugin name, or the reason why it cannot run here.
-func (h host) runnable(name, dir string, m Manifest) (program, reason string) {
-	// The settings and paths are keyed by name: a manifest with another name would read another plugin's.
-	if m.Name != name {
-		return "", OtherNameReason(m.Name, name)
-	}
-	if len(m.Platforms) > 0 && !slices.Contains(m.Platforms, h.goos) {
-		return "", PlatformReason(m.Platforms, h.goos)
-	}
-	for _, p := range m.Needs.Programs {
-		if _, reason := h.program(dir, p); reason != "" {
-			return "", reason
-		}
-	}
-	return h.program(dir, m.Run.Command[0])
-}
-
 // manifestReason words a manifest that does not load.
 func manifestReason(err error) string {
 	var api apiError
@@ -109,32 +204,6 @@ func manifestReason(err error) string {
 		err = inner
 	}
 	return ManifestLoadReason(err)
-}
-
-// program is the path that name runs: a name with a slash is in the plugin's directory dir (or absolute), any other is
-// on env's PATH. reason says why there is none.
-func (h host) program(dir, name string) (path, reason string) {
-	whose := h.path
-	if whose == "" {
-		whose = WebPath
-	}
-	if strings.Contains(name, "/") {
-		if !filepath.IsAbs(name) {
-			name = filepath.Join(dir, name)
-		}
-		if fi, err := os.Stat(name); err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
-			return "", NoProgramReason(name)
-		}
-		return name, ""
-	}
-	p, err := project.LookPath(h.env.Get("PATH"), name)
-	if err != nil {
-		return "", MissingProgramReason(name, whose)
-	}
-	if p, err = filepath.Abs(p); err != nil { // an empty PATH entry is obor web's directory, not the plugin's
-		return "", MissingProgramReason(name, whose)
-	}
-	return p, ""
 }
 
 // settingTitles is the titles of m's settings keys, a key for a setting with no title.
@@ -156,6 +225,10 @@ var inherited = []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_COLLATE
 
 // environ is a plugin's whole environment. It is built from this list, so nothing else of obor web's reaches a plugin.
 func (h host) environ(name string) ([]string, error) {
+	home, err := stateHome(h.env)
+	if err != nil {
+		return nil, err
+	}
 	data, err := DataDir(h.env, name)
 	if err != nil {
 		return nil, err
@@ -170,8 +243,8 @@ func (h host) environ(name string) ([]string, error) {
 			out = append(out, k+"="+v)
 		}
 	}
-	out = append(out, "OBOR_BIN="+h.shim, "OBOR_PLUGIN_NAME="+name, "OBOR_PLUGIN_API="+strconv.Itoa(APIVersion),
-		"OBOR_PLUGIN_DATA="+data, "OBOR_PLUGIN_SETTINGS="+settings)
+	out = append(out, "OBOR_STATE_HOME="+home, "OBOR_BIN="+h.shim, "OBOR_PLUGIN_NAME="+name,
+		"OBOR_PLUGIN_API="+strconv.Itoa(APIVersion), "OBOR_PLUGIN_DATA="+data, "OBOR_PLUGIN_SETTINGS="+settings)
 	if h.webURL != "" {
 		out = append(out, "OBOR_WEB_URL="+h.webURL)
 	}

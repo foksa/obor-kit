@@ -124,7 +124,11 @@ func updatePlugin(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts) int {
 		// without the staging directory's path, which is gone by the time it is read
 		return refuse(strings.ReplaceAll(err.Error(), f.root+string(filepath.Separator), ""))
 	}
-	if why := plugins.StartRefusal(io.env, e.Name, f.root, m); why != "" {
+	path, recorded, err := plugins.StartPath(io.env)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	if why := plugins.StartRefusal(path, recorded, e.Name, f.root, m); why != "" {
 		return refuse(shortCommit(f.commit) + " cannot start: " + why)
 	}
 	screen := pluginUpdateScreen{entry: e, manifest: m, warnings: warnings, commit: f.commit,

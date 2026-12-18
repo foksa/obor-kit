@@ -22,10 +22,11 @@ import (
 // updateRig is a git plugin's repository and a machine whose supervisor runs what the list names, with real git and
 // real processes.
 type updateRig struct {
-	t    *testing.T
-	repo string
-	home string
-	env  project.Env
+	t      *testing.T
+	repo   string
+	home   string
+	env    project.Env // the plugin command's (the terminal)
+	webEnv project.Env // the supervisor's; nil: env
 
 	mu    sync.Mutex
 	notes []string
@@ -80,7 +81,11 @@ func (g *updateRig) supervise() {
 		defer g.mu.Unlock()
 		g.notes = append(g.notes, line)
 	}
-	s := &plugins.Supervisor{Env: g.env, Shim: "/kit/bin/obor", Out: stdiio.Discard, Checkout: checkoutChanges,
+	env := g.webEnv
+	if env == nil {
+		env = g.env
+	}
+	s := &plugins.Supervisor{Env: env, Shim: "/kit/bin/obor", Out: stdiio.Discard, Checkout: checkoutChanges,
 		Notify:   func(_ context.Context, n osnotify.Note) error { say("note " + n.Key); return nil },
 		Withdraw: func(_ context.Context, key string) error { say("withdraw " + key); return nil }}
 	go func() { defer close(done); s.Run(ctx) }()
@@ -203,7 +208,7 @@ func TestPluginUpdate(t *testing.T) {
 	g.commit("", more)
 	keeps(1, []string{"version is required", "it stays at " + c3[:8]}, "y\n", "update", "demo", "--yes")
 	g.commit("v5", `,"needs":{"programs":["no-such-program"]}`)
-	keeps(1, []string{"cannot start: no-such-program is not on this terminal's PATH"}, "y\n", "update", "demo", "--yes")
+	keeps(1, []string{"cannot start: no-such-program is not on obor web's PATH", "it stays at " + c3[:8]}, "y\n", "update", "demo", "--yes")
 
 	pluginTestGit(t, g.repo, "reset", "-q", "--hard", c2)
 	c6 := g.commit("v6", more)
@@ -268,6 +273,170 @@ func TestPluginChangedOnDisk(t *testing.T) {
 	g.want(0, nil, "", add...)
 	g.is("repaired by a new add", commit, "v1", 1)
 	waitUntil(t, "the second note's end", func() bool { return g.noted() == once+", "+once })
+}
+
+// commitProgram commits version whose run command is command, a program on PATH whose script logs "runs version".
+func (g *updateRig) commitProgram(version, command string) string {
+	g.t.Helper()
+	pluginWrite(g.t, filepath.Join(g.repo, plugins.ManifestFile),
+		`{"api":1,"name":"demo","version":"`+version+`","description":"A test plugin","run":{"command":["`+command+`"]}}`+"\n", 0o644)
+	return pluginGitCommit(g.t, g.repo, "version "+version)
+}
+
+// pathTool writes program name in dir: it logs "runs version" and stays for the supervisor to stop.
+func pathTool(t *testing.T, dir, name, version string) {
+	t.Helper()
+	pluginWrite(t, filepath.Join(dir, name), "#!/bin/sh\necho runs "+version+"\nexec /bin/sleep 300\n", 0o755)
+}
+
+// Update checks programs on the PATH obor web recorded, never the terminal's: a program on both or only the
+// recorded PATH updates, one missing there is refused before the list changes with the old version still running.
+func TestPluginUpdatePath(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		recordedHas bool
+		terminalHas bool
+	}{
+		{name: "on both PATHs", recordedHas: true, terminalHas: true},
+		{name: "on the recorded PATH only", recordedHas: true},
+		{name: "on the terminal PATH only", terminalHas: true},
+		{name: "on neither PATH"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := newUpdateRig(t)
+			base := testkit.Dir(t)
+			bothDir, termDir, recDir := filepath.Join(base, "both-bin"), filepath.Join(base, "term-bin"), filepath.Join(base, "rec-bin")
+			for _, d := range []string{bothDir, termDir, recDir} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			pathTool(t, bothDir, "v1-tool", "v1")
+			v2prog := "missing-tool"
+			switch {
+			case c.recordedHas && c.terminalHas:
+				v2prog = "both-v2-tool"
+				pathTool(t, bothDir, v2prog, "v2")
+			case c.recordedHas:
+				v2prog = "recorded-v2-tool"
+				pathTool(t, recDir, v2prog, "v2")
+			case c.terminalHas:
+				v2prog = "terminal-v2-tool"
+				pathTool(t, termDir, v2prog, "v2")
+			}
+			sep := string(os.PathListSeparator)
+			termPath, recPath := bothDir+sep+termDir, bothDir+sep+recDir
+			g.env = pluginTestEnv("OBOR_STATE_HOME="+g.home, "HOME="+g.home, "PATH="+termPath)
+			g.webEnv = pluginTestEnv("OBOR_STATE_HOME="+g.home, "HOME="+g.home, "PATH="+recPath)
+			c1 := g.commitProgram("v1", "v1-tool")
+			g.want(0, nil, "", "add", pluginFileURL(g.repo), "--ref", "main", "--yes")
+			g.supervise()
+			g.is("added", c1, "v1", 1)
+			c2 := g.commitProgram("v2", v2prog)
+			refusal := []string{v2prog + " is not on obor web's PATH", recDir, "put a link to " + v2prog, "it stays at " + c1[:8]}
+			if c.recordedHas {
+				if c.terminalHas {
+					// --all, --dry-run: shows the update on the recorded PATH and changes nothing.
+					listPath, _ := plugins.ListPath(g.env)
+					before, _ := os.ReadFile(listPath)
+					pid := g.state().PID
+					out := g.want(0, []string{"demo v1 → v2", "dry run: nothing changed"}, "", "update", "--all", "--dry-run")
+					if strings.Contains(out, "cannot start") {
+						t.Errorf("dry run with the program on the recorded PATH refused:\n%s", out)
+					}
+					if now, _ := os.ReadFile(listPath); !bytes.Equal(now, before) || g.state().PID != pid {
+						t.Errorf("dry run changed the list or stopped pid %d:\n%s", pid, now)
+					}
+					g.want(0, []string{"OK plugin demo updated"}, "y\n", "update", "demo", "--yes")
+				} else {
+					// --all: the program is on the recorded PATH even though the terminal lacks it.
+					out := g.want(0, []string{"OK plugin demo updated"}, "y\n", "update", "--all", "--yes")
+					if strings.Contains(out, "cannot start") {
+						t.Errorf("update with the program only on the recorded PATH refused:\n%s", out)
+					}
+				}
+				g.is("updated", c2, "v2", 2)
+				return
+			}
+			keeps := func(args ...string) string {
+				t.Helper()
+				listPath, _ := plugins.ListPath(g.env)
+				before, _ := os.ReadFile(listPath)
+				pid := g.state().PID
+				if pid == 0 {
+					t.Fatal("precondition: the old version is not running")
+				}
+				out := g.want(1, refusal, "", args...)
+				if strings.Contains(out, termDir) {
+					t.Errorf("%v named this terminal's directory %q:\n%s", args, termDir, out)
+				}
+				if now, _ := os.ReadFile(listPath); !bytes.Equal(now, before) {
+					t.Errorf("%v changed the list:\n%s", args, now)
+				}
+				if st := g.state(); st.PID != pid || st.State != plugins.StateRunning {
+					t.Errorf("%v: %+v, want pid %d still running", args, st, pid)
+				}
+				return out
+			}
+			forms := [][]string{{"update", "demo", "--dry-run"}, {"update", "--all", "--dry-run"},
+				{"update", "demo", "--yes"}, {"update", "--all", "--yes"}}
+			if !c.terminalHas { // terminal-only runs every form; neither runs two
+				forms = [][]string{forms[0], forms[3]}
+			}
+			for _, args := range forms {
+				keeps(args...)
+			}
+			g.is("still the old version", c1, "v1", 1)
+		})
+	}
+}
+
+// With no PATH recorded yet (obor web has not run with a plugin), update checks this terminal's PATH and the
+// refusal says so.
+func TestPluginUpdateNoRecordedPath(t *testing.T) {
+	t.Run("program on the terminal PATH updates", func(t *testing.T) {
+		g := newUpdateRig(t)
+		termDir := filepath.Join(testkit.Dir(t), "term-bin")
+		pathTool(t, termDir, "v1-tool", "v1")
+		pathTool(t, termDir, "v2-tool", "v2")
+		g.env = pluginTestEnv("OBOR_STATE_HOME="+g.home, "HOME="+g.home, "PATH="+termDir)
+		c1 := g.commitProgram("v1", "v1-tool")
+		g.want(0, nil, "", "add", pluginFileURL(g.repo), "--ref", "main", "--yes")
+		c2 := g.commitProgram("v2", "v2-tool")
+		out := g.want(0, []string{"OK plugin demo updated"}, "y\n", "update", "demo", "--yes")
+		if strings.Contains(out, "cannot start") {
+			t.Errorf("update with no recorded PATH refused a program on the terminal PATH:\n%s", out)
+		}
+		if e := g.entry(); e.Commit != c2 {
+			t.Errorf("list commit = %s, want %s (was %s)", e.Commit, c2, c1)
+		}
+		if path, recorded, err := plugins.StartPath(g.env); err != nil || path != termDir || recorded {
+			t.Errorf("after an update before obor web ran: StartPath = %q, %v, %v; want the terminal's PATH, not recorded",
+				path, recorded, err)
+		}
+	})
+	t.Run("program missing from the terminal PATH refuses", func(t *testing.T) {
+		g := newUpdateRig(t)
+		termDir := filepath.Join(testkit.Dir(t), "term-bin")
+		pathTool(t, termDir, "v1-tool", "v1")
+		g.env = pluginTestEnv("OBOR_STATE_HOME="+g.home, "HOME="+g.home, "PATH="+termDir)
+		c1 := g.commitProgram("v1", "v1-tool")
+		g.want(0, nil, "", "add", pluginFileURL(g.repo), "--ref", "main", "--yes")
+		g.commitProgram("v2", "missing-tool")
+		want := []string{"missing-tool is not on this terminal's PATH (no PATH is recorded yet: obor web has not run)",
+			termDir, "put a link to missing-tool", "it stays at " + c1[:8]}
+		for _, args := range [][]string{{"update", "--all", "--dry-run"}, {"update", "demo", "--yes"}} {
+			listPath, _ := plugins.ListPath(g.env)
+			before, _ := os.ReadFile(listPath)
+			g.want(1, want, "", args...)
+			if now, _ := os.ReadFile(listPath); !bytes.Equal(now, before) {
+				t.Errorf("%v changed the list:\n%s", args, now)
+			}
+		}
+		if e := g.entry(); e.Commit != c1 {
+			t.Errorf("list commit = %s, want the old %s", e.Commit, c1)
+		}
+	})
 }
 
 // The code a plugin runs from is there until it has stopped, through a second update before that and through an update

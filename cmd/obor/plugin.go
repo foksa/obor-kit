@@ -376,6 +376,10 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	if err := addable(l, m.Name); err != nil {
 		return io.failErr(err)
 	}
+	startPath, recorded, err := plugins.StartPath(io.env)
+	if err != nil {
+		return io.failErr(err)
+	}
 	screen := pluginAddScreen{
 		manifest: m, warnings: warnings, info: info,
 		projectCheckout: projectCheckoutOf(info.record),
@@ -401,6 +405,7 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		return io.failErr(err)
 	}
 	fmt.Fprintf(io.out, "OK plugin %s added (linked directory %s)\n", m.Name, info.record)
+	reportCannotStart(io, startPath, recorded, m, info.record)
 	return askMissingSettings(io, m)
 }
 
@@ -420,6 +425,10 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		return io.failErr(err)
 	}
 	if err := addable(l, m.Name); err != nil {
+		return io.failErr(err)
+	}
+	startPath, recorded, err := plugins.StartPath(io.env)
+	if err != nil {
 		return io.failErr(err)
 	}
 	meta := gitCommitInfo(io, f.repo, f.tmplDir, commit)
@@ -471,7 +480,20 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		return io.failErr(err)
 	}
 	fmt.Fprintf(io.out, "OK plugin %s added (%s at %s)\n", m.Name, info.record, shortCommit(commit))
+	root := codeDir
+	if path != "" {
+		root = filepath.Join(codeDir, filepath.FromSlash(path))
+	}
+	reportCannotStart(io, startPath, recorded, m, root)
 	return askMissingSettings(io, m)
+}
+
+// reportCannotStart prints the state cannot start and why when the plugin m just added from dir cannot start on the
+// PATH plugin programs are checked on.
+func reportCannotStart(io *pluginIO, path string, recorded bool, m plugins.Manifest, dir string) {
+	if why := plugins.StartRefusal(path, recorded, m.Name, dir, m); why != "" {
+		fmt.Fprintf(io.out, "cannot start: %s\n", why)
+	}
 }
 
 // addable refuses to add a plugin whose name the list has.

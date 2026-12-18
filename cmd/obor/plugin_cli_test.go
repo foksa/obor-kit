@@ -306,6 +306,94 @@ func TestPluginAddRawSourceRefusals(t *testing.T) {
 	}
 }
 
+// TestPluginAddChecksRecordedPath checks add checks the plugin's programs on the PATH obor web recorded, never the
+// terminal's, and falls back to the terminal's (saying so) when no PATH is recorded.
+func TestPluginAddChecksRecordedPath(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name            string
+		termHas, recHas bool
+		record          bool // state.json records a PATH
+		wantCannot      bool
+		want            []string
+		notWant         []string
+	}{
+		{name: "on both", termHas: true, recHas: true, record: true},
+		{name: "terminal only", termHas: true, record: true, wantCannot: true,
+			want: []string{"mytool is not on obor web's PATH", "put a link to mytool"}, notWant: []string{"no PATH is recorded"}},
+		{name: "recorded only", recHas: true, record: true},
+		{name: "on neither", record: true, wantCannot: true,
+			want: []string{"mytool is not on obor web's PATH", "put a link to mytool"}},
+		{name: "none recorded, terminal has it", termHas: true},
+		{name: "none recorded, terminal lacks it", wantCannot: true,
+			want: []string{"mytool is not on this terminal's PATH (no PATH is recorded yet: obor web has not run)",
+				"put a link to mytool"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			termDir, recDir := filepath.Join(home, "term-bin"), filepath.Join(home, "rec-bin")
+			dir := filepath.Join(home, "plugin")
+			for _, d := range []string{termDir, recDir, dir} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeTool := func(d string) {
+				if err := os.WriteFile(filepath.Join(d, "mytool"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.termHas {
+				writeTool(termDir)
+			}
+			if c.recHas {
+				writeTool(recDir)
+			}
+			writePluginManifest(t, dir, `{"api":1,"name":"demo","version":"1.0.0","description":"A test plugin","run":{"command":["mytool"]}}`)
+			env := pluginTestEnv("OBOR_STATE_HOME="+home, "HOME="+home, "PATH="+termDir)
+			if c.record {
+				if _, err := plugins.SaveState(env, plugins.AbsentRev, plugins.State{Path: recDir}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			if rc := pluginRun([]string{"add", dir, "--yes"}, &pluginIO{env: env, out: &out}); rc != 0 {
+				t.Fatalf("add: exit %d, %q", rc, out.String())
+			}
+			text := out.String()
+			if !strings.Contains(text, "OK plugin demo added") {
+				t.Errorf("add output lacks its OK line: %q", text)
+			}
+			if c.wantCannot != strings.Contains(text, "cannot start: ") {
+				t.Errorf("cannot start said = %v, want %v:\n%s", strings.Contains(text, "cannot start: "), c.wantCannot, text)
+			}
+			for _, want := range c.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("add output lacks %q:\n%s", want, text)
+				}
+			}
+			if c.wantCannot && c.record {
+				if !strings.Contains(text, recDir) || strings.Contains(text, termDir) {
+					t.Errorf("add output does not name the recorded directories only (%q, not %q):\n%s", recDir, termDir, text)
+				}
+			}
+			if c.wantCannot && !c.record && !strings.Contains(text, termDir) {
+				t.Errorf("add output does not name the terminal's directory %q:\n%s", termDir, text)
+			}
+			for _, not := range c.notWant {
+				if strings.Contains(text, not) {
+					t.Errorf("add output has %q:\n%s", not, text)
+				}
+			}
+			l, err := plugins.LoadList(env)
+			if err != nil || len(l.Plugins) != 1 || l.Plugins[0].Name != "demo" || !l.Plugins[0].Linked || !l.Plugins[0].Enabled {
+				t.Errorf("list after add = %+v, %v; want demo added, linked and enabled", l.Plugins, err)
+			}
+		})
+	}
+}
+
 // TestPluginListStatesAndWeb checks list prints each state's word and reason from internal/plugins, reads state.json,
 // and says when obor web is not running.
 func TestPluginListStatesAndWeb(t *testing.T) {

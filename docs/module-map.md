@@ -56,7 +56,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 - `plugins`: the machine-wide plugin files and their rules: `ParseManifest`/`LoadManifest` for `obor-plugin.json` (API 1,
   bounded and cleaned as hostile input, `Clean`, `Run.CommandLine`), the list `~/.obor/plugins.json` (`ReadList`,
   `SaveList`, `UpdateList`), the supervisor's `state.json` (`PluginState`, `Exit`, `ReadState`, `SaveState`, the eight
-  state words, `Describe` and the reason builders the CLI and web page share), a plugin's `settings.json`
+  state words, `Describe` and the reason builders the CLI and web page share, `StartPath` and the recorded `obor web`
+  `PATH`), a plugin's `settings.json`
   checked against its manifest (`ParseSettings`, `ReadSettings`, `SaveSettings`, `ApplyDefaults`,
   `MissingRequired`, `ValidateSettings`, `CheckSettings`, the never-printing `Secret` and `Values`), and the
   paths under `project.StateHome`. Each file is written under a lock with a revision check and a private 0600
@@ -69,8 +70,10 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   one that died left running (`ownGroup`) and no other program. Before each start of a git plugin `host.pinned`
   (`checkout.go`) has `CompareCheckout` hold its files against the recorded commit's tree, which `cmd/obor` lists with git
   (`checkoutChanges`); a mismatch is looked at again every 60 s. `notes.go` keeps one owner note per plugin that is
-  `failing` or `changed on disk`, by `settings.Decide`. `StartRefusal` and `DropStaleSettings` are `obor plugin update`'s
-  (`cmd/obor/plugin_update.go`), whose checkout comes from `add`'s `fetchPlugin`. `remove.go` has what deletes a plugin's
+  `failing` or `changed on disk`, by `settings.Decide`. `runnable` (`check.go`) checks `run.command[0]` and
+  `needs.programs` on a given `PATH` for `host.check` and `StartRefusal`; `StartRefusal` and `StartPath` are
+  `obor plugin add` and `update`'s (`cmd/obor/plugin.go`, `plugin_update.go`), and `DropStaleSettings` is `update`'s.
+  A checkout comes from `add`'s `fetchPlugin`. `remove.go` has what deletes a plugin's
   files, and only the holder of `supervisor.lock` does: `Remove` marks the entry (`Entry.Removing`) and waits for obor web
   to finish it, or finishes it when none runs; `dropOldCode` deletes an update's old checkouts after the restart.
 - `config`: effective config. `config.Load(root) (*Config, error)` (every command's, serve's: an unknown key is ignored

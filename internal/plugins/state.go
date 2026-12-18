@@ -33,6 +33,7 @@ const (
 	maxPIDStartLen = 128
 	maxLastLineLen = 1000
 	maxWebURLLen   = 2048
+	maxPATHLen     = 8192
 	maxMembers     = 64
 )
 
@@ -82,6 +83,9 @@ type State struct {
 	Plugins map[string]PluginState `json:"plugins,omitempty"`
 	// WebURL is the last known OBOR_WEB_URL, "" while there is none: it stays when Tailscale cannot be asked.
 	WebURL string `json:"web_url,omitempty"`
+	// Path is the PATH the supervisor had at its start: the directories a plugin's programs are looked up on, even
+	// from a terminal with another PATH.
+	Path string `json:"path,omitempty"`
 	// Noted is the state, failing or changed on disk, that each plugin's owner note tells of, while there is one.
 	Noted map[string]string `json:"noted,omitempty"`
 }
@@ -339,6 +343,20 @@ func LoadState(env project.Env) (State, error) {
 	return s, err
 }
 
+// StartPath is the PATH plugin start checks use: the PATH the supervisor recorded in state.json at its start, or
+// this terminal's PATH when none is recorded (recorded false: obor web has not run with a plugin yet). err is a
+// state file that does not load.
+func StartPath(env project.Env) (path string, recorded bool, err error) {
+	st, _, err := ReadState(env)
+	if err != nil {
+		return "", false, err
+	}
+	if st.Path != "" {
+		return st.Path, true, nil
+	}
+	return env.Get("PATH"), false, nil
+}
+
 // SaveState writes s to the plugin state file under a bounded lock, checking base against its fresh revision
 // (ErrConflict) and validating s (ErrInvalid), atomically (0600 in a 0700 directory), refusing a final symlink. It
 // returns the new file's revision.
@@ -384,6 +402,9 @@ func ValidateState(s State) error {
 		return fmt.Errorf("version %d (only version 1 is supported)", *s.Version)
 	}
 	if err := checkText(s.WebURL, "web_url", maxWebURLLen); err != nil {
+		return err
+	}
+	if err := checkText(s.Path, "path", maxPATHLen); err != nil {
 		return err
 	}
 	for name, state := range s.Noted {

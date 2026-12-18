@@ -119,7 +119,7 @@ runE2E(
   async () => {
     const root = mkdtempSync(join(tmpdir(), "nyt-e2e-"));
     const home = join(root, "home");
-    const stateHome = join(home, ".obor");
+    const stateHome = join(home, "state"); // not $HOME/.obor: the plugin's child must read the same state home
     const kit = join(root, "kit");
     const bin = join(root, "bin");
     const project = join(root, "alpha");

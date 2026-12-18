@@ -182,8 +182,8 @@ func TestPluginEnvironment(t *testing.T) {
 	}
 	dir := filepath.Join(r.home, "plugins", "demo")
 	want := []string{"HOME=/home/x", "LANG=C", "OBOR_BIN=/kit/bin/obor", "OBOR_PLUGIN_API=1", "OBOR_PLUGIN_DATA=" + dir + "/data",
-		"OBOR_PLUGIN_NAME=demo", "OBOR_PLUGIN_SETTINGS=" + dir + "/settings.effective.json", "OBOR_WEB_URL=https://mac.example.ts.net",
-		"PATH=/usr/bin:/bin", "TMPDIR=/tmp"}
+		"OBOR_PLUGIN_NAME=demo", "OBOR_PLUGIN_SETTINGS=" + dir + "/settings.effective.json", "OBOR_STATE_HOME=" + r.home,
+		"OBOR_WEB_URL=https://mac.example.ts.net", "PATH=/usr/bin:/bin", "TMPDIR=/tmp"}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("environment:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

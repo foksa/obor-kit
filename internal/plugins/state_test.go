@@ -25,7 +25,7 @@ func TestStateFile(t *testing.T) {
 	since := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 	exited := time.Date(2026, 12, 18, 10, 5, 0, 0, time.UTC)
 	next := time.Date(2026, 12, 18, 10, 6, 0, 0, time.UTC)
-	want := plugins.State{Plugins: map[string]plugins.PluginState{
+	want := plugins.State{Path: "/web/bin:/bin", Plugins: map[string]plugins.PluginState{
 		"demo": {
 			PID: 1234, PIDStart: "start-1234", PGID: 1234, Since: since,
 			State: plugins.StateFailing, Reason: "exit 1, 7 restarts · tries again every 60 s", Restarts: 7,
@@ -57,6 +57,9 @@ func TestStateFile(t *testing.T) {
 	got, readRev, err := plugins.ReadState(env)
 	if err != nil || readRev != rev {
 		t.Fatalf("ReadState = %+v, %q, %v", got, readRev, err)
+	}
+	if got.Path != want.Path {
+		t.Errorf("path = %q, want %q", got.Path, want.Path)
 	}
 	d := got.Plugins["demo"]
 	if d.PID != want.Plugins["demo"].PID || d.PIDStart != want.Plugins["demo"].PIDStart || d.PGID != want.Plugins["demo"].PGID ||
@@ -95,6 +98,7 @@ func TestStateValidation(t *testing.T) {
 		{"unknown state", plugins.State{Plugins: map[string]plugins.PluginState{"a": {State: "sleeping"}}}, `state "sleeping" is not a plugin state`},
 		{"empty state", plugins.State{Plugins: map[string]plugins.PluginState{"a": {}}}, "is not a plugin state"},
 		{"reason over-long", plugins.State{Plugins: map[string]plugins.PluginState{"a": {State: plugins.StateCannotStart, Reason: strings.Repeat("r", 1001)}}}, "reason: too long"},
+		{"path over-long", plugins.State{Path: strings.Repeat("p", 8193)}, "path: too long"},
 		{"last line over-long", plugins.State{Plugins: map[string]plugins.PluginState{"a": {State: plugins.StateFailing, LastLine: strings.Repeat("l", 1001)}}}, "last_line: too long"},
 		{"version 2", plugins.State{Version: intPtr(2)}, "version 2"},
 	} {

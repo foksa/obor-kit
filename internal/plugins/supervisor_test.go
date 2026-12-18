@@ -648,6 +648,46 @@ func TestPluginLogIsBounded(t *testing.T) {
 	}
 }
 
+// The supervisor records its PATH in state.json when it runs.
+func TestSupervisorRecordsPath(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.list(r.plugin("demo", nil))
+		stop := r.run(r.supervisor())
+		defer stop()
+		pass(5 * time.Second)
+		st, err := LoadState(r.env)
+		if err != nil || st.Path != r.path {
+			t.Errorf("state.json path = %q, %v; want the supervisor's PATH %q", st.Path, err, r.path)
+		}
+	})
+}
+
+// The plugin environment always has OBOR_STATE_HOME: obor web's configured state home, or $HOME/.obor when unset.
+func TestPluginEnvironmentStateHome(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, set, want string }{
+		{"default", "", "/home/x/.obor"},
+		{"set", "/custom/state", "/custom/state"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			env := func(k string) (string, bool) {
+				v, ok := map[string]string{"HOME": "/home/x", "PATH": "/bin", "OBOR_STATE_HOME": c.set}[k]
+				return v, ok && v != ""
+			}
+			h := host{env: env, shim: "/kit/bin/obor"}
+			got, err := h.environ("demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "OBOR_STATE_HOME=" + c.want; !slices.Contains(got, want) {
+				t.Errorf("environment %q lacks %q", got, want)
+			}
+		})
+	}
+}
+
 // A recorded group is the plugin's when one process recorded in it still runs in it: the leader, or a child once the
 // leader is gone. A pid with another start time, or one in another group, is another program's.
 func TestOwnGroup(t *testing.T) {

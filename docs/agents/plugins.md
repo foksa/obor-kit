@@ -67,6 +67,10 @@ Place `obor-plugin.json` in the plugin's root directory as a JSON object (maximu
 - **Unknown keys:** obor ignores unknown keys in the manifest, `run`, `needs`, a setting, or a choice and prints a warning in `obor plugin add`, `update`, and `list`.
 - **Git plugins:** a git repository plugin must contain no symlinks or submodules under its plugin root (or on the path to `--path`), and runs directly from its checkout with no build or install step. Before each start, the supervisor compares every file in the checkout against the pinned commit (bytes, owner execute bit, and file kind; `.git` excluded) and refuses to start on any difference (`changed on disk`).
 
+### Program checks
+
+`obor web` records its `PATH` in `~/.obor/plugins/state.json` when its supervisor starts. The supervisor checks `run.command[0]` and every `needs.programs` entry on that recorded `PATH` before each start. `obor plugin add` and `obor plugin update` check a new version on the same recorded `PATH`; when none is recorded (`obor web` has not run with a plugin yet), they use this terminal's `PATH` and the reason line says so. `obor plugin add` adds a plugin that fails the check and prints `cannot start` with the reason at once. `obor plugin update` refuses a new version that fails the check before the list changes, and the old version keeps running. For a missing program the refusal names the program and the directories on the `PATH`, and says what to do: for the macOS app `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin`, darwin), run `obor serve install` in a project from a terminal whose `PATH` has the program (macOS protects those directories, and a job with the app `PATH` is not current when the caller has another `PATH`); for any other recorded `PATH`, put a link to the program into one of those directories (`obor serve install` keeps a job that differs only in `PATH`). With no recorded `PATH` the directories are this terminal's.
+
 ## Runtime environment
 
 `obor web` runs one supervisor per machine (`internal/plugins/supervisor.go`, holding `~/.obor/plugins/supervisor.lock`). Each enabled plugin runs in its plugin root directory (the linked directory, or `~/.obor/plugins/<name>/src/<commit>[/<path>]` for a git plugin), as the leader of its own process group (`PGID == PID`), with stdin closed (empty).
@@ -81,6 +85,7 @@ The supervisor builds the plugin's environment from a fixed allowlist rather tha
 
 | Variable | Value |
 | --- | --- |
+| `OBOR_STATE_HOME` | The state home `obor web` uses: its own `OBOR_STATE_HOME` when set, else `~/.obor`. Always set, so `obor` commands a plugin runs read and write the same machine state. |
 | `OBOR_BIN` | Path to the kit's `bin/obor` shim. Invoke `"$OBOR_BIN"` so the plugin runs the same obor build as `obor web`. |
 | `OBOR_PLUGIN_NAME` | The plugin's `name`. |
 | `OBOR_PLUGIN_API` | `"1"`. |
@@ -88,7 +93,7 @@ The supervisor builds the plugin's environment from a fixed allowlist rather tha
 | `OBOR_PLUGIN_SETTINGS` | Path to `~/.obor/plugins/<name>/settings.effective.json` (mode `0600`, written before each start). |
 | `OBOR_WEB_URL` | Reachable URL for `obor web` from other devices (for example a `tailscale serve` HTTPS URL or Tailscale listen address, without a trailing slash). Omitted when none is known. When this address changes, the supervisor restarts the plugin. |
 
-All `~/.obor` paths respect `OBOR_STATE_HOME` when set (`project.StateHome`).
+All `~/.obor` paths respect `OBOR_STATE_HOME` when set (`project.StateHome`), and a plugin receives the effective directory in `OBOR_STATE_HOME`.
 
 ## Settings file
 
@@ -178,7 +183,7 @@ For a full plugin with persistent per-project cursors, catch-up handling, backof
 API 1 is intentionally narrow so obor can evolve without breaking plugins. API 1 promises only:
 
 1. **The manifest** (`obor-plugin.json`) schema documented above.
-2. **Startup, environment, settings, logs, and stop** as documented above: working directory, process group, the listed environment variables (`OBOR_BIN`, `OBOR_PLUGIN_NAME`, `OBOR_PLUGIN_API`, `OBOR_PLUGIN_DATA`, `OBOR_PLUGIN_SETTINGS`, optional `OBOR_WEB_URL`), the validated effective settings JSON file, stdout/stderr logging, and `SIGTERM` followed by 5 seconds before `SIGKILL`.
+2. **Startup, environment, settings, logs, and stop** as documented above: working directory, process group, the listed environment variables (`OBOR_STATE_HOME`, `OBOR_BIN`, `OBOR_PLUGIN_NAME`, `OBOR_PLUGIN_API`, `OBOR_PLUGIN_DATA`, `OBOR_PLUGIN_SETTINGS`, optional `OBOR_WEB_URL`), the validated effective settings JSON file, stdout/stderr logging, and `SIGTERM` followed by 5 seconds before `SIGKILL`.
 3. **The `obor events --follow --all --json --after <cursor>` command** (`end` or `<project>=<seq>,…`) and the five JSON record shapes below.
 
 **Nothing else is promised.** Other event steps, other `obor` CLI subcommands, internal files under `~/.obor/` (`plugins.json`, `plugins/state.json`), and supervisor polling or backoff timings may change without raising `api`.
