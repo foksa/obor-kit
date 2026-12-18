@@ -1,0 +1,397 @@
+package plugins
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"obor/internal/config"
+	"obor/internal/project"
+)
+
+// The plugin states, as docs/ui/plugins.md ("States") names them and as state.json stores them.
+const (
+	StateRunning       = "running"
+	StateRestarting    = "restarting"
+	StateStopping      = "stopping"
+	StateDisabled      = "disabled"
+	StateNeedsSettings = "needs settings"
+	StateCannotStart   = "cannot start"
+	StateFailing       = "failing"
+	StateChangedOnDisk = "changed on disk"
+)
+
+// The state file's bounds.
+const (
+	maxStateLen    = 100
+	maxReasonLen   = 1000
+	maxPIDStartLen = 128
+	maxLastLineLen = 1000
+)
+
+// ValidState reports whether state is one of the plugin states.
+func ValidState(state string) bool {
+	switch state {
+	case StateRunning, StateRestarting, StateStopping, StateDisabled,
+		StateNeedsSettings, StateCannotStart, StateFailing, StateChangedOnDisk:
+		return true
+	}
+	return false
+}
+
+// PluginState is what the supervisor last saw of one plugin.
+type PluginState struct {
+	PID       int       `json:"pid,omitempty"`
+	PIDStart  string    `json:"pid_start,omitempty"`
+	PGID      int       `json:"pgid,omitempty"`
+	Since     time.Time `json:"since,omitzero"`
+	State     string    `json:"state,omitempty"`
+	Reason    string    `json:"reason,omitempty"`
+	Restarts  int       `json:"restarts,omitempty"`
+	LastExit  *Exit     `json:"last_exit,omitempty"`
+	NextStart time.Time `json:"next_start,omitzero"`
+	LastLine  string    `json:"last_line,omitempty"`
+}
+
+// Exit is a plugin process's last exit and when it happened.
+type Exit struct {
+	Code   int       `json:"code"`
+	Signal string    `json:"signal,omitempty"`
+	At     time.Time `json:"at,omitzero"`
+}
+
+// State is ~/.obor/plugins/state.json, version 1, keyed by plugin name.
+type State struct {
+	Version *int                   `json:"version,omitempty"`
+	Plugins map[string]PluginState `json:"plugins,omitempty"`
+}
+
+// Describe is the state's word and its reason line as the CLI and obor web show them at now: one place
+// for the wording, so both say the same. A state's reason is empty when it shows none.
+func (p PluginState) Describe(now time.Time) (state, reason string) {
+	switch p.State {
+	case StateRunning:
+		return StateRunning, p.runningReason(now)
+	case StateRestarting:
+		return StateRestarting, p.restartingReason(now)
+	case StateStopping:
+		return StateStopping, ""
+	case StateDisabled:
+		return StateDisabled, ""
+	case StateNeedsSettings:
+		return StateNeedsSettings, p.Reason
+	case StateCannotStart:
+		return StateCannotStart, p.Reason
+	case StateFailing:
+		return StateFailing, p.failingReason(now)
+	case StateChangedOnDisk:
+		return StateChangedOnDisk, p.Reason
+	}
+	return p.State, p.Reason
+}
+
+// runningReason is "since 08:02 today", with the restarts count when any.
+func (p PluginState) runningReason(now time.Time) string {
+	var parts []string
+	if !p.Since.IsZero() {
+		parts = append(parts, "since "+sinceText(p.Since, now))
+	}
+	if p.Restarts > 0 {
+		parts = append(parts, restartsText(p.Restarts))
+	}
+	if len(parts) == 0 {
+		return p.Reason
+	}
+	return strings.Join(parts, " · ")
+}
+
+// restartingReason is "exit 1 at 12:41:07 · starts again in 8 s", or "starting" before a first start.
+func (p PluginState) restartingReason(now time.Time) string {
+	if p.LastExit == nil {
+		return "starting"
+	}
+	first := exitText(p.LastExit)
+	if !p.LastExit.At.IsZero() {
+		first += " at " + p.LastExit.At.In(now.Location()).Format("15:04:05")
+	}
+	if !p.NextStart.IsZero() {
+		if secs := secondsUntil(p.NextStart, now); secs > 0 {
+			first += fmt.Sprintf(" · starts again in %d s", secs)
+		} else {
+			first += " · starting now"
+		}
+	}
+	return first
+}
+
+// failingReason is "exit 1, 7 restarts · tries again every 60 s".
+func (p PluginState) failingReason(now time.Time) string {
+	var parts []string
+	var exited, restarted []string
+	if p.LastExit != nil {
+		exited = append(exited, exitText(p.LastExit))
+	}
+	if p.Restarts > 0 {
+		restarted = append(restarted, restartsText(p.Restarts))
+	}
+	if len(exited) > 0 || len(restarted) > 0 {
+		parts = append(parts, strings.Join(append(exited, restarted...), ", "))
+	}
+	interval := 60
+	if p.LastExit != nil && !p.LastExit.At.IsZero() && !p.NextStart.IsZero() {
+		if d := int(p.NextStart.Sub(p.LastExit.At).Round(time.Second) / time.Second); d > 0 {
+			interval = d
+		}
+	}
+	parts = append(parts, fmt.Sprintf("tries again every %d s", interval))
+	return strings.Join(parts, " · ")
+}
+
+// sinceText is t's clock as a day relative to now: "08:02 today", "22:10 yesterday", else "2026-12-16 22:10".
+func sinceText(t, now time.Time) string {
+	t = t.In(now.Location())
+	td := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+	nd := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	switch int(nd.Sub(td).Hours() / 24) {
+	case 0:
+		return t.Format("15:04") + " today"
+	case 1:
+		return t.Format("15:04") + " yesterday"
+	}
+	return t.Format("2006-01-02 15:04")
+}
+
+// exitText is an exit as its reason words it: "exit 1" or "signal SIGTERM".
+func exitText(e *Exit) string {
+	if e.Signal != "" {
+		return "signal " + Clean(e.Signal)
+	}
+	return fmt.Sprintf("exit %d", e.Code)
+}
+
+// restartsText is a restart count: "1 restart", "7 restarts".
+func restartsText(n int) string {
+	if n == 1 {
+		return "1 restart"
+	}
+	return fmt.Sprintf("%d restarts", n)
+}
+
+// secondsUntil is the whole seconds from now to next, rounded up; 0 when next is not after now.
+func secondsUntil(next, now time.Time) int {
+	d := next.Sub(now)
+	if d <= 0 {
+		return 0
+	}
+	secs := int(d / time.Second)
+	if d%time.Second != 0 {
+		secs++
+	}
+	return secs
+}
+
+// NeedsSettingsReason words the settings that block a start from their titles: one "Chat id is not set",
+// two "Bot token and Chat id are not set", three or more "Bot token, Chat id and one more".
+func NeedsSettingsReason(titles []string) string {
+	clean := make([]string, 0, len(titles))
+	for _, t := range titles {
+		if t = Clean(t); t != "" {
+			clean = append(clean, t)
+		}
+	}
+	switch len(clean) {
+	case 0:
+		return ""
+	case 1:
+		return clean[0] + " is not set"
+	case 2:
+		return clean[0] + " and " + clean[1] + " are not set"
+	case 3:
+		return clean[0] + ", " + clean[1] + " and one more"
+	}
+	return fmt.Sprintf("%s, %s and %d more", clean[0], clean[1], len(clean)-2)
+}
+
+// MissingProgramReason is "bun is not on obor web's PATH".
+func MissingProgramReason(program string) string {
+	return Clean(program) + " is not on obor web's PATH"
+}
+
+// OborVersionReason is "it needs obor 0.66.0 or later; this is 0.64.0".
+func OborVersionReason(need, have string) string {
+	return fmt.Sprintf("it needs obor %s or later; this is %s", Clean(need), Clean(have))
+}
+
+// PlatformReason is "it runs only on darwin and linux; this is windows".
+func PlatformReason(platforms []string, platform string) string {
+	clean := make([]string, 0, len(platforms))
+	for _, p := range platforms {
+		clean = append(clean, Clean(p))
+	}
+	var list string
+	switch len(clean) {
+	case 0:
+		list = "another platform"
+	case 1:
+		list = clean[0]
+	default:
+		list = strings.Join(clean[:len(clean)-1], ", ") + " and " + clean[len(clean)-1]
+	}
+	return fmt.Sprintf("it runs only on %s; this is %s", list, Clean(platform))
+}
+
+// APIReason is "it needs plugin api 2; this obor speaks api 1".
+func APIReason(need, have int) string {
+	return fmt.Sprintf("it needs plugin api %d; this obor speaks api %d", need, have)
+}
+
+// NoDirectoryReason is "its directory is not there".
+func NoDirectoryReason() string { return "its directory is not there" }
+
+// ManifestLoadReason is "obor-plugin.json does not load: <error>".
+func ManifestLoadReason(err error) string {
+	if err == nil {
+		return "obor-plugin.json does not load"
+	}
+	return "obor-plugin.json does not load: " + Clean(err.Error())
+}
+
+// ChangedOnDiskReason is "3 files differ from 3f9c2ab · not started".
+func ChangedOnDiskReason(files int, commit string) string {
+	short := commit
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	word := "files differ"
+	if files == 1 {
+		word = "file differs"
+	}
+	return fmt.Sprintf("%d %s from %s · not started", files, word, Clean(short))
+}
+
+// ReadState reads the plugin state file: a missing file is the zero State and AbsentRev; the returned rev is
+// config.Rev of the bytes parsed.
+func ReadState(env project.Env) (State, string, error) {
+	path, err := StatePath(env)
+	if err != nil {
+		return State{}, "", err
+	}
+	s, rev, err := readStateFile(path)
+	if err != nil {
+		return State{}, "", err
+	}
+	return s, rev, nil
+}
+
+// LoadState is ReadState without its revision.
+func LoadState(env project.Env) (State, error) {
+	s, _, err := ReadState(env)
+	return s, err
+}
+
+// SaveState writes s to the plugin state file under a bounded lock, checking base against its fresh revision
+// (ErrConflict) and validating s (ErrInvalid), atomically (0600 in a 0700 directory), refusing a final symlink. It
+// returns the new file's revision.
+func SaveState(env project.Env, base string, s State) (string, error) {
+	path, err := StatePath(env)
+	if err != nil {
+		return "", err
+	}
+	if err := ensurePrivateDir(filepath.Dir(path)); err != nil {
+		return "", fmt.Errorf("obor: cannot prepare %s: %v", filepath.Dir(path), err)
+	}
+	lock, err := lockFile(path)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Unlock()
+	if err := checkBase(path, base); err != nil {
+		return "", err
+	}
+	if err := ValidateState(s); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	doc := s
+	version := 1
+	doc.Version = &version
+	out, err := marshalDoc(doc)
+	if err != nil {
+		return "", fmt.Errorf("obor: cannot encode the plugin state: %v", err)
+	}
+	if err := refuseSymlink(path); err != nil {
+		return "", err
+	}
+	if err := writePrivate(path, out); err != nil {
+		return "", fmt.Errorf("obor: cannot write %s: %v", path, err)
+	}
+	return config.Rev(out), nil
+}
+
+// ValidateState checks s: version 1 (absent is 1), every plugin name valid, its state one of the plugin states,
+// pids and restarts not negative, and its strings in bounds.
+func ValidateState(s State) error {
+	if s.Version != nil && *s.Version != 1 {
+		return fmt.Errorf("version %d (only version 1 is supported)", *s.Version)
+	}
+	for name, p := range s.Plugins {
+		at := "plugins." + name
+		if !ValidName(name) {
+			return fmt.Errorf("%s: invalid plugin name", at)
+		}
+		if p.PID < 0 {
+			return fmt.Errorf("%s.pid %d is negative", at, p.PID)
+		}
+		if p.PGID < 0 {
+			return fmt.Errorf("%s.pgid %d is negative", at, p.PGID)
+		}
+		if p.Restarts < 0 {
+			return fmt.Errorf("%s.restarts %d is negative", at, p.Restarts)
+		}
+		if !ValidState(p.State) {
+			return fmt.Errorf("%s.state %q is not a plugin state", at, p.State)
+		}
+		if err := checkText(p.PIDStart, at+".pid_start", maxPIDStartLen); err != nil {
+			return err
+		}
+		if err := checkText(p.Reason, at+".reason", maxReasonLen); err != nil {
+			return err
+		}
+		if err := checkText(p.LastLine, at+".last_line", maxLastLineLen); err != nil {
+			return err
+		}
+		if p.LastExit != nil {
+			if err := checkText(p.LastExit.Signal, at+".last_exit.signal", 64); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// readStateFile reads and validates the state at path.
+func readStateFile(path string) (State, string, error) {
+	b, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return State{}, AbsentRev, nil
+	case err != nil:
+		return State{}, "", fmt.Errorf("obor: cannot read %s: %v", path, err)
+	}
+	rev := config.Rev(b)
+	if !bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")) || !json.Valid(b) {
+		return State{}, rev, fmt.Errorf("obor: %s is not a JSON object", path)
+	}
+	var s State
+	if err := decodeStrict(b, &s); err != nil {
+		return State{}, rev, fmt.Errorf("obor: %s: %v", path, err)
+	}
+	if err := ValidateState(s); err != nil {
+		return State{}, rev, fmt.Errorf("obor: %s: %v", path, err)
+	}
+	return s, rev, nil
+}

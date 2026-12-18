@@ -53,6 +53,14 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   is its one writer (obor web's settings save): a bounded `project.NewLock` on the sibling lock file,
   a fresh read's revision compare (`config.Rev`'s form, `absent` for no file), `Validate`,
   `project.WritePrivate` (0600, temp and rename), a final symlink refused.
+- `plugins`: the machine-wide plugin files and their rules: `ParseManifest`/`LoadManifest` for `obor-plugin.json` (API 1,
+  bounded and cleaned as hostile input, `Clean`, `Run.CommandLine`), the list `~/.obor/plugins.json` (`ReadList`,
+  `SaveList`, `UpdateList`), the supervisor's `state.json` (`PluginState`, `Exit`, `ReadState`, `SaveState`, the eight
+  state words, `Describe` and the reason builders the CLI and web page share), a plugin's `settings.json`
+  checked against its manifest (`ParseSettings`, `ReadSettings`, `SaveSettings`, `ApplyDefaults`,
+  `MissingRequired`, `ValidateSettings`, `CheckSettings`, the never-printing `Secret` and `Values`), and the
+  paths under `project.StateHome`. Each file is written under a lock with a revision check and a private 0600
+  write in a 0700 directory. Library only: no command and no process.
 - `config`: effective config. `config.Load(root) (*Config, error)` (every command's, serve's: an unknown key is ignored
   with a warning); `LoadReader` (obor status, obor stop/start, web: the warning returned);
   `LoadForValidate` (obor config validate, the one strict place: a FAIL line per unknown key); `Validate` (removed keys

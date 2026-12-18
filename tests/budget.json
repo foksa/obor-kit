@@ -112,6 +112,10 @@
       "full_s": 0.4,
       "git_procs": 0
     },
+    "obor/internal/plugins": {
+      "full_s": 0.3,
+      "git_procs": 0
+    },
     "obor/internal/progstatus": {
       "full_s": 0.3,
       "git_procs": 0
