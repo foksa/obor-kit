@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +51,47 @@ func TestTailscaleRetrySetsTheNameOnce(t *testing.T) {
 	want := "obor web: https://" + name + "/ (Tailscale serve; the certificate is Tailscale's)\n"
 	if got := w.String(); got != want {
 		t.Errorf("the retries said %q, want the one success line %q", got, want)
+	}
+}
+
+// Tailscale comes up after obor web's start: the background watch that started with the server learns the DNS name,
+// and from then on the Host check answers a request under that name with no restart.
+func TestTailscaleNameLearnedAfterStartServesHost(t *testing.T) {
+	every, max := tailscaleEvery, tailscaleMax
+	tailscaleEvery, tailscaleMax = time.Millisecond, 3*time.Millisecond
+	t.Cleanup(func() { tailscaleEvery, tailscaleMax = every, max })
+
+	const name = "mac.tailnet-abc.ts.net"
+	calls := 0
+	lookup := func(context.Context) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", errors.New("Tailscale is not up yet")
+		}
+		return name, nil
+	}
+	ws := &web.Server{Reach: func(context.Context, int) web.Reach {
+		return web.Reach{State: web.ReachServe, Name: name, Addresses: []web.ReachAddress{{Address: "https://" + name, Kind: web.ReachKindServe}}}
+	}}
+	h := ws.Handler()
+	code := func() int {
+		r := httptest.NewRequest(http.MethodGet, "/api/reach", nil)
+		r.Host = name
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := code(); got != http.StatusForbidden {
+		t.Fatalf("precondition: before Tailscale answers, GET /api/reach as %s: %d, want 403", name, got)
+	}
+	var w bytes.Buffer
+	go tailscaleWatch(context.Background(), ws, lookup, &w)
+	waitUntil(t, "the Tailscale name", func() bool { return ws.Tailscale() == name })
+	if got := code(); got != http.StatusOK {
+		t.Errorf("GET /api/reach as %s after Tailscale answered: %d, want 200", name, got)
+	}
+	if calls < 2 {
+		t.Errorf("the watch read Tailscale %d times, want a failed start read and a later one", calls)
 	}
 }
 

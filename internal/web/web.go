@@ -7,8 +7,8 @@
 // feed.go: every project's feed) are the contract a later app shares with the page.
 // Its own process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Loopback, the Mac's Tailscale address (ListenAddr) or, behind `tailscale serve`'s HTTPS
-// proxy, this Mac's Tailscale DNS name (Tailscale: read at start, retried until Tailscale answers), no auth: other
-// remote access is an SSH tunnel.
+// proxy, this Mac's Tailscale DNS name (Tailscale: read without holding up start, retried until Tailscale answers),
+// no auth: other remote access is an SSH tunnel. GET /api/reach answers whether other devices can open it (reach.go).
 //
 // Nine verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
 // of config changes, one commit) and POST /api/pause (set or clear the pause), the agent-session writes POST
@@ -61,12 +61,17 @@ import (
 	"obor/internal/project"
 	"obor/internal/settings"
 	"obor/internal/store"
+	"obor/internal/sysproc"
 	"obor/internal/terminal"
 	"obor/internal/view"
 )
 
-// DefaultListen is the address obor web listens on without --listen: localhost, a fixed port (said at start).
-const DefaultListen = "127.0.0.1:6267"
+// DefaultPort and DefaultListen are the port and address obor web listens on without --listen: localhost, a fixed
+// port (said at start).
+const (
+	DefaultPort   = 6267
+	DefaultListen = "127.0.0.1:6267"
+)
 
 // The server's bounds: one status request's wait.
 const (
@@ -102,6 +107,9 @@ type Server struct {
 	// Listen is the address obor web listens on (cmd/obor sets it): a Host that is this address itself, IP and port
 	// (the Mac's Tailscale address, ListenAddr), is one of its names too ("": none).
 	Listen string
+	// Reach answers GET /api/reach: whether other devices can open this obor web at the server's local port
+	// (default: TailscaleReach). A test injects it, so no test runs the tailscale CLI.
+	Reach func(ctx context.Context, port int) Reach
 	// Call is a request to the serve of the project at root (default: wire.Verdict on its socket; no socket:
 	// errServeDown).
 	Call func(ctx context.Context, root string, r wire.Req) (string, error)
@@ -180,7 +188,8 @@ func callWait(c wire.Req) time.Duration {
 }
 
 // Handler is the page and the API: /api/projects, /api/machine, /api/view, /api/setup, /api/task, /api/tasks,
-// /api/agent, /api/job, /api/cursor, /api/help, /api/docs, /api/doc, /api/docsearch and /api/settings (settings.go), the agent-session reads
+// /api/agent, /api/job, /api/cursor, /api/help, /api/docs, /api/doc, /api/docsearch, /api/settings (settings.go) and
+// /api/reach (reach.go), the agent-session reads
 // /api/v1/meta, /api/v1/agents, /api/v1/attention, /api/v1/agent/stream and /api/v1/feed/stream, the terminal view's
 // WebSocket /api/v1/agent/term (term.go), the Fits' list /api/v1/fits (fitoff.go), the write routes (writeRoutes), and
 // the page for every other path ("/" plus the hash routes the page itself reads).
@@ -200,6 +209,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/doc", s.docAPI)
 	mux.HandleFunc("/api/docsearch", s.docsearchAPI)
 	mux.HandleFunc("/api/settings", s.settingsAPI)
+	mux.HandleFunc("/api/reach", s.reachAPI)
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/attention", s.attentionAPI)
@@ -325,6 +335,9 @@ func (s *Server) originCheck(r *http.Request) string {
 			return ""
 		}
 		want += " or " + https
+		if s.ruleOrigin(r.Context(), o) {
+			return ""
+		}
 	}
 	if o != own {
 		return "Origin " + strconv.Quote(o) + " is not this page's (" + want + ")"
@@ -1138,16 +1151,18 @@ func ListenAddr(listen string) (string, error) {
 	return net.JoinHostPort(host, port), nil
 }
 
-// tailscaleWait bounds the read of this Mac's Tailscale DNS name at obor web's start.
+// tailscaleWait bounds one read of Tailscale's CLI: the machine's DNS name and the reach answer (reach.go).
 const tailscaleWait = 2 * time.Second
 
 // tailscaleApp is Tailscale's Mac app's own CLI: the App Store and standalone apps put no `tailscale` on PATH unless
 // the owner installs it, so the app's binary is the fallback.
 var tailscaleApp = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 
-// tailscaleStatus is the part of `tailscale status --json` obor web reads: the machine's own DNS name.
+// tailscaleStatus is the part of `tailscale status --json` obor web reads: the backend state and the machine's own
+// DNS name.
 type tailscaleStatus struct {
-	Self struct {
+	BackendState string `json:"BackendState"`
+	Self         struct {
 		DNSName string `json:"DNSName"`
 	} `json:"Self"`
 }
@@ -1156,23 +1171,78 @@ type tailscaleStatus struct {
 // HTTPS proxy addresses the page under. It reads `tailscale status --json` once (the CLI on PATH, else Tailscale's Mac
 // app), within tailscaleWait. No CLI, no answer, no name or unreadable JSON is an error naming why (and "").
 func TailscaleName(ctx context.Context) (string, error) {
-	path, err := tailscaleCLI()
+	bin, err := tailscaleFind()
 	if err != nil {
 		return "", err
 	}
 	return tailscaleName(ctx, func(ctx context.Context) ([]byte, error) {
-		return exec.CommandContext(ctx, path, "status", "--json").Output()
+		return tailscaleExec(ctx, bin.path, "status", "--json")
 	})
 }
 
-// tailscaleCLI is the tailscale binary obor web asks: the one on PATH, else Tailscale's Mac app.
-func tailscaleCLI() (string, error) {
-	for _, bin := range []string{"tailscale", tailscaleApp} {
-		if path, err := exec.LookPath(bin); err == nil {
-			return path, nil
+// tailscaleBin is the tailscale CLI obor web runs and the word its copy commands use: tailscale when it is on PATH,
+// else Tailscale's Mac app path quoted for a shell.
+type tailscaleBin struct {
+	path string
+	word string
+}
+
+// tailscaleCLI finds the tailscale binary obor web asks: the one on PATH, else Tailscale's Mac app.
+func tailscaleCLI() (tailscaleBin, error) {
+	if path, err := exec.LookPath("tailscale"); err == nil {
+		return tailscaleBin{path: path, word: "tailscale"}, nil
+	}
+	if path, err := exec.LookPath(tailscaleApp); err == nil {
+		return tailscaleBin{path: path, word: quoteTailscalePath(path)}, nil
+	}
+	return tailscaleBin{}, fmt.Errorf("no tailscale CLI: neither tailscale on PATH nor %s", tailscaleApp)
+}
+
+// quoteTailscalePath is path as one shell word, always quoted: the Mac app's path copy commands use.
+func quoteTailscalePath(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+}
+
+// tailscaleGrace and tailscaleWaitDelay bound a tailscale command whose shell wrapper died on cancel but whose child
+// still holds stdout: the group gets TERM, then KILL after tailscaleGrace, and Output gives up on its pipes after
+// tailscaleWaitDelay.
+const (
+	tailscaleGrace     = 100 * time.Millisecond
+	tailscaleWaitDelay = 200 * time.Millisecond
+)
+
+// tailscaleFind and tailscaleExec are the CLI lookup and command runner obor web's Tailscale reads use; a test stubs
+// them, so no test runs the tailscale CLI. A run's process group is killed on cancel and cleaned up afterwards, so a
+// wrapper script's child is not left holding stdout.
+var (
+	tailscaleFind = tailscaleCLI
+	tailscaleExec = func(ctx context.Context, path string, args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, path, args...)
+		cleanup := sysproc.Group(cmd, tailscaleGrace)
+		defer cleanup()
+		cmd.WaitDelay = tailscaleWaitDelay
+		return cmd.Output()
+	}
+)
+
+// tailscaleErrText is a failed tailscale command's error, with stderr's first line from *exec.ExitError when it has one.
+func tailscaleErrText(err error) string {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if line := firstLine(string(ee.Stderr)); line != "" {
+			return err.Error() + ": " + line
 		}
 	}
-	return "", fmt.Errorf("no tailscale CLI: neither tailscale on PATH nor %s", tailscaleApp)
+	return err.Error()
+}
+
+// firstLine is s trimmed with only its first line.
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimSpace(s)
 }
 
 // tailscaleName is TailscaleName's read: run (one `tailscale status --json`) bounded by tailscaleWait, and its output

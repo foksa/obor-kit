@@ -75,12 +75,9 @@ func webCmd(args []string) int {
 		Env: project.OSEnv, Desktop: webDesktop(desk), ClickFocus: runtime.GOOS == "darwin", Listen: ln.Addr().String()}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if !tailscaleAtStart(ctx, ws, tailscaleName, flushWriter{}) {
-		go tailscaleRetry(ctx, ws, tailscaleName, flushWriter{})
-	}
+	go tailscaleWatch(ctx, ws, tailscaleName, flushWriter{})
 	srv := &http.Server{Handler: ws.Handler(), ReadHeaderTimeout: 5 * time.Second}
-	fmt.Fprintln(out, webBanner(ln.Addr().String()))
-	out.Flush() // said before the first request, not when the process ends
+	fmt.Fprintln(flushWriter{}, webBanner(ln.Addr().String())) // said before the first request, not when the process ends
 	go func() {
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -111,8 +108,7 @@ func webCmd(args []string) int {
 	// A web its manager runs leaves the new build to that manager, as serve does there: the job holds this pid, and
 	// its keep-alive starts the kit's shim once this process has exited 0.
 	if w := webOf(nil, project.OSEnv); launched(context.Background(), w, os.Getpid()) {
-		fmt.Fprintf(out, "obor web: a new obor binary: exiting for %s to start it\n", w.Manager())
-		out.Flush()
+		fmt.Fprintf(flushWriter{}, "obor web: a new obor binary: exiting for %s to start it\n", w.Manager())
 		return 0
 	}
 	// Any other web: the same address again, so the owner's URL stays (an unset port would change); the
@@ -246,8 +242,17 @@ var (
 	tailscaleMax   = 5 * time.Minute
 )
 
+// tailscaleWatch reads this Mac's Tailscale DNS name without holding up obor web's start: it says the name once it
+// answers, retrying while Tailscale is not up, until ctx ends.
+func tailscaleWatch(ctx context.Context, ws *web.Server, lookup func(context.Context) (string, error), w io.Writer) {
+	if tailscaleAtStart(ctx, ws, lookup, w) {
+		return
+	}
+	tailscaleRetry(ctx, ws, lookup, w)
+}
+
 // tailscaleAtStart reads this Mac's Tailscale DNS name once (web.TailscaleName writes no config) and says it, or why
-// there is none; false means webCmd retries in the background.
+// there is none; false means tailscaleWatch retries until Tailscale answers.
 func tailscaleAtStart(ctx context.Context, ws *web.Server, lookup func(context.Context) (string, error), w io.Writer) bool {
 	name, err := lookup(ctx)
 	if err != nil {
