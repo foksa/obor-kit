@@ -516,7 +516,9 @@ fields) outside a `fold*` function or a helper only folds call, naming the file,
   `<state home>/terminal-gone-<kind>.json` (since when, and when a serve claimed its owner note), which every serve on
   that terminal shares and the first one to find the terminal back removes. No fact records it.
 - **The internet note** (`internal/web/internet.go`): `<state home>/internet-open-<listen address>` is there while
-  the obor web on that address has told the owner of a Funnel rule that opens it to the internet. obor web writes it
+  the obor web on that address has told the owner of a Funnel rule that opens it to the internet. The address is spelled
+  as a file name (`project.SafeName`): by default the record is `internet-open-127.0.0.1_6267` and the note's key is
+  `web/internet/127.0.0.1_6267`. obor web writes the record
   once the note went and removes it once the rule is gone, so an obor web that starts again sends no second note. No
   fact records it.
 - **A plugin's note** (`internal/plugins/notes.go`): `noted` in `<state home>/plugins/state.json` names the state

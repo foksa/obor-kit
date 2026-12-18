@@ -470,8 +470,9 @@ agent's listen) or, with `--listen <ip>:<port>`, on the Mac's Tailscale address 
 owner 12-07, to test: the phone over the tailnet, no SSH tunnel); any other host (a LAN address, every interface) is
 refused. There is no login: on a Tailscale address every tailnet device has full control, as its startup line says.
 Every request's Host must be a loopback name (`localhost`, `127.0.0.1`, `[::1]`, any port), this Mac's Tailscale DNS
-name (`Server.Tailscale`, behind `tailscale serve`), or the listen address itself (its IP and port), no DNS rebinding
-of reads either, else 403. A POST is taken only on the write routes, only with the page's own Origin (`http://<Host>`,
+name (`Server.Tailscale`, behind `tailscale serve`; a Host that matches nothing gets one Tailscale read, cached for
+5 s, and a second check, so a name Tailscale reports late is answered at once), or the listen address itself (its IP
+and port), no DNS rebinding of reads either, else 403. A POST is taken only on the write routes, only with the page's own Origin (`http://<Host>`,
 or `https://<Tailscale>` behind `tailscale serve`) and a JSON body (403 otherwise); every other route is GET/HEAD
 (405). Serve applies the changes in order to `.obor/config.json`, each to the bytes the one before wrote
 (`config.Edit`), runs `config.Validate` once on the result (refused for a new FAIL), writes the file in its own layout
@@ -621,8 +622,9 @@ allows silently.
      `help`, `-h`, `--help`; unknown verbs count as writes); denies writes (Edit/Write/NotebookEdit and shell writes) to
      `~/.obor/plugins.json`, `~/.obor/plugins/`, anything under it, or any parent directory holding it (such as `rm -rf
      ~/.obor`); and denies reads (Read, Grep, and shell reads, including recursive/tree readers over a directory holding
-     them) of any plugin's `settings.json` or `settings.effective.json`, which hold the owner's secrets. Accident guard
-     only: an interpreter or script file is not inspected.
+     them) of any file directly in `~/.obor/plugins/<name>/` (its settings and its log), because they hold the owner's
+     secrets; `src/` and `data/` below it stay readable. Paths compare without regard to case. Accident guard only: an
+     interpreter or script file is not inspected, and a linked plugin's own directory is not covered.
    - worker (Bash): git writes (`commit`, `merge`, `rebase`, `reset --hard`, `checkout`/`switch` to another branch,
      `stash`, `push`); redirections / `sed -i` / `mv` / `cp` / `tee` whose target is a protected file.
    - reviewer, deep dive (Bash): `checkout`/`switch` to a commit only in their own role worktree; no branch, no
@@ -1183,11 +1185,13 @@ macOS the note's terminal pane (the click, below).
     posted it: a D-Bus note can be closed only by the process that posted it. On Linux a note whose serve restarted
     meanwhile stays until it expires (10 minutes). An osascript note cannot be withdrawn.
 - **`internet_open`:** while a Tailscale Funnel rule opens `obor web` to the internet (`internal/web/internet.go`), one
-  note from `obor web` on the desktop path alone (key `web/internet/<port>`). It is the machine's, of no project, and
-  quiet hours do not hold it. `obor web` reads every `/api/reach` answer a page asks for, asks Tailscale itself at start
-  and every 5 minutes when no page does, records the note in `${OBOR_STATE_HOME:-~/.obor}/internet-open-<port>` (so a
-  restart sends no second one), and removes the record and withdraws the note once a read of the rules says no Funnel
-  rule remains. On Linux a note whose `obor web` restarted meanwhile stays until it expires (10 minutes).
+  note from `obor web` on the desktop path alone. It is the machine's, of no project, and quiet hours do not hold it.
+  Each listen address has its own note: its key, its record and their spelling are in `docs/state-model.md`, "The
+  internet note". `obor web` takes every answer of its one Tailscale read (`Server.reach`: the Settings page, the
+  plugins' address and the Host check ask it), and asks itself at start and after 5 minutes without an answer. It
+  records the note (so a restart sends no second one), and removes the record and withdraws the note once a read of the
+  rules says no Funnel rule remains. On Linux a note whose `obor web` restarted meanwhile stays until it expires (10
+  minutes).
 - **`plugin`:** while a plugin is `failing` or `changed on disk` (`internal/plugins/notes.go`), one note per plugin (key
   `plugin/<name>`) from the `obor web` that runs the plugins, on the desktop path alone. It is the machine's, of no
   project. Quiet hours hold it (outside the per-project morning summary); the supervisor retries every minute and sends
