@@ -1,7 +1,9 @@
 package plugins
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"obor/internal/project"
@@ -121,4 +123,59 @@ func CodeDir(env project.Env, name, commit string) (string, error) {
 		return "", fmt.Errorf("obor: plugins path: invalid commit %q", commit)
 	}
 	return filepath.Join(dir, "src", commit), nil
+}
+
+// EntryRoot is a listed plugin's root directory: its linked directory as recorded (with its symlinks kept), or the
+// checkout at ~/.obor/plugins/<name>/src/<commit> and its recorded path inside it.
+func EntryRoot(env project.Env, e Entry) (string, error) {
+	if e.Linked {
+		if !filepath.IsAbs(e.Source) {
+			return "", fmt.Errorf("obor: plugin %s: linked source %q is not an absolute path", e.Name, e.Source)
+		}
+		return e.Source, nil
+	}
+	dir, err := CodeDir(env, e.Name, e.Commit)
+	if err != nil {
+		return "", err
+	}
+	if e.Path == "" {
+		return dir, nil
+	}
+	if !validSubpath(e.Path) {
+		return "", fmt.Errorf("obor: plugin %s: invalid path %q", e.Name, e.Path)
+	}
+	return filepath.Join(dir, filepath.FromSlash(e.Path)), nil
+}
+
+// RemoveFiles deletes a removed plugin's code, settings and log from ~/.obor/plugins/<name>. With keepData it leaves
+// data/ (and the plugin directory holding it) and deletes everything else; without it the whole directory goes. A
+// missing directory is success.
+func RemoveFiles(env project.Env, name string, keepData bool) error {
+	dir, err := PluginDir(env, name)
+	if err != nil {
+		return err
+	}
+	if !keepData {
+		if err := os.RemoveAll(dir); err != nil {
+			return fmt.Errorf("obor: cannot remove %s: %v", dir, err)
+		}
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("obor: cannot read %s: %v", dir, err)
+	}
+	for _, e := range entries {
+		if e.Name() == "data" {
+			continue
+		}
+		p := filepath.Join(dir, e.Name())
+		if err := os.RemoveAll(p); err != nil {
+			return fmt.Errorf("obor: cannot remove %s: %v", p, err)
+		}
+	}
+	return nil
 }

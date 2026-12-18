@@ -107,6 +107,8 @@ func main() {
 		exit(sendCmd(args))
 	case "projects":
 		exit(projectsCmd(args))
+	case "plugin":
+		exit(pluginCmd(args))
 	case "brief":
 		exit(briefCmd(args))
 	case "dispatch":
@@ -254,6 +256,7 @@ var commands = map[string][]string{
 	"lead":      nil,
 	"send":      nil,
 	"projects":  nil,
+	"plugin":    {"add", "list", "remove", "enable", "disable", "restart", "set", "logs"},
 	"brief":     nil,
 	"dispatch":  nil,
 	"drop":      nil,

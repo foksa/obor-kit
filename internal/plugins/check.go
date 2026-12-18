@@ -29,21 +29,13 @@ type host struct {
 	webURL  string // OBOR_WEB_URL, "" for none
 }
 
-// codeDir is the directory e's code is in: a linked plugin's own, else its pinned checkout.
-func (h host) codeDir(e Entry) (string, error) {
-	if e.Linked {
-		return e.Source, nil
-	}
-	return CodeDir(h.env, e.Name, e.Commit)
-}
-
 // check is everything that must hold before e starts: its start, or the state and reason that keep it from one. It
 // reads files only.
 func (h host) check(e Entry) (spec startSpec, state, reason string) {
 	if !e.Enabled {
 		return startSpec{}, StateDisabled, ""
 	}
-	dir, err := h.codeDir(e)
+	dir, err := EntryRoot(h.env, e)
 	if err != nil {
 		return startSpec{}, StateCannotStart, Clean(err.Error())
 	}

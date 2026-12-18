@@ -182,14 +182,16 @@ func TestSupervisorStates(t *testing.T) {
 	}
 	required := map[string]any{"settings": []map[string]any{{"key": "chat", "title": "Chat id", "type": "string", "required": true}}}
 	for _, c := range []struct {
-		name   string
-		extra  map[string]any
-		edit   func(r *rig, e *Entry)
-		state  string // "": not in state.json
-		reason string // a part of it
-		runs   int
+		name    string
+		extra   map[string]any
+		edit    func(r *rig, e *Entry)
+		gitPath bool
+		state   string // "": not in state.json
+		reason  string // a part of it
+		runs    int
 	}{
 		{name: "enabled", state: StateRunning, runs: 1},
+		{name: "git plugin in a path", gitPath: true, state: StateRunning, runs: 1},
 		{name: "not in the list", edit: func(_ *rig, e *Entry) { e.Name = "another" }},
 		{name: "disabled", edit: func(_ *rig, e *Entry) { e.Enabled = false }, state: StateDisabled},
 		{name: "missing program", extra: map[string]any{"needs": map[string]any{"programs": []string{"bun"}}},
@@ -222,7 +224,22 @@ func TestSupervisorStates(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := newRig(t)
-				e := r.plugin("demo", c.extra)
+				var e Entry
+				wantDir := ""
+				if c.gitPath {
+					commit := strings.Repeat("a", 40)
+					root, err := CodeDir(r.env, "demo", commit)
+					if err != nil {
+						t.Fatal(err)
+					}
+					wantDir = filepath.Join(root, "sub")
+					write(t, filepath.Join(wantDir, ManifestFile),
+						`{"api":1,"name":"demo","version":"1.0.0","description":"A test plugin","run":{"command":["./run.sh"]}}`, 0o644)
+					write(t, filepath.Join(wantDir, "run.sh"), "#!/bin/sh\nexit 0\n", 0o755)
+					e = Entry{Name: "demo", Source: "file:///repo", Commit: commit, Path: "sub", Enabled: true}
+				} else {
+					e = r.plugin("demo", c.extra)
+				}
 				if c.edit != nil {
 					c.edit(r, &e)
 				}
@@ -243,6 +260,17 @@ func TestSupervisorStates(t *testing.T) {
 				}
 				if (got.PID != 0) != (c.runs > 0) {
 					t.Errorf("state names pid %d with %d processes", got.PID, c.runs)
+				}
+				if c.gitPath {
+					runs := r.started()
+					if len(runs) != 1 || runs[0].spec.dir != wantDir {
+						t.Errorf("git path start dir = %v, want %q", func() string {
+							if len(runs) == 0 {
+								return ""
+							}
+							return runs[0].spec.dir
+						}(), wantDir)
+					}
 				}
 			})
 		})

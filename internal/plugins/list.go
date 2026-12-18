@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"unicode/utf8"
 
 	"obor/internal/config"
@@ -17,6 +18,7 @@ import (
 const (
 	maxSourceLen = 2048
 	maxRefLen    = 256
+	maxPathLen   = 1024
 )
 
 // Entry is one plugin in the list ~/.obor/plugins.json.
@@ -25,6 +27,7 @@ type Entry struct {
 	Source   string `json:"source"`
 	Linked   bool   `json:"linked,omitempty"`
 	Ref      string `json:"ref,omitempty"`
+	Path     string `json:"path,omitempty"`
 	Commit   string `json:"commit,omitempty"`
 	Enabled  bool   `json:"enabled"`
 	Restarts int    `json:"restarts,omitempty"`
@@ -129,6 +132,12 @@ func ValidateList(l List) error {
 			if e.Ref != "" || e.Commit != "" {
 				return fmt.Errorf("%s: a linked plugin has no ref or commit", at)
 			}
+			if e.Path != "" {
+				return fmt.Errorf("%s: a linked plugin has no path inside a checkout", at)
+			}
+			if !filepath.IsAbs(e.Source) {
+				return fmt.Errorf("%s.source %q is not an absolute path", at, e.Source)
+			}
 		} else {
 			if !validCommit(e.Commit) {
 				return fmt.Errorf("%s.commit %q is invalid: expected a full lowercase hex commit", at, e.Commit)
@@ -136,6 +145,14 @@ func ValidateList(l List) error {
 			if e.Ref != "" {
 				if err := checkText(e.Ref, at+".ref", maxRefLen); err != nil {
 					return err
+				}
+			}
+			if e.Path != "" {
+				if err := checkText(e.Path, at+".path", maxPathLen); err != nil {
+					return err
+				}
+				if !validSubpath(e.Path) {
+					return fmt.Errorf("%s.path %q is invalid: expected a relative path inside the checkout", at, e.Path)
 				}
 			}
 		}
@@ -191,6 +208,20 @@ func writeListLocked(path string, l List) (string, error) {
 		return "", fmt.Errorf("obor: cannot write %s: %v", path, err)
 	}
 	return config.Rev(out), nil
+}
+
+// validSubpath reports whether p is a clean relative path inside a checkout: not absolute, no ".." component, and
+// not ".".
+func validSubpath(p string) bool {
+	if p == "" || p == "." || filepath.IsAbs(p) || filepath.Clean(p) != p {
+		return false
+	}
+	for _, part := range strings.Split(p, string(filepath.Separator)) {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // validCommit reports whether commit is a full lowercase hex git commit (40 or 64 characters).

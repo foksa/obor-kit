@@ -1,6 +1,8 @@
 package plugins_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -51,5 +53,63 @@ func TestPaths(t *testing.T) {
 	}
 	if got, want := plugins.ManifestPath("/plugins/demo"), "/plugins/demo/obor-plugin.json"; got != want {
 		t.Errorf("ManifestPath = %q, want %q", got, want)
+	}
+}
+
+// TestEntryRootAndRemoveFiles checks where a listed plugin's root is and what remove deletes, with and without
+// --keep-data.
+func TestEntryRootAndRemoveFiles(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	env := envWith(state)
+	commit := strings.Repeat("ab", 20)
+	if got, err := plugins.EntryRoot(env, plugins.Entry{Name: "linked", Source: "/link", Linked: true}); err != nil || got != "/link" {
+		t.Errorf("EntryRoot(linked) = %q, %v; want /link", got, err)
+	}
+	if got, err := plugins.EntryRoot(env, plugins.Entry{Name: "git", Source: "o/r", Commit: commit, Path: "sub/dir"}); err != nil ||
+		got != filepath.Join(state, "plugins/git/src/"+commit+"/sub/dir") {
+		t.Errorf("EntryRoot(git with path) = %q, %v", got, err)
+	}
+	if _, err := plugins.EntryRoot(env, plugins.Entry{Name: "git", Source: "o/r", Commit: commit, Path: "../x"}); err == nil {
+		t.Error("EntryRoot accepted an escaping path")
+	}
+	if _, err := plugins.EntryRoot(env, plugins.Entry{Name: "linked", Source: "rel", Linked: true}); err == nil {
+		t.Error("EntryRoot accepted a relative linked source")
+	}
+
+	dir := filepath.Join(state, "plugins/demo")
+	for _, rel := range []string{"src/" + commit + "/obor-plugin.json", "settings.json", "effective.json", "log", "data/state.json"} {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := plugins.RemoveFiles(env, "demo", true); err != nil {
+		t.Fatalf("RemoveFiles(keepData): %v", err)
+	}
+	for _, rel := range []string{"data/state.json"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Errorf("keep-data removed %s: %v", rel, err)
+		}
+	}
+	for _, rel := range []string{"src", "settings.json", "effective.json", "log"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); !os.IsNotExist(err) {
+			t.Errorf("keep-data left %s (%v)", rel, err)
+		}
+	}
+	if err := plugins.RemoveFiles(env, "demo", false); err != nil {
+		t.Fatalf("RemoveFiles: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("remove without keep-data left %s (%v)", dir, err)
+	}
+	if err := plugins.RemoveFiles(env, "demo", false); err != nil {
+		t.Errorf("removing a missing plugin dir: %v", err)
+	}
+	if got, err := plugins.SupervisorLockPath(env); err != nil || got != filepath.Join(state, "plugins/supervisor.lock") {
+		t.Errorf("SupervisorLockPath = %q, %v", got, err)
 	}
 }

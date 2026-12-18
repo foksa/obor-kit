@@ -1,0 +1,423 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"obor/internal/plugins"
+	"obor/internal/project"
+)
+
+// pluginSource is where `add` gets a plugin: a linked directory in place, or a git repository cloned and pinned.
+type pluginSource struct {
+	git    bool
+	record string // what the list records as source
+	clone  string // what git clone fetches
+}
+
+var schemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://`)
+var shorthandRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var scpRe = regexp.MustCompile(`^[^/@:\s]+@[^/:\s]+:.+$`)
+
+// classifyPluginSource tells a linked directory from a git source and refuses other protocols. The source's form
+// decides: any path is a linked directory, also when it is a git repository; a URL (https, ssh, file://) or
+// owner/repo is a git source.
+func classifyPluginSource(source string, env project.Env) (pluginSource, error) {
+	if source == "" {
+		return pluginSource{}, errors.New("obor: a source is required")
+	}
+	for _, r := range source {
+		if r == 0 || unicode.IsControl(r) {
+			return pluginSource{}, errors.New("obor: source contains a control character")
+		}
+	}
+	s := source
+	if s == "~" || strings.HasPrefix(s, "~/") {
+		home := env.Get("HOME")
+		if home == "" || !filepath.IsAbs(home) {
+			return pluginSource{}, errors.New("obor: HOME is unset; cannot expand ~ in the source")
+		}
+		s = filepath.Join(home, strings.TrimPrefix(s, "~"))
+	}
+	lower := strings.ToLower(s)
+	switch {
+	case strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "ssh://"):
+		return pluginSource{git: true, record: s, clone: s}, nil
+	case strings.HasPrefix(lower, "file://"):
+		return pluginSource{git: true, record: s, clone: s}, nil
+	case scpRe.MatchString(s):
+		return pluginSource{git: true, record: s, clone: s}, nil
+	case strings.HasPrefix(s, "ext::") || strings.Contains(s, "::"):
+		return pluginSource{}, fmt.Errorf("obor: unsupported protocol in %q: use https, ssh or a local path", plugins.Clean(source))
+	case schemeRe.MatchString(s):
+		return pluginSource{}, fmt.Errorf("obor: unsupported protocol in %q: use https, ssh or a local path", plugins.Clean(source))
+	}
+	if shorthandRe.MatchString(s) && !strings.HasPrefix(s, ".") && !strings.HasPrefix(s, "~") && !strings.HasPrefix(s, "/") && strings.Count(s, "/") == 1 {
+		return pluginSource{git: true, record: s, clone: "https://github.com/" + s}, nil
+	}
+	abs, err := filepath.Abs(s)
+	if err != nil {
+		return pluginSource{}, fmt.Errorf("obor: source %q: %v", plugins.Clean(source), err)
+	}
+	if _, statErr := os.Stat(abs); statErr == nil {
+		return pluginSource{record: abs}, nil
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return pluginSource{}, fmt.Errorf("obor: source %q: %v", plugins.Clean(source), statErr)
+	}
+	return pluginSource{}, fmt.Errorf("obor: source %q: no such directory or repository", plugins.Clean(source))
+}
+
+// validPluginSubpath requires a clean relative path inside a checkout.
+func validPluginSubpath(p string) bool {
+	if p == "" || p == "." || filepath.IsAbs(p) || filepath.Clean(p) != p {
+		return false
+	}
+	for _, part := range strings.Split(p, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	for _, r := range p {
+		if r == 0 || unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// validRefArg accepts a tag, branch or commit name suitable to hand to git as one argument.
+func validRefArg(ref string) bool {
+	if ref == "" || len(ref) > 256 || strings.HasPrefix(ref, "-") || strings.HasPrefix(ref, ".") ||
+		strings.HasSuffix(ref, ".") || strings.HasSuffix(ref, ".lock") || ref == "@" ||
+		strings.Contains(ref, "..") || strings.Contains(ref, "@{") {
+		return false
+	}
+	for _, r := range ref {
+		if r <= 0x20 || r == 0x7f || unicode.IsControl(r) {
+			return false
+		}
+		switch r {
+		case '~', '^', ':', '?', '*', '[', '\\':
+			return false
+		}
+	}
+	return true
+}
+
+// pluginGitConfigArgs are what every git command of a plugin source carries: no hooks, no submodule recursion, no
+// protocol but https, ssh and file, and no fsmonitor.
+func pluginGitConfigArgs() []string {
+	return []string{
+		"-c", "core.hooksPath=/dev/null",
+		"-c", "protocol.allow=never",
+		"-c", "protocol.https.allow=always",
+		"-c", "protocol.ssh.allow=always",
+		"-c", "protocol.file.allow=always",
+		"-c", "submodule.recurse=false",
+		"-c", "core.fsmonitor=false",
+		"-c", "core.symlinks=false",
+		"-c", "uploadpack.packObjectsHook=",
+		"-c", "advice.detachedHead=false",
+	}
+}
+
+// pluginGitEnv is the environment of a plugin source's git: the process environment stripped of every GIT_*
+// variable, with no system or global config, no prompts and an empty template directory.
+func pluginGitEnv(tmplDir string) []string {
+	keep := map[string]bool{
+		"PATH": true, "HOME": true, "TMPDIR": true, "TMP": true, "TEMP": true, "USER": true, "LOGNAME": true,
+		"LANG": true, "SSH_AUTH_SOCK": true, "SSH_AGENT_PID": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+		"HTTP_PROXY": true, "HTTPS_PROXY": true, "NO_PROXY": true, "ALL_PROXY": true,
+	}
+	var out []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "GIT_") {
+			continue
+		}
+		if keep[k] || strings.HasPrefix(k, "LC_") {
+			out = append(out, kv)
+		}
+	}
+	return append(out,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_ALLOW_PROTOCOL=https:ssh:file",
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_LFS_SKIP_SMUDGE=1",
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_TEMPLATE_DIR="+tmplDir,
+	)
+}
+
+func pluginGit(io *pluginIO, dir, tmplDir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(io.ctx, 2*time.Minute)
+	defer cancel()
+	full := append(pluginGitConfigArgs(), args...)
+	return project.GitCtxEnv(ctx, dir, pluginGitEnv(tmplDir), full...)
+}
+
+// gitCloneSource clones info into a fresh checkout in workspace with no checkout yet, returning the repository,
+// the empty template directory and any error.
+func gitCloneSource(io *pluginIO, info pluginSource, workspace string) (repo, tmplDir string, err error) {
+	tmplDir = filepath.Join(workspace, "templates")
+	if err := os.Mkdir(tmplDir, 0o700); err != nil {
+		return "", "", fmt.Errorf("obor: cannot prepare the staging directory: %v", err)
+	}
+	repo = filepath.Join(workspace, "repo")
+	args := []string{"clone", "--no-checkout", "--no-recurse-submodules", "--", info.clone, repo}
+	if _, err := pluginGit(io, workspace, tmplDir, args...); err != nil {
+		return "", "", fmt.Errorf("obor: cannot fetch %s: %s", plugins.Clean(info.record), plugins.Clean(err.Error()))
+	}
+	return repo, tmplDir, nil
+}
+
+// gitResolveAndCheckout resolves ref (the remote's default HEAD when empty) to a full commit, refuses a symlink
+// or submodule under the plugin root from the commit's tree, checks it out detached with core.symlinks=false and
+// returns the full commit.
+func gitResolveAndCheckout(io *pluginIO, repo, tmplDir, ref, rootPath string) (string, error) {
+	var candidates []string
+	if ref == "" {
+		candidates = []string{"HEAD^{commit}"}
+	} else {
+		candidates = []string{ref + "^{commit}", "refs/tags/" + ref + "^{commit}", "origin/" + ref + "^{commit}", "refs/remotes/origin/" + ref + "^{commit}"}
+	}
+	var commit string
+	for _, c := range candidates {
+		out, err := pluginGit(io, repo, tmplDir, "rev-parse", "--verify", "--quiet", c)
+		if err == nil {
+			if s := strings.TrimSpace(out); fullCommit(s) {
+				commit = s
+				break
+			}
+		}
+	}
+	if commit == "" && ref != "" {
+		if _, err := pluginGit(io, repo, tmplDir, "fetch", "--no-tags", "origin", ref); err == nil {
+			if out, err := pluginGit(io, repo, tmplDir, "rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}"); err == nil {
+				if s := strings.TrimSpace(out); fullCommit(s) {
+					commit = s
+				}
+			}
+		}
+	}
+	if commit == "" {
+		if ref == "" {
+			return "", errors.New("obor: the repository has no commit at its default branch")
+		}
+		return "", fmt.Errorf("obor: cannot resolve ref %q in the repository", plugins.Clean(ref))
+	}
+	if err := checkCommitTree(io, repo, tmplDir, commit, rootPath); err != nil {
+		return "", err
+	}
+	if _, err := pluginGit(io, repo, tmplDir, "checkout", "--detach", "--quiet", commit); err != nil {
+		return "", fmt.Errorf("obor: cannot check out %s: %s", shortCommit(commit), plugins.Clean(err.Error()))
+	}
+	head, err := pluginGit(io, repo, tmplDir, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil || strings.TrimSpace(head) != commit {
+		return "", fmt.Errorf("obor: the checkout is not commit %s", commit)
+	}
+	return commit, nil
+}
+
+func fullCommit(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveCheckoutPluginRoot resolves --path inside the checkout to a directory and refuses a path that leaves it.
+// Symlinks and submodules under the plugin root (or on the way to it) were already refused from the commit tree.
+func resolveCheckoutPluginRoot(repo, sub string) (string, error) {
+	root, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		return "", fmt.Errorf("obor: cannot resolve the checkout: %v", err)
+	}
+	candidate := root
+	if sub != "" {
+		if !validPluginSubpath(sub) {
+			return "", fmt.Errorf("obor: --path %q must be a relative path inside the checkout", plugins.Clean(sub))
+		}
+		candidate = filepath.Join(root, filepath.FromSlash(sub))
+	}
+	if !pathWithin(root, candidate) {
+		return "", fmt.Errorf("obor: --path %q leaves the checkout", plugins.Clean(sub))
+	}
+	fi, err := os.Stat(candidate)
+	if err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("obor: --path %q is not a directory", plugins.Clean(sub))
+	}
+	return candidate, nil
+}
+
+// checkCommitTree refuses a symlink (mode 120000) or submodule (mode 160000) under rootPath, or on the way to
+// it, then requires rootPath (when non-empty) to be a tree entry (mode 040000) in the commit, before anything
+// is checked out. A symlink elsewhere in the repository is allowed.
+func checkCommitTree(io *pluginIO, repo, tmplDir, commit, rootPath string) error {
+	out, err := pluginGit(io, repo, tmplDir, "ls-tree", "-r", "-t", "-z", "--full-tree", commit)
+	if err != nil {
+		return fmt.Errorf("obor: cannot read the commit's tree: %s", plugins.Clean(err.Error()))
+	}
+	type treeEntry struct{ mode, path string }
+	var entries []treeEntry
+	for _, rec := range strings.Split(out, "\x00") {
+		if rec == "" {
+			continue
+		}
+		meta, path, ok := strings.Cut(rec, "\t")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(meta)
+		if len(fields) < 3 {
+			continue
+		}
+		entries = append(entries, treeEntry{mode: fields[0], path: path})
+	}
+	for _, e := range entries {
+		if e.mode != "120000" && e.mode != "160000" {
+			continue
+		}
+		if !treeEntryUnderRoot(e.path, rootPath) {
+			continue
+		}
+		if e.mode == "120000" {
+			return fmt.Errorf("obor: the commit has a symlink %q: a git plugin holds no symlinks", plugins.Clean(e.path))
+		}
+		return fmt.Errorf("obor: the commit has a submodule %q: a git plugin holds no symlinks or submodules", plugins.Clean(e.path))
+	}
+	if rootPath != "" {
+		for _, e := range entries {
+			if e.path == rootPath && e.mode == "040000" {
+				return nil
+			}
+		}
+		return fmt.Errorf("obor: --path %q is not a directory in the commit", plugins.Clean(rootPath))
+	}
+	return nil
+}
+
+// treeEntryUnderRoot reports whether a commit tree entry is at/under the plugin root or on the way to it.
+func treeEntryUnderRoot(entry, root string) bool {
+	if root == "" {
+		return true
+	}
+	return entry == root || strings.HasPrefix(entry, root+"/") || strings.HasPrefix(root, entry+"/")
+}
+
+func pathWithin(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel))
+}
+
+// projectCheckoutOf names the obor project checkout the physical directory lies in, or "". A linked worktree's
+// .git file leads to its common git directory, whose parent is the main checkout where the project config lives.
+func projectCheckoutOf(path string) string {
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		physical = filepath.Clean(path)
+	}
+	if fi, err := os.Stat(physical); err == nil && !fi.IsDir() {
+		physical = filepath.Dir(physical)
+	}
+	hasConfig := func(dir string) bool {
+		_, err := os.Stat(filepath.Join(dir, ".obor", "config.json"))
+		return err == nil
+	}
+	for cur := physical; ; {
+		if hasConfig(cur) {
+			return cur
+		}
+		marker := filepath.Join(cur, ".git")
+		if fi, err := os.Stat(marker); err == nil {
+			if fi.IsDir() {
+				return ""
+			}
+			b, err := os.ReadFile(marker)
+			if err != nil {
+				return ""
+			}
+			line := strings.TrimSpace(string(b))
+			if !strings.HasPrefix(line, "gitdir:") {
+				return ""
+			}
+			gitDir := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+			if !filepath.IsAbs(gitDir) {
+				gitDir = filepath.Join(cur, gitDir)
+			}
+			common := gitDir
+			if b, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+				c := strings.TrimSpace(string(b))
+				if c != "" {
+					if !filepath.IsAbs(c) {
+						c = filepath.Join(gitDir, c)
+					}
+					common = c
+				}
+			}
+			main := filepath.Dir(filepath.Clean(common))
+			if hasConfig(main) {
+				return main
+			}
+			return ""
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
+}
+
+// gitCommitInfo reads the commit's date, subject and file count for the add screen; an unreadable piece is blank.
+func gitCommitInfo(io *pluginIO, repo, tmplDir, commit string) gitMeta {
+	var meta gitMeta
+	if out, err := pluginGit(io, repo, tmplDir, "show", "-s", "--format=%cs", commit); err == nil {
+		meta.date = plugins.Clean(strings.TrimSpace(out))
+	}
+	if out, err := pluginGit(io, repo, tmplDir, "show", "-s", "--format=%s", commit); err == nil {
+		meta.subject = plugins.Clean(strings.TrimRight(out, "\r\n"))
+	}
+	if out, err := pluginGit(io, repo, tmplDir, "ls-tree", "-r", "--name-only", "-z", commit); err == nil {
+		for _, name := range strings.Split(out, "\x00") {
+			if name != "" {
+				meta.files++
+			}
+		}
+	}
+	return meta
+}
+
+// mkdirPrivateUnder makes target and its parents under base (base excluded) exist with mode 0700.
+func mkdirPrivate(base, target string) error {
+	var dirs []string
+	for cur := target; cur != base && cur != filepath.Dir(cur); cur = filepath.Dir(cur) {
+		dirs = append(dirs, cur)
+	}
+	for i := len(dirs) - 1; i >= 0; i-- {
+		if err := os.MkdirAll(dirs[i], 0o700); err != nil {
+			return err
+		}
+		if err := os.Chmod(dirs[i], 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
+}

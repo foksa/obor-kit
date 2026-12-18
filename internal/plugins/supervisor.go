@@ -259,7 +259,7 @@ func (s *Supervisor) keyOf(e Entry) string {
 			rev = err.Error()
 		}
 	}
-	return fmt.Sprintf("%t %t %q %s %d %s", e.Enabled, e.Linked, e.Source, e.Commit, e.Restarts, rev)
+	return fmt.Sprintf("%t %t %q %q %s %d %s", e.Enabled, e.Linked, e.Source, e.Path, e.Commit, e.Restarts, rev)
 }
 
 func (s *Supervisor) logOf(name string) *pluginLog {

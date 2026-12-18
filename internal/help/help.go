@@ -70,6 +70,8 @@ var Commands = []Command{
 		"a localhost page for every project on this machine (launchd keeps it up on macOS): lanes, queue, needs-you, events, reports, setup, help; --listen on the Mac's Tailscale IP serves it to the tailnet with no login (a LAN address is refused); open opens the page in the browser, started first when it does not run where a service manager keeps it (on macOS: launchd; with none, only a running page opens and open says to run obor web) (--alert: a failure shows in an alert too, for the obor app; --target <t|a|p> <project> <id>: that task's, agent's or project's page, a project's id empty or absent)", "project"},
 	{"pause", `obor pause [--model <name>] [--for <dur>] "<why>" | obor pause [--model <name>] --clear`,
 		"stop dispatching (quota, waiting on you), or stop using one model; --clear ends it", "project"},
+	{"plugin", "obor plugin add|list|remove|enable|disable|restart|set|logs …",
+		"machine-wide plugins: add a plugin (a path is linked in place; https, ssh, file:// or owner/repo is a git source, cloned and pinned), list their states and logs, remove, enable, disable, restart, set their settings (the owner, in a plain terminal tab; list and logs anyone may run)", "project"},
 	{"stop", `obor stop ["<why>"] [--force] [--free [--dry-run]]`,
 		"put the project to sleep: its agents stop, serve handles the sessions those stops made disposable (up to 2 min; what is left, the next obor start deletes) and goes; files, config and its entry in the machine's project list stay (obor projects leaves a stopped project out); --force keeps open tasks open; --free removes the project's clean worktrees under lanes.dir after it stops, keeping dirty ones and, while any task is open, every lane, and showing each one's ignored-file size and the total freed (--dry-run lists the same lines and removes nothing)", "project"},
 	{"start", "obor start", "wake a stopped project", "project"},
@@ -109,9 +111,29 @@ var Commands = []Command{
 // Commands (obor review start, obor review close, obor web open). Commands and Steps are the one source of every usage line the CLI
 // prints: each command's usage error prints Usage of its name.
 var Steps = map[string]string{
-	"review start": `obor review start [--after <T-a>[,<T-b>…]] [--note "<text>"]`,
-	"web open":     `obor web open [--alert] [--target <t|a|p> <project> <id>]`,
-	"review close": `obor review close "<summary>" [--accept "<line>"]… [--force]`,
+	"review start":   `obor review start [--after <T-a>[,<T-b>…]] [--note "<text>"]`,
+	"web open":       `obor web open [--alert] [--target <t|a|p> <project> <id>]`,
+	"review close":   `obor review close "<summary>" [--accept "<line>"]… [--force]`,
+	"plugin add":     `obor plugin add <source> [--ref <tag|branch|commit>] [--path <subdir>] [--yes]`,
+	"plugin list":    `obor plugin list`,
+	"plugin remove":  `obor plugin remove <name> [--keep-data]`,
+	"plugin enable":  `obor plugin enable <name>`,
+	"plugin disable": `obor plugin disable <name>`,
+	"plugin restart": `obor plugin restart <name>`,
+	"plugin set":     `obor plugin set <name> [<key> [<value>]]`,
+	"plugin logs":    `obor plugin logs <name> [-f]`,
+}
+
+// StepDescriptions are the one-line descriptions of the steps whose own help prints them (plugin's verbs).
+var StepDescriptions = map[string]string{
+	"plugin add":     "add a plugin: a URL (https, ssh, file://) or owner/repo is a git source, cloned and pinned (uncommitted edits do not run); any path is a linked directory, even with .git, and a relative directory containing a slash is written ./a/b; use file://<path> to add a local repository as a git source",
+	"plugin list":    "each plugin's manifest, source and commit, state and reason, and whether obor web is running",
+	"plugin remove":  "remove a plugin: stops it and deletes its code, settings and data (--keep-data keeps its data)",
+	"plugin enable":  "switch a plugin on",
+	"plugin disable": "switch a plugin off; its settings and data stay",
+	"plugin restart": "stop and start a plugin again (after editing a linked directory)",
+	"plugin set":     "set a setting; no key asks for each, and a secret is read with no echo or from stdin, never from argv",
+	"plugin logs":    "print a plugin's log (-f follows it)",
 }
 
 // Usage is the usage line of name, "usage: " included: a command's (Commands) or a step's (Steps). It prints no line

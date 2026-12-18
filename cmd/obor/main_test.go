@@ -175,7 +175,7 @@ func TestHas(t *testing.T) {
 		{[]string{"send"}, 0}, {[]string{"brief"}, 0}, {[]string{"tell"}, 1}, {[]string{"inbox"}, 1},
 		{[]string{"flakes"}, 0}, {[]string{"web", "open"}, 0},
 		{[]string{"monitor"}, 1}, {[]string{"setup", "monitor"}, 1}, // obor monitor is no subcommand; the setup step is unknown too
-		{[]string{"plugin"}, 1}, {[]string{"plugin", "restore"}, 1}, // the herdr plugin's command is no subcommand
+		{[]string{"plugin"}, 0}, {[]string{"plugin", "restore"}, 1}, // plugin is this kit's machine-wide plugin commands
 		{[]string{"setup", "migrate"}, 1}, // no migration step
 		{[]string{"merge"}, 1},            // obor serve merges
 		{[]string{"hook", "no-such"}, 1}, {[]string{"no-such"}, 1}, {[]string{"status", "x"}, 1},
