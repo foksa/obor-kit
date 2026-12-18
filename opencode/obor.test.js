@@ -33,6 +33,10 @@ const cases = [
       ev("Edit", { file_path: "/w/lane/d.go" }),
     ],
   ],
+  ["read filePath", "read", { filePath: "/w/o/a.json" }, [ev("Read", { file_path: "/w/o/a.json" })]],
+  ["read path (opencode 2), relative", "read", { path: "a.go" }, [ev("Read", { file_path: "/w/lane/a.go" })]],
+  ["grep with a path", "grep", { pattern: "x", path: "src" }, [ev("Grep", { path: "/w/lane/src" })]],
+  ["grep with no path", "grep", { pattern: "x" }, [ev("Grep", { path: "" })]],
   ["apply_patch", "apply_patch", { patchText: "*** Update File: a.go" }, [ev("Edit", { file_path: "/w/lane/a.go" })]],
   ["patch with no text: a write naming no file", "patch", {}, [ev("Edit", { file_path: "" })]],
   ["webfetch: no Claude twin (the guard passes it by name)", "webfetch", { url: "x" }, []],
@@ -67,8 +71,8 @@ const moveDenied = "moves the session out of its directory; an obor agent stays 
 // or Review pane, outside the worktree, which the guard cannot check.
 const browserDenied = "acts in the desktop app's in-app browser and Review pane, outside the worktree and beyond what the guard can check";
 
-test("toolEvents: execute, opencode's read tools, the tools with no guard rule and an MCP server's tool need no event", async () => {
-  for (const tool of ["execute", "read", "glob", "grep", "list", "skill", "question", "webfetch", "websearch", "subagent", "opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource", "opencode_session_rename", "obor_job_next", "probe-b_echo"]) {
+test("toolEvents: execute, the tools that name files, the tools with no guard rule and an MCP server's tool need no event", async () => {
+  for (const tool of ["execute", "glob", "list", "skill", "question", "webfetch", "websearch", "subagent", "opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource", "opencode_session_rename", "obor_job_next", "probe-b_echo"]) {
     assert.deepEqual(await toolEvents(tool, {}, cwd, "s1", isMCPServer), [], tool);
   }
 });
@@ -338,10 +342,10 @@ test("setup: the guard, the context, the prompt and the session events through i
   ]);
 });
 
-test("guard: allow runs pre-tool-use with the Claude event; read is not sent", async (t) => {
+test("guard: allow runs pre-tool-use with the Claude event; glob is not sent", async (t) => {
   const { hooked, calls, event, dir } = await stubPlugin(t);
   await hooked["tool:execute.before"]({ tool: "edit", sessionID: "s1", input: { path: "a.go" } });
-  await hooked["tool:execute.before"]({ tool: "read", sessionID: "s1", input: { path: "a.go" } });
+  await hooked["tool:execute.before"]({ tool: "glob", sessionID: "s1", input: { pattern: "*.go" } });
   const c = calls();
   assert.equal(c.length, 1, c.join("\n"));
   assert.match(c[0], /^pre-tool-use OBOR_NO_SELF_HOST=1 /);
@@ -383,7 +387,7 @@ test("guard: execute, the tools with no guard rule and an MCP server's inner id 
     { name: "probe-b", status: { status: "connected" } },
   ];
   const { hooked, calls } = await stubPlugin(t, { tools, mcp });
-  for (const tool of ["execute", "read", "glob", "skill", "question", "webfetch", "websearch", "subagent", "obor_job_next", "probe-b_echo", "opencode_list_mcp_resources", "opencode_session_rename"]) {
+  for (const tool of ["execute", "glob", "skill", "question", "webfetch", "websearch", "subagent", "obor_job_next", "probe-b_echo", "opencode_list_mcp_resources", "opencode_session_rename"]) {
     await hooked["tool:execute.before"]({ tool, sessionID: "s1", input: {} });
   }
   assert.deepEqual(calls(), []);

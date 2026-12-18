@@ -24,7 +24,7 @@ import (
 //   - command substitutions are walked wherever they are, double-quoted ones and heredoc bodies included.
 //   - nested commands: `bash|sh|zsh|dash|ksh … -c '…'` and `eval …` (any depth up to maxDepth), the wrappers (env,
 //     sudo, xargs, time, command, exec, nice, nohup, timeout, stdbuf: each one's valueOpts take a value, any other
-//     option is a flag; git/pkill/killall among the skipped words, or anywhere after a flag, is checked as a
+//     option is a flag; git/obor/pkill/killall among the skipped words, or anywhere after a flag, is checked as a
 //     command; `command -v/-V <name>` is a lookup, not a run, and checks no nested command), find …
 //     -exec/-execdir/-ok/-okdir <cmd> ;, functions defined in the command.
 //   - a command word the guard can't resolve statically (an unknown $X / ${…}, $( … ), `…`, $(( … )), a glob or brace
@@ -42,6 +42,8 @@ import (
 //   - writers: > >> &> >| <> targets, tee, rm, mv and cp targets (incl. <dir>/<source basename>), sed -i, git
 //     checkout/restore paths (non-workers; workers can't run them at all): each goes through checkWrite, the same
 //     path policy as the editor tools (protected files, the role's write profile, a final symlink at its target).
+//   - readers of a plugin's settings file: any word of a command, a < source or a for loop's word that names one
+//     (plugins.go), since which commands read a file is an open list.
 //   - a GitReadOnly role runs only the git subcommands gitRead classifies as reads, and a reviewer or deep
 //     dive also a checkout or switch to a commit in its own role worktree (headCheckout).
 //   - commands the project's rules.deny_commands matches: the rule's regex runs on the resolved command line
@@ -186,6 +188,10 @@ func (s *shell) redirs(rs []*syntax.Redirect) {
 					s.g.checkWriteArg(t, s.cwd)
 				}
 			}
+		case syntax.RdrIn:
+			if r.Word != nil {
+				s.g.checkPluginRead(strings.Join(s.fields(r.Word), " "), s.cwd, false)
+			}
 		}
 		if r.Word != nil {
 			s.substs(r.Word)
@@ -237,6 +243,13 @@ func (s *shell) command(cmd syntax.Command) {
 		s.stmts(c.Cond)
 		s.stmts(c.Do)
 	case *syntax.ForClause:
+		if it, ok := c.Loop.(*syntax.WordIter); ok {
+			for _, w := range it.Items {
+				for _, f := range s.fields(w) {
+					s.g.checkPluginRead(f, s.cwd, false)
+				}
+			}
+		}
 		s.substs(c.Loop)
 		s.stmts(c.Do)
 	case *syntax.CaseClause:
@@ -651,6 +664,7 @@ loop:
 	s.g.webWrite(W[k:])
 	s.g.agentapiNewConversation(W[k:])
 	g := s.g
+	cwd := s.cwd // the command's own: cd and eval move s.cwd
 	switch name := W[k][strings.LastIndexByte(W[k], '/')+1:]; name {
 	case "git":
 		s.git(W, k, s.cwd, env)
@@ -740,6 +754,7 @@ loop:
 			headless(kind.Headless(), name, W[k+1:])
 		}
 	}
+	g.pluginReads(W[k:], cwd) // last: a write is denied as a write
 }
 
 // webWriteRoutes are the paths of obor web's write routes (internal/web/web.go's writeRoutes): the agent-session
@@ -865,8 +880,8 @@ func (g *guard) agentapiNewConversation(W []string) {
 // way around the wrong-tab guard and the role's own turns. obor answer presses keys at the dialog an agent waits at,
 // which approves or rejects what the agent asked the person. obor prompt types the owner's own prompt into an agent's
 // pane as that agent's user turn, so it is the owner's alone (their shell, obor web): an agent's word to another
-// agent goes through obor's lines (obor brief, obor resume, obor tell-lead). obor from <kit> <verb> runs <verb>
-// through the kit's shim, so the guard skips from and the kit word and reads it as <verb>; from itself is no denied
+// agent goes through obor's lines (obor brief, obor resume, obor tell-lead). obor plugin's writing
+// verbs change which code runs as the owner (pluginCLI). obor from <kit> <verb> runs <verb> through the kit's shim, so the guard skips from and the kit word and reads it as <verb>; from itself is no denied
 // verb. Every other obor verb is serve's or its own command's to admit.
 func (g *guard) oborCLI(args []string) {
 	if g.role == "" || g.role == "none" {
@@ -888,6 +903,8 @@ func (g *guard) oborCLI(args []string) {
 		case "answer":
 			deny("obor answer answers the dialog another agent waits at in its pane: only the owner runs it (obor answer, " +
 				"or obor web), not an obor agent (the lead included); a dialog an agent waits at is the owner's to answer")
+		case "plugin":
+			g.pluginCLI(args[i+1:])
 		case "prompt":
 			deny("obor prompt types the owner's own prompt into an agent's pane: it is the owner's (their shell, obor web), " +
 				"never an agent's (" + g.role + "); reach an agent with obor's lines: obor brief <role agent> \"<text>\", " +
@@ -1145,7 +1162,7 @@ var valueOpts = map[string][]string{
 // unwrap skips wrapper W[k]'s options (to --, or the first word not starting with -), then timeout's duration and
 // NAME=VALUE words (into env), and returns the index of the nested command, and whether the wrapper fans out in
 // parallel (xargs -P / --max-procs, parallel). A flag may still take a value the guard
-// doesn't know of, and a value may be the command after all, so net checks git/pkill/killall among the skipped
+// doesn't know of, and a value may be the command after all, so net checks git/obor/pkill/killall among the skipped
 // words, and after a flag among all later words, as commands (fail closed). One exception: `command -v/-V <name>`
 // is a lookup, not a run, so no nested command is checked for it.
 func (s *shell) unwrap(W []string, k int, env map[string]string) (int, bool) {
@@ -1217,12 +1234,12 @@ func fanoutOption(name string, words []string, i int) bool {
 }
 
 // net: from each word W[from:to] (or word of one split as env -S splits it: env -S 'git "push"') that names git,
-// pkill, killall or an agent CLI (headless), check the rest of W as a command in a child scope.
+// obor, pkill, killall or an agent CLI (headless), check the rest of W as a command in a child scope.
 func (s *shell) net(W []string, from, to int, env map[string]string) {
 	for j := from; j < to; j++ {
 		f := s.splitS(W[j])
 		for x := range f {
-			if _, agent := s.g.cfg.Kinds().ByProgram(base(f[x])); agent || oneOf(base(f[x]), "git", "pkill", "killall") {
+			if _, agent := s.g.cfg.Kinds().ByProgram(base(f[x])); agent || oneOf(base(f[x]), "git", "obor", "pkill", "killall") {
 				c := s.clone()
 				c.segment(append(append([]string{}, f[x:]...), W[j+1:]...), maps.Clone(env))
 			}

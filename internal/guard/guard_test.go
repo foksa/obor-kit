@@ -53,6 +53,7 @@ type tc struct {
 func bash(who, cwd, cmd, want string) tc     { return tc{who, cwd, "Bash", cmd, want, ""} }
 func edit(who, cwd, tool, p, want string) tc { return tc{who, cwd, tool, p, want, ""} }
 func mcp(who, cwd, server, want string) tc   { return tc{who, cwd, "mcp", server, want, ""} }
+func grepTool(who, cwd, p, want string) tc   { return tc{who, cwd, "Grep", p, want, ""} }
 
 // unguardedCall is a call of agy's run_workflow its transport cannot hand the guard, why the transport's reason.
 func unguardedCall(who, cwd, why, want string) tc {
@@ -77,6 +78,8 @@ func (c tc) input(extra map[string]any) []byte {
 		in["tool_input"] = map[string]any{"command": c.arg, "description": "x"}
 	case "NotebookEdit":
 		in["tool_input"] = map[string]any{"notebook_path": c.arg}
+	case "Grep":
+		in["tool_input"] = map[string]any{"pattern": "x", "path": c.arg}
 	case "mcp":
 		in["tool_input"] = map[string]any{"mcp_server": c.arg}
 	case "unguarded", "subagent":

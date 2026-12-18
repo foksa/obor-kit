@@ -10,7 +10,9 @@
 // whose roles.<name> row is missing while its agent runs writes nothing and reads git only; a final symlink at
 // its destination too); a write to the machine settings file (~/.obor/settings.json, under the
 // hook environment's state home, a final symlink resolved) is denied for every role except the lead
-// — the role-less owner in the main checkout is exempt — and an editor tool of a worker against its lane's boundary: no other worktree of this repo
+// — the role-less owner in the main checkout is exempt —, one to the plugin list or under the plugins' directory and a
+// read of a plugin's settings files (Read, Grep, a shell word naming one) for every role, the lead included
+// (plugins.go), and an editor tool of a worker against its lane's boundary: no other worktree of this repo
 // (the main checkout included), no other obor project, no final symlink out of the lane. A GitReadOnly role (reviewer,
 // deep_dive, every custom role) runs git reads only (gitRead); the reviewer and the deep dive also check out a commit
 // in their own role worktree.
@@ -116,6 +118,8 @@ func Run(input []byte, env project.Env, errw io.Writer) (code int, reason string
 		g.unguarded()
 	} else if g.tool == "subagent" {
 		g.subagent()
+	} else if g.tool == "Read" || g.tool == "Grep" {
+		g.checkPluginRead(g.target, g.cwd, g.tool == "Grep")
 	} else {
 		g.edit()
 	}
@@ -143,6 +147,7 @@ type event struct {
 		Command         string `json:"command"`
 		FilePath        string `json:"file_path"`
 		NotebookPath    string `json:"notebook_path"`
+		Path            string `json:"path"` // a Grep call's
 		RunInBackground bool   `json:"run_in_background"`
 		Description     string `json:"description"`
 		MCPServer       string `json:"mcp_server"`
@@ -178,6 +183,9 @@ type guard struct {
 
 	unlocks     []string // the lane's protected-file unlocks (unlocked), read once
 	unlocksRead bool
+
+	pluginList, pluginDir []string // pluginPaths, read once
+	pluginsRead           bool
 }
 
 // unlocked is the paths the lane's task spec names under "Protected files this task may edit" (spec.Protected; the
@@ -227,7 +235,7 @@ func load(input []byte, env project.Env) *guard {
 		return nil
 	}
 	switch ev.ToolName {
-	case "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp", "unguarded", "subagent":
+	case "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Grep", "mcp", "unguarded", "subagent":
 	default:
 		return nil
 	}
@@ -236,6 +244,9 @@ func load(input []byte, env project.Env) *guard {
 		session: ev.SessionID, cliTool: ev.ToolInput.Tool, why: ev.ToolInput.Why}
 	if g.target == "" {
 		g.target = ev.ToolInput.NotebookPath
+	}
+	if g.tool == "Grep" {
+		g.target = ev.ToolInput.Path
 	}
 	if g.cwd == "" {
 		g.cwd, _ = os.Getwd()
@@ -434,6 +445,7 @@ func (g *guard) checkWriteArg(arg, dir string) {
 	if arg == "" {
 		return
 	}
+	g.checkPluginWrite(arg, dir)
 	p, ok := g.phys(arg, dir)
 	if !ok {
 		return
@@ -673,6 +685,7 @@ func (g *guard) edit() {
 		}
 		deny(a + g.tool + " call naming no file (tool_input." + arg + " is empty): obor cannot check a write to nothing")
 	}
+	g.checkPluginWrite(g.target, g.cwd)
 	p, ok := g.phys(g.target, g.cwd)
 	if !ok {
 		return

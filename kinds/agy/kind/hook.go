@@ -20,6 +20,7 @@ import (
 //	SessionStart                       → session-start; its context lines → injectSteps (a system message)
 //	PreToolUse run_command             → pre-tool-use, Bash (args.CommandLine → command; args.Cwd → a cd before it,
 //	                                     when there is a command; args.IsDaemon → run_in_background)
+//	PreToolUse read_file               → pre-tool-use, Read (args.Path → file_path)
 //	PreToolUse write_file / edit_file  → pre-tool-use, Write / Edit (args.Path → file_path)
 //	                                     a deny → {"decision":"deny","reason":…}; an allow → {"decision":"ask"}
 //	PreToolUse call_mcp_tool / list_resources / read_resource
@@ -98,8 +99,8 @@ const (
 
 // tools is the transport's table of agy's tools (19 rows: agy 1.5.17 offers the 17 of docs/research/agy-probes.md P13
 // and update_steps, its own step checklist, and a workflow agent adds finish): the ones obor's guard checks (a command,
-// a write, an MCP call) go to the guard; the ones that only read or ask the user (ask_question: its
-// dialog shows) are no opinion with the answer ask, which hands the call to agy's own check; the bookkeeping tools
+// a write, a file read, an MCP call) go to the guard; the one that only asks the user (ask_question: its
+// dialog shows) is no opinion with the answer ask, which hands the call to agy's own check; the bookkeeping tools
 // (the quietTool rows) are no opinion with no output, which agy runs; a workflow script
 // (run_workflow, swarm), whose Python runs with no hook at all, goes to the guard as unguarded with its reason. A
 // subagent (invoke_subagent) goes to the guard as a subagent call when its event names its root conversation: the
@@ -113,12 +114,12 @@ const (
 var tools = map[string]toolRule{
 	"run_command": guardTool, "write_file": guardTool, "edit_file": guardTool,
 	"call_mcp_tool": guardTool, "list_resources": guardTool, "read_resource": guardTool,
-	"read_file": passTool, "ask_question": passTool,
+	"read_file": guardTool, "ask_question": passTool,
 	// The quietTool rows are the agent's own bookkeeping, which answer nothing (no opinion: agy runs the tool) so that
 	// agy raises no confirmation for them: agy asks for each whenever the hook answers ask, no permissions.allow rule
 	// stops it (docs/research/agy-probes.md P17), and the answer {} denies it (P18). Not here: ask_question, whose
-	// dialog is the owner's to see; read_file, which agy asks for only outside the workspace (the kit's rules cover the
-	// kit's templates and a probe dir).
+	// dialog is the owner's to see; read_file, the guard's, which agy asks for only outside the workspace (the kit's
+	// rules cover the kit's templates and a probe dir).
 	"update_steps":     quietTool, // the agent's own step checklist
 	"manage_task":      quietTool, // its task list
 	"schedule":         quietTool, // a timer that later prompts the agent itself
@@ -284,12 +285,12 @@ func toClaude(ev agyEvent) (name string, claude map[string]any) {
 				input["run_in_background"] = true
 			}
 			claude["tool_name"], claude["tool_input"] = "Bash", input
-		case "write_file", "edit_file":
+		case "write_file", "edit_file", "read_file":
 			file := args.Path
 			if file != "" && !filepath.IsAbs(file) && ev.Cwd != "" {
 				file = filepath.Join(ev.Cwd, file)
 			}
-			claude["tool_name"] = map[string]string{"write_file": "Write", "edit_file": "Edit"}[tool]
+			claude["tool_name"] = map[string]string{"write_file": "Write", "edit_file": "Edit", "read_file": "Read"}[tool]
 			claude["tool_input"] = map[string]any{"file_path": file}
 		case "call_mcp_tool", "list_resources", "read_resource":
 			claude["tool_name"] = "mcp"

@@ -111,6 +111,10 @@ func TestHookMapping(t *testing.T) {
 			"", "", 0,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Write", "tool_input": map[string]any{"file_path": "/p/wt/L-01/a.go"}}),
 			map[string]any{"decision": "ask"}},
+		{"a read, denied", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "read_file", "args": {"Path": "a.json"}}}`,
+			"", "obor: a plugin's settings file\n", 2,
+			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Read", "tool_input": map[string]any{"file_path": "/p/wt/L-01/a.json"}}),
+			map[string]any{"decision": "deny", "reason": "obor: a plugin's settings file"}},
 		{"an MCP tool call, allowed", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "call_mcp_tool", "args": {"Arguments": {"text": "hi"}, "ServerName": "obor", "ToolName": "job_next"}}}`,
 			"", "", 0,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "mcp", "tool_input": map[string]any{"mcp_server": "obor"}}),
@@ -243,10 +247,10 @@ func TestHookInvokeSubagent(t *testing.T) {
 // opinion, a tool the table passes ask.
 func TestHookNoRun(t *testing.T) {
 	for in, want := range map[string]map[string]any{
-		`{"hookEventName": "PreInvocation", ` + common + `, "invocationNum": 2}`:                                       {},
-		`{"hookEventName": "PostToolUse", ` + common + `, "toolCall": {"name": "run_command"}}`:                        {},
-		`{"hookEventName": "PostInvocation", ` + common + `}`:                                                          {},
-		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "read_file", "args": {"Path": "/p/a"}}}`: {"decision": "ask"},
+		`{"hookEventName": "PreInvocation", ` + common + `, "invocationNum": 2}`:                            {},
+		`{"hookEventName": "PostToolUse", ` + common + `, "toolCall": {"name": "run_command"}}`:             {},
+		`{"hookEventName": "PostInvocation", ` + common + `}`:                                               {},
+		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "ask_question", "args": {}}}`: {"decision": "ask"},
 	} {
 		var runs []ran
 		got, _ := hook(t, in, fake(&runs, "", "", 0, nil))
@@ -365,8 +369,8 @@ func TestCommittedHooksFile(t *testing.T) {
 }
 
 // Every PreToolUse in a project goes by the transport's table, with obor hook answering deny (exit 2) to whatever it
-// is asked: run_command, write_file, edit_file and the three MCP tools run it as the guard's tools (its deny comes
-// back); the tools that only read or ask the user are no opinion with the answer ask, and the
+// is asked: run_command, write_file, edit_file, read_file and the three MCP tools run it as the guard's tools (its deny comes
+// back); the tool that only asks the user is no opinion with the answer ask, and the
 // bookkeeping tools (the agent's plan, tasks, timers, messages to its subagents, the end of a workflow, the definition
 // and list of subagents, a web search) are no opinion with no output at all (agy runs it with no prompt), obor not run; run_workflow and swarm (a workflow script), invoke_subagent whose event names no root
 // conversation (a subagent whose session cannot be told from the agent's) and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded,
@@ -385,7 +389,7 @@ func TestHookToolTable(t *testing.T) {
 	}{
 		{"run_command", "", 1, guarded}, {"write_file", "", 1, guarded}, {"edit_file", "", 1, guarded},
 		{"call_mcp_tool", "", 1, guarded}, {"list_resources", "", 1, guarded}, {"read_resource", "", 1, guarded},
-		{"read_file", "", 0, ask}, {"search_web", "", 0, quiet},
+		{"read_file", "", 1, guarded}, {"search_web", "", 0, quiet},
 		{"ask_question", "", 0, ask}, {"manage_task", "", 0, quiet}, {"manage_subagents", "", 0, quiet},
 		{"define_subagent", "", 0, quiet}, {"update_steps", "", 0, quiet},
 		{"schedule", "", 0, quiet}, {"send_message", "", 0, quiet}, {"finish", "", 0, quiet},

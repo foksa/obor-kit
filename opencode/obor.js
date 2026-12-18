@@ -126,10 +126,10 @@ const HOOK_TIMEOUT_MS = 15000;
 // AGENT_KIND is this kind's name in every event's agent_kind (kinds/opencode/kind.Name).
 const AGENT_KIND = "opencode";
 // PASS are opencode's tools obor knows and needs no event for: they run as they are. execute is Code Mode, the one
-// tool the model calls to reach an MCP tool: its inner calls reach the hook by id and are judged there. read, glob,
-// grep and list only read; question, skill, webfetch and websearch only ask or read; a subagent's calls reach the hook under the child's own session (the
-// plugin tells a child by parentID), so subagent is no session confusion as agy's invoke_subagent is.
-const PASS = new Set(["execute", "read", "glob", "grep", "list", "skill", "question", "webfetch", "websearch", "subagent"]);
+// tool the model calls to reach an MCP tool: its inner calls reach the hook by id and are judged there. glob
+// and list only name files (read and grep go to the guard: toClaudeEvents); question, skill, webfetch and websearch
+// only ask or read; a subagent's calls reach the hook under the child's own session (the plugin tells a child by parentID), so subagent is no session confusion as agy's invoke_subagent is.
+const PASS = new Set(["execute", "glob", "list", "skill", "question", "webfetch", "websearch", "subagent"]);
 
 // OPENCODE_PASS are opencode's own tools (its ids opencode_*, a prefix opencode owns) that only read or rename the
 // session itself (a title is the session's own metadata). Its other own tools are classified too: the worktree ones are
@@ -235,6 +235,10 @@ export function toClaudeEvents(tool, args, cwd, sessionID) {
       return [ev("Edit", { file_path: file(args.filePath ?? args.path) })];
     case "write":
       return [ev("Write", { file_path: file(args.filePath ?? args.path) })];
+    case "read":
+      return [ev("Read", { file_path: file(args.filePath ?? args.path) })];
+    case "grep":
+      return [ev("Grep", { path: file(args.path) })];
     case "patch":
     case "apply_patch": {
       const paths = patchPaths(args.patchText ?? args.patch);

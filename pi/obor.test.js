@@ -25,7 +25,7 @@ const rows = [
   ["write with a file:// URL reads the URL", "write", { path: "file:///w/other/a.md", content: "" }, ev("Write", { file_path: "/w/other/a.md" })],
   ["write with a non-breaking space gets a plain one, as pi does", "write", { path: "docs/a\u00A0b.md", content: "" }, ev("Write", { file_path: "/w/lane/docs/a b.md" })],
   ["edit with @~/ strips the @, then expands the home directory", "edit", { path: "@~/x.go", edits: [] }, ev("Edit", { file_path: path.join(os.homedir(), "x.go") })],
-  ["read is allowed: no event", "read", { path: "a.go" }, null],
+  ["read is Read with file_path from path, resolved as pi resolves it", "read", { path: "@~/a.go" }, ev("Read", { file_path: path.join(os.homedir(), "a.go") })],
   ["grep is unguarded: it downloads rg when missing", "grep", { pattern: "x" }, ev("unguarded", { tool: "grep", why: "obor has no rule for pi tool grep: update obor" })],
   ["find is unguarded: it downloads fd when missing", "find", { pattern: "*.go" }, ev("unguarded", { tool: "find", why: "obor has no rule for pi tool find: update obor" })],
   ["ls is read-only: no event", "ls", { path: "." }, null],
@@ -238,13 +238,23 @@ test("guard: a project server's tool reaches the guard as mcp naming the registe
   assert.deepEqual(events("pre-tool-use"), [{ hook_event_name: "PreToolUse", session_id: "s1", cwd: dir, agent_kind: "pi", tool_name: "mcp", tool_input: { mcp_server: "docs-x" } }]);
 });
 
-test("guard: an allowed call runs pre-tool-use with the Claude event and answers nothing; read runs no hook", async (t) => {
+test("guard: an allowed call runs pre-tool-use with the Claude event and answers nothing; ls runs no hook", async (t) => {
   const { handlers, ctx, calls, events, dir } = rig(t);
   assert.equal(await handlers.tool_call({ toolName: "edit", input: { path: "a.go" } }, ctx()), undefined);
-  assert.equal(await handlers.tool_call({ toolName: "read", input: { path: "a.go" } }, ctx()), undefined);
+  assert.equal(await handlers.tool_call({ toolName: "ls", input: { path: "." } }, ctx()), undefined);
   assert.equal(calls().length, 1, calls().join("\n"));
   assert.match(calls()[0], /^pre-tool-use OBOR_NO_SELF_HOST=1 /);
   assert.deepEqual(events("pre-tool-use"), [{ hook_event_name: "PreToolUse", session_id: "s1", cwd: dir, agent_kind: "pi", tool_name: "Edit", tool_input: { file_path: dir + "/a.go" } }]);
+});
+
+test("guard: a read runs pre-tool-use and keeps its path on an allow; a deny blocks it", async (t) => {
+  const allow = rig(t);
+  const input = { path: "a.go" };
+  assert.equal(await allow.handlers.tool_call({ toolName: "read", input }, allow.ctx()), undefined);
+  assert.deepEqual(allow.events("pre-tool-use").map((e) => [e.tool_name, e.tool_input]), [["Read", { file_path: allow.dir + "/a.go" }]]);
+  assert.deepEqual(input, { path: "a.go" });
+  const denied = rig(t, { mode: "deny" });
+  assert.equal((await denied.handlers.tool_call({ toolName: "read", input: { path: "a.go" } }, denied.ctx())).block, true);
 });
 
 test("guard: an allow writes the checked path back into the call, so pi writes that file; a deny leaves it", async (t) => {

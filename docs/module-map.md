@@ -458,7 +458,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
   `internal/hc` imports it, for the hc layout; `herdrapptest` is its fake (test helper).
 - `mcp`: stdio shim from an agent to the app's socket; typed tools per role: the worker's `job_next`/`task_done`/`merge_preview`, the
   integrator's jobs and verdicts. The lead gets no tools: its chat work goes through the CLI, one request path.
-- `guard`: the Claude Code hooks: PreToolUse (Bash parse, edit checks, the headless ban, every terminal CLI command but its reads outside the lead (`terminal.CLI.Reads`)), Stop (the worker's
+- `guard`: the Claude Code hooks: PreToolUse (Bash parse, edit checks, the headless ban, every terminal CLI command but its reads outside the lead (`terminal.CLI.Reads`),
+  obor's plugins: `plugins.go`), Stop (the worker's
   task_done, and every agent's live background run), StopFailure, SessionStart, UserPromptSubmit, whoami.
 - `setup`: make a project obor-ready (config, lanes, panes, roles, githooks, Claude plugin, agent kinds (`setup agents`), MCP report; it
   starts agents through the launcher's one start (`port.Launcher.Launch`, given setup's placement and refusing rather

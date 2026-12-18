@@ -94,11 +94,11 @@ const WAKE = "[obor inbox] obor lines arrived above: read them and act on them."
 const PROJECT_MCP = path.join(".agents", "mcp_config.json");
 // OBOR_SERVER is the name obor's MCP server is registered under in every kind.
 const OBOR_SERVER = "obor";
-// PASS are pi's tools that need no event: read and ls only read a file or list a directory; codemode and tool_search
+// PASS are pi's tools that need no event: ls only lists a directory; codemode and tool_search
 // reach their inner calls through tool_call themselves. grep and find stay out: at its first run each downloads its
 // helper (rg, fd) into pi's user-global agent bin directory when it is missing, a write and a network fetch the guard
 // never sees.
-const PASS = new Set(["read", "ls", "codemode", "tool_search"]);
+const PASS = new Set(["ls", "codemode", "tool_search"]);
 // PACKAGES are pi's package names: a package.json above the pi launcher's entry names one of them.
 const PACKAGES = ["@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"];
 // VERIFIED_FILE is the pi this extension's hooks were verified on, one version line beside this file.
@@ -256,8 +256,8 @@ export function piPath(p, cwd) {
 }
 
 // toolEvent maps one pi tool call to the Claude Code PreToolUse event obor checks; null for a tool that needs none
-// (PASS). bash is Bash; write and edit name their file as path, resolved as pi resolves it (piPath; "" when it is
-// missing, which the guard denies); an MCP tool is the guard's mcp event naming its server (registered: the names the
+// (PASS). bash is Bash; write, edit and read name their file as path, resolved as pi resolves it (piPath; "" when it is
+// missing, which the guard denies for a write); an MCP tool is the guard's mcp event naming its server (registered: the names the
 // extension registered); any other tool goes to the guard as unguarded, so a tool a pi update adds is a named deny for
 // obor's agents, never a silent bypass.
 export function toolEvent(tool, input, cwd, sessionID, registered = []) {
@@ -272,6 +272,8 @@ export function toolEvent(tool, input, cwd, sessionID, registered = []) {
       return ev("Write", { file_path: file() });
     case "edit":
       return ev("Edit", { file_path: file() });
+    case "read":
+      return ev("Read", { file_path: file() });
   }
   if (String(tool ?? "").startsWith("mcp__")) return ev("mcp", { mcp_server: mcpServer(tool, registered) });
   return ev("unguarded", { tool, why: `obor has no rule for pi tool ${tool}: update obor` });
@@ -715,6 +717,8 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
         // A guard's stderr is a diagnostic on its allow and on a cut; on a denial it is the block's reason.
         if (r.code === 0 || r.failed) diagnostics(r);
         const block = guardBlock(r, kit);
+        // A read keeps its path: pi's read also tries other spellings of a name that is not there.
+        if (ev.tool_name === "Read") return block;
         // pi writes the path the guard allowed: input is mutable, and the checked absolute path is written back. pi
         // normalizes that path again, so it is checked to be a fixed point of piPath first: one that is not (a file://
         // URL decoding to a Unicode space, which the second pass turns into a plain space) is denied, naming the path

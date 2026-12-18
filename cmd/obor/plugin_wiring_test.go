@@ -198,7 +198,7 @@ func TestHooksJSONWiring(t *testing.T) {
 		event, hook, matcher string
 		timeout              int
 	}{
-		{"PreToolUse", "pre-tool-use", "Bash|Edit|Write|NotebookEdit", 10},
+		{"PreToolUse", "pre-tool-use", "Bash|Edit|Write|NotebookEdit|Read|Grep", 10},
 		{"SessionStart", "session-start", "", 10},
 		{"Stop", "stop", "", 15},
 		{"StopFailure", "stop-failure", "", 15},

@@ -9,6 +9,12 @@ import (
 	"obor/internal/project"
 )
 
+// A plugin's two settings files in its directory: the owner's values, and the effective copy each start writes.
+const (
+	SettingsFile          = "settings.json"
+	EffectiveSettingsFile = "settings.effective.json"
+)
+
 // stateHome is project.StateHome(env), refused when it is not absolute.
 func stateHome(env project.Env) (string, error) {
 	home := project.StateHome(env)
@@ -63,7 +69,7 @@ func SettingsPath(env project.Env, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "settings.json"), nil
+	return filepath.Join(dir, SettingsFile), nil
 }
 
 // EffectiveSettingsPath is ~/.obor/plugins/<name>/settings.effective.json: the owner's values and the manifest's
@@ -73,7 +79,7 @@ func EffectiveSettingsPath(env project.Env, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "settings.effective.json"), nil
+	return filepath.Join(dir, EffectiveSettingsFile), nil
 }
 
 // SupervisorLockPath is ~/.obor/plugins/supervisor.lock: the obor web that holds it runs the plugins, and the file
