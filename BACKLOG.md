@@ -88,6 +88,14 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
+- (v0.64.0 fix plan, section 2 "Waits", `docs/research/v0.64.0-fix-plan.md`; take with the second plugin or the next change there):
+  - exit code 78, reserved in API 1: give it the meaning "do not restart, show my last line", for a refused token (V44);
+  - more event steps, a run at a time, `SSH_AUTH_SOCK` and proxy variables for plugins (V50); the store id on `joined` is below;
+  - `fullCommit` (`cmd/obor/plugin_source.go`) copies `validCommit` (`internal/plugins/list.go`): one exported helper (V53);
+  - a click target for a plugin's note (V48); a line for plugins in `obor status`;
+  - the notifier's feed and sends in two loops (`docs/accepted.md`, RV-377).
+- (v0.64.0 deep dives) `docs/accepted.md` needs the milestone sweep: gemini named lines as fixed or gone that the plan did not check
+  (RV-123, RV-426 #3, RV-428), and a list of cheap ones.
 - (RV-415 design concern) serve's status gives an agent's blocked wait as an age; every client converts it with its own
   clock. An absolute observation time at the status boundary would remove that; take it with the next status/view change.
 - (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,
@@ -115,7 +123,6 @@ with the owner; nothing is removed until he says so.
 - (v0.53.0 release plan, take with the next change to each file):
   - `kinds/claude/kind/sessions.go:107-109`: the gone-scratchpad branch never classifies (M8): make it work or
     delete it.
-  - `mods/needs-you-telegram/telegram.ts:57`: `AbortSignal.timeout` on the fetch (M16).
   - `tests/conformance/live_dialogs.go:177`, `:205`: stop the agents before `cleanupSessions` (M17).
   - `internal/app/roleworktree.go:19-20`: the comment on the integrator's candidate checkout (M11).
   - opus design note: sessions recorded under an agent the config no longer names (about 25 in obor-kit) are removed
