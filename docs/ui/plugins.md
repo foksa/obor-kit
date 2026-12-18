@@ -96,7 +96,7 @@ checked together: a token without its chat id is not a state worth starting.
 | Saved | "Saved 12:44 · restarted" |
 | Settings file changed elsewhere | Amber banner: the edits are kept and not saved, the other fields show the new values; Save mine, Discard |
 | Plugin replaced or settings changed | Amber notice: edits, errors, and any typed secret are dropped ("This plugin was replaced or its settings changed. Your edits were dropped: enter them again.") |
-| No answer from obor web | "Maybe not saved: …", then the file is read again; edits already in the file are dropped, remaining edits keep their original base so a moved revision needs Save mine |
+| No answer from obor web | "Maybe not saved: …", then the file is read again; edits the file now holds are dropped, but a typed secret stays, since its stored value is never sent to the page; remaining edits keep their original base, so a moved revision needs Save mine |
 
 A form's edits belong to one installation (source, ref, path, commit) and schema (settings' keys and types). When any
 answer from obor web (poll, write, 409 body, or reread) shows another installation or schema, the form drops its edits,
