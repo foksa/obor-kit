@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"obor/internal/config"
@@ -31,12 +33,21 @@ type Entry struct {
 	Commit   string `json:"commit,omitempty"`
 	Enabled  bool   `json:"enabled"`
 	Restarts int    `json:"restarts,omitempty"`
+	// Removing marks a plugin that is being removed: it never starts again, and the holder of the supervisor lock deletes
+	// its files and then this entry. KeepData leaves its data/.
+	Removing bool `json:"removing,omitempty"`
+	KeepData bool `json:"keep_data,omitempty"`
 }
 
 // List is ~/.obor/plugins.json, version 1.
 type List struct {
 	Version *int    `json:"version,omitempty"`
 	Plugins []Entry `json:"plugins"`
+}
+
+// Index is where name's entry is in the list, -1 when it has none.
+func (l List) Index(name string) int {
+	return slices.IndexFunc(l.Plugins, func(e Entry) bool { return e.Name == name })
 }
 
 // ReadList reads the plugin list: a missing file is the zero List and AbsentRev; the returned rev is config.Rev
@@ -107,7 +118,8 @@ func UpdateList(env project.Env, update func(*List) error) (string, error) {
 }
 
 // ValidateList checks l: version 1 (absent is 1), every entry's name valid and unique, its source in bounds, a
-// linked entry with no ref or commit and a git entry with a full commit, and restarts not negative.
+// linked entry with no ref or commit and a git entry with a full commit, restarts not negative, and keep_data only with
+// removing.
 func ValidateList(l List) error {
 	if l.Version != nil && *l.Version != 1 {
 		return fmt.Errorf("version %d (only version 1 is supported)", *l.Version)
@@ -151,13 +163,16 @@ func ValidateList(l List) error {
 				if err := checkText(e.Path, at+".path", maxPathLen); err != nil {
 					return err
 				}
-				if !validSubpath(e.Path) {
+				if !ValidSubpath(e.Path) {
 					return fmt.Errorf("%s.path %q is invalid: expected a relative path inside the checkout", at, e.Path)
 				}
 			}
 		}
 		if e.Restarts < 0 {
 			return fmt.Errorf("%s.restarts %d is negative", at, e.Restarts)
+		}
+		if e.KeepData && !e.Removing {
+			return fmt.Errorf("%s.keep_data: only a plugin that is being removed has it", at)
 		}
 	}
 	return nil
@@ -210,10 +225,10 @@ func writeListLocked(path string, l List) (string, error) {
 	return config.Rev(out), nil
 }
 
-// validSubpath reports whether p is a clean relative path inside a checkout: not absolute, no ".." component, and
-// not ".".
-func validSubpath(p string) bool {
-	if p == "" || p == "." || filepath.IsAbs(p) || filepath.Clean(p) != p {
+// ValidSubpath reports whether p is a clean relative path inside a checkout: not absolute, no ".." component, not "."
+// and with no control character.
+func ValidSubpath(p string) bool {
+	if p == "" || p == "." || filepath.IsAbs(p) || filepath.Clean(p) != p || strings.ContainsFunc(p, unicode.IsControl) {
 		return false
 	}
 	for _, part := range strings.Split(p, string(filepath.Separator)) {

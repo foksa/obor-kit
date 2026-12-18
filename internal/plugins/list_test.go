@@ -94,6 +94,8 @@ func TestListValidation(t *testing.T) {
 		{"git with a non-hex commit", plugins.List{Plugins: []plugins.Entry{{Name: "a", Source: "owner/repo", Commit: strings.Repeat("z", 40)}}}, "commit"},
 		{"git with an escaping path", plugins.List{Plugins: []plugins.Entry{{Name: "a", Source: "owner/repo", Commit: commit, Path: "../out"}}}, "path"},
 		{"git with an absolute path", plugins.List{Plugins: []plugins.Entry{{Name: "a", Source: "owner/repo", Commit: commit, Path: "/abs"}}}, "path"},
+		{"git with a control character in its path", plugins.List{Plugins: []plugins.Entry{{Name: "a", Source: "owner/repo", Commit: commit, Path: "a\nb"}}}, "path"},
+		{"data kept with no removal", plugins.List{Plugins: []plugins.Entry{{Name: "a", Source: "/s", Linked: true, KeepData: true}}}, "keep_data"},
 		{"linked with a path", plugins.List{Plugins: []plugins.Entry{{Name: "a", Source: "/s", Linked: true, Path: "sub"}}}, "linked plugin has no path"},
 		{"linked relative source", plugins.List{Plugins: []plugins.Entry{{Name: "a", Source: "s", Linked: true}}}, "absolute path"},
 		{"negative restarts", plugins.List{Plugins: []plugins.Entry{{Name: "a", Source: "/s", Linked: true, Restarts: -1}}}, "restarts -1 is negative"},

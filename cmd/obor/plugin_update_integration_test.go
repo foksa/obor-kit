@@ -214,9 +214,10 @@ func TestPluginUpdate(t *testing.T) {
 	keeps(1, []string{`cannot resolve ref "main"`, "it stays at " + c6[:8]}, "", "update", "demo", "--yes")
 	g.is("a deleted ref", c6, "v6", 4)
 
-	if src, err := os.ReadDir(filepath.Dir(g.codeDir(c6))); err != nil || len(src) != 2 {
-		t.Errorf("src holds %v, %v; want the running commit and the one before it", src, err)
-	}
+	waitUntil(t, "the old commits' end", func() bool {
+		src, err := os.ReadDir(filepath.Dir(g.codeDir(c6)))
+		return err == nil && len(src) == 1 && src[0].Name() == c6
+	})
 	if left, _ := filepath.Glob(filepath.Join(g.home, ".plugin-*")); len(left) != 0 {
 		t.Errorf("staging directories left: %v", left)
 	}
@@ -267,4 +268,45 @@ func TestPluginChangedOnDisk(t *testing.T) {
 	g.want(0, nil, "", add...)
 	g.is("repaired by a new add", commit, "v1", 1)
 	waitUntil(t, "the second note's end", func() bool { return g.noted() == once+", "+once })
+}
+
+// The code a plugin runs from is there until it has stopped, through a second update before that and through an update
+// that replaces changed files; once the new run has started, only its commit is left.
+func TestPluginUpdateKeepsRunningCode(t *testing.T) {
+	for _, repair := range []bool{false, true} {
+		t.Run(map[bool]string{false: "two updates", true: "files put back"}[repair], func(t *testing.T) {
+			t.Parallel()
+			g := newUpdateRig(t)
+			pluginWrite(t, filepath.Join(g.repo, plugins.ManifestFile), pluginManifestJSON("demo", "v1")+"\n", 0o644)
+			pluginWrite(t, filepath.Join(g.repo, "run.sh"), `trap 'sleep 2; if [ -f run.sh ]; then echo code there; else echo code gone; fi; exit 0' TERM
+echo runs v1
+while :; do sleep 0.1; done
+`, 0o644)
+			last, version := pluginGitCommit(t, g.repo, "version v1"), "v1"
+			g.want(0, nil, "", "add", pluginFileURL(g.repo), "--ref", "main", "--yes")
+			g.supervise()
+			g.is("added", last, "v1", 1)
+			if repair {
+				pluginWrite(t, filepath.Join(g.codeDir(last), "added.sh"), "", 0o644)
+				g.want(0, []string{"are back"}, "", "update", "demo")
+			} else {
+				g.commit("v2", "")
+				g.want(0, []string{"updated"}, "", "update", "demo", "--yes")
+				last, version = g.commit("v3", ""), "v3"
+				g.want(0, []string{"updated"}, "", "update", "demo", "--yes")
+			}
+			if _, n := g.runs(); n != 1 {
+				t.Fatalf("precondition: %d runs before the updates were done, want the first one", n)
+			}
+			g.is("updated", last, version, 2)
+			path, _ := plugins.LogPath(g.env, "demo")
+			if b, _ := os.ReadFile(path); !strings.Contains(string(b), "code there") {
+				t.Errorf("the code went under the running plugin:\n%s", b)
+			}
+			waitUntil(t, "the old code's end", func() bool {
+				src, err := os.ReadDir(filepath.Dir(g.codeDir(last)))
+				return err == nil && len(src) == 1 && src[0].Name() == last
+			})
+		})
+	}
 }

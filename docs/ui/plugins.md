@@ -52,7 +52,7 @@ loads; every other one is closed. A state that needs the owner has a coloured ed
 | --- | --- | --- | --- |
 | `running` | green | "since 08:02 today", and restarts if any | |
 | `restarting` | blue | "exit 1 at 12:41:07 · starts again in 8 s"; "starting" before a first start | |
-| `stopping` | blue | none; lasts up to 5 s after switching off | |
+| `stopping` | blue | none; lasts up to 5 s after switching off, and until its files are deleted for a plugin that is being removed | |
 | `disabled` | grey | none | Settings stay and can be changed |
 | `needs settings` | amber | Which: "Chat id is not set"; more than two: "Bot token, Chat id and one more" | The form, open |
 | `cannot start` | red | "bun is not on obor web's PATH"; "it needs obor 0.66.0 or later; this is 0.64.0"; the platform; the `api` numbers; "its directory is not there"; "obor-plugin.json does not load: …" | For a program: the directories on that PATH, and "switch the plugin off and on" |

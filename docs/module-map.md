@@ -70,7 +70,9 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   (`checkout.go`) has `CompareCheckout` hold its files against the recorded commit's tree, which `cmd/obor` lists with git
   (`checkoutChanges`); a mismatch is looked at again every 60 s. `notes.go` keeps one owner note per plugin that is
   `failing` or `changed on disk`, by `settings.Decide`. `StartRefusal` and `DropStaleSettings` are `obor plugin update`'s
-  (`cmd/obor/plugin_update.go`), whose checkout comes from `add`'s `fetchPlugin`.
+  (`cmd/obor/plugin_update.go`), whose checkout comes from `add`'s `fetchPlugin`. `remove.go` has what deletes a plugin's
+  files, and only the holder of `supervisor.lock` does: `Remove` marks the entry (`Entry.Removing`) and waits for obor web
+  to finish it, or finishes it when none runs; `dropOldCode` deletes an update's old checkouts after the restart.
 - `config`: effective config. `config.Load(root) (*Config, error)` (every command's, serve's: an unknown key is ignored
   with a warning); `LoadReader` (obor status, obor stop/start, web: the warning returned);
   `LoadForValidate` (obor config validate, the one strict place: a FAIL line per unknown key); `Validate` (removed keys

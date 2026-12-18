@@ -28,16 +28,16 @@ var pluginVerbs = []string{"add", "list", "remove", "update", "enable", "disable
 // pluginIO is one plugin command run: where it reads and writes, whether stdin is a terminal, its environment and
 // its clock. Tests call pluginRun with these directly; pluginCmd fills them from the process.
 type pluginIO struct {
-	env   project.Env
-	in    stdiio.Reader
-	out   stdiio.Writer
-	err   stdiio.Writer
-	tty   bool
-	fd    uintptr // stdin's descriptor for no-echo secrets
-	hasFD bool    // fd is a real descriptor (os.Stdin.Fd() may be 0)
-	now   func() time.Time
-	ctx   context.Context
-	br    *bufio.Reader
+	env project.Env
+	in  stdiio.Reader
+	out stdiio.Writer
+	err stdiio.Writer
+	tty bool
+	// noEcho switches the terminal's echo off until restore runs; ok false, or no noEcho: it cannot.
+	noEcho func() (restore func(), ok bool)
+	now    func() time.Time
+	ctx    context.Context
+	br     *bufio.Reader
 
 	mu          sync.Mutex
 	cleanups    []pluginCleanup
@@ -81,7 +81,8 @@ func (io *pluginIO) runCleanups() {
 
 // pluginCmd is `obor plugin <verb> …`.
 func pluginCmd(args []string) int {
-	io := &pluginIO{env: project.OSEnv, in: os.Stdin, out: out, err: os.Stderr, tty: isTerminal(os.Stdin.Fd()), fd: os.Stdin.Fd(), hasFD: true, now: time.Now}
+	io := &pluginIO{env: project.OSEnv, in: os.Stdin, out: out, err: os.Stderr, tty: isTerminal(os.Stdin.Fd()),
+		noEcho: func() (func(), bool) { return disableEcho(os.Stdin.Fd()) }, now: time.Now}
 	if len(args) > 0 && args[0] == "logs" {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -257,20 +258,27 @@ func (io *pluginIO) readLine() (string, error) {
 	return strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"), nil
 }
 
-// readSecret reads a secret setting with no echo on a terminal, or from stdin otherwise.
+// errEcho is a secret that was not read, because the terminal would have shown it.
+var errEcho = errors.New("this terminal's echo cannot be switched off")
+
+// readSecret reads a secret setting from a terminal with its echo off, errEcho when that cannot be done, or from stdin
+// when that is no terminal.
 func (io *pluginIO) readSecret() (string, error) {
-	if io.tty && io.hasFD {
-		if restore, ok := disableEcho(io.fd); ok {
-			unregister := io.registerCleanup(restore)
-			line, err := io.readLine()
-			restore()
-			unregister()
-			fmt.Fprintln(io.out)
-			return line, err
-		}
-	}
 	if io.tty {
-		return io.readLine()
+		restore, ok := func() {}, false
+		if io.noEcho != nil {
+			restore, ok = io.noEcho()
+		}
+		if !ok {
+			fmt.Fprintln(io.out)
+			return "", errEcho
+		}
+		unregister := io.registerCleanup(restore)
+		line, err := io.readLine()
+		restore()
+		unregister()
+		fmt.Fprintln(io.out)
+		return line, err
 	}
 	b, err := stdiio.ReadAll(io.in)
 	if err != nil {
@@ -318,7 +326,7 @@ func pluginAdd(io *pluginIO, args []string) int {
 	if opts.ref != "" && !validRefArg(opts.ref) {
 		return io.fail("obor plugin add: --ref %q is not a valid ref", plugins.Clean(opts.ref))
 	}
-	if opts.path != "" && !validPluginSubpath(opts.path) {
+	if opts.path != "" && !plugins.ValidSubpath(opts.path) {
 		return io.fail("obor plugin add: --path %q must be a relative path inside the checkout", plugins.Clean(opts.path))
 	}
 	info, err := classifyPluginSource(opts.source, io.env)
@@ -365,8 +373,8 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	if hasPlugin(l, m.Name) {
-		return io.fail("plugin %q is already in the list", m.Name)
+	if err := addable(l, m.Name); err != nil {
+		return io.failErr(err)
 	}
 	screen := pluginAddScreen{
 		manifest: m, warnings: warnings, info: info,
@@ -384,8 +392,8 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		}
 	}
 	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		if hasPlugin(*l, m.Name) {
-			return fmt.Errorf("plugin %q is already in the list", m.Name)
+		if err := addable(*l, m.Name); err != nil {
+			return err
 		}
 		l.Plugins = append(l.Plugins, plugins.Entry{Name: m.Name, Source: info.record, Linked: true, Enabled: true})
 		return nil
@@ -411,8 +419,8 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	if hasPlugin(l, m.Name) {
-		return io.fail("plugin %q is already in the list", m.Name)
+	if err := addable(l, m.Name); err != nil {
+		return io.failErr(err)
 	}
 	meta := gitCommitInfo(io, f.repo, f.tmplDir, commit)
 	path := opts.path
@@ -420,7 +428,7 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))
 	}
 	screen := pluginAddScreen{
-		manifest: m, warnings: warnings, info: info, git: true, commit: commit, ref: opts.ref,
+		manifest: m, warnings: warnings, info: info, commit: commit, ref: opts.ref,
 		path: path, meta: meta,
 	}
 	screen.write(io.out)
@@ -451,8 +459,8 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		return io.fail("obor plugin add: cannot place the checkout at %s: %v", codeDir, err)
 	}
 	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		if hasPlugin(*l, m.Name) {
-			return fmt.Errorf("plugin %q is already in the list", m.Name)
+		if err := addable(*l, m.Name); err != nil {
+			return err
 		}
 		l.Plugins = append(l.Plugins, plugins.Entry{
 			Name: m.Name, Source: info.record, Ref: opts.ref, Path: path, Commit: commit, Enabled: true,
@@ -466,13 +474,52 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	return askMissingSettings(io, m)
 }
 
-func hasPlugin(l plugins.List, name string) bool {
-	for _, e := range l.Plugins {
-		if e.Name == name {
-			return true
-		}
+// addable refuses to add a plugin whose name the list has.
+func addable(l plugins.List, name string) error {
+	i := l.Index(name)
+	if i < 0 {
+		return nil
 	}
-	return false
+	if l.Plugins[i].Removing {
+		return beingRemoved(name)
+	}
+	return fmt.Errorf("plugin %q is already in the list", name)
+}
+
+// changeable is name's entry in l. Every verb that changes a plugin gets it here: one that is being removed is refused.
+func changeable(l *plugins.List, name string) (*plugins.Entry, error) {
+	i := l.Index(name)
+	if i < 0 {
+		return nil, fmt.Errorf("no plugin named %q", name)
+	}
+	if l.Plugins[i].Removing {
+		return nil, beingRemoved(name)
+	}
+	return &l.Plugins[i], nil
+}
+
+func beingRemoved(name string) error {
+	return fmt.Errorf("plugin %q is being removed (to finish it: obor plugin remove %s)", name, name)
+}
+
+// requestRestart makes the supervisor restart e.
+func requestRestart(e *plugins.Entry) error {
+	if e.Restarts == math.MaxInt {
+		return fmt.Errorf("plugin %q: restart count is at its limit", e.Name)
+	}
+	e.Restarts++
+	return nil
+}
+
+// restartListed is the list update that restarts name.
+func restartListed(name string) func(*plugins.List) error {
+	return func(l *plugins.List) error {
+		e, err := changeable(l, name)
+		if err != nil {
+			return err
+		}
+		return requestRestart(e)
+	}
 }
 
 // askMissingSettings asks for an added or updated plugin's missing required settings at a terminal; without one (for
@@ -513,7 +560,7 @@ func askRequiredSettings(io *pluginIO, m plugins.Manifest) (plugins.Values, erro
 			if errors.Is(err, stdiio.EOF) {
 				break
 			}
-			return values, fmt.Errorf("obor plugin set %s: no value for %q", m.Name, s.Key)
+			return values, noValue(m.Name, s.Key, err)
 		}
 		if input == "" {
 			continue
@@ -531,18 +578,7 @@ func askRequiredSettings(io *pluginIO, m plugins.Manifest) (plugins.Values, erro
 	if _, err := plugins.SaveSettings(io.env, m, base, values); err != nil {
 		return values, err
 	}
-	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		for i, e := range l.Plugins {
-			if e.Name == m.Name {
-				if l.Plugins[i].Restarts == math.MaxInt {
-					return fmt.Errorf("plugin %q: restart count is at its limit", m.Name)
-				}
-				l.Plugins[i].Restarts++
-				return nil
-			}
-		}
-		return fmt.Errorf("no plugin named %q", m.Name)
-	}); err != nil {
+	if _, err := plugins.UpdateList(io.env, restartListed(m.Name)); err != nil {
 		return values, fmt.Errorf("settings saved, but could not request a restart: %s", plugins.Clean(strings.TrimPrefix(err.Error(), "obor: ")))
 	}
 	return values, nil
@@ -574,6 +610,14 @@ func askSetting(io *pluginIO, values plugins.Values, s plugins.Setting, secretAl
 	return io.readLine()
 }
 
+// noValue is why a setting got no value from askSetting, whose error is err.
+func noValue(name, key string, err error) error {
+	if errors.Is(err, errEcho) {
+		return fmt.Errorf("%v, so the secret %q is not read: give it on stdin: obor plugin set %s %s < <file>", err, key, name, key)
+	}
+	return fmt.Errorf("obor plugin set %s: no value for %q", name, key)
+}
+
 // askYes asks question with "[y/N]" and returns whether the answer is yes; empty or anything else is no.
 func askYes(io *pluginIO, question string) (bool, error) {
 	fmt.Fprint(io.out, question+" [y/N] ")
@@ -595,7 +639,6 @@ type pluginAddScreen struct {
 	manifest        plugins.Manifest
 	warnings        []string
 	info            pluginSource
-	git             bool
 	commit          string
 	ref             string
 	path            string
@@ -619,7 +662,7 @@ const (
 func (s pluginAddScreen) write(w stdiio.Writer) {
 	m := s.manifest
 	fmt.Fprintf(w, "%s %s — %s\n", m.Name, m.Version, m.Description)
-	if s.git {
+	if s.info.git {
 		ref := s.ref
 		if ref == "" {
 			ref = "default branch"
@@ -757,6 +800,9 @@ func pluginList(io *pluginIO) int {
 			}
 			pst = plugins.PluginState{State: plugins.StateCannotStart, Reason: reason}
 		}
+		if e.Removing {
+			pst = plugins.PluginState{State: plugins.StateStopping}
+		}
 		state, reason := pst.Describe(now)
 		if state == "" {
 			state = pst.State
@@ -781,7 +827,8 @@ func loadEntryManifest(io *pluginIO, e plugins.Entry) (plugins.Manifest, []strin
 	return plugins.LoadManifest(plugins.ManifestPath(root), version.Version)
 }
 
-// pluginRemove is `obor plugin remove <name> [--keep-data]`.
+// pluginRemove is `obor plugin remove <name> [--keep-data]`. Its OK means that no process of the plugin runs and its
+// files are gone.
 func pluginRemove(io *pluginIO, args []string) int {
 	name, keep, ok := pluginRemoveArgs(args)
 	if !ok {
@@ -790,19 +837,11 @@ func pluginRemove(io *pluginIO, args []string) int {
 	if !plugins.ValidName(name) {
 		return io.fail("no plugin named %q", plugins.Clean(name))
 	}
-	_, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		for i, e := range l.Plugins {
-			if e.Name == name {
-				l.Plugins = append(l.Plugins[:i], l.Plugins[i+1:]...)
-				return nil
-			}
-		}
-		return fmt.Errorf("no plugin named %q", name)
-	})
-	if err != nil {
-		return io.failErr(err)
+	err := plugins.Remove(io.ctx, io.env, name, keep)
+	if errors.Is(err, plugins.ErrStillStopping) {
+		return io.fail("plugin %s is %v", name, err)
 	}
-	if err := plugins.RemoveFiles(io.env, name, keep); err != nil {
+	if err != nil {
 		return io.failErr(err)
 	}
 	if keep {
@@ -848,13 +887,12 @@ func pluginSetEnabled(io *pluginIO, args []string, enabled bool) int {
 		return io.fail("no plugin named %q", plugins.Clean(name))
 	}
 	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		for i, e := range l.Plugins {
-			if e.Name == name {
-				l.Plugins[i].Enabled = enabled
-				return nil
-			}
+		e, err := changeable(l, name)
+		if err != nil {
+			return err
 		}
-		return fmt.Errorf("no plugin named %q", name)
+		e.Enabled = enabled
+		return nil
 	}); err != nil {
 		return io.failErr(err)
 	}
@@ -872,19 +910,14 @@ func pluginRestart(io *pluginIO, args []string) int {
 		return io.fail("no plugin named %q", plugins.Clean(name))
 	}
 	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		for i, e := range l.Plugins {
-			if e.Name == name {
-				if !e.Enabled {
-					return fmt.Errorf("plugin %q is disabled: enable it first", name)
-				}
-				if l.Plugins[i].Restarts == math.MaxInt {
-					return fmt.Errorf("plugin %q: restart count is at its limit", name)
-				}
-				l.Plugins[i].Restarts++
-				return nil
-			}
+		e, err := changeable(l, name)
+		if err != nil {
+			return err
 		}
-		return fmt.Errorf("no plugin named %q", name)
+		if !e.Enabled {
+			return fmt.Errorf("plugin %q is disabled: enable it first", name)
+		}
+		return requestRestart(e)
 	}); err != nil {
 		return io.failErr(err)
 	}
@@ -905,18 +938,11 @@ func pluginSet(io *pluginIO, args []string) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	var entry plugins.Entry
-	found := false
-	for _, e := range l.Plugins {
-		if e.Name == name {
-			entry, found = e, true
-			break
-		}
+	entry, err := changeable(&l, name)
+	if err != nil {
+		return io.failErr(err)
 	}
-	if !found {
-		return io.fail("no plugin named %q", name)
-	}
-	root, err := plugins.EntryRoot(io.env, entry)
+	root, err := plugins.EntryRoot(io.env, *entry)
 	if err != nil {
 		return io.failErr(err)
 	}
@@ -937,7 +963,7 @@ func pluginSet(io *pluginIO, args []string) int {
 		for _, s := range m.Settings {
 			input, rerr := askSetting(io, values, s, false)
 			if rerr != nil {
-				return io.fail("obor plugin set %s: no value for %q", name, s.Key)
+				return io.failErr(noValue(name, s.Key, rerr))
 			}
 			if input == "" {
 				continue
@@ -963,7 +989,7 @@ func pluginSet(io *pluginIO, args []string) int {
 		} else {
 			input, err = askSetting(io, values, s, true)
 			if err != nil {
-				return io.fail("obor plugin set %s: no value for %q", name, key)
+				return io.failErr(noValue(name, key, err))
 			}
 		}
 		if input == "" {
@@ -983,18 +1009,7 @@ func pluginSet(io *pluginIO, args []string) int {
 	if _, err := plugins.SaveSettings(io.env, m, base, values); err != nil {
 		return io.failErr(err)
 	}
-	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		for i, e := range l.Plugins {
-			if e.Name == name {
-				if l.Plugins[i].Restarts == math.MaxInt {
-					return fmt.Errorf("plugin %q: restart count is at its limit", name)
-				}
-				l.Plugins[i].Restarts++
-				return nil
-			}
-		}
-		return fmt.Errorf("no plugin named %q", name)
-	}); err != nil {
+	if _, err := plugins.UpdateList(io.env, restartListed(name)); err != nil {
 		return io.fail("settings saved, but could not request a restart: %s", plugins.Clean(strings.TrimPrefix(err.Error(), "obor: ")))
 	}
 	if len(args) == 3 || len(args) == 2 {
@@ -1088,7 +1103,7 @@ func pluginLogs(io *pluginIO, args []string) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	if !hasPlugin(l, name) {
+	if l.Index(name) < 0 {
 		return io.fail("no plugin named %q", name)
 	}
 	path, err := plugins.LogPath(io.env, name)

@@ -17,6 +17,9 @@ import (
 // groupPoll is how often a group that was told to end is looked at.
 const groupPoll = 50 * time.Millisecond
 
+// killWait bounds the wait for a group's end after KILL.
+const killWait = time.Second
+
 // process is one run of a plugin.
 type process struct {
 	pid  int         // its leader's pid, which is its process group too
@@ -63,6 +66,7 @@ func launch(spec startSpec, out io.Writer, grace time.Duration) (*process, error
 			awaitGroup(pid, waited, grace)
 		}
 		cleanup()
+		awaitGroup(pid, waited, killWait)
 		<-waited
 		// A process that left the group can hold the pipe open: its output is not waited for.
 		_ = r.SetReadDeadline(time.Now().Add(time.Second))
@@ -73,22 +77,23 @@ func launch(spec startSpec, out io.Writer, grace time.Duration) (*process, error
 	return &process{pid: pid, stop: sync.OnceFunc(func() { close(stopped) }), done: done}, nil
 }
 
-// awaitGroup waits until the leader is reaped and its group is empty, at most d.
-func awaitGroup(pgid int, waited <-chan struct{}, d time.Duration) {
+// awaitGroup waits until the leader is reaped and its group is empty, at most d, and reports whether that is so.
+func awaitGroup(pgid int, waited <-chan struct{}, d time.Duration) bool {
 	end := time.NewTimer(d)
 	defer end.Stop()
 	select {
 	case <-waited:
 	case <-end.C:
-		return
+		return false
 	}
 	for !errors.Is(sysproc.SignalGroup(pgid, 0), os.ErrProcessDone) {
 		select {
 		case <-end.C:
-			return
+			return false
 		case <-time.After(groupPoll):
 		}
 	}
+	return true
 }
 
 // exitOf is how a process ended; when is the supervisor's to say.
@@ -160,14 +165,15 @@ func groupMembers(pgid int, running []sysproc.Process) []Member {
 	return out
 }
 
-// endGroup ends the group pgid, which is no child of this process: TERM, and KILL once grace is over.
-func endGroup(pgid int, grace time.Duration) {
+// endGroup ends the group pgid, which is no child of this process: TERM, and KILL once grace is over. It reports whether
+// the group has ended.
+func endGroup(pgid int, grace time.Duration) bool {
 	reaped := make(chan struct{})
 	close(reaped)
 	_ = sysproc.SignalGroup(pgid, syscall.SIGTERM)
-	awaitGroup(pgid, reaped, grace)
-	if errors.Is(sysproc.SignalGroup(pgid, syscall.SIGKILL), os.ErrProcessDone) {
-		return
+	if awaitGroup(pgid, reaped, grace) {
+		return true
 	}
-	awaitGroup(pgid, reaped, time.Second)
+	_ = sysproc.SignalGroup(pgid, syscall.SIGKILL)
+	return awaitGroup(pgid, reaped, killWait)
 }

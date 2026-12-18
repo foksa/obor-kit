@@ -75,24 +75,6 @@ func classifyPluginSource(source string, env project.Env) (pluginSource, error) 
 	return pluginSource{}, fmt.Errorf("obor: source %q: no such directory or repository", plugins.Clean(source))
 }
 
-// validPluginSubpath requires a clean relative path inside a checkout.
-func validPluginSubpath(p string) bool {
-	if p == "" || p == "." || filepath.IsAbs(p) || filepath.Clean(p) != p {
-		return false
-	}
-	for _, part := range strings.Split(p, "/") {
-		if part == "" || part == "." || part == ".." {
-			return false
-		}
-	}
-	for _, r := range p {
-		if r == 0 || unicode.IsControl(r) {
-			return false
-		}
-	}
-	return true
-}
-
 // validRefArg accepts a tag, branch or commit name suitable to hand to git as one argument.
 func validRefArg(ref string) bool {
 	if ref == "" || len(ref) > 256 || strings.HasPrefix(ref, "-") || strings.HasPrefix(ref, ".") ||
@@ -343,7 +325,7 @@ func resolveCheckoutPluginRoot(repo, sub string) (string, error) {
 	}
 	candidate := root
 	if sub != "" {
-		if !validPluginSubpath(sub) {
+		if !plugins.ValidSubpath(sub) {
 			return "", fmt.Errorf("obor: --path %q must be a relative path inside the checkout", plugins.Clean(sub))
 		}
 		candidate = filepath.Join(root, filepath.FromSlash(sub))

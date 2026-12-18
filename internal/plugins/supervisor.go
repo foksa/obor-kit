@@ -83,7 +83,7 @@ type Supervisor struct {
 type unit struct {
 	entry   Entry
 	key     string // what a change of restarts the plugin
-	removed bool   // it is in the list no more
+	removed bool   // it is in the list no more, with no removal asked for
 	log     *pluginLog
 	st      PluginState
 
@@ -92,7 +92,7 @@ type unit struct {
 	values    Values   // the settings proc was started with
 	url       string   // the address proc was started with
 	startedAt time.Time
-	startAt   time.Time // the next start, zero for none
+	startAt   time.Time // the next start, or the next try to remove it; zero for none
 	delay     time.Duration
 	exits     int       // in a row, with no stable run between them
 	membersAt time.Time // the next look at proc's group
@@ -235,7 +235,7 @@ func (s *Supervisor) takeOver(ctx context.Context) error {
 		for name, p := range st.Plugins {
 			if ownGroup(p, running) {
 				s.say("left "+name, "%s: ending pid %d, left by an obor web that died", name, p.PGID)
-				wg.Go(func() { endGroup(p.PGID, s.grace) })
+				wg.Go(func() { _ = endGroup(p.PGID, s.grace) })
 			}
 		}
 		wg.Wait()
@@ -284,7 +284,7 @@ func (s *Supervisor) keyOf(e Entry) string {
 			rev = err.Error()
 		}
 	}
-	return fmt.Sprintf("%t %t %q %q %s %d %s", e.Enabled, e.Linked, e.Source, e.Path, e.Commit, e.Restarts, rev)
+	return fmt.Sprintf("%t %t %t %q %q %s %d %s", e.Removing, e.Enabled, e.Linked, e.Source, e.Path, e.Commit, e.Restarts, rev)
 }
 
 func (s *Supervisor) logOf(name string) *pluginLog {
@@ -315,11 +315,19 @@ func (s *Supervisor) stop(u *unit) {
 	u.proc.stop()
 }
 
-// settle puts u, which runs nothing, where the list wants it: gone, disabled, or started at the next advance.
+// wanted reports whether the list wants u to run.
+func (u *unit) wanted() bool { return u.entry.Enabled && !u.entry.Removing && !u.removed }
+
+// settle puts u, which runs nothing, where the list wants it: gone, disabled, or removed or started at the next advance.
 func (s *Supervisor) settle(u *unit) {
 	if u.removed {
 		u.log.close()
 		delete(s.units, u.entry.Name)
+		return
+	}
+	if u.entry.Removing {
+		u.startAt = time.Now()
+		u.st = PluginState{State: StateStopping}
 		return
 	}
 	if !u.entry.Enabled {
@@ -336,7 +344,7 @@ func (s *Supervisor) settle(u *unit) {
 func (s *Supervisor) askURL(ctx context.Context) {
 	enabled := false
 	for _, u := range s.units {
-		enabled = enabled || (u.entry.Enabled && !u.removed)
+		enabled = enabled || u.wanted()
 	}
 	now := time.Now()
 	if s.WebURL == nil || !enabled || s.asking || now.Before(s.askAt) {
@@ -361,11 +369,17 @@ func (s *Supervisor) urlReady() bool {
 	return s.WebURL == nil || s.answers > 0 || (!s.asked.IsZero() && time.Since(s.asked) >= urlWait)
 }
 
-// advance does what is due: starts, a run that has become stable, a changed address, and a running plugin's group and
-// last output line.
+// advance does what is due: starts, removals, a run that has become stable, a changed address, and a running plugin's
+// group and last output line.
 func (s *Supervisor) advance(ctx context.Context) {
 	now := time.Now()
 	for _, u := range s.units {
+		if u.proc == nil && u.entry.Removing {
+			if !now.Before(u.startAt) {
+				s.remove(u)
+			}
+			continue
+		}
 		if u.proc == nil {
 			if !u.startAt.IsZero() && !now.Before(u.startAt) && s.urlReady() {
 				s.start(ctx, u)
@@ -393,6 +407,19 @@ func (s *Supervisor) advance(ctx context.Context) {
 			u.readLine(false)
 		}
 	}
+}
+
+// remove deletes the files and the entry of u, whose process group has ended. What cannot be deleted is tried again.
+func (s *Supervisor) remove(u *unit) {
+	u.log.close()
+	name := u.entry.Name
+	if err := finishRemoval(s.Env, name); err != nil {
+		s.say("remove "+name, "%s: not removed yet: %v", name, err)
+		u.startAt = time.Now().Add(removeRetry)
+		return
+	}
+	s.quiet("remove " + name)
+	delete(s.units, name)
 }
 
 // readLine records the plugin's last output line, its secrets taken out.
@@ -450,6 +477,11 @@ func (s *Supervisor) start(ctx context.Context, u *unit) {
 	u.st.Since, u.st.NextStart, u.st.Reason = now, time.Time{}, ""
 	s.recordGroup(ctx, u)
 	u.log.say("started pid %d", p.pid)
+	if !u.entry.Linked {
+		if err := dropOldCode(s.Env, u.entry); err != nil {
+			s.say("code "+u.entry.Name, "%s: its old code is not deleted: %v", u.entry.Name, err)
+		}
+	}
 	go func() { s.exits <- exited{u, <-p.done} }()
 }
 

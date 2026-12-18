@@ -466,6 +466,78 @@ func TestSupervisorFollowsChanges(t *testing.T) {
 	})
 }
 
+// An entry marked as being removed stops its plugin, as stopping, and only then loses its files and itself; no other
+// plugin is touched, and a new add of the name runs. One that was marked before obor web started never starts. Files that
+// cannot be deleted are tried again, and an obor web that ends in the middle leaves the rest to the next.
+func TestSupervisorRemoves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.slowStop = 2 * time.Second
+		demo, other := r.plugin("demo", nil), r.plugin("other", nil)
+		marked := demo
+		marked.Removing = true
+		data, _ := DataDir(r.env, "demo")
+		kept := filepath.Join(data, "kept")
+		left := func(entry, file bool) {
+			t.Helper()
+			l, err := LoadList(r.env)
+			_, ferr := os.Stat(kept)
+			if err != nil || (l.Index("demo") >= 0) != entry || (ferr == nil) != file || l.Index("other") < 0 {
+				t.Fatalf("the list %+v, %v, the file %v; want the entry %v, the file %v", l, err, ferr, entry, file)
+			}
+		}
+		poll := pollEvery + time.Millisecond
+
+		r.list(demo, other)
+		stop := r.run(r.supervisor())
+		write(t, kept, "x", 0o600)
+		r.list(marked, other)
+		pass(poll)
+		if got := r.state("demo"); got.State != StateStopping || got.PID == 0 {
+			t.Fatalf("a marked plugin: %+v, want stopping with its pid", got)
+		}
+		left(true, true)
+		pass(r.slowStop)
+		left(false, false)
+		if st, err := LoadState(r.env); err != nil || len(st.Plugins) != 1 {
+			t.Errorf("state.json after the removal: %+v, %v", st, err)
+		}
+
+		r.list(demo, other)
+		pass(poll)
+		if n := len(r.started()); n != 3 {
+			t.Fatalf("after a new add %d runs, want 3", n)
+		}
+		write(t, kept, "x", 0o600)
+		r.list(marked, other)
+		pass(poll)
+		stop()
+		left(true, true)
+
+		if err := os.Chmod(data, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(data, 0o700) })
+		stop = r.run(r.supervisor())
+		defer stop()
+		pass(poll)
+		left(true, true)
+		if got := r.state("demo"); got.State != StateStopping || !strings.Contains(r.out.String(), "demo: not removed yet: ") {
+			t.Errorf("files that cannot be deleted: %+v, said %q", got, r.out)
+		}
+		if err := os.Chmod(data, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		pass(removeRetry + poll)
+		left(false, false)
+		for i, run := range r.started() {
+			if i > 2 && slices.Contains(run.spec.env, "OBOR_PLUGIN_NAME=demo") {
+				t.Error("a marked plugin was started")
+			}
+		}
+	})
+}
+
 // Of two supervisors one runs the plugins and the other says who does; when the first stops, its plugin is stopped,
 // and the second takes over.
 func TestSupervisorOnePerMachine(t *testing.T) {

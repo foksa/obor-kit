@@ -147,7 +147,7 @@ func EntryRoot(env project.Env, e Entry) (string, error) {
 	if e.Path == "" {
 		return dir, nil
 	}
-	if !validSubpath(e.Path) {
+	if !ValidSubpath(e.Path) {
 		return "", fmt.Errorf("obor: plugin %s: invalid path %q", e.Name, e.Path)
 	}
 	return filepath.Join(dir, filepath.FromSlash(e.Path)), nil

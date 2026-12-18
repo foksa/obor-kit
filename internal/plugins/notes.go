@@ -29,7 +29,7 @@ func (s *Supervisor) notes(ctx context.Context) {
 	}
 	now := time.Now()
 	for name, u := range s.units {
-		if u.removed || !u.entry.Enabled || !noteState(u.st.State) {
+		if !u.wanted() || !noteState(u.st.State) {
 			u.noteAt = time.Time{}
 			continue
 		}
@@ -46,7 +46,7 @@ func noteState(state string) bool { return state == StateFailing || state == Sta
 // yet whether it has, and neither has a run after failing until it lasts.
 func (s *Supervisor) noteOver(name, told string) bool {
 	u := s.units[name]
-	if u == nil || u.removed || !u.entry.Enabled {
+	if u == nil || !u.wanted() {
 		return true
 	}
 	switch u.st.State {

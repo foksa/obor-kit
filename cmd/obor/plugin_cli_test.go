@@ -38,6 +38,9 @@ func pluginStateHome(t *testing.T) (string, project.Env) {
 	return home, pluginTestEnv("OBOR_STATE_HOME=" + home)
 }
 
+// echoOff is a terminal whose echo can be switched off.
+func echoOff() (restore func(), ok bool) { return func() {}, true }
+
 func writePluginManifest(t *testing.T, dir, manifest string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -208,7 +211,7 @@ func TestPluginAddLinkedNoAndYes(t *testing.T) {
 		dir := filepath.Join(home, "src")
 		writePluginManifest(t, dir, demoManifest)
 		var out bytes.Buffer
-		io := &pluginIO{env: env, in: strings.NewReader("y\ns3cr3t-token\nchat-42\n"), out: &out, tty: true}
+		io := &pluginIO{env: env, in: strings.NewReader("y\ns3cr3t-token\nchat-42\n"), out: &out, tty: true, noEcho: echoOff}
 		if rc := pluginRun([]string{"add", dir}, io); rc != 0 {
 			t.Fatalf("add: exit %d, %q", rc, out.String())
 		}
@@ -232,7 +235,7 @@ func TestPluginAddLinkedNoAndYes(t *testing.T) {
 		dir := filepath.Join(home, "src")
 		writePluginManifest(t, dir, demoManifest)
 		var out bytes.Buffer
-		io := &pluginIO{env: env, in: strings.NewReader("y\n\n\n"), out: &out, tty: true}
+		io := &pluginIO{env: env, in: strings.NewReader("y\n\n\n"), out: &out, tty: true, noEcho: echoOff}
 		if rc := pluginRun([]string{"add", dir}, io); rc != 0 {
 			t.Fatalf("add: exit %d, %q", rc, out.String())
 		}

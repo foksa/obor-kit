@@ -1,10 +1,8 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	stdiio "io"
-	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -39,7 +37,7 @@ func pluginUpdate(io *pluginIO, args []string) int {
 	}
 	entries := l.Plugins
 	if opts.name != "" {
-		i := slices.IndexFunc(entries, func(e plugins.Entry) bool { return e.Name == opts.name })
+		i := l.Index(opts.name)
 		if i < 0 {
 			return io.fail("no plugin named %q", plugins.Clean(opts.name))
 		}
@@ -76,6 +74,9 @@ func pluginUpdateArgs(args []string) (opts pluginUpdateOpts, ok bool) {
 
 // updatePlugin updates one plugin. Until the list names the new commit, the old one is what runs.
 func updatePlugin(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts) int {
+	if e.Removing {
+		return io.failErr(beingRemoved(e.Name))
+	}
 	if e.Linked {
 		fmt.Fprintf(io.out, "OK plugin %s follows its directory %s: nothing to update (after an edit: obor plugin restart %s)\n",
 			e.Name, plugins.Clean(e.Source), e.Name)
@@ -180,58 +181,65 @@ func refText(ref string) string {
 	return plugins.Clean(ref)
 }
 
-// switchPlugin puts f's checkout in place and then makes the list name it, in one write: its commit, or for the commit
-// the list already names a restart.
+// switchPlugin puts f's checkout in place and makes the list name it, in one write under the list's lock: its commit, or
+// for the commit the list already names a restart. It deletes no code: the plugin runs from the old one until obor web
+// has restarted it, and obor web then deletes what is left beside the new one.
 func switchPlugin(io *pluginIO, e plugins.Entry, f fetchedPlugin) error {
 	codeDir, err := plugins.CodeDir(io.env, e.Name, f.commit)
 	if err != nil {
 		return err
 	}
-	src := filepath.Dir(codeDir)
-	if err := mkdirPrivate(project.StateHome(io.env), src); err != nil {
-		return fmt.Errorf("cannot prepare %s: %v", src, err)
-	}
-	aside := filepath.Join(f.workspace, "replaced")
-	err = os.Rename(codeDir, aside)
-	replaced := err == nil
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("cannot replace %s: %v", codeDir, err)
-	}
-	if err := os.Rename(f.repo, codeDir); err != nil {
-		if replaced {
-			_ = os.Rename(aside, codeDir)
-		}
-		return fmt.Errorf("cannot place the checkout at %s: %v", codeDir, err)
-	}
+	placed := false
 	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		i := slices.IndexFunc(l.Plugins, func(c plugins.Entry) bool { return c.Name == e.Name })
-		if i < 0 {
-			return fmt.Errorf("plugin %q was removed meanwhile", e.Name)
+		c, err := changeable(l, e.Name)
+		if err != nil {
+			return err
 		}
-		c := &l.Plugins[i]
 		if c.Linked || c.Source != e.Source || c.Ref != e.Ref || c.Path != e.Path || c.Commit != e.Commit {
 			return fmt.Errorf("plugin %q changed meanwhile: run the update again", e.Name)
 		}
 		if f.commit != c.Commit {
 			c.Commit = f.commit
-			return nil
+		} else if err := requestRestart(c); err != nil {
+			return err
 		}
-		if c.Restarts == math.MaxInt {
-			return fmt.Errorf("plugin %q: restart count is at its limit", e.Name)
+		if err := placeCode(io, f.repo, codeDir); err != nil {
+			return err
 		}
-		c.Restarts++
+		placed = true
 		return nil
 	}); err != nil {
-		dropUnlisted(io, e.Name, codeDir)
+		if placed {
+			dropUnlisted(io, e.Name, codeDir)
+		}
 		return err
 	}
-	// The old commit stays until the next update: its process runs from it until obor web has stopped it.
-	if kept, err := os.ReadDir(src); err == nil {
-		for _, d := range kept {
-			if d.Name() != f.commit && d.Name() != e.Commit {
-				_ = os.RemoveAll(filepath.Join(src, d.Name()))
-			}
+	return nil
+}
+
+// placeCode moves the checkout repo to codeDir. One that is there can be what the plugin runs from, so it is moved aside
+// in the same src/.
+func placeCode(io *pluginIO, repo, codeDir string) error {
+	src := filepath.Dir(codeDir)
+	if err := mkdirPrivate(project.StateHome(io.env), src); err != nil {
+		return fmt.Errorf("cannot prepare %s: %v", src, err)
+	}
+	aside := ""
+	if _, err := os.Lstat(codeDir); err == nil {
+		dir, err := os.MkdirTemp(src, ".replaced-*")
+		if err == nil {
+			aside = filepath.Join(dir, "code")
+			err = os.Rename(codeDir, aside)
 		}
+		if err != nil {
+			return fmt.Errorf("cannot replace %s: %v", codeDir, err)
+		}
+	}
+	if err := os.Rename(repo, codeDir); err != nil {
+		if aside != "" {
+			_ = os.Rename(aside, codeDir)
+		}
+		return fmt.Errorf("cannot place the checkout at %s: %v", codeDir, err)
 	}
 	return nil
 }
@@ -248,7 +256,7 @@ func dropUnlisted(io *pluginIO, name, codeDir string) {
 		}
 	}
 	_ = os.RemoveAll(codeDir)
-	if !hasPlugin(l, name) { // the plugin was removed: only empty directories go
+	if l.Index(name) < 0 { // the plugin was removed: only empty directories go
 		_ = os.Remove(filepath.Dir(codeDir))
 		_ = os.Remove(filepath.Dir(filepath.Dir(codeDir)))
 	}
