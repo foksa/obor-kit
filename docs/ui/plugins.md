@@ -1,11 +1,11 @@
-# Settings: plugins and obor web's address
+# Settings: plugins and other devices
 
 Design (private): https://claude.ai/artifact/TvJCYVwP1nVjaNurY6DujV
 
-Twelve boards. Plugins: 1 the page, wide and dark; 2 no plugins, one plugin; 3 to 5 the phone; 6 every state; 7 the log,
-Manage, a linked directory; 8 every kind of setting and what a save answers; 9 long and odd text. The address: 10 every
-state; 11 and 12 the phone. Where a board and this text differ, the text wins. Plugin names other than
-`needs-you-telegram`, and every address, are examples.
+Eleven boards. Plugins: 1 the page, wide and dark; 2 no plugins, one plugin; 3 to 5 the phone; 6 every state; 7 the log,
+Manage, a linked directory; 8 every kind of setting and what a save answers; 9 long and odd text. Other devices: 10 every
+state; 11 the phone. Where a board and this text differ, the text wins. Plugin names other than `needs-you-telegram`, and
+every address, are examples.
 
 Both are additions to `docs/ui/settings-page.md`. The plugin rules are `docs/research/plugin-system-advice.md`,
 sections 2, 4 and 5.
@@ -15,30 +15,21 @@ sections 2, 4 and 5.
 - **Plugins.** The owner adds a plugin in a terminal and then needs a place to fill in its settings, see whether it
   runs and why not, and switch it off. obor must not change for each plugin, so the page knows five kinds of setting
   and draws every plugin from its manifest.
-- **The address.** The `obor.web` job listens on `127.0.0.1:6267`. A second obor web, started by hand with
-  `obor web --listen <tailscale-ip>:<port>`, serves the phone and is gone after a restart.
-
-## Three facts found on this Mac (12-18)
-
-1. **Tailscale is stopped** (`tailscale status --json`: `BackendState` `Stopped`). Until it runs, the phone cannot
-   reach obor web, whatever obor does.
-2. **A `tailscale serve` rule already forwards `https://<this Mac's Tailscale name>/` to `127.0.0.1:6267`.**
-   Tailscale keeps the rule. When Tailscale runs, every tailnet device can open obor web through it, with the new
-   setting off. So "off" must not claim that nobody else gets in: the page reads the rule and shows it (board 10).
-3. **A stopped Tailscale still lists its addresses** in `TailscaleIPs`. An address is usable only when `BackendState` is
-   `Running`.
+- **Other devices.** obor web listens on `127.0.0.1:6267`. A `tailscale serve` rule is the one way in from the phone or
+  another computer (owner 12-18): it forwards `https://<this machine's Tailscale name>/` to that port, gives https, and
+  Tailscale keeps it across restarts. obor web cannot say today whether that way is open, or why it is not.
 
 ## The page
 
-Order: the head, the jump row, the notification sections and Projects as built, **Plugins**, **Address**.
+Order: the head, the jump row, the notification sections and Projects as built, **Plugins**, **Other devices**.
 
-- **Jump row:** Notifications, Plugins, Address. Plugins carries "2 need you" (a dot on a phone): the enabled plugins in
-  `needs settings`, `cannot start`, `failing` or `changed on disk`.
+- **Jump row:** Notifications, Plugins, Other devices. Other devices carries a red dot in the Funnel state.
+  Plugins carries "2 need you" (a dot on a phone): the enabled plugins in `needs settings`, `cannot start`, `failing` or
+  `changed on disk`.
 - **Head:** "this machine, for every project". The text "saved at once to `settings.json`" and its save state move to
-  the notification group, since the two new sections have their own files.
+  the notification group, since a plugin's settings are in its own file.
 - **Routes:** `#/settings/plugin/<name>` opens the page at that plugin, `#/settings/plugin/<name>/log` at its log (the
-  target of the `failing` and `changed on disk` notes), `#/settings/address` at the address. `#/settings/<project>` stays.
-  A project named `address` would collide, so `#/settings/address` wins only when no project has that name.
+  target of the `failing` and `changed on disk` notes). `#/settings/<project>` stays.
 - Each section reads and fails by itself: a broken plugin list leaves the rest of the page working.
 
 ## Plugins
@@ -142,60 +133,66 @@ Every title, description, version, choice and log line is somebody else's text.
   reason are always obor's words. Board 9 has a plugin whose setting reads "obor needs your macOS password".
 - The commands contain only the name, which is `[a-z0-9-]+`.
 
-## obor web's address
+## Other devices
 
-One switch: **also answer on this machine's Tailscale address**. `127.0.0.1:6267` always answers, so the switch can never
-lock the owner out on the machine itself. The port is the same, 6267.
-
-### Who can open it
-
-Shown before switching on and for as long as it is on:
-
-> **No login.** Every device on your tailnet can open this page and has full control: it reads every project and agent,
-> types to them, and changes settings, this one included.
-
-Before switching on, also: "That includes people you shared this machine with in Tailscale, unless your Tailscale access
-rules stop them."
+A read-only card: can other devices open obor web, at which address, and if not, why. obor runs no command that changes
+Tailscale; the card shows the command to copy. The section's line says that this machine always has
+`http://127.0.0.1:6267/`.
 
 ### States
 
-| State | Shown |
-| --- | --- |
-| Off | "Only this machine opens obor web" |
-| Switching on | In place, never a browser dialog: the warning, "Open it to my tailnet", Cancel |
-| On | "obor web answers on your tailnet · since 12:41"; the address by name ("stays right when the address changes") and by number, each with Copy; the warning |
-| On, Tailscale stopped, starting or signed out | Amber, "Waiting for Tailscale", which of these it is, "It answers there by itself when Tailscale runs. This machine is not affected." |
-| On, the address changed | Green, the new address, and a blue line: when it changed and which links stopped working. The line goes at obor web's next start |
-| On, the port is taken | Red, who holds it when known, "tries again every 30 s" |
-| No Tailscale installed | Off and disabled, with the reason. If it was on: "Waiting for Tailscale" |
-| A `tailscale serve` rule forwards here | Amber while the switch is off: "Your tailnet can still open obor web", its `https://` address, the warning, the command that ends it. While on: one more address in the list |
-| A Tailscale Funnel rule forwards here | Red, whatever the switch says: "Anyone on the internet can open obor web", and the command that ends it |
-| Started by hand with `--listen` | Disabled: the switch is for the obor web that starts at login |
-| The file does not load | Red, the path and error. obor web answers on this machine only |
+Tailscale's own state is read first (the last six rows), then the rules: Funnel before serve, and a rule that leads to
+obor web before one that leads elsewhere.
 
-obor never changes Tailscale's own configuration; it shows the command.
+| State | Colour | Shown | Command to copy |
+| --- | --- | --- | --- |
+| A Funnel rule forwards to obor web | red | "Anyone on the internet can open obor web", the address, the no-login warning for the internet | Off: `tailscale funnel --https=443 off`, then "look here again: your tailnet may still have a way in" |
+| A serve rule forwards to obor web, Tailscale runs | green | "Your tailnet can open obor web", the `https://` address with Copy, the no-login warning | Off: `tailscale serve --https=443 off` |
+| A rule forwards to another port | amber | "Other devices cannot open obor web", the address and the port it leads to | On, with "Check first what uses port 8788: the address is the same, so that program may lose it" |
+| No rule | grey | "Only this machine can open obor web" | On: `tailscale serve --bg 6267`, with the address it gives, and that there is no login |
+| Tailscale stopped, rule there | amber | "Tailscale is stopped", and that the address works again once it runs | |
+| Tailscale stopped, no rule | grey | "Start Tailscale first" | On |
+| Tailscale starting | blue | "shows here in a moment" | |
+| Signed out, or the machine waits for approval | amber | Which, and where to fix it | |
+| Not installed | grey | "obor finds no Tailscale on this machine" | |
+| obor could not ask | amber | "Not known whether other devices can open obor web", and why. Never "only this machine" | |
 
-### The page you are on
+- The first four rows need Tailscale running. A Funnel rule while Tailscale is stopped shows the stopped state with
+  "starting it opens obor web to the whole internet".
+- Several rules that lead to obor web, on other ports or paths, are all listed, each with its own off command.
+- The on command uses https, so the tailnet needs HTTPS certificates switched on once; README's "HTTPS over the tailnet"
+  has that step, and the card links to it in Help.
+- `tailscale` is written as obor found it: the bare name when it is on `PATH`, else the Mac app's full path, quoted for a
+  shell.
 
-| You | Opened through | What happens |
-| --- | --- | --- |
-| Switch on | Any address | The page stays. Nothing reloads, terminals stay open |
-| Switch off | `127.0.0.1`, an SSH tunnel, `tailscale serve` | The page stays. Pages open on other devices through the Tailscale address stop |
-| Switch off | The Tailscale address | It asks first: "You are on this page through that address, so it stops here too. To switch it on again you need this machine itself." After obor web's answer the whole page becomes "obor web is closed to your tailnet" with the local address (board 12), and stops asking |
-| Do nothing; the address changes | By name | "refresh failed", then it recovers by itself |
-| Do nothing; the address changes | By number | "refresh failed" until the new address is opened |
-| Do nothing; Tailscale stops | Either | "refresh failed", and it recovers when Tailscale runs |
+### The warning
 
-obor web answers the save first and closes the address after it, so the page always learns the result.
+Shown for as long as the way in is open:
+
+> **No login.** Every device on your tailnet can open this page and has full control: it reads every project and agent,
+> types to them, and changes settings. So can people you shared this machine with, unless your Tailscale access rules stop
+> them.
+
+Under the off command: "This page then stops on your other devices. Only this machine can turn it on again." A page open
+on another device then shows "refresh failed", as it does whenever obor web cannot be reached, and recovers by itself
+when the way in is back.
+
+### `OBOR_WEB_URL`
+
+A plugin gets the `https://` address, without a closing slash, as `OBOR_WEB_URL`. It is absent while there is none.
+
+- It follows the **rule**, not whether Tailscale runs at that moment: stopping Tailscale must not restart every plugin, and
+  a link sent meanwhile works once Tailscale is back.
+- A changed, new or removed address restarts the running plugins, as a changed setting does. When obor cannot ask
+  Tailscale, the last known address stays.
+- With a Funnel rule it is the same address.
 
 ## Narrow width
 
-At 700 px and under (boards 3 to 5, 11, 12):
+At 700 px and under (boards 3 to 5, 11):
 - A plugin is a block: name and switch, description, state, a full-width Open. Settings, Log and Manage share the width.
 - A setting's control goes under its text. Fields and buttons are 44 px high; fields use 16 px text.
 - Discard and Save share a row. Commands wrap, with Copy beside them.
-- Over plain http on the Tailscale address the browser gives no clipboard: Copy selects the text, as `Command.svelte`
-  does today.
 - Nothing scrolls sideways at 390 px, the odd text included.
 
 ## Data
@@ -208,46 +205,35 @@ None of this exists yet. Go decides every state, reason and time; the page prese
 | `GET /api/plugins/log?name=` | The last 200 lines, cleaned, secrets replaced |
 | `POST /api/plugins/save` | `{name, base, set, clear}`. 409 with the current answer, 400 with a message per key. No message repeats a secret |
 | `POST /api/plugins/enable` | `{name, enabled}` |
-| `GET /api/web` | The switch, the state and reason, the addresses, since, the previous address, serve and Funnel rules, and how this request came in |
-| `POST /api/web/save` | `{base, tailscale}` |
+| `GET /api/reach` | The state and reason, each address with its kind (serve, Funnel) and its off command, the on command, and the other port when a rule leads elsewhere |
 
 - `log` is a route the research does not list.
-- The three `POST` routes join `writeRoutes` and the guard's `webWriteRoutes`, so no agent can call them.
-- "How this request came in" is the connection's local address, read by the server. The browser's address bar cannot tell
-  an SSH tunnel from the machine itself.
-
-### What the address needs in obor web
-
-- Two listeners in one process. The second follows the setting and Tailscale with no restart: a check every 30 s, and at
-  once on a save. While the switch is on, it listens on each address in `TailscaleIPs`.
-- The address comes from `tailscale status --json` and only while `BackendState` is `Running`. Not from the address
-  range alone: 100.64.0.0/10 is shared by carriers and other VPNs, so a range match could open obor web to a network
-  that is not the tailnet.
-- `Server.Listen` is one address, and the Host check uses it. It becomes a set that changes while requests run.
-- An obor web without `--listen` reads the setting; one with `--listen` does not. A hand-started obor web follows a new
-  binary by starting itself with `--listen <the address it bound>` (`cmd/obor/web.go`), so it would stop reading the
-  setting. It must pass on the arguments it was started with.
-- The setting is in its own file, `~/.obor/web.json`, mode 0600, written as `settings.json` is (decision 2).
+- The two `POST` routes join `writeRoutes` and the guard's `webWriteRoutes`, so no agent can call them.
+- `GET /api/reach` reads `tailscale status --json` (`BackendState`, the machine's name) and `tailscale serve status --json`
+  (the rules). A stopped Tailscale still lists its addresses and its rule, so only `BackendState` `Running` counts as open.
+- obor web asks Tailscale every 30 s while a plugin is enabled or this page is open, and answers the page from the last
+  result: the read can take seconds.
 
 ## Changes by file
 
 | File | Change |
 | --- | --- |
 | `internal/web/plugins.go` (new) | The four plugin routes over `internal/plugins` |
-| `internal/web/address.go` (new), `cmd/obor/web.go` | The two address routes, the second listener, reading Tailscale's state and rules |
-| `internal/web/web.go` | `writeRoutes`; `Listen` as a set |
-| `internal/guard` | `webWriteRoutes`; `~/.obor/web.json` denied to every role |
+| `internal/web/reach.go` (new) | `GET /api/reach`: Tailscale's state and rules as one answer |
+| `internal/web/web.go` | `writeRoutes` |
+| `internal/guard` | `webWriteRoutes` |
+| `internal/plugins` | `OBOR_WEB_URL` in the built environment; a restart when it changes |
 | `web/src/pages/Settings.svelte` | The jump row, the head's text, the two sections. Its notification sections stay |
 | `web/src/ui/PluginRow.svelte`, `PluginForm.svelte`, `PluginLog.svelte`, `PluginManage.svelte` (new) | One plugin |
 | `web/src/ui/SecretField.svelte` (new) | The three forms of a secret |
-| `web/src/ui/WebAddress.svelte`, `web/src/ui/Closed.svelte` (new) | The address card; the closed page, shown by `App.svelte` |
+| `web/src/ui/Reach.svelte` (new) | The other-devices card |
 | `web/src/ui/Command.svelte` | A placeholder that is shown and not copied |
 | `web/src/ui/TextField.svelte` | An error message and a keyboard type. `NumberField` is not used: it cannot be empty |
-| `web/src/lib/route.ts` | The three routes |
+| `web/src/lib/route.ts` | The two plugin routes |
 | `web/src/lib/plugins.ts` (new) | Edits, messages and state words, with their tests |
 
-`Toggle`, `Segmented`, `Select`, `Pill` and `Stale` are used as they are. No new token in `app.css`. The address does not
-depend on the plugin tasks and can go first.
+`Toggle`, `Segmented`, `Select`, `Pill` and `Stale` are used as they are. No new token in `app.css`. The
+other-devices card does not depend on the plugin tasks and can go first; `OBOR_WEB_URL` uses the same read.
 
 ## For the lead
 
@@ -256,17 +242,21 @@ depend on the plugin tasks and can go first.
 - **No command refreshes obor web's PATH.** A job that differs only in PATH counts as current (`docs/design.md`, "Service
   managers"), so a program installed in a new directory stays "not on obor web's PATH" after `obor serve install`. The
   page can only list the directories. `obor serve install` should say how to take the new PATH.
-- **The commands that end a Tailscale rule** (`tailscale serve --https=443 off`, `tailscale funnel --https=443 off`) were
-  not run here. Check them, and the Funnel field of `tailscale serve status --json`, when building.
+- **Try the Tailscale commands when building.** The on and off commands were not run for this design. Tailscale's pages
+  give the form (the command that turned it on, with `off`) and say that a `--bg` rule survives a restart. They do not say
+  what `tailscale funnel … off` leaves
+  behind, whether `tailscale serve --bg 6267` replaces a rule on the same address, or how Funnel appears in
+  `tailscale serve status --json`.
+- **Writes through a rule on another https port are refused today.** obor web accepts `https://<name>` without a port as the
+  page's own origin (`originCheck`, `internal/web/web.go`). Such a page reads but cannot save; the card should say so, or
+  the check should take the port.
+- **The phone notifier's `web_url`** becomes optional: the setting wins over `OBOR_WEB_URL`, and with neither it sends no
+  link. The boards still draw it as required.
 
 ## Open decisions for the owner
 
 | # | Decision | Recommendation |
 | --- | --- | --- |
-| 1 | **The existing `tailscale serve` rule on this Mac.** It already opens obor web to the tailnet over HTTPS, after restarts too. Keep it, or end it once the switch exists? | End it, so one switch decides. Keep it only if you want HTTPS on the phone (Copy works there, and the browser shows no "not secure"). The page shows it either way |
-| 2 | **Who may change the address setting.** In `settings.json` a project's lead could write it, and so open obor web to the tailnet | Only you: its own file, denied to every agent |
-| 3 | **Switching the address from another device.** Any tailnet device could switch it off | Allow it, with the question first. Such a device already has full control, and being able to close it from the phone is useful |
-| 4 | **Plugin settings from another device.** A tailnet device could replace a plugin's token or switch a plugin on | Allow it, for the same reason. It cannot add or update one, and never sees a stored secret |
-| 5 | **One Save button per plugin**, while the rest of the page saves at once | Yes: each save restarts the plugin, and its settings belong together |
-| 6 | **Giving plugins obor web's address**, so the phone notifier need not ask for it. It becomes part of what plugin API 1 promises | Yes, as a variable `OBOR_WEB_URL`, absent while the address is off, and decided before API 1 is released. A plugin restarts when it changes. `web_url` stays as an optional override |
-| 7 | **The port.** The address you start by hand uses 8788; the switch uses 6267 | 6267, with no port setting. The phone's bookmark changes once |
+| 1 | **Plugin settings from another device.** A tailnet device could replace a plugin's token or switch a plugin on | Allow it: such a device already has full control. It cannot add or update a plugin, and never sees a stored secret |
+| 2 | **One Save button per plugin**, while the rest of the page saves at once | Yes: each save restarts the plugin, and its settings belong together |
+| 3 | **A desktop note when a Funnel rule opens obor web to the internet.** The red state is seen only by someone who opens Settings | Yes, one note, withdrawn when the rule is gone. obor web must then ask Tailscale every 30 s at all times, not only for this page or a plugin |
