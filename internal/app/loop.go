@@ -90,6 +90,17 @@ type Loop struct {
 	// agent is the other half (lookHold, seenFresh). Any failure is false. No dialog note goes while it is true
 	// (needsNoteRule, blockedRule). Nil: nobody looks (tests, a platform with no read).
 	Looking func(ctx context.Context, pane string) bool
+	// noTerminal: the adapters of a pass with no terminal (offline).
+	noTerminal bool
+}
+
+// offline is what a rule may use of fx on a pass with no terminal: the config and the nightly, no adapter that reads
+// or writes a pane (nil: fx is).
+func (fx *Loop) offline() *Loop {
+	if fx == nil {
+		return nil
+	}
+	return &Loop{Cfg: fx.Cfg, Nightly: fx.Nightly, noTerminal: true}
 }
 
 // K is how often a task is sent back before the owner decides (rule 3).
@@ -328,8 +339,8 @@ func (a *App) mergeLoop(ctx context.Context) {
 // same pass), a configured lane's missing worktree started off the pass (laneAddPass), then the ticks, then the
 // verify's read (the rule pass and every reader see it). It needs a terminal
 // snapshot (the integrator's pane): with none, the pass is the nightly's step alone, which reads no pane
-// (passOffline). It returns the pass's adapters (nil:
-// the pass did not run or had no terminal, or its adapters or checkout failed), the rule pass's (mergeLoop runs it
+// (passOffline). It returns the pass's adapters (with no terminal those of Loop.offline; nil:
+// the pass did not run, or its adapters or checkout failed), the rule pass's (mergeLoop runs it
 // right after: its lines, the done reminder's among them, go out at the next pass's deliveries, which their record
 // wakes).
 func (a *App) advance(ctx context.Context) *Loop {
@@ -344,8 +355,7 @@ func (a *App) advance(ctx context.Context) *Loop {
 		return nil
 	}
 	if !up {
-		a.passOffline(ctx, p)
-		return nil
+		return a.passOffline(ctx, p)
 	}
 	fx, err := a.loopOf(p)
 	if err == nil {
@@ -388,16 +398,20 @@ func (a *App) advance(ctx context.Context) *Loop {
 	return fx
 }
 
-// passOffline is a pass with no terminal: the nightly, which needs the repository alone. What its end raises (a
-// needs-you, the lead's line) is recorded by this pass and the rule pass; the lines go out once the terminal is back.
-func (a *App) passOffline(ctx context.Context, p *proj) {
+// passOffline is a pass with no terminal: the nightly, which needs the repository alone, and the notes of ended
+// needs-yous withdrawn. What the nightly's end raises (a needs-you, the lead's line) is recorded by this pass and the
+// rule pass, which runs on the adapters it returns (Loop.offline; nil: they failed); the lines go out once the terminal
+// is back.
+func (a *App) passOffline(ctx context.Context, p *proj) *Loop {
 	fx, err := a.loopOf(p)
 	a.loopStatus(ctx, p, &p.badLoop, err)
 	if err != nil {
 		a.logf("merge loop of %s: %v", p.name, err)
-		return
+		return nil
 	}
 	a.nightly(ctx, p, fx)
+	a.withdrawEndedNeeds(p)
+	return fx.offline()
 }
 
 // record appends the fact r with data and folds it, in one a.mu section (the append is inside mu: the live fold order

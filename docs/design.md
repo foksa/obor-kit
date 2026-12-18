@@ -36,7 +36,11 @@ read in place from the kit (projects keep only short `docs/agents/<role>.md` stu
    - **rule**: serve recomputes the condition from current state on every pass and acts (a line, a brief, a stop, a
      prompt: one idempotent call); done when the action's effect shows in state; only a line records `did{key}`. No
      intent, crash class, replay case, claim or fold of its own. Its written failure mode: after a crash an action may
-     run twice or one pass late.
+     run twice or one pass late. Each rule declares whether its condition needs a connected terminal's observation
+     (`needs` in `internal/app/rules.go`): `needsTerminal` when it reads panes, agents or screens, or state that only a
+     connected pass brings up to date; `needsNoTerminal` when the log, the store, the clock or the last full check
+     decides it. Missing evidence is not evidence of an end, so with no terminal only the `needsNoTerminal` rules run
+     ("With no terminal").
    - **refusal**: the verb every path to "done" goes through refuses until the step is done, naming the command;
      always paired with a rule or the kernel, never alone.
    - A step that needs judgment is a **standing obligation** (shown, lined, repeated, escalated) until the verb that
@@ -697,8 +701,13 @@ full check and the pause.
 **With no terminal** (its stream ended, or serve started with it down) serve stays up, subscribes again at most 5 s
 apart and works from the fresh snapshot once the terminal is back. Meanwhile:
 - Every step that reads panes or agents waits: no task takes its next step, and no line reaches the lead.
-- The nightly runs at its time, because it needs the repository alone. A needs-you or a line to the lead that its end
-  raises is recorded, and the line is delivered once the terminal is back.
+- The nightly runs at its time, because it needs the repository alone. A needs-you that its end raises is recorded.
+- The rules that declare `needsNoTerminal` run ("Change rules" 1), with no adapter that reads a pane. A line to the lead
+  they record is delivered once the terminal is back.
+- Every other rule waits for the first fresh snapshot. What it recorded stays as it is: an open `agent.waiting` stays
+  open, also across a restart of serve, and a rule's needs-you stays in force.
+- A quiet period that ends meanwhile gets its summary at the first connected pass, because the summary lists the dialogs
+  observed then.
 - `obor status` names the outage on serve's line: `terminal: herdr not running since Dec 17 05:10 (21h)`, or
   `not connected` in place of `not running` when the terminal runs and refuses the subscription.
 - After 5 minutes the owner gets one note (`terminal_gone`, "Owner notifications").

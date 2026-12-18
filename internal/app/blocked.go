@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"sort"
 	"time"
 
@@ -189,7 +190,12 @@ func (a *App) endBlockedNotes(p *proj, waits []blockedWait) []string {
 	var keys []string
 	for agent, n := range a.notes.blocked {
 		if n.since == 0 {
-			since, st := a.replayedWait(p, agent, n, waits)
+			// With no recorded outcome (an open wait of the log) it ends: its note, if the serve before showed one, is
+			// withdrawn, and a still blocked agent's wait is noted after its delay.
+			since, st := int64(0), replayEnded
+			if n.toast {
+				since, st = a.replayedWait(p, agent, n.pane, waits)
+			}
 			if st == replayHeld {
 				n.since = since
 				a.notes.blocked[agent] = n
@@ -213,23 +219,18 @@ func (a *App) endBlockedNotes(p *proj, waits []blockedWait) []string {
 const (
 	replayHeld    = iota // the same wait: its pane still blocked at agent
 	replayUnknown        // its pane blocked, its agent not resolved yet: asked again at the next pass
-	replayEnded          // over: its pane not blocked, gone or another agent's, or no outcome recorded
+	replayEnded          // over: its pane not blocked, gone or another agent's
 )
 
-// replayedWait is the state of agent's replayed wait n at the observation now (under mu), and the since of the wait
-// it is (replayHeld): a recorded outcome (n.toast) whose pane is still blocked at agent is the same wait, whose
-// observation began anew at the restart. A wait with no recorded outcome (an open wait of the log) ends: its note, if
-// the serve before showed one, is withdrawn, and a still blocked agent's wait is noted after its delay.
-func (a *App) replayedWait(p *proj, agent string, n blockedNote, waits []blockedWait) (int64, int) {
-	if !n.toast {
-		return 0, replayEnded
-	}
+// replayedWait is the state of agent's replayed wait at pane at the observation now (under mu), and the since of the
+// wait it is (replayHeld): a pane still blocked at agent is the same wait, whose observation began anew at the restart.
+func (a *App) replayedWait(p *proj, agent, pane string, waits []blockedWait) (int64, int) {
 	for _, w := range waits {
-		if w.agent == agent && w.pane.pane.ID == n.pane {
+		if w.agent == agent && w.pane.pane.ID == pane {
 			return w.since, replayHeld
 		}
 	}
-	if o := a.obs[n.pane]; o != nil && o.pane.Status == "blocked" && a.projectOf(o.pane) == p {
+	if o := a.obs[pane]; o != nil && o.pane.Status == "blocked" && a.projectOf(o.pane) == p {
 		if _, ok := p.reg.WhoIs(o.pane); !ok {
 			return 0, replayUnknown
 		}
@@ -258,10 +259,15 @@ func (a *App) blockedNotedEnd(p *proj) (event.BlockedNoted, bool) {
 // endBlockedNotes): an outcome recorded and not ended (folded.blockedNoted) with its pane and the key of its note when
 // shown; else an open wait of the log (folded.waits: an agent.waiting with no end) not of a lane's open task (the
 // watchdog's needs-you notes those), with the key of the note the serve before may have shown for it and no toast, so
-// the first connected pass withdraws it; withdrawing a key never shown is harmless (Options.Withdraw).
+// the first connected pass withdraws it; withdrawing a key never shown is harmless (Options.Withdraw). It seeds
+// notes.waits with every open wait of the log, not matched yet (heldWaits).
 func (a *App) rememberBlockedNotes(p *proj) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.notes.waits = map[string]int64{}
+	for agent := range p.folded.waits {
+		a.notes.waits[agent] = 0
+	}
 	if a.notes.blocked == nil {
 		a.notes.blocked = map[string]blockedNote{}
 	}
@@ -353,21 +359,27 @@ func (p *proj) openLaneTask(agent string, pane port.Pane) string {
 // and the wait's since as the toast is (a pass while it stays blocked writes nothing), and one agent.waiting.ended when
 // that wait's status leaves blocked or its pane goes. Every agent the observation resolves counts (lead, workers,
 // role agents): the toast's worker and trust skips do not apply here. The open waits are the log's fold
-// (foldOwnerWaiting), so after a restart a wait still blocked with no agent.waiting for its since gets one and an agent.waiting
-// with no end whose agent is no longer blocked gets its ended on the first pass. An end goes before a start (one
-// action a pass, oldest agent first: a wait replaced unseen since its end ends first). Task is the lane's open
+// (foldOwnerWaiting), so at a restart's first connected pass a blocked agent with no open wait gets its agent.waiting,
+// an open wait whose pane is still blocked at its agent goes on under its own since (heldWaits), and any other gets its
+// ended. With no terminal the rule does not run (needsTerminal): no observation is no end. An end goes before a start
+// (one action a pass, oldest agent first: a wait replaced unseen since its end ends first). Task is the lane's open
 // task when the agent is its worker. The fact's dialog and note are the toast body's read (blockedRead).
 func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	var now []ownerWaitNow
-	for _, w := range a.blockedWaits(p) {
+	all := a.blockedWaits(p)
+	for _, w := range all {
 		now = append(now, ownerWaitNow{blockedWait: w, task: p.openLaneTask(w.agent, w.pane.pane)})
 	}
 	open := make(map[string]event.Waiting, len(p.folded.waits))
 	for agent, w := range p.folded.waits {
 		open[agent] = w
 	}
+	replayed := a.heldWaits(p, all)
 	a.mu.Unlock()
+	same := func(w event.Waiting, since int64) bool { // w is the wait whose observation began at since
+		return w.Since == waitSinceText(since) || replayed[w.Agent] == since
+	}
 	blocked := map[string]ownerWaitNow{}
 	var waits []ownerWaitNow
 	for _, c := range now {
@@ -380,7 +392,10 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 	type ending struct{ agent, since string }
 	var ends []ending
 	for agent, w := range open {
-		if cur, ok := blocked[agent]; !ok || waitSinceText(cur.since) != w.Since {
+		if since, ok := replayed[agent]; ok && since == 0 {
+			continue // its pane is blocked, its agent not resolved yet
+		}
+		if cur, ok := blocked[agent]; !ok || !same(w, cur.since) {
 			ends = append(ends, ending{agent, w.Since})
 		}
 	}
@@ -396,7 +411,7 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		}}, true
 	}
 	for _, c := range waits {
-		if w, ok := open[c.agent]; ok && w.Since == waitSinceText(c.since) {
+		if w, ok := open[c.agent]; ok && same(w, c.since) {
 			continue
 		}
 		dialog, lines := a.blockedRead(ctx, p.kind(c.pane.kind), c.pane.pane, c.since)
@@ -410,6 +425,29 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		}}, true
 	}
 	return 0, action{}, false
+}
+
+// heldWaits matches the replayed open waits (notes.waits) to waits, the connected observation now (under mu), and
+// returns them: the same wait takes its observation's since (replayedWait), one whose agent is not resolved yet stays 0,
+// and one that is over is forgotten, so that a later wait in its pane is a new one.
+func (a *App) heldWaits(p *proj, waits []blockedWait) map[string]int64 {
+	for agent, since := range a.notes.waits {
+		w, open := p.folded.waits[agent]
+		if !open {
+			delete(a.notes.waits, agent)
+			continue
+		}
+		if since != 0 {
+			continue
+		}
+		switch since, st := a.replayedWait(p, agent, w.Pane, waits); st {
+		case replayHeld:
+			a.notes.waits[agent] = since
+		case replayEnded:
+			delete(a.notes.waits, agent)
+		}
+	}
+	return maps.Clone(a.notes.waits)
 }
 
 // foldOwnerWaiting folds one agent.waiting or agent.waiting.ended fact (its task MsgTask; a dispatch's waiting fact of a task

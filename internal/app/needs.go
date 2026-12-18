@@ -213,21 +213,18 @@ func (a *App) dialogWaits(p *proj) []dialogWait {
 // fact's time. Each occurrence's note is consumed once, whether it shows, is suppressed or fails: its outcome is
 // recorded, fact needs.noted{needs: the fact's seq, occurrence, outcome} (no line), and the load reads it back
 // (rememberNeedsNotes): an occurrence with an outcome is not noted again, one without is pending and judged by this
-// rule after a restart as before it. Its live memory is notes.needsNotes, pruned once the fact is no longer in force;
-// a key kept in it is withdrawn by the prune, and a watchdog fact's once its pane is observed out of the dialog
+// rule after a restart as before it. Its live memory is notes.needsNotes, pruned once the fact is no longer in force
+// (withdrawEndedNeeds); a key kept in it is withdrawn by the prune, and a watchdog fact's once its pane is observed out of the dialog
 // (notifyState.needsNotes says when a key is remembered). A lane agent's wait (floored) is due at dialogFloor
 // instead. A due wait whose agent's pane the owner looks at is held (lookHold): no
 // note while they look, every agent alike, asked again at the next pass, and the note goes at the first pass they do
 // not. A wait not due yet notes its due time for the wake timer; one due beside this pass's note wakes the loop at
 // once. Key: the fact's seq.
 func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
+	a.withdrawEndedNeeds(p)
 	a.mu.Lock()
 	if a.notes.needsNotes == nil {
 		a.notes.needsNotes = map[int64]needsWait{}
-	}
-	live := map[int64]bool{}
-	for _, r := range p.needsYou() {
-		live[r.Seq] = true
 	}
 	var cands []dialogWait
 	var withdrawn []string
@@ -253,14 +250,6 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 		}
 		if lined && !d.w.done {
 			cands = append(cands, d)
-		}
-	}
-	for seq, w := range a.notes.needsNotes {
-		if !live[seq] {
-			if w.shown != "" {
-				withdrawn = append(withdrawn, w.shown)
-			}
-			delete(a.notes.needsNotes, seq)
 		}
 	}
 	a.mu.Unlock()
@@ -304,6 +293,31 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 		a.record(p, event.Record{Task: event.MsgTask, Step: event.StepNeedsNoted, Kind: event.KindFact},
 			event.NeedsNoted{Needs: seq, Occurrence: occ, Outcome: outcome})
 	}}, true
+}
+
+// withdrawEndedNeeds forgets the owner-note state (notes.needsNotes) of each needs-you no longer in force and withdraws
+// the note shown for it. It reads the log's fold alone, so a pass with no terminal runs it too (passOffline).
+func (a *App) withdrawEndedNeeds(p *proj) {
+	a.mu.Lock()
+	live := map[int64]bool{}
+	for _, r := range p.needsYou() {
+		live[r.Seq] = true
+	}
+	var ended []string
+	for seq, w := range a.notes.needsNotes {
+		if live[seq] {
+			continue
+		}
+		if w.shown != "" {
+			ended = append(ended, w.shown)
+		}
+		delete(a.notes.needsNotes, seq)
+	}
+	a.mu.Unlock()
+	sort.Strings(ended)
+	for _, key := range ended {
+		a.withdraw(key)
+	}
 }
 
 // dialogFloor is when a lane agent's dialog note is due, counted from its wait's start (needsNoteRule): a floor, not 0,
@@ -404,8 +418,8 @@ func (a *App) looking(ctx context.Context, fx *Loop, agent, pane string, seen ma
 
 // needsToast shows one needs-you note n of needs-you fact seq and returns its outcome (event.Noted*), remembering its
 // key when it was shown: a note suppressed by settings, not shown or failed is not remembered, so it is never
-// withdrawn. The key stays in notes.needsNotes until needsNoteRule withdraws it: once the fact leaves force, or a
-// watchdog fact's pane is observed out of its dialog (notifyState.needsNotes).
+// withdrawn. The key stays in notes.needsNotes until it is withdrawn: once the fact leaves force (withdrawEndedNeeds),
+// or a watchdog fact's pane is observed out of its dialog (notifyState.needsNotes).
 func (a *App) needsToast(ctx context.Context, p *proj, seq int64, n osnotify.Note) string {
 	outcome, _ := a.notifyOutcome(ctx, p, n)
 	if outcome != event.NotedShown {

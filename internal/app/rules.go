@@ -13,12 +13,27 @@ import (
 	"time"
 )
 
-// rule is a name and its condition: when, at now, is the record the rule is keyed by and its action (ok false: the
-// condition does not hold). when runs not under mu: it takes the lock for what it reads. The action runs once the
-// condition has held with the same key for settle (counted from the first pass that saw it, and again from an action
+// terminalNeed is whether a rule's condition needs a connected terminal. Every rule of rules declares it
+// (TestRulesDeclareTheirNeed): a pass with no terminal runs only the rules that need none (rulePass).
+type terminalNeed int
+
+const (
+	_ terminalNeed = iota // not declared: run as needsTerminal
+	// needsTerminal: the condition reads the observation of a connected terminal (its panes, their agents or screens),
+	// or state that only a connected pass brings up to date (the role agents' turns, the verify's round). With no
+	// terminal that evidence is missing, which is not the same as a wait that ended or an agent that is gone.
+	needsTerminal
+	// needsNoTerminal: the condition is decided from the log, the store, the clock or the last full check.
+	needsNoTerminal
+)
+
+// rule is a name, its need of a terminal and its condition: when, at now, is the record the rule is keyed by and its
+// action (ok false: the condition does not hold). when runs not under mu: it takes the lock for what it reads. The
+// action runs once the condition has held with the same key for settle (counted from the first pass that saw it, and again from an action
 // that succeeded; a restart counts again), and never for a key whose line is recorded.
 type rule struct {
 	name   string
+	needs  terminalNeed
 	settle time.Duration
 	when   func(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (key int64, act action, ok bool)
 }
@@ -48,27 +63,31 @@ const ruleFails = 3
 
 // rules are serve's rules, in the order a pass runs them.
 var rules = []rule{
-	{name: ruleTrust, when: trustRule}, // before needs: an answered dialog's needs-you is not lined again
-	{name: ruleNeeds, when: needsRule},
-	{name: ruleNeedsNote, when: needsNoteRule}, // after needs: a dialog's delayed note waits for its first line
-	{name: ruleStopAlarm, when: stopAlarmRule},
-	{name: ruleBlocked, when: blockedRule},           // every other blocked agent: one toast per wait
-	{name: ruleOwnerWaiting, when: ownerWaitingRule}, // every blocked agent: one waiting fact per wait, one ended at its end
-	{name: ruleWatch, when: watchRule},
-	{name: ruleReviewOnMerge, when: reviewOnMergeRule}, // before idle: the request it records is work in flight
-	{name: ruleVerify, when: verifyRule},               // before idle: the brief it records is work in flight
-	{name: ruleIdle, settle: idleSettle, when: idleRule},
-	{name: ruleIdleOwner, settle: idleSettle, when: idleOwnerRule}, // the idle line's twin while an owner-wait is in force
-	{name: ruleIdlePing, when: idlePingRule},                       // its line went after the idle line's settle
-	{name: ruleOwnerNote, when: ownerNoteRule},                     // the owner-wait's delayed note
-	{name: ruleQuiet, when: quietRule},                             // the quiet hours' morning summary, after the night's note rules
-	{name: ruleIntegratorStop, when: integratorStopRule},
-	{name: ruleReviewerStop, when: reviewerStopRule},
-	{name: ruleSessionDelete, when: sessionDeleteRule}, // after the stops: a session whose agent they stopped goes
-	{name: ruleRoleDone, when: roleDoneRule},           // a role agent done with no open work for roleDoneAfter
-	{name: ruleWorkerStart, settle: workerStartSettle, when: workerStartRule},
-	{name: ruleVersion, when: versionRule},      // a tool obor drives changed version
-	{name: ruleNightly, when: nightlyGreenRule}, // a GREEN full check's changed non-gating failure
+	{name: ruleTrust, needs: needsTerminal, when: trustRule}, // before needs: an answered dialog's needs-you is not lined again
+	{name: ruleNeeds, needs: needsNoTerminal, when: needsRule},
+	{name: ruleNeedsNote, needs: needsTerminal, when: needsNoteRule}, // after needs: a dialog's delayed note waits for its first line
+	{name: ruleStopAlarm, needs: needsTerminal, when: stopAlarmRule}, // an agent at work again ends its stop, and only a connected pass sees that
+	{name: ruleBlocked, needs: needsTerminal, when: blockedRule},     // every other blocked agent: one toast per wait
+	// every blocked agent: one waiting fact per wait, one ended at its end
+	{name: ruleOwnerWaiting, needs: needsTerminal, when: ownerWaitingRule},
+	{name: ruleWatch, needs: needsNoTerminal, when: watchRule},
+	{name: ruleReviewOnMerge, needs: needsNoTerminal, when: reviewOnMergeRule}, // before idle: the request it records is work in flight
+	{name: ruleVerify, needs: needsTerminal, when: verifyRule},                 // before idle: the brief it records is work in flight
+	// the idle rules: idleNow counts the verify's round and the briefs' ends
+	{name: ruleIdle, needs: needsTerminal, settle: idleSettle, when: idleRule},
+	{name: ruleIdleOwner, needs: needsTerminal, settle: idleSettle, when: idleOwnerRule}, // the idle line's twin while an owner-wait is in force
+	{name: ruleIdlePing, needs: needsTerminal, when: idlePingRule},                       // its line went after the idle line's settle
+	{name: ruleOwnerNote, needs: needsNoTerminal, when: ownerNoteRule},                   // the owner-wait's delayed note
+	// the quiet hours' morning summary, after the night's note rules: the period is the clock's; the summary itself
+	// waits for the terminal (quietRule)
+	{name: ruleQuiet, needs: needsNoTerminal, when: quietRule},
+	{name: ruleIntegratorStop, needs: needsTerminal, when: integratorStopRule},
+	{name: ruleReviewerStop, needs: needsTerminal, when: reviewerStopRule},
+	{name: ruleSessionDelete, needs: needsTerminal, when: sessionDeleteRule}, // after the stops: a session whose agent they stopped goes
+	{name: ruleRoleDone, needs: needsTerminal, when: roleDoneRule},           // a role agent done with no open work for roleDoneAfter
+	{name: ruleWorkerStart, needs: needsTerminal, settle: workerStartSettle, when: workerStartRule},
+	{name: ruleVersion, needs: needsNoTerminal, when: versionRule},      // a tool obor drives changed version
+	{name: ruleNightly, needs: needsNoTerminal, when: nightlyGreenRule}, // a GREEN full check's changed non-gating failure
 }
 
 // rulePass runs each of rs on the project once (the merge loop's goroutine, after the pass's lines, on the pass's
@@ -77,17 +96,31 @@ var rules = []rule{
 // that does not merge (no integrator) runs only the owner-wait facts' rule and the quiet hours' summary: they
 // record and report what the observation and the log already prove (a reconnect's snapshot included), while
 // every merge-dependent rule stays gated. None of rs runnable is nothing (no settle, no needs-you).
+// With no terminal (now, or on the pass that built fx: Loop.offline) only the rules that need none run, on adapters
+// that read no pane. A rule left out keeps what it recorded and loses its live state, so its settle counts from a
+// fresh snapshot again; and as it may be the one that fails, such a pass ends no needs-you of the rules.
 func (a *App) rulePass(ctx context.Context, rs []rule, fx *Loop) {
 	a.mu.Lock()
 	p := a.p
 	merging := p != nil && p.merging
+	up := a.connected && (fx == nil || !fx.noTerminal)
 	a.mu.Unlock()
 	if p == nil {
 		return
 	}
-	failing, now, ran := "", a.opt.Now(), false
+	if !up {
+		fx = fx.offline()
+	}
+	failing, now, ran, left := "", a.opt.Now(), false, false
 	for _, r := range rs {
 		if !merging && r.name != ruleOwnerWaiting && r.name != ruleQuiet {
+			continue
+		}
+		if !up && r.needs != needsNoTerminal {
+			left = true
+			a.mu.Lock()
+			delete(p.rules, r.name)
+			a.mu.Unlock()
 			continue
 		}
 		ran = true
@@ -126,7 +159,7 @@ func (a *App) rulePass(ctx context.Context, rs []rule, fx *Loop) {
 			failing = r.name
 		}
 	}
-	if !ran {
+	if !ran || left && failing == "" {
 		return
 	}
 	reason := ""

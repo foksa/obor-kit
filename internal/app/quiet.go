@@ -108,6 +108,8 @@ func quietNote(p *proj, members []quietItem, end time.Time) osnotify.Note {
 // and sends one note when the period's members are not empty. The remembered end is cleared before
 // the note goes, so the summary is attempted once, even on a failed delivery; it has no lead line
 // and no fact of its own. Key: the period end's Unix time.
+// A pass with no terminal remembers a period's end too, but leaves an end that is due for the first connected pass:
+// the summary lists the dialogs observed now, and consumed without an observation it would drop them.
 func quietRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
 	if a.opt.Settings == nil {
 		return 0, action{}, false
@@ -121,6 +123,10 @@ func quietRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (in
 		return 0, action{}, false
 	}
 	a.mu.Lock()
+	if !a.connected {
+		a.mu.Unlock()
+		return 0, action{}, false
+	}
 	prev := a.notes.quietEnd
 	a.notes.quietEnd = time.Time{}
 	a.mu.Unlock()

@@ -832,3 +832,130 @@ func TestRV52VerifyProjectionFailureDoesNotDuplicate(t *testing.T) {
 		}
 	}
 }
+
+// Every rule of rules declares whether it needs a connected terminal's observation, as this table says: a new rule
+// fails here until it declares its need and has its row.
+func TestRulesDeclareTheirNeed(t *testing.T) {
+	t.Parallel()
+	want := map[string]terminalNeed{
+		ruleTrust:          needsTerminal,
+		ruleNeeds:          needsNoTerminal,
+		ruleNeedsNote:      needsTerminal,
+		ruleStopAlarm:      needsTerminal,
+		ruleBlocked:        needsTerminal,
+		ruleOwnerWaiting:   needsTerminal, // an observe-only project's too
+		ruleWatch:          needsNoTerminal,
+		ruleReviewOnMerge:  needsNoTerminal,
+		ruleVerify:         needsTerminal,
+		ruleIdle:           needsTerminal,
+		ruleIdleOwner:      needsTerminal,
+		ruleIdlePing:       needsTerminal,
+		ruleOwnerNote:      needsNoTerminal,
+		ruleQuiet:          needsNoTerminal, // an observe-only project's too
+		ruleIntegratorStop: needsTerminal,
+		ruleReviewerStop:   needsTerminal,
+		ruleSessionDelete:  needsTerminal,
+		ruleRoleDone:       needsTerminal,
+		ruleWorkerStart:    needsTerminal,
+		ruleVersion:        needsNoTerminal,
+		ruleNightly:        needsNoTerminal,
+	}
+	seen := map[string]bool{}
+	for _, r := range rules {
+		need, ok := want[r.name]
+		switch {
+		case r.needs != needsTerminal && r.needs != needsNoTerminal:
+			t.Errorf("rule %s does not declare its need", r.name)
+		case !ok:
+			t.Errorf("rule %s has no row here", r.name)
+		case r.needs != need:
+			t.Errorf("rule %s declares %d, want %d", r.name, r.needs, need)
+		}
+		seen[r.name] = true
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("row %s names no rule", name)
+		}
+	}
+}
+
+// A pass with no terminal runs the rules that need none, on the config and the nightly alone; a rule that needs the
+// terminal, or declares nothing, is left out, counts its settle again from the next connected pass, and its needs-you
+// stays in force. A pass that began with no terminal is one although the terminal is back by its rules.
+func TestRulePassWithNoTerminal(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		down bool // not connected at the rule pass
+		fx   func(full *Loop) *Loop
+	}{
+		{"not connected", true, func(full *Loop) *Loop { return full }},
+		{"the pass began with no terminal", false, (*Loop).offline},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := ruleHarness(t)
+			ran := map[string]*Loop{}
+			count := func(name string, needs terminalNeed) rule {
+				return rule{name: name, needs: needs,
+					when: func(_ context.Context, _ *App, _ *proj, fx *Loop, _ time.Time) (int64, action, bool) {
+						ran[name] = fx
+						return 0, action{}, false
+					}}
+			}
+			const settle = time.Minute
+			acted := 0
+			failing := rule{name: "t.failing", needs: needsTerminal, settle: settle,
+				when: func(context.Context, *App, *proj, *Loop, time.Time) (int64, action, bool) {
+					return 1, action{call: func(context.Context) error { acted++; return errors.New("no") }}, true
+				}}
+			rs := []rule{failing, count("t.terminal", needsTerminal), count("t.none", needsNoTerminal), count("t.undeclared", 0)}
+			full := withAppCfg(h.a, &Loop{Agents: &FakeAgents{}, Nightly: &Nightly{}})
+			pass := func(fx *Loop) { h.a.rulePass(context.Background(), rs, fx) }
+			raised := func() bool {
+				h.a.mu.Lock()
+				defer h.a.mu.Unlock()
+				return len(h.proj().folded.active[event.RuleTask]) > 0
+			}
+			pass(full)
+			h.clock.add(settle)
+			for range ruleFails {
+				pass(full)
+			}
+			if len(ran) != 3 || ran["t.terminal"] != full || acted != ruleFails || !raised() {
+				t.Fatalf("precondition: a connected pass ran %v, %d failed actions, needs-you %v", ran, acted, raised())
+			}
+
+			clear(ran)
+			h.a.mu.Lock()
+			h.a.connected = !c.down
+			h.a.mu.Unlock()
+			pass(c.fx(full))
+			fx, ok := ran["t.none"]
+			if len(ran) != 1 || !ok || acted != ruleFails {
+				t.Fatalf("with no terminal ran %v and %d more failing actions, want t.none alone", ran, acted-ruleFails)
+			}
+			if fx.Agents != nil || fx.Cfg != full.Cfg || fx.Nightly != full.Nightly {
+				t.Errorf("its adapters %+v, want the config and the nightly alone", fx)
+			}
+			if !raised() {
+				t.Error("the needs-you of the rule left out ended with no terminal")
+			}
+
+			h.a.mu.Lock()
+			h.a.connected = true
+			h.a.mu.Unlock()
+			h.clock.add(settle)
+			pass(full)
+			if acted != ruleFails {
+				t.Error("the first connected pass acted: the settle counted the time with no terminal")
+			}
+			h.clock.add(settle)
+			pass(full)
+			if acted != ruleFails+1 {
+				t.Errorf("%d actions after the settle, want one more", acted-ruleFails)
+			}
+		})
+	}
+}

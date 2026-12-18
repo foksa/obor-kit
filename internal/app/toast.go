@@ -71,13 +71,17 @@ func needsOccurrence(w needsWait, seen bool, fact, since time.Time, blocked bool
 // result log, the quiet period, the wake time and the last good settings read. One value on App
 // (a.notes), defined here; all of it is the process's live state, so a restart starts it afresh (but
 // what the load reads back into needsNotes and blocked from the dialog notes' recorded outcomes, and into
-// blocked from the open waits with none). Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
+// blocked and waits from the open waits). Every field is guarded by App.mu, except wakeTimer, which the merge loop's goroutine
 // only touches outside mu (armWake, loop.go).
 type notifyState struct {
 	// blocked: by agent, its noted wait (blockedNote, blockedRule): one toast per wait, the note
 	// withdrawn once the wait ends (endBlockedNotes). The load seeds the outcomes recorded and not
 	// ended (blocked.noted), and the open waits of the log with none (rememberBlockedNotes).
 	blocked map[string]blockedNote
+	// waits: by agent, each open agent.waiting of the log the load replayed (rememberBlockedNotes), as the
+	// since (UnixNano) of the observation it is (heldWaits): a restart dates the observation anew, the fact
+	// keeps its since. 0: no connected pass has matched it yet.
+	waits map[string]int64
 	// toasts: the delivery results notify logged, by title and outcome: one line each per serve start
 	// (a dialog note logs each outcome with its key, logResult).
 	toasts map[[2]string]bool
@@ -85,7 +89,7 @@ type notifyState struct {
 	// (needsNoteRule), its occurrence consumed once, and the key of the needs-you note shown for the fact
 	// (dialog or needs_you; "" none). A key is remembered when the note is shown (needsToast) and at load
 	// (rememberNeedsNotes: a dialog note recorded shown, an ordinary needs-you whose first line is
-	// recorded); it is withdrawn once the fact leaves force (needsNoteRule's prune) or a watchdog
+	// recorded); it is withdrawn once the fact leaves force (withdrawEndedNeeds) or a watchdog
 	// fact's pane is observed out of its dialog, off the rule pass with noteWait's deadline. The dialog notes'
 	// outcomes are recorded (fact needs.noted): the load reads them back, the rest of this state starts
 	// afresh.

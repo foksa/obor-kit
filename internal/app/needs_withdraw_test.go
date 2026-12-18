@@ -283,6 +283,7 @@ func TestReplayedOrdinaryNeedsYouWithdrawn(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("precondition: %d needs-you facts in force after the replay, want one", n)
 	}
+	a.connect(context.Background(), port.Snapshot{Panes: slices.Clone(h.snap.Panes)}, false)
 	if !a.record(a.p, event.Record{Task: "T-1", Attempt: 1, Step: event.StepUnblocked, Kind: event.KindFact},
 		event.FactData{Reason: wire.ResumeReprompt, Cause: event.CauseHeld}) {
 		t.Fatal("unblocked fact refused")

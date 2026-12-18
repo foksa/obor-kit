@@ -331,8 +331,10 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   agent is picked, so each agent's note counts from its own wait.
   The same observation writes, for every blocked agent (the worker skip and the trust skip are the toast's only), one
   fact `agent.waiting{agent, task, pane, dialog, note, since}` per wait (task key `msg`) and `agent.waiting.ended{agent, since}`
-  once the status leaves blocked or the pane goes; after a restart a wait still blocked with no `agent.waiting` for its since
-  gets one, and an unended `agent.waiting` whose agent is no longer blocked gets its end on the first pass.
+  once the status leaves blocked or the pane goes. Rule `owner.waiting` writes both and needs a connected terminal
+  (`needsTerminal`, docs/design.md "Change rules" 1). At a restart's first connected pass, an open `agent.waiting` whose
+  pane is still blocked at its agent is the same wait: it stays open under its own `since`, with no second fact. Any other
+  open one gets its end, and a blocked agent with no open wait gets its `agent.waiting`.
 
 ## Transitions
 
