@@ -32,7 +32,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   Linux checks start the `container` service; `TestInboxRegistrationIsBounded`). The 12-18 nightly: race 0.
 - **Plugin system (owner: build it, 12-18): merged** (T-2279..T-2285, T-2287..T-2293; RV-431..RV-435 closed). The lead ran
   the Settings page on a throwaway home with four test plugins (save, a refused value, secrets, on/off, a killed obor web):
-  works; the raw log held a printed secret → T-2295. T-2294: design.md. The release is **v0.64.0**. The owner's proof: add
+  works; the raw log held a printed secret → T-2295 (merged, RV-436 closed). T-2294: design.md. The release is **v0.64.0**. The owner's proof: add
   the notifier (a plain terminal tab, not `!`), restart the Mac, a wait reaches the phone with no terminal open.
 - T-2286 (merged, RV-432 closed): serve starts `herdr server` itself (owner 12-18). **At the owner's restart test also
   check**: herdr's projects come back with no herdr window opened; the desktop app attaches to that server; a herdr pane can
@@ -41,13 +41,12 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   and Tailscale was stopped by it (the owner turns it on). T-2287: obor web reads the `tailscale serve` rule's state.
 - **After the owner has opened obor web from the phone through the `tailscale serve` rule:** delete `obor web --listen` on a
   Tailscale address (README, `ListenAddr`, the card's state from T-2290): the rule is the one way in (decisions 12-18).
-- **Three deep dives before this release (owner 12-18: "only when they all are done. This looks like big shift. let astra
-  do dive also"):** once every plugin task is merged and its review closed, the release's two (`docs/agents/lead.md`:
-  `ob-deep-dive` on gemini:high, then on opus:high) and `ob-astra-advisor` (to `docs/research/`), one brief, none sees
-  another's report: everything since v0.63.2, above all the plugin system as a whole (trust, removal, update, crash and
-  restart, secrets, the guard), then herdr's start, the nightly and the rules with no terminal, the other-devices card. Then
-  an advisor verifies all three against the code and plans the fixes. Then smoke and release; the owner's iPad check
-  before `make ship` (web changes).
+- **Three deep dives before v0.64.0 (owner 12-18; astra added to the usual two): running.** Brief:
+  `.obor/drafts/DD-v0.64.0-brief.md` (one for all; none sees another's report). gemini → `docs/reviews/DD-v0.64.0-gemini.md`
+  and astra → `docs/research/DD-v0.64.0-astra.md`, started 12-18. When gemini finishes: move its file out of the project,
+  set `agents.roles.deep_dive` to `opus:high`, `obor brief ob-deep-dive --fresh` → `docs/reviews/DD-v0.64.0-opus.md`, set the
+  role back once it started. Then an advisor verifies all three against the code and plans the fixes; fixes; smoke;
+  release v0.64.0; the owner's iPad check, `make ship`, the restart test.
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
   candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
