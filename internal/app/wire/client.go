@@ -52,14 +52,20 @@ func NewCallID() string {
 // waits. A call its deadline ends says serve may still be working on it; an owner prompt's says more (gaveUp). A
 // DeadlineReq carries that instant when it is sent, so serve lands nothing a caller that gave up would never see.
 func Verdict(ctx context.Context, path string, r Req) (string, error) {
-	return verdict(ctx, func(ctx context.Context) (net.Conn, error) {
+	return verdict(ctx, dialSocket(path), r)
+}
+
+// dialSocket is the one-attempt connection opener of the app's unix socket at path: a dial failure names the socket
+// (dialErr).
+func dialSocket(path string) func(context.Context) (net.Conn, error) {
+	return func(ctx context.Context) (net.Conn, error) {
 		var d net.Dialer
 		c, err := d.DialContext(ctx, "unix", path)
 		if err != nil {
 			return nil, dialErr(path, err)
 		}
 		return c, nil
-	}, r)
+	}
 }
 
 // verdict is Verdict over open, which dials one attempt's connection: production's dials the socket at path, a test's
@@ -131,21 +137,34 @@ func Notify(ctx context.Context, path string, r Req) error {
 // so a stale socket or a silent serve costs the hook at most that before its own requests, whose deadlines and retries
 // are their own. Its error: the app's refusal or the transport's.
 func Register(ctx context.Context, path string, r Req) error {
+	return register(ctx, dialSocket(path), r)
+}
+
+// register is Register over open, which dials one attempt's connection: production's dials the socket at path, a
+// test's an in-memory pipe a testing/synctest bubble can wait on.
+func register(ctx context.Context, open func(context.Context) (net.Conn, error), r Req) error {
 	_, d := waitsFor(ctx, r.Method())
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
-	return Notify(ctx, path, r)
+	_, err := once(ctx, open, r)
+	return err
 }
 
 // Once is Notify with the reply line: one attempt, never retried (a read such as where, whose caller decides on its
 // own what a serve that is not there means). Absent: no app listens at path.
 func Once(ctx context.Context, path string, r Req) (string, error) {
+	return once(ctx, dialSocket(path), r)
+}
+
+// once is Once over open, which dials one attempt's connection: production's dials the socket at path, a test's an
+// in-memory pipe a testing/synctest bubble can wait on.
+func once(ctx context.Context, open func(context.Context) (net.Conn, error), r Req) (string, error) {
 	r.Env().Version = version.Version
 	b, err := json.Marshal(r)
 	if err != nil {
 		return "", fmt.Errorf("%s: %v", r.Method(), err)
 	}
-	ans, err := askOnce(ctx, path, Request{Method: r.Method(), Call: b})
+	ans, err := askOpen(ctx, open, Request{Method: r.Method(), Call: b})
 	return ans.Reply, err
 }
 
@@ -324,14 +343,7 @@ func cut(err error) bool {
 
 // askOnce is one request on its own connection; see ask.
 func askOnce(ctx context.Context, path string, req Request) (Answer, error) {
-	return askOpen(ctx, func(ctx context.Context) (net.Conn, error) {
-		var d net.Dialer
-		c, err := d.DialContext(ctx, "unix", path)
-		if err != nil {
-			return nil, dialErr(path, err)
-		}
-		return c, nil
-	}, req)
+	return askOpen(ctx, dialSocket(path), req)
 }
 
 // askOpen is one request on the connection open makes; see ask.

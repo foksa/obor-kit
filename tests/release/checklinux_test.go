@@ -63,6 +63,13 @@ func checkLinuxFixture(t *testing.T) (string, string, string) {
 		"      if [ \"$prev\" = \"-t\" ]; then printf '%s\\n' \"$a\" > \""+state+"\"; fi\n"+
 		"      prev=$a\n"+
 		"    done ;;\n"+
+		"  \"system status\")\n"+
+		"    if [ -f \""+down+"\" ]; then printf '%s\\n' 'Error: container system is not running' >&2; exit 1; fi\n"+
+		"    printf '%s\\n' 'status running' ;;\n"+
+		"  \"system start\")\n"+
+		"    if [ -f \""+filepath.Join(root, "container-start-fails")+"\" ]; then printf '%s\\n' 'Error: launching container-apiserver failed' >&2; exit 1; fi\n"+
+		"    rm -f \""+down+"\"\n"+
+		"    printf '%s\\n' 'Launching container-apiserver...' ;;\n"+
 		"  \"image inspect\")\n"+
 		"    if [ -f \""+down+"\" ]; then printf '%s\\n' 'Error: container system is not running' >&2; exit 1; fi\n"+
 		"    if [ \"$3\" = \"$(cat \""+state+"\" 2>/dev/null)\" ]; then exit 0; fi\n"+
@@ -254,6 +261,9 @@ func TestCheckLinuxSkipAndSummary(t *testing.T) {
 			}
 			if failed {
 				t.Fatalf("check-linux with an image and a passing run is red:\n%s", out)
+			}
+			if strings.Contains(calls, "system start") || strings.Contains(calls, "system status") {
+				t.Errorf("the container calls %q started or checked the container service: a running service is left alone", calls)
 			}
 			if got, want := lastLine(out), "check-linux: go test: 1 pass, 0 fail"; got != want {
 				t.Errorf("the last line %q, want the summary %q:\n%s", got, want, out)
@@ -490,30 +500,45 @@ func TestCheckLinuxTerminalWiring(t *testing.T) {
 	}
 }
 
-// scripts/check-linux's image lookup (check, machine, terminal hc and rex): a container system that
-// does not answer inspect and list ("container system is not running") is the FAIL line, red, in every
-// branch, creating and fetching nothing; with the system up and no image for the current fingerprint it
-// stays the one SKIP line, green.
+// scripts/check-linux's image lookup (check, machine, terminal hc and rex): a container service that is
+// not running ("container system is not running") is started once (with its bounded timeout, stdin closed,
+// never stopped), waited on until it answers, and the lookup goes on: with no image for the current
+// fingerprint that is the one SKIP line, green, creating and fetching nothing, in every branch; with the
+// service up and no image it stays the one SKIP line without a start. A start that fails is the FAIL line
+// red, naming the start's error, creating and fetching nothing.
 func TestCheckLinuxImageLookup(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name   string
-		target string
-		vars   []string
-		prog   string
-		down   bool
+		name       string
+		target     string
+		vars       []string
+		prog       string
+		skip       string
+		down       bool
+		startFails bool
 	}{
-		{"check with the container system down: the FAIL line, red, nothing created", "check-linux", nil, "check-linux", true},
-		{"machine with the container system down: the FAIL line, red, nothing created", "check-linux-machine", nil, "check-linux-machine", true},
-		{"terminal hc with the container system down: the FAIL line, red, nothing fetched or created", "check-linux-terminal", []string{"TERMINAL=hc"}, "check-linux-terminal", true},
-		{"terminal rex with the container system down: the FAIL line, red, nothing fetched or created", "check-linux-terminal", []string{"TERMINAL=rex"}, "check-linux-terminal", true},
-		{"machine with no image and the system up: the SKIP line, green, nothing created", "check-linux-machine", nil, "check-linux-machine", false},
+		{"check with the container service down: started, then the SKIP line, green, nothing created", "check-linux", nil,
+			"check-linux", "SKIP check-linux: no image (run make linux-image once, with the network)\n", true, false},
+		{"machine with the container service down: started, then the SKIP line, green, nothing created", "check-linux-machine", nil,
+			"check-linux-machine", "SKIP check-linux-machine: no image (run make linux-machine-image once, with the network)\n", true, false},
+		{"terminal hc with the container service down: started, then the SKIP line, green, nothing fetched or created", "check-linux-terminal",
+			[]string{"TERMINAL=hc"}, "check-linux-terminal",
+			"SKIP check-linux-terminal: no image (run make linux-machine-image once, with the network)\n", true, false},
+		{"terminal rex with the container service down: started, then the SKIP line, green, nothing fetched or created", "check-linux-terminal",
+			[]string{"TERMINAL=rex"}, "check-linux-terminal",
+			"SKIP check-linux-terminal: no image (run make linux-machine-image once, with the network)\n", true, false},
+		{"check with a failed start: the FAIL line with its error, red, nothing created", "check-linux", nil,
+			"check-linux", "", true, true},
+		{"machine with a failed start: the FAIL line with its error, red, nothing created", "check-linux-machine", nil,
+			"check-linux-machine", "", true, true},
+		{"machine with no image and the service up: the SKIP line, green, no start, nothing created", "check-linux-machine", nil,
+			"check-linux-machine", "SKIP check-linux-machine: no image (run make linux-machine-image once, with the network)\n", false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			root, log, _ := checkLinuxFixture(t)
 			// Preconditions: the fixture's Makefile has the target, the stub container has not run
-			// yet, and the down marker is in place exactly in the down rows.
+			// yet, and the down and failed-start markers are in place exactly in their rows.
 			if got := readFile(t, filepath.Join(root, "Makefile")); !strings.Contains(got, c.target+":") {
 				t.Fatalf("precondition: the fixture's Makefile lacks the %s target:\n%s", c.target, got)
 			}
@@ -527,7 +552,19 @@ func TestCheckLinuxImageLookup(t *testing.T) {
 					t.Fatalf("precondition: the container-down marker is not in place: %v", err)
 				}
 			} else if _, err := os.Stat(down); !os.IsNotExist(err) {
-				t.Fatalf("precondition: the container-down marker is present though the system is up: %v", err)
+				t.Fatalf("precondition: the container-down marker is present though the service is up: %v", err)
+			}
+			startFails := filepath.Join(root, "container-start-fails")
+			if c.startFails {
+				if _, err := os.Stat(down); err != nil {
+					t.Fatalf("precondition: a failed start needs the service down first: %v", err)
+				}
+				writeFile(t, startFails, "fail\n")
+				if _, err := os.Stat(startFails); err != nil {
+					t.Fatalf("precondition: the container-start-fails marker is not in place: %v", err)
+				}
+			} else if _, err := os.Stat(startFails); !os.IsNotExist(err) {
+				t.Fatalf("precondition: the container-start-fails marker is present though the start should not fail: %v", err)
 			}
 
 			out, failed := checkLinuxMakeArgs(t, root, c.target, c.vars...)
@@ -550,30 +587,48 @@ func TestCheckLinuxImageLookup(t *testing.T) {
 			if strings.Contains(calls, "create") {
 				t.Errorf("the container calls %q created something though the run never started", calls)
 			}
+			if strings.Contains(calls, "system stop") {
+				t.Errorf("the container calls %q stopped the container service: the scripts never stop it", calls)
+			}
 
-			if !c.down {
-				if failed {
-					t.Fatalf("%s with no image for its fingerprint is red:\n%s", c.target, out)
+			if c.startFails {
+				if !failed {
+					t.Fatalf("%s with a failed container start is green:\n%s", c.target, out)
 				}
-				if want := "SKIP check-linux-machine: no image (run make linux-machine-image once, with the network)\n"; out != want {
-					t.Errorf("the output %q, want the one skip line %q", out, want)
+				if want := "FAIL " + c.prog + ": container system unavailable: Error: launching container-apiserver failed\n"; !strings.HasPrefix(out, want) {
+					t.Errorf("the output %q, want the FAIL line %q first (make's error trailer follows)", out, want)
 				}
-				if strings.Count(calls, "\n") != 1 {
-					t.Errorf("the container calls %q, want only the one image inspect (nothing created)", calls)
+				if strings.Contains(out, "SKIP") {
+					t.Errorf("the output %q carries a SKIP though the container start failed", out)
+				}
+				if !strings.Contains(calls, "system start --timeout 60\n") || strings.Count(calls, "system start") != 1 {
+					t.Errorf("the container calls %q, want the one bounded system start", calls)
 				}
 				return
 			}
-			if !failed {
-				t.Fatalf("%s with the container system down is green:\n%s", c.target, out)
+			if failed {
+				t.Fatalf("%s with the container service and no image for its fingerprint is red:\n%s", c.target, out)
 			}
-			if want := "FAIL " + c.prog + ": container system unavailable: Error: container system is not running\n"; !strings.HasPrefix(out, want) {
-				t.Errorf("the output %q, want the FAIL line %q first (make's error trailer follows)", out, want)
+			if out != c.skip {
+				t.Errorf("the output %q, want the one skip line %q", out, c.skip)
 			}
-			if strings.Contains(out, "SKIP") {
-				t.Errorf("the output %q carries a SKIP though the container system is down", out)
+			if c.down {
+				if !strings.Contains(calls, "system start --timeout 60\n") || strings.Count(calls, "system start") != 1 {
+					t.Errorf("the container calls %q, want the one bounded system start", calls)
+				}
+				if !strings.Contains(calls, "system status\n") {
+					t.Errorf("the container calls %q never waited on the service status", calls)
+				}
+				if got := strings.Count(calls, "image inspect "); got != 2 {
+					t.Errorf("the container calls %q inspected the image %d times, want 2 (the lookup retried after the start)", calls, got)
+				}
+				return
 			}
-			if !strings.Contains(calls, "image list\n") || strings.Count(calls, "\n") != 2 {
-				t.Errorf("the container calls %q, want the inspect and the list that confirms the system is down", calls)
+			if strings.Contains(calls, "system start") {
+				t.Errorf("the container calls %q started the service that was already running", calls)
+			}
+			if strings.Count(calls, "\n") != 1 {
+				t.Errorf("the container calls %q, want only the one image inspect (nothing created)", calls)
 			}
 		})
 	}

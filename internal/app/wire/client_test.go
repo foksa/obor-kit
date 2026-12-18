@@ -319,6 +319,51 @@ func TestVerdictStampsLeadLinesDeadline(t *testing.T) {
 	}
 }
 
+// A hook's inbox registration is one attempt, never retried, bounded by its deadline: a serve that accepts the
+// request and never answers costs the caller exactly inboxDeadline (a fake clock, so no wall-clock wait), and the
+// connection is closed when it gives up.
+func TestRegisterIsBounded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := net.Pipe()
+		defer client.Close()
+		dials := 0
+		gotLine := make(chan string, 1)
+		serverDone := make(chan struct{})
+		go func() {
+			defer close(serverDone)
+			defer server.Close()
+			br := bufio.NewReader(server)
+			b, err := br.ReadBytes('\n')
+			if err != nil {
+				t.Errorf("serve reading the registration: %v", err)
+				return
+			}
+			gotLine <- string(b)
+			_, _ = io.Copy(io.Discard, br) // never answers, holds the connection until the caller drops it
+		}()
+		r := &InboxReq{Envelope: Envelope{Root: "/p", Agent: "ag", Role: "worker", CallID: "c1"}, Session: "s1"}
+		start := time.Now()
+		err := register(context.Background(), func(context.Context) (net.Conn, error) {
+			dials++
+			return client, nil
+		}, r)
+		elapsed := time.Since(start)
+		if err == nil {
+			t.Fatal("Register answered from a serve that never replies")
+		}
+		if dials != 1 {
+			t.Errorf("Register dialed %d times, want 1 (one attempt, never retried)", dials)
+		}
+		if elapsed != inboxDeadline {
+			t.Errorf("Register gave up after %v, want its deadline %v", elapsed, inboxDeadline)
+		}
+		if got := <-gotLine; !strings.Contains(got, `"method":"inbox"`) {
+			t.Errorf("serve got %q; want the inbox registration", got)
+		}
+		<-serverDone
+	})
+}
+
 // Notify makes one request: a request whose effect is serve's memory recovers nothing from a retry, and a caller's
 // start is not held up by a serve that is not there. A connection that ends before its answer is the retry class a
 // verdict is sent again on; Notify answers that error instead.

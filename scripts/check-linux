@@ -15,8 +15,9 @@
 #          (--network none: loopback only). It prints the run's output and ends in one line,
 #          "check-linux: <make check's go test summary>", or "FAIL check-linux: ..." with exit 1 when the
 #          run fails, and removes its container either way. With no image for the current fingerprint (or
-#          no container command) it prints the one SKIP line and exits 0, as scripts/web-deps does; a
-#          container system that does not answer is a FAIL line (exit 1), never that SKIP.
+#          no container command) it prints the one SKIP line and exits 0, as scripts/web-deps does. A
+#          container service that is not running is started once by the helper; one that cannot be started
+#          is a FAIL line (exit 1), never that SKIP.
 #   machine-image builds obor-check-linux-machine:<go.mod toolchain>-<fingerprint> from
 #          scripts/Containerfile.linux-machine, the image mode's twin with systemd, libpam-systemd and
 #          dbus-user-session added, /sbin/init linked, the machine masks and multi-user.target set, and
@@ -30,7 +31,8 @@
 #          prints the run's output and ends in "check-linux-machine: <go test summary>", or
 #          "FAIL check-linux-machine: ..." with exit 1, and deletes its machine either way. With no
 #          image for the current fingerprint (or no container command) it prints the one SKIP line and
-#          exits 0; a container system that does not answer is a FAIL line (exit 1), never that SKIP.
+#          exits 0; a container service that is not running is started once by the helper, one that cannot
+#          be started is a FAIL line (exit 1), never that SKIP.
 #   terminal runs the agent-free hc or rex tiers in a Container Machine from the machine image (the machine
 #          mode's create/linger/copy/delete steps, TERMINAL=hc or rex): it fetches the terminal's pinned
 #          release on this Mac from its manifest (the one network step besides an image build), checks the
@@ -43,7 +45,8 @@
 #          "check-linux-terminal: <terminal> <pass/fail/skip/warn counts>", or a
 #          "FAIL check-linux-terminal: ..." line with exit 1, and deletes its machine either way. With no
 #          image for the current fingerprint (or no container command) it prints the one SKIP line and
-#          exits 0; a container system that does not answer is a FAIL line (exit 1), never that SKIP.
+#          exits 0; a container service that is not running is started once by the helper, one that cannot
+#          be started is a FAIL line (exit 1), never that SKIP.
 # POSIX sh, run from the worktree root.
 set -u
 
@@ -138,31 +141,63 @@ stage_tree() {
   COPYFILE_DISABLE=1 tar -cf "$1" --null -T "$1.keep"
 }
 
+# container_service_ensure: when the container service is not running, start it once (no prompt: stdin
+# closed; bounded by --timeout) and wait until it answers; a service that runs is left alone, and none is
+# ever stopped. A failed start prints the FAIL line with the start's error and exits 1.
+container_service_ensure() {
+  if container system status > /dev/null 2>&1; then
+    return 0
+  fi
+  start_err=$(container system start --timeout 60 < /dev/null 2>&1) || {
+    if [ -z "$start_err" ]; then start_err="container system start failed"; fi
+    echo "FAIL $prog: container system unavailable: $start_err" >&2
+    exit 1
+  }
+  waited=0
+  until container system status > /dev/null 2>&1; do
+    waited=$((waited + 1))
+    if [ "$waited" -ge 30 ]; then
+      echo "FAIL $prog: container system unavailable: container system start did not answer within 30 s" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+}
+
 # container_image_present <image>: reports whether the image is there. No container command, or the
 # running system answering that the image is not found (or listing images without the tag), is "not
 # present" (return 1: the caller's SKIP line). Any other inspect failure is checked against
-# `container image list`: if that also fails, or it lists the tag inspect could not show, the
-# container system is unavailable: print the FAIL line and exit 1.
+# `container image list`: if that also fails, the service is ensured (starting a stopped one) and the
+# lookup retried once; a service still unavailable, or one listing the tag inspect could not show, prints
+# the FAIL line and exits 1.
 container_image_present() {
   if ! command -v container > /dev/null 2>&1; then
     return 1
   fi
-  image_err=$(container image inspect "$1" 2>&1 > /dev/null) && return 0
-  case "$image_err" in
-    *"not found"*) return 1 ;;
-  esac
-  image_list=$(container image list 2>&1) || {
+  retried=0
+  while :; do
+    image_err=$(container image inspect "$1" 2>&1 > /dev/null) && return 0
+    case "$image_err" in
+      *"not found"*) return 1 ;;
+    esac
+    if image_list=$(container image list 2>&1); then
+      if printf '%s\n' "$image_list" | awk -v image="$1" '$1":"$2 == image { found = 1 } END { exit(found ? 0 : 1) }'; then
+        if [ -z "$image_err" ]; then image_err="container image inspect failed"; fi
+        echo "FAIL $prog: container system unavailable: $image_err" >&2
+        exit 1
+      fi
+      return 1
+    fi
+    if [ "$retried" -eq 0 ]; then
+      retried=1
+      container_service_ensure
+      continue
+    fi
     if [ -z "$image_list" ]; then image_list=$image_err; fi
     if [ -z "$image_list" ]; then image_list="container image list failed"; fi
     echo "FAIL $prog: container system unavailable: $image_list" >&2
     exit 1
-  }
-  if printf '%s\n' "$image_list" | awk -v image="$1" '$1":"$2 == image { found = 1 } END { exit(found ? 0 : 1) }'; then
-    if [ -z "$image_err" ]; then image_err="container image inspect failed"; fi
-    echo "FAIL $prog: container system unavailable: $image_err" >&2
-    exit 1
-  fi
-  return 1
+  done
 }
 
 # fail $1: a short reason, $2 the failed command's captured output (empty when there is none): the one FAIL
@@ -422,8 +457,8 @@ if [ "$mode" = machine ] || [ "$mode" = terminal ]; then
 
   # machine. No image for the current fingerprint is a SKIP line, not a red: the nightly and a gate
   # worktree with no prepared image stay green, and `make linux-machine-image` (with the network) is
-  # the one command that prepares it for the current fingerprint. A container system that does not
-  # answer fails in the helper instead (never this SKIP).
+  # the one command that prepares it for the current fingerprint. A stopped container service is started
+  # by the helper; one that cannot be started fails there (never this SKIP).
   if ! container_image_present "$image"; then
     echo "SKIP $label: no image (run make linux-machine-image once, with the network)"
     exit 0
@@ -571,8 +606,8 @@ fi
 
 # check. No image for the current fingerprint is a SKIP line, not a red: the nightly and a gate worktree
 # with no prepared image stay green, and `make linux-image` (with the network) is the one command that
-# prepares it for the current fingerprint. A container system that does not answer fails in the helper
-# instead (never this SKIP).
+# prepares it for the current fingerprint. A stopped container service is started by the helper; one that
+# cannot be started fails there (never this SKIP).
 if ! container_image_present "$image"; then
   echo "SKIP check-linux: no image (run make linux-image once, with the network)"
   exit 0

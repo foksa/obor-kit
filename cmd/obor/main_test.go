@@ -763,9 +763,10 @@ func TestHooksRegisterTheInbox(t *testing.T) {
 	}
 }
 
-// A serve that never answers the inbox registration (a stale socket's listener, a serve stuck on it) costs the hook
-// one attempt of at most a second (wire.Register's bound), and the session request after it still gets its own
-// deadline: answered 2 s after it was sent, past the registration's bound, it is recorded (no "not recorded" line).
+// A serve that never answers the inbox registration (a stale socket's listener, a serve stuck on it) gets one
+// bounded attempt (the deadline bound is wire's TestRegisterIsBounded, with a fake clock), the hook goes on, and
+// the session request after it gets its own deadline: answered 2 s after it was sent, past the registration's
+// bound, it is recorded (no "not recorded" line).
 func TestInboxRegistrationIsBounded(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
@@ -781,7 +782,6 @@ func TestInboxRegistrationIsBounded(t *testing.T) {
 	t.Cleanup(func() { ln.Close() })
 	var mu sync.Mutex
 	var methods []string
-	var at []time.Time
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -797,7 +797,7 @@ func TestInboxRegistrationIsBounded(t *testing.T) {
 				}
 				_ = json.Unmarshal(b, &req)
 				mu.Lock()
-				methods, at = append(methods, req.Method), append(at, time.Now())
+				methods = append(methods, req.Method)
 				mu.Unlock()
 				if req.Method == wire.MethodInbox {
 					_, _ = io.Copy(io.Discard, r) // silent: never answers, holds the connection until the caller drops it
@@ -826,9 +826,6 @@ func TestInboxRegistrationIsBounded(t *testing.T) {
 	defer mu.Unlock()
 	if len(methods) != 2 || methods[0] != wire.MethodInbox || methods[1] != wire.MethodSession {
 		t.Fatalf("serve got %v; want the inbox registration, then the session", methods)
-	}
-	if gap := at[1].Sub(at[0]); gap > 1500*time.Millisecond {
-		t.Errorf("the session request came %v after the registration; want the registration given up within 1 s", gap)
 	}
 	if strings.Contains(stderr, "not recorded") {
 		t.Errorf("stderr %q: the session request, answered in 2 s, was cut short; want its own deadline", stderr)
