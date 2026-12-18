@@ -34,7 +34,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   them) → T-2282 (update, pin), T-2283 (guard), T-2285 (the phone notifier as a plugin) → T-2284 (docs, gemini). Settings
   page (`docs/ui/plugins.md`): T-2288 (other devices), T-2289 (plugins). The owner's proof:
   add the notifier, restart the Mac, a wait reaches the phone with no terminal open.
-- T-2286: serve starts `herdr server` itself (owner 12-18). Moving a herdr project to hc or Rex needs no study (owner):
+- T-2286 (merged, RV-432 closed): serve starts `herdr server` itself (owner 12-18). **At the owner's restart test also
+  check**: herdr's projects come back with no herdr window opened; the desktop app attaches to that server; a herdr pane can
+  read a file under ~/Documents (macOS may tie the panes' permissions to obor: inferred, not tested). Moving a herdr project to hc or Rex needs no study (owner):
   stop it, then `obor lead` in the other terminal. The phone notifier is down since the 12-17 restart,
   and Tailscale was stopped by it (the owner turns it on). T-2287: obor web reads the `tailscale serve` rule's state.
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
