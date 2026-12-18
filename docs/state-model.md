@@ -522,7 +522,7 @@ fields) outside a `fold*` function or a helper only folds call, naming the file,
   once the note went and removes it once the rule is gone, so an obor web that starts again sends no second note. No
   fact records it.
 - **A plugin's note** (`internal/plugins/notes.go`): `noted` in `<state home>/plugins/state.json` names the state
-  (`failing`, `changed on disk`) that each plugin's owner note tells of, while there is one. The obor web that runs the
+  that each plugin's owner note tells of, while there is one (which states: `docs/design.md`, "Owner notifications"). The obor web that runs the
   plugins writes it, so the next one sends no second note. No fact records it.
 - **git**: lane heads, the scratch, target HEAD, whether a candidate is in the target.
 - **Watchdog timers**, **check output** (files on disk), **activity** (read live before any prompt).

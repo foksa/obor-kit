@@ -73,7 +73,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   one that died left running (`ownGroup`) and no other program. Before each start of a git plugin `host.pinned`
   (`checkout.go`) has `CompareCheckout` hold its files against the recorded commit's tree, which `cmd/obor` lists with git
   (`checkoutChanges`); a mismatch is looked at again every 60 s. `notes.go` keeps one owner note per plugin that is
-  `failing` or `changed on disk`, by `settings.Decide`. `runnable` (`check.go`) checks `run.command[0]` and
+  down (`noteState`), by `settings.Decide`. `runnable` (`check.go`) checks `run.command[0]` and
   `needs.programs` on a given `PATH` for `host.check` and `StartRefusal`; `StartRefusal` and `StartPath` are
   `obor plugin add` and `update`'s (`cmd/obor/plugin.go`, `plugin_update.go`), and `DropStaleSettings` is `update`'s.
   A checkout comes from `add`'s `fetchPlugin`. `remove.go` has what deletes a plugin's

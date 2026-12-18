@@ -719,7 +719,8 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
     stores owner values in `~/.obor/plugins/<name>/settings.json` (mode `0600`), reading `secret` values with no echo or
     from stdin, never from argv.
   - **The supervisor** (`internal/plugins/supervisor.go`): one per machine, whichever `obor web` holds
-    `~/.obor/plugins/supervisor.lock` (any other `obor web` finds the lock held, runs none, and tries the lock again
+    `~/.obor/plugins/supervisor.lock`, with no plugin in the list too, and records its `PATH` in `state.json`, which
+    `obor plugin add` checks against (any other `obor web` finds the lock held, runs none, and tries the lock again
     every 30 s; on takeover after a dead `obor web`, it ends recorded process groups still running from
     `~/.obor/plugins/state.json`). It polls the list and
     settings files every 1 s, and polls `OBOR_WEB_URL` (the reachable Tailscale address for other devices, if any) every
@@ -732,7 +733,8 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
     go to `~/.obor/plugins/<name>/log` (rotated at 5 MiB to `log.1`). Stops send `SIGTERM` to the group, 5 s grace, then
     `SIGKILL` (bounded at 10 s when `obor web` exits or follows a new binary). Unexpected exits restart with 1 s–60 s
     exponential backoff, reset after a 30 s run; 5 consecutive exits without a 30 s run set `failing` (retrying every
-    60 s) and post one owner note (kind `plugin`; `changed on disk` posts one too; "Owner notifications").
+    60 s). A start that a check refuses is tried again every 60 s. A plugin that is down posts one owner note (kind
+    `plugin`, "Owner notifications").
     `~/.obor/plugins/state.json` is written by that `obor web` only.
 
 ## Serve's work: merge and dispatch
@@ -1169,7 +1171,7 @@ fallback (macOS osascript). The chain is chosen once per owner; a click opens ob
 macOS the note's terminal pane (the click, below).
 - **Kinds:** `needs_you`, `dialog` (an agent at a permission prompt, question or trust dialog), `lead_asks`
   (`obor idle --owner`), `idle`, `restart_failed`, `terminal_gone`, `internet_open` (Tailscale Funnel), `plugin`
-  (a plugin `failing` or `changed on disk`). Off by default: `idle`, `lead_asks`.
+  (a plugin that is down, below). Off by default: `idle`, `lead_asks`.
 - **`terminal_gone`:** once a serve has found its terminal not running for 5 minutes: "<terminal> isn't running:
   <projects> are waiting for it", and why serve could not start it when its start failed.
   - The delay counts from that serve's own first failed subscribe, so a Mac that boots during an outage gives the
@@ -1192,12 +1194,13 @@ macOS the note's terminal pane (the click, below).
   records the note (so a restart sends no second one), and removes the record and withdraws the note once a read of the
   rules says no Funnel rule remains. On Linux a note whose `obor web` restarted meanwhile stays until it expires (10
   minutes).
-- **`plugin`:** while a plugin is `failing` or `changed on disk` (`internal/plugins/notes.go`), one note per plugin (key
-  `plugin/<name>`) from the `obor web` that runs the plugins, on the desktop path alone. It is the machine's, of no
-  project. Quiet hours hold it (outside the per-project morning summary); the supervisor retries every minute and sends
+- **`plugin`:** while a plugin is `failing`, `changed on disk`, `cannot start` or `needs settings`
+  (`internal/plugins/notes.go`), one note per plugin (key `plugin/<name>`) from the `obor web` that runs the plugins, on
+  the desktop path alone. The last two go once the state has lasted a minute, so an `add` that is still being finished
+  sends none. It is the machine's, of no project. Quiet hours hold it (outside the per-project morning summary); the supervisor retries every minute and sends
   it after quiet hours end if the state still holds. `noted` in `~/.obor/plugins/state.json` records it, so a restart of
-  `obor web` sends no second one. It is withdrawn once a run lasts 30 s (for `failing`), the files match the commit
-  again (for `changed on disk`), or the plugin is disabled or removed. On Linux a note whose `obor web` restarted
+  `obor web` sends no second one. It is withdrawn once a run lasts 30 s (for `failing`), once the plugin runs or is in
+  another state (for the other three), or once the plugin is disabled or removed. On Linux a note whose `obor web` restarted
   meanwhile stays until it expires (10 minutes).
 - **The decision** (`settings.Decide`, one function every path calls, the quiet summary included): kind off → dropped;
   a `needs_you` while the project's lead runs and `lead_handles_needs` (default true) → dropped, the lead acts on it;

@@ -40,7 +40,7 @@ Every note goes through `App.notify` (`internal/app/toast.go`), except the faile
 | `restart_failed` | `obor: <p>: <agent> restart failed` | `scheduledFailed` (`launch/self.go`) | a scheduled restart or stop failed; it goes through quiet hours |
 | `terminal_gone` | `obor: no terminal` | `App.tellOutage` (`outage.go`), on the desktop path alone | serve has had no terminal for 5 minutes; one note per terminal, naming the projects that wait for it |
 | `internet_open` | `obor: open to the internet` | `Server.WatchInternet` (`internal/web/internet.go`), on the desktop path alone | a Tailscale Funnel rule opens obor web to the internet; one note, of no project, withdrawn once the rule is gone; it goes through quiet hours |
-| `plugin` | `obor: plugin <name> is failing`, or `obor: plugin <name> changed on disk` | `Supervisor.notes` (`internal/plugins/notes.go`), on the desktop path alone | a plugin ended five times in a row, or its checkout is not the recorded commit; one note per plugin, of no project, withdrawn once a run lasts 30 s or the files are back; quiet hours hold it, and it goes after them if the state is still there |
+| `plugin` | `obor: plugin <name>` and its state | `Supervisor.notes` (`internal/plugins/notes.go`), on the desktop path alone | a plugin is down: which states, when it goes and when it is withdrawn are in `docs/design.md`, "Owner notifications"; one note per plugin, of no project; quiet hours hold it, and it goes after them if the state is still there |
 
 The page names kinds by what the owner sees: a worker at a dialog is `dialog`, though a needs-you fact carries it.
 Settings change what the owner is shown, never what the lead is told.
