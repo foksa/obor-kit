@@ -9,6 +9,13 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-18 (owner): **obor gets a generic plugin system** ("we need to do it in generic way. I won't want to have to
+  change code for each plugin"), third parties thought through; "yes, build first version" (T-2279..T-2285). It replaces
+  the 12-09 trial default's "no plugin layer now"; Go stays. Trial defaults, from `docs/research/plugin-system-advice.md`:
+  the word is `obor plugin`; obor web runs them; only the owner, at a terminal, adds or updates one; a linked directory
+  or a git repository pinned to a commit, no automatic update, no build step; secrets in a 0600 file; API 1 promises the
+  manifest, the start and a short list of feed records; no sandbox yet (before the first plugin the owner has not read);
+  machine-wide, a project never installs one; the phone notifier stays in `mods/` for the proof and ignores quiet hours.
 - 2026-12-18 (trial default: owner said yes to the lead's proposal): **one desktop note when the terminal has been gone for 5 minutes**, naming the projects that wait for it, withdrawn when it is back (T-2276). Why: a restart on 12-17 left herdr down for 21 h and serve only logged it.
 - 2026-12-17 (trial default): **docs writers get our own `writing-docs` skill**, written from `docs/research/writing-skills.md` (no public skill adopted as is), and **the skill owns the writing rules**: AGENTS.md points to it. Easy to change: it is one skill file and one AGENTS.md sentence.
 - 2026-12-17 (owner): **docs are written by gemini** (`gemini:high`, gemini-4-neon), not deepseek: every task whose deliverable is docs text carries `Model: gemini:high`. The pre-v0.63.2 docs wave (T-2260, T-2261, T-2263..T-2265) runs on it; deepseek's T-2262 was discarded.
