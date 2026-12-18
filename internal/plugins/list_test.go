@@ -13,7 +13,7 @@ import (
 )
 
 // TestListFile covers the list's writers and readers: a missing file, a round trip with a version written in,
-// the revision check and validation of its entries.
+// and an empty list.
 func TestListFile(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
@@ -26,9 +26,9 @@ func TestListFile(t *testing.T) {
 		{Name: "local-one", Source: "/src/local-one", Linked: true, Enabled: true},
 		{Name: "git-one", Source: "owner/repo", Ref: "main", Commit: gitCommit, Enabled: false, Restarts: 2},
 	}}
-	rev, err := plugins.SaveList(env, plugins.AbsentRev, want)
+	rev, err := plugins.UpdateList(env, func(l *plugins.List) error { *l = want; return nil })
 	if err != nil {
-		t.Fatalf("SaveList: %v", err)
+		t.Fatalf("UpdateList: %v", err)
 	}
 	path, _ := plugins.ListPath(env)
 	b, err := os.ReadFile(path)
@@ -36,7 +36,7 @@ func TestListFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rev != config.Rev(b) {
-		t.Errorf("SaveList rev %q, want the file's %q", rev, config.Rev(b))
+		t.Errorf("UpdateList rev %q, want the file's %q", rev, config.Rev(b))
 	}
 	var doc struct {
 		Version *int            `json:"version"`
@@ -55,18 +55,12 @@ func TestListFile(t *testing.T) {
 	if len(got.Plugins) != 2 || got.Plugins[0] != want.Plugins[0] || got.Plugins[1] != want.Plugins[1] {
 		t.Errorf("ReadList = %+v, want %+v", got.Plugins, want.Plugins)
 	}
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{}); !errors.Is(err, plugins.ErrConflict) {
-		t.Errorf("stale base error %v, want ErrConflict", err)
-	}
-	if now := mustRead(t, path); now != string(b) {
-		t.Errorf("a conflicted save changed the list")
-	}
-	// A missing file read as an empty list saves back with its own rev.
+	// A missing file read as an empty list is written back as one.
 	emptyState := t.TempDir()
 	emptyEnv := envWith(emptyState)
-	rev2, err := plugins.SaveList(emptyEnv, plugins.AbsentRev, plugins.List{})
+	rev2, err := plugins.UpdateList(emptyEnv, func(*plugins.List) error { return nil })
 	if err != nil {
-		t.Fatalf("SaveList(empty): %v", err)
+		t.Fatalf("UpdateList(empty): %v", err)
 	}
 	emptyPath, _ := plugins.ListPath(emptyEnv)
 	if got, err := plugins.LoadList(emptyEnv); err != nil || got.Plugins == nil || len(got.Plugins) != 0 || rev2 != config.Rev([]byte(mustRead(t, emptyPath))) {
@@ -107,9 +101,9 @@ func TestListValidation(t *testing.T) {
 			t.Parallel()
 			state := t.TempDir()
 			env := envWith(state)
-			_, err := plugins.SaveList(env, plugins.AbsentRev, c.list)
+			_, err := plugins.UpdateList(env, func(l *plugins.List) error { *l = c.list; return nil })
 			if !errors.Is(err, plugins.ErrInvalid) || !strings.Contains(err.Error(), c.wantErr) {
-				t.Fatalf("SaveList error %v, want ErrInvalid containing %q", err, c.wantErr)
+				t.Fatalf("UpdateList error %v, want ErrInvalid containing %q", err, c.wantErr)
 			}
 			path, _ := plugins.ListPath(env)
 			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
@@ -153,11 +147,7 @@ func TestTwoWritersOnList(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
 	env := envWith(state)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "base", Source: "/src/base", Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	listed(t, env, "base")
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	errs := make([]error, 2)
@@ -191,48 +181,5 @@ func TestTwoWritersOnList(t *testing.T) {
 		if names[name] != 1 {
 			t.Errorf("list has %q %d times (%v), want once", name, names[name], names)
 		}
-	}
-}
-
-// TestTwoSavedListsOneWins checks two saves on the same base cannot overwrite each other silently: the lock
-// serializes them and the second sees a changed file (ErrConflict).
-func TestTwoSavedListsOneWins(t *testing.T) {
-	t.Parallel()
-	state := t.TempDir()
-	env := envWith(state)
-	var wg sync.WaitGroup
-	start := make(chan struct{})
-	errs := make([]error, 2)
-	for i, name := range []string{"one", "two"} {
-		wg.Add(1)
-		go func(i int, name string) {
-			defer wg.Done()
-			<-start
-			_, errs[i] = plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-				{Name: name, Source: "/src/" + name, Linked: true, Enabled: true},
-			}})
-		}(i, name)
-	}
-	close(start)
-	wg.Wait()
-	wins := 0
-	for i, err := range errs {
-		if err == nil {
-			wins++
-			continue
-		}
-		if !errors.Is(err, plugins.ErrConflict) {
-			t.Errorf("writer %d: %v, want ErrConflict", i, err)
-		}
-	}
-	if wins != 1 {
-		t.Fatalf("%d writers won, want exactly one (%v)", wins, errs)
-	}
-	got, err := plugins.LoadList(env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Plugins) != 1 {
-		t.Errorf("list has %d entries, want the winner's one", len(got.Plugins))
 	}
 }

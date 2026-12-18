@@ -81,7 +81,7 @@ func (r *rig) setChat() {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	write(r.t, path, `{"chat":"5"}`, 0o600)
+	write(r.t, path, v1(`{"chat":"5"}`), 0o600)
 }
 
 // A git plugin whose files are not its commit's does not start, with the state and its reason; one that cannot be

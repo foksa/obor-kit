@@ -108,18 +108,18 @@ func (l *pluginLog) note(shown string) {
 }
 
 // masks is the mask for output that has been read: it hides the secrets this run was started with and the ones the
-// settings file holds now. A file that cannot be read can hold any, so all text is hidden then.
+// settings file holds now. A file that cannot be read, or is in another form, can hold any, so all text is hidden then.
 func (l *pluginLog) masks() *mask {
 	path, err := SettingsPath(l.env, l.entry.Name)
 	if err != nil {
 		return &mask{all: true}
 	}
-	raw, rev, err := readRaw(path)
+	raw, rev, err := readValues(path)
 	if err != nil {
 		return &mask{all: true}
 	}
 	if l.mask == nil || rev != l.rev {
-		l.mask, l.rev = newMask(append(storedSecrets(l.env, l.entry, raw), l.run...)), rev
+		l.mask, l.rev = newMask(append(storedSecrets(raw), l.run...)), rev
 	}
 	return l.mask
 }

@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"obor/internal/project"
 )
 
 // A plugin can print its own token, so pluginLog writes its output through a mask: the log files and state.json hold
@@ -21,8 +19,8 @@ type mask struct {
 	all     bool          // the secrets are not known, so all text is hidden
 }
 
-// newMask hides each of secrets, each of its lines by itself: as it is, as a URL or a quoted string holds it, and all of
-// these as cleaned text.
+// newMask hides each of secrets, each of its lines by itself: as it is, as a URL, a quoted string or the effective
+// settings file holds it, and all of these as cleaned text.
 func newMask(secrets []string) *mask {
 	m := &mask{}
 	seen := map[string]bool{"": true}
@@ -41,6 +39,8 @@ func newMask(secrets []string) *mask {
 				add(url.QueryEscape(part))
 				add(url.PathEscape(part))
 				add(quoted[1 : len(quoted)-1])
+				inJSON, _ := json.Marshal(part) // a string always encodes
+				add(string(inJSON[1 : len(inJSON)-1]))
 			}
 		}
 	}
@@ -181,26 +181,19 @@ func secretsIn(values Values) []string {
 	return secrets
 }
 
-// storedSecrets is the secrets in raw, e's settings file. A key that the manifest does not declare can have been a
-// secret in another version of it, so its text counts, and without a manifest every text does.
-func storedSecrets(env project.Env, e Entry, raw map[string]json.RawMessage) []string {
-	m, _, err := EntryManifest(env, e, "")
-	if err != nil {
-		m = Manifest{}
-	}
-	decl := settingsByKey(m)
+// storedSecrets is the secrets in raw, the values of a settings file: every {"secret": …}, whatever the manifest says now.
+func storedSecrets(raw map[string]json.RawMessage) []string {
 	var secrets []string
-	for key, value := range raw {
-		s, declared := decl[key]
-		if declared && s.Type != TypeSecret {
+	for _, value := range raw {
+		var o map[string]json.RawMessage
+		if json.Unmarshal(value, &o) != nil || o["secret"] == nil {
 			continue
 		}
 		var text string
-		if json.Unmarshal(value, &text) == nil {
-			secrets = append(secrets, text)
-		} else if declared { // written by hand as another type
-			secrets = append(secrets, string(value))
+		if json.Unmarshal(o["secret"], &text) != nil { // written by hand as another type
+			text = string(o["secret"])
 		}
+		secrets = append(secrets, text)
 	}
 	return secrets
 }

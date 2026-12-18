@@ -1,6 +1,7 @@
 package plugins_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,63 +44,187 @@ func demoManifest(t *testing.T) plugins.Manifest {
 	return m
 }
 
-// TestParseSettings checks a settings object against the manifest: valid values of each type, missing keys
-// allowed, an unknown key, wrong types, a number out of min/max and a choice outside its choices.
-func TestParseSettings(t *testing.T) {
+// listed makes the list one linked plugin, name: a plugin's settings are saved only while it is in the list.
+func listed(t *testing.T, env project.Env, name string) {
+	t.Helper()
+	if _, err := plugins.UpdateList(env, func(l *plugins.List) error {
+		l.Plugins = []plugins.Entry{{Name: name, Source: "/src/" + name, Linked: true, Enabled: true}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// storeSettings writes file as the settings file of m's plugin and returns its path.
+func storeSettings(t *testing.T, env project.Env, m plugins.Manifest, file string) string {
+	t.Helper()
+	path, err := plugins.SettingsPath(env, m.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestParseValue checks one stored value against its setting: each type takes its own form only, a secret is taken from
+// its object alone and that object by no other type, and no refusal holds the value.
+func TestParseValue(t *testing.T) {
+	t.Parallel()
+	settings := map[string]plugins.Setting{}
+	for _, s := range demoManifest(t).Settings {
+		settings[s.Key] = s
+	}
+	const object = `{"secret":"hunter2"}`
+	for _, c := range []struct {
+		key, raw string
+		want     any
+		wantErr  string
+	}{
+		{"name", `"Alice"`, "Alice", ""},
+		{"count", `1`, float64(1), ""},
+		{"count", `10`, float64(10), ""},
+		{"on", `false`, false, ""},
+		{"mode", `"slow"`, "slow", ""},
+		{"token", `"hunter2"`, nil, "expected a secret"},
+		{"token", `31337`, nil, "expected a secret"},
+		{"token", `null`, nil, "expected a secret"},
+		{"token", `{}`, nil, "expected a secret"},
+		{"token", `{"secret":null}`, nil, "expected a secret"},
+		{"token", `{"secret":31337}`, nil, "expected a secret"},
+		{"token", `{"secret":"hunter2","more":1}`, nil, "expected a secret"},
+		{"name", object, nil, "expected a string"},
+		{"count", object, nil, "expected a number"},
+		{"on", object, nil, "expected a boolean"},
+		{"mode", object, nil, "expected a string"},
+		{"name", `31337`, nil, "expected a string"},
+		{"count", `"5"`, nil, "expected a number"},
+		{"count", `0`, nil, "below min 1"},
+		{"count", `11`, nil, "above max 10"},
+		{"on", `"true"`, nil, "expected a boolean"},
+		{"mode", `"hunter2"`, nil, "not one of the choices"},
+	} {
+		got, err := plugins.ParseValue(settings[c.key], json.RawMessage(c.raw))
+		if c.wantErr == "" {
+			if err != nil || got != c.want {
+				t.Errorf("%s %s = %v, %v; want %v", c.key, c.raw, got, err, c.want)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.wantErr) || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "31337") {
+			t.Errorf("%s %s: error %v, want one with %q and without the value", c.key, c.raw, err, c.wantErr)
+		}
+	}
+	for text, set := range map[string]bool{"hunter2": true, "": false} {
+		got, err := plugins.ParseValue(settings["token"], json.RawMessage(`{"secret":"`+text+`"}`))
+		if s, ok := got.(plugins.Secret); err != nil || !ok || s.Set() != set || s.Reveal() != text {
+			t.Errorf("the secret %q = %#v, %v; want it, set %v", text, got, err, set)
+		}
+	}
+}
+
+// TestReadStored: a value the manifest refuses and a key it does not have hide no other value, and DropStaleSettings
+// takes these out of the file and names them.
+func TestReadStored(t *testing.T) {
 	t.Parallel()
 	m := demoManifest(t)
-	v, err := plugins.ParseSettings(m, []byte(`{"token":"s3cr3t","name":"Alice","count":7,"on":false,"mode":"slow"}`))
-	if err != nil {
-		t.Fatalf("ParseSettings: %v", err)
+	env := envWith(t.TempDir())
+	listed(t, env, m.Name)
+	path := storeSettings(t, env, m, `{"version":1,"values":{"token":"bare","name":{"secret":"hunter2"},"count":{"secret":"hunter2"},
+		"on":{"secret":"hunter2"},"mode":"slow","gone":{"secret":"hunter2"}}}`)
+	st, err := plugins.ReadStored(env, m)
+	if err != nil || st.OtherForm || len(st.Values) != 1 || st.Values["mode"] != "slow" || len(st.Refused) != 4 ||
+		strings.Join(st.Unknown, ",") != "gone" || st.Rev != config.Rev([]byte(mustRead(t, path))) {
+		t.Fatalf("ReadStored = %+v, %v; want mode, four refused and gone unknown", st, err)
 	}
-	if v["name"] != "Alice" || v["count"] != float64(7) || v["on"] != false || v["mode"] != "slow" {
-		t.Errorf("values %+v", v)
+	dropped, err := plugins.DropStaleSettings(env, m)
+	if err != nil || strings.Join(dropped, ",") != "count,gone,name,on,token" {
+		t.Errorf("DropStaleSettings = %q, %v; want every refused and unknown key", dropped, err)
 	}
-	token, ok := v["token"].(plugins.Secret)
-	if !ok || token.String() != "set" || token.Reveal() != "s3cr3t" {
-		t.Errorf("token = %#v, want a set Secret", v["token"])
+	if got := mustRead(t, path); strings.Contains(got, "hunter2") || strings.Contains(got, "bare") || !strings.Contains(got, `"mode": "slow"`) {
+		t.Errorf("the file after the drop: %s; want mode alone", got)
 	}
-	// Missing keys are allowed: defaults and required checks come later.
-	empty, err := plugins.ParseSettings(m, []byte(`{}`))
-	if err != nil || len(empty) != 0 {
-		t.Errorf("ParseSettings({}) = %+v, %v; want empty values", empty, err)
-	}
-	if _, err := plugins.ParseSettings(m, []byte(`{"bogus":"x"}`)); err == nil || !strings.Contains(err.Error(), `unknown setting "bogus"`) {
-		t.Errorf("unknown key error %v", err)
-	}
-	for _, c := range []struct {
-		name, data, wantErr string
-	}{
-		{"secret value of a wrong type", `{"token":123}`, "expected a secret string"},
-		{"string value of a wrong type", `{"name":123}`, "expected a string"},
-		{"number value of a wrong type", `{"count":"5"}`, "expected a number"},
-		{"boolean value of a wrong type", `{"on":"true"}`, "expected a boolean"},
-		{"choice value of a wrong type", `{"mode":1}`, "expected a string"},
-		{"number below min", `{"count":0}`, "below min 1"},
-		{"number above max", `{"count":11}`, "above max 10"},
-		{"number at min", `{"count":1}`, ""},
-		{"number at max", `{"count":10}`, ""},
-		{"choice not among choices", `{"mode":"medium"}`, "not one of the choices"},
-		{"JSON not an object", `[]`, "must be a JSON object"},
-		{"JSON null", `null`, "must be a JSON object"},
-		{"bad JSON", `{"name":`, "must be a JSON object"},
+}
+
+// TestReadStoredOtherForm: of a file that is no version 1 nothing is read but that it is one, a drop leaves it as it is,
+// and a save on its revision replaces it. A file that is no JSON object is an error without its text.
+func TestReadStoredOtherForm(t *testing.T) {
+	t.Parallel()
+	m := demoManifest(t)
+	for name, file := range map[string]string{
+		"flat":                 `{"token":"hunter2","name":"hunter2"}`,
+		"empty object":         `{}`,
+		"another version":      `{"version":2,"values":{"token":{"secret":"hunter2"},"name":"hunter2"}}`,
+		"no version":           `{"values":{"name":"hunter2"}}`,
+		"no values":            `{"version":1}`,
+		"values are no object": `{"version":1,"values":["hunter2"]}`,
+		"null values":          `{"version":1,"values":null}`,
+		"one key more":         `{"version":1,"values":{"name":"hunter2"},"name":"hunter2"}`,
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, err := plugins.ParseSettings(m, []byte(c.data))
-			if c.wantErr == "" {
-				if err != nil {
-					t.Errorf("ParseSettings error %v, want nil", err)
-				}
-				return
+			env := envWith(t.TempDir())
+			listed(t, env, m.Name)
+			path := storeSettings(t, env, m, file)
+			st, err := plugins.ReadStored(env, m)
+			if err != nil || !st.OtherForm || len(st.Values)+len(st.Refused)+len(st.Unknown) != 0 || st.Rev != config.Rev([]byte(file)) {
+				t.Fatalf("ReadStored = %+v, %v; want another form, its revision and nothing else", st, err)
 			}
-			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
-				t.Errorf("ParseSettings error %v, want one containing %q", err, c.wantErr)
+			if dropped, err := plugins.DropStaleSettings(env, m); err != nil || len(dropped) != 0 || mustRead(t, path) != file {
+				t.Errorf("DropStaleSettings = %q, %v; want none and the file as it was", dropped, err)
 			}
-			if strings.Contains(err.Error(), "123") && !strings.Contains(c.wantErr, "min") && !strings.Contains(c.wantErr, "max") {
-				t.Errorf("error %q echoes the raw secret value", err)
+			if _, err := plugins.SaveSettings(env, m, st.Rev, plugins.Values{"name": "Alice"}); err != nil {
+				t.Fatalf("SaveSettings over it: %v", err)
+			}
+			if st, err := plugins.ReadStored(env, m); err != nil || st.OtherForm || st.Values["name"] != "Alice" || strings.Contains(mustRead(t, path), "hunter2") {
+				t.Errorf("after the save: %+v, %v; want the new values alone", st, err)
 			}
 		})
+	}
+	for _, file := range []string{`{"token":"hunter2"`, `["hunter2"]`, `null`, ``} {
+		env := envWith(t.TempDir())
+		path := storeSettings(t, env, m, file)
+		if _, err := plugins.ReadStored(env, m); err == nil || !strings.Contains(err.Error(), path+": settings must be a JSON object") || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%q: error %v, want the path and no value", file, err)
+		}
+	}
+}
+
+// TestSaveSettingsNeedsItsPlugin: a save for a plugin that is not in the list, or is being removed, is refused and makes
+// no directory.
+func TestSaveSettingsNeedsItsPlugin(t *testing.T) {
+	t.Parallel()
+	m := demoManifest(t)
+	values := plugins.Values{"token": plugins.NewSecret("hunter2"), "name": "Alice"}
+	for name, c := range map[string]struct {
+		entry plugins.Entry
+		want  string
+	}{
+		"not listed":    {plugins.Entry{Name: "another", Source: "/src", Linked: true}, `no plugin named "demo"`},
+		"being removed": {plugins.Entry{Name: "demo", Source: "/src", Linked: true, Removing: true}, `plugin "demo" is being removed`},
+	} {
+		env := envWith(t.TempDir())
+		if _, err := plugins.UpdateList(env, func(l *plugins.List) error { l.Plugins = []plugins.Entry{c.entry}; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plugins.SaveSettings(env, m, plugins.AbsentRev, values); err == nil || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: error %v, want %q", name, err, c.want)
+		}
+		dir, err := plugins.PluginDir(env, m.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: the refused save left %s (%v)", name, dir, err)
+		}
+		listed(t, env, m.Name)
+		if _, err := plugins.SaveSettings(env, m, plugins.AbsentRev, values); err != nil {
+			t.Errorf("%s: once it is listed: %v", name, err)
+		}
 	}
 }
 
@@ -122,14 +247,8 @@ func TestSettingsAgainstManifest(t *testing.T) {
 	if got := plugins.MissingRequired(m, full); len(got) != 0 {
 		t.Errorf("MissingRequired(full) = %v, want none", got)
 	}
-	if err := plugins.CheckSettings(m, full); err != nil {
-		t.Errorf("CheckSettings(full) = %v, want nil", err)
-	}
-	if err := plugins.CheckSettings(m, empty); !errors.Is(err, plugins.ErrInvalid) || !strings.Contains(err.Error(), "missing required settings: token, name") {
-		t.Errorf("CheckSettings(empty) = %v, want ErrInvalid naming token and name", err)
-	}
-	if err := plugins.CheckSettings(m, plugins.Values{"token": plugins.NewSecret("s"), "name": "Alice", "count": float64(99)}); err == nil || !strings.Contains(err.Error(), "above max 10") {
-		t.Errorf("CheckSettings(out of range) = %v, want above max", err)
+	if err := plugins.ValidateSettings(m, full); err != nil {
+		t.Errorf("ValidateSettings(full) = %v, want nil", err)
 	}
 
 	// Defaults fill only missing keys, leaving the input map untouched.
@@ -203,9 +322,6 @@ func TestMissingRequiredDefaults(t *testing.T) {
 			if got := plugins.MissingRequired(m, c.values); (len(got) == 1 && got[0] == "k") != c.missing || len(got) > 1 {
 				t.Errorf("MissingRequired = %v, want missing %v", got, c.missing)
 			}
-			if err := plugins.CheckSettings(m, c.values); (err != nil) != c.missing {
-				t.Errorf("CheckSettings = %v, want an error %v", err, c.missing)
-			}
 		})
 	}
 }
@@ -261,14 +377,15 @@ func TestSecretNeverPrints(t *testing.T) {
 }
 
 // TestSettingsFile covers reading and saving a plugin's settings: only the given values in the file and no defaults,
-// the secret stored there, a revision check, an invalid save and a final symlink refused.
+// the secret stored as an object, a revision check, an invalid save and a final symlink refused.
 func TestSettingsFile(t *testing.T) {
 	t.Parallel()
 	m := demoManifest(t)
 	state := t.TempDir()
 	env := envWith(state)
-	if v, rev, err := plugins.ReadSettings(env, m); err != nil || rev != plugins.AbsentRev || len(v) != 0 {
-		t.Fatalf("ReadSettings(no file) = %+v, %q, %v", v, rev, err)
+	listed(t, env, m.Name)
+	if st, err := plugins.ReadStored(env, m); err != nil || st.Rev != plugins.AbsentRev || len(st.Values) != 0 || st.OtherForm {
+		t.Fatalf("ReadStored(no file) = %+v, %v", st, err)
 	}
 
 	full := plugins.Values{"token": plugins.NewSecret("s3cr3t"), "name": "Alice"}
@@ -287,30 +404,19 @@ func TestSettingsFile(t *testing.T) {
 	if rev != config.Rev(b) {
 		t.Errorf("SaveSettings rev %q, want the file's %q", rev, config.Rev(b))
 	}
-	var onDisk map[string]any
-	if err := json.Unmarshal(b, &onDisk); err != nil {
+	var onDisk bytes.Buffer
+	if err := json.Compact(&onDisk, b); err != nil {
 		t.Fatalf("settings file %s: %v", b, err)
 	}
-	if len(onDisk) != 2 || onDisk["token"] != "s3cr3t" || onDisk["name"] != "Alice" {
-		t.Errorf("settings file %v, want only the given values, no defaults", onDisk)
+	if want := `{"version":1,"values":{"name":"Alice","token":{"secret":"s3cr3t"}}}`; onDisk.String() != want {
+		t.Errorf("settings file %s, want %s: only the given values, no defaults", onDisk.String(), want)
 	}
-	for _, key := range []string{"count", "on", "mode"} {
-		if _, ok := onDisk[key]; ok {
-			t.Errorf("settings file has default %q: %v", key, onDisk)
-		}
+	loaded, err := plugins.ReadStored(env, m)
+	if err != nil || loaded.Rev != rev || len(loaded.Values) != 2 || len(loaded.Refused)+len(loaded.Unknown) != 0 {
+		t.Fatalf("ReadStored = %+v, %v; want only token and name", loaded, err)
 	}
-	loaded, readRev, err := plugins.ReadSettings(env, m)
-	if err != nil || readRev != rev {
-		t.Fatalf("ReadSettings = %+v, %q, %v", loaded, readRev, err)
-	}
-	if len(loaded) != 2 {
-		t.Errorf("ReadSettings values %+v, want only token and name", loaded)
-	}
-	if s, ok := loaded["token"].(plugins.Secret); !ok || s.Reveal() != "s3cr3t" {
-		t.Errorf("ReadSettings values %+v", loaded)
-	}
-	if err := plugins.CheckSettings(m, loaded); err != nil {
-		t.Errorf("CheckSettings(loaded) = %v, want nil", err)
+	if s, ok := loaded.Values["token"].(plugins.Secret); !ok || s.Reveal() != "s3cr3t" || loaded.Values["name"] != "Alice" {
+		t.Errorf("ReadStored values %+v", loaded.Values)
 	}
 
 	// Stale base conflicts, unwritten.
@@ -335,22 +441,23 @@ func TestSettingsFile(t *testing.T) {
 	if now, _ := os.ReadFile(path); string(now) != string(before) {
 		t.Errorf("an invalid save changed the file")
 	}
-	// Missing required settings may be saved (the owner fills them one at a time; CheckSettings gates a start).
+	// Missing required settings may be saved (the owner fills them one at a time; MissingRequired gates a start).
 	rev2, err := plugins.SaveSettings(env, m, config.Rev(before), plugins.Values{"name": "Alice"})
 	if err != nil {
 		t.Fatalf("SaveSettings with required missing: %v", err)
 	}
-	partial, _, err := plugins.ReadSettings(env, m)
+	partial, err := plugins.ReadStored(env, m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := plugins.MissingRequired(m, partial); strings.Join(got, ",") != "token" || rev2 != config.Rev([]byte(mustRead(t, path))) {
+	if got := plugins.MissingRequired(m, partial.Values); strings.Join(got, ",") != "token" || rev2 != config.Rev([]byte(mustRead(t, path))) {
 		t.Errorf("partial settings: missing %v, rev %q", got, rev2)
 	}
 
 	// A final symlink is refused and its target untouched.
 	linkState := t.TempDir()
 	linkEnv := envWith(linkState)
+	listed(t, linkEnv, m.Name)
 	linkPath, _ := plugins.SettingsPath(linkEnv, m.Name)
 	if err := os.MkdirAll(filepath.Dir(linkPath), 0o700); err != nil {
 		t.Fatal(err)
@@ -379,9 +486,10 @@ func TestSettingsErrorsNeverCarryASecret(t *testing.T) {
 	if err := plugins.ValidateSettings(m, plugins.Values{"token": raw}); err == nil || strings.Contains(err.Error(), raw) {
 		t.Errorf("ValidateSettings error %v leaks or misses the type refusal", err)
 	}
-	state := t.TempDir()
-	_, err := plugins.SaveSettings(envWith(state), m, plugins.AbsentRev, plugins.Values{"token": plugins.NewSecret(raw), "bogus": 1})
-	if err == nil || strings.Contains(err.Error(), raw) {
+	env := envWith(t.TempDir())
+	listed(t, env, m.Name)
+	_, err := plugins.SaveSettings(env, m, plugins.AbsentRev, plugins.Values{"token": plugins.NewSecret(raw), "bogus": 1})
+	if !errors.Is(err, plugins.ErrInvalid) || strings.Contains(err.Error(), raw) {
 		t.Errorf("SaveSettings error %v leaks the secret", err)
 	}
 }
@@ -401,12 +509,8 @@ func TestFileModes(t *testing.T) {
 	m := demoManifest(t)
 	state := t.TempDir()
 	env := envWith(state)
+	listed(t, env, m.Name)
 	if _, err := plugins.SaveSettings(env, m, plugins.AbsentRev, plugins.Values{"token": plugins.NewSecret("s"), "name": "Alice"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: "/src/demo", Linked: true, Enabled: true},
-	}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := plugins.SaveState(env, plugins.AbsentRev, plugins.State{Plugins: map[string]plugins.PluginState{

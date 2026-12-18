@@ -218,6 +218,12 @@ func TestSupervisorStates(t *testing.T) {
 		other = "darwin"
 	}
 	required := map[string]any{"settings": []map[string]any{{"key": "chat", "title": "Chat id", "type": "string", "required": true}}}
+	stored := func(file string) func(*rig, *Entry) {
+		return func(r *rig, e *Entry) {
+			p, _ := SettingsPath(r.env, e.Name)
+			write(r.t, p, file, 0o600)
+		}
+	}
 	for _, c := range []struct {
 		name    string
 		extra   map[string]any
@@ -241,10 +247,14 @@ func TestSupervisorStates(t *testing.T) {
 		{name: "a script that cannot be run", extra: map[string]any{"run": map[string]any{"command": []string{"./no.sh"}}},
 			state: StateCannotStart, reason: "is not there or cannot be run"},
 		{name: "missing required setting", extra: required, state: StateNeedsSettings, reason: "Chat id is not set"},
-		{name: "a setting of the wrong type", extra: required, edit: func(r *rig, e *Entry) {
-			p, _ := SettingsPath(r.env, e.Name)
-			write(r.t, p, `{"chat":5}`, 0o600)
-		}, state: StateNeedsSettings, reason: `setting "chat"`},
+		{name: "a stored value of the wrong type", extra: required, edit: stored(v1(`{"chat":5}`)),
+			state: StateNeedsSettings, reason: "the stored value does not fit, enter it again: Chat id"},
+		{name: "a secret under a setting that is none", extra: required, edit: stored(v1(`{"chat":{"secret":"hunter2"}}`)),
+			state: StateNeedsSettings, reason: "the stored value does not fit, enter it again: Chat id"},
+		{name: "settings in a form without a version", extra: required, edit: stored(`{"chat":"hunter2"}`),
+			state: StateNeedsSettings, reason: SettingsFormReason()},
+		{name: "settings that do not load", extra: required, edit: stored(`{"chat":"hunter2"`),
+			state: StateNeedsSettings, reason: "settings must be a JSON object"},
 		{name: "wrong platform", extra: map[string]any{"platforms": []string{other}},
 			state: StateCannotStart, reason: "it runs only on " + other + "; this is " + runtime.GOOS},
 		{name: "too new api", extra: map[string]any{"api": 2},
@@ -291,6 +301,9 @@ func TestSupervisorStates(t *testing.T) {
 				got := r.state("demo")
 				if got.State != c.state || !strings.Contains(got.Reason, c.reason) || (c.reason == "") != (got.Reason == "") {
 					t.Errorf("state %q, reason %q; want %q, %q", got.State, got.Reason, c.state, c.reason)
+				}
+				if strings.Contains(got.Reason, "hunter2") {
+					t.Errorf("reason %q holds a stored value", got.Reason)
 				}
 				if n := len(r.started()); n != c.runs {
 					t.Errorf("%d processes started, want %d", n, c.runs)
@@ -429,7 +442,7 @@ func TestSupervisorFollowsChanges(t *testing.T) {
 		write(t, listPath, string(good), 0o600)
 
 		set, _ := SettingsPath(r.env, "demo")
-		write(t, set, `{"n":7}`, 0o600)
+		write(t, set, v1(`{"n":7,"gone":"x"}`), 0o600)
 		pass(poll)
 		if got := r.state("demo"); got.State != StateStopping || got.PID != first.pid || !first.told {
 			t.Fatalf("a changed setting: %+v, told %v; want stopping, its pid still there", got, first.told)
@@ -437,8 +450,8 @@ func TestSupervisorFollowsChanges(t *testing.T) {
 		pass(r.slowStop)
 		last(3, "demo")
 		effective, _ := EffectiveSettingsPath(r.env, "demo")
-		if b, _ := os.ReadFile(effective); !strings.Contains(string(b), `"n": 7`) {
-			t.Errorf("the effective settings after the change: %s", b)
+		if b, _ := os.ReadFile(effective); string(b) != "{\n  \"n\": 7\n}\n" {
+			t.Errorf("the effective settings after the change: %s; want n alone, not the key the manifest does not have", b)
 		}
 
 		demo.Restarts++
@@ -618,7 +631,7 @@ func TestSupervisorLastLine(t *testing.T) {
 		r := newRig(t)
 		r.list(r.plugin("demo", map[string]any{"settings": []map[string]any{{"key": "token", "title": "T", "type": "secret"}}}))
 		set, _ := SettingsPath(r.env, "demo")
-		write(t, set, `{"token":"hunter2"}`, 0o600)
+		write(t, set, v1(`{"token":{"secret":"hunter2"}}`), 0o600)
 		stop := r.run(r.supervisor())
 		defer stop()
 		run := r.started()[0]
@@ -643,7 +656,7 @@ func TestSupervisorLastLine(t *testing.T) {
 		}
 		run = r.started()[1]
 		fmt.Fprint(run.out, "with hunter2\nheld hunt") // written with the settings as they were
-		write(t, set, `{"token":"other-one"}`, 0o600)
+		write(t, set, v1(`{"token":{"secret":"other-one"}}`), 0o600)
 		fmt.Fprint(run.out, "er2 and other-one\n")
 		pass(pollEvery + pollEvery/2)
 		fmt.Fprint(run.out, "stopping with hunter2 or other-one")
@@ -732,7 +745,7 @@ func TestSupervisorReplacedSecret(t *testing.T) {
 				r := newRig(t)
 				r.list(r.plugin("demo", map[string]any{"settings": []map[string]any{{"key": "token", "title": "T", "type": "secret"}}}))
 				set, _ := SettingsPath(r.env, "demo")
-				write(t, set, `{"token":"`+secret+`"}`, 0o600)
+				write(t, set, v1(`{"token":{"secret":"`+secret+`"}}`), 0o600)
 				stop := r.run(r.supervisor())
 				defer stop()
 				logPath, _ := LogPath(r.env, "demo")
@@ -775,7 +788,7 @@ func TestSupervisorReplacedSecret(t *testing.T) {
 				}
 				search("after its exit")
 
-				write(t, set, `{"token":"other-one"}`, 0o600)
+				write(t, set, v1(`{"token":{"secret":"other-one"}}`), 0o600)
 				pass(5 * time.Second)
 				if n := len(r.started()); n < 2 {
 					t.Fatalf("precondition: %d runs, want one after the owner's change", n)

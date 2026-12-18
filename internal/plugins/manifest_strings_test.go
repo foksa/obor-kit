@@ -14,7 +14,7 @@ import (
 	"obor/internal/plugins"
 )
 
-// manifestStrings is the rule of every string position of a manifest: exact (refused when Clean would change it) or
+// manifestStrings is the rule of every string position of a manifest: exact (refused when Clean would change it or it holds a format character) or
 // text (cleaned). A list's positions share one row.
 var manifestStrings = map[string]string{
 	"name":                       "exact",
@@ -141,6 +141,7 @@ func TestManifestStrings(t *testing.T) {
 		{"unterminated escape sequence", "\x1b]0;" + mark, "0;" + mark, ""},
 		{"control character", "\r\x00\x07" + mark, mark, ""},
 		{"bidi override", "\u202e" + mark, mark, ""},
+		{"zero-width space", "\u200b" + mark, "\u200b" + mark, ""}, // a text may hold one: an emoji is joined with such a character
 		{"over-long value", strings.Repeat(mark, 2000), "", "too long"},
 	} {
 		for pos, value := range positions {
@@ -158,7 +159,7 @@ func TestManifestStrings(t *testing.T) {
 				})
 				wantErr := h.refused
 				if wantErr == "" && rule == "exact" {
-					wantErr = "contains a control character, escape sequence or bidirectional override"
+					wantErr = "contains a control character, escape sequence or invisible format character"
 				}
 				m, warnings, err := plugins.ParseManifest(manifestJSON(t, doc.(map[string]any)), "0.63.2")
 				if wantErr != "" {

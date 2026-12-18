@@ -92,9 +92,6 @@ func (r Run) CommandLine() string {
 	return strings.Join(parts, " ")
 }
 
-// String is CommandLine, so printing a Run shows the quoted cleaned argv.
-func (r Run) String() string { return r.CommandLine() }
-
 // Needs is what the author says the plugin uses: shown, not enforced.
 type Needs struct {
 	Programs []string `json:"programs,omitempty"`
@@ -286,7 +283,7 @@ func ParseManifest(data []byte, oborVersion string) (Manifest, []string, error) 
 		return Manifest{}, nil, errors.New("name is required")
 	}
 	if !ValidName(m.Name) {
-		return Manifest{}, nil, fmt.Errorf("name is invalid: must match [a-z0-9-]+ with 1 to %d characters", maxNameLen)
+		return Manifest{}, nil, fmt.Errorf("name is invalid: must match [a-z0-9][a-z0-9-]* with 1 to %d characters", maxNameLen)
 	}
 	if !hasVersion || m.Version == "" {
 		return Manifest{}, nil, errors.New("version is required")
@@ -301,9 +298,10 @@ func ParseManifest(data []byte, oborVersion string) (Manifest, []string, error) 
 	return m, warnings, nil
 }
 
-// ValidName reports whether name is a plugin name: 1 to 64 characters, each a-z, 0-9 or -.
+// ValidName reports whether name is a plugin name: 1 to 64 characters, each a-z, 0-9 or -, the first no -, so that a
+// command does not take it for a flag.
 func ValidName(name string) bool {
-	if name == "" || len(name) > maxNameLen {
+	if name == "" || len(name) > maxNameLen || name[0] == '-' {
 		return false
 	}
 	for i := 0; i < len(name); i++ {
@@ -800,8 +798,8 @@ func exact(raw []byte, at string, max int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if Clean(s) != s {
-		return "", fmt.Errorf("%s: contains a control character, escape sequence or bidirectional override", at)
+	if Clean(s) != s || strings.ContainsFunc(s, func(r rune) bool { return unicode.Is(unicode.Cf, r) }) {
+		return "", fmt.Errorf("%s: contains a control character, escape sequence or invisible format character", at)
 	}
 	return s, nil
 }

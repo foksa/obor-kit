@@ -174,9 +174,22 @@ func (h host) check(e Entry) (spec startSpec, state, reason string) {
 	if reason != "" {
 		return startSpec{}, StateCannotStart, reason
 	}
-	values, _, err := ReadSettings(h.env, m)
+	stored, err := ReadStored(h.env, m)
 	if err != nil {
 		return startSpec{}, StateNeedsSettings, Clean(err.Error())
+	}
+	if stored.OtherForm {
+		return startSpec{}, StateNeedsSettings, SettingsFormReason()
+	}
+	values := stored.Values // a stored key that m does not have is left out
+	var refused []string
+	for _, s := range m.Settings {
+		if _, ok := stored.Refused[s.Key]; ok {
+			refused = append(refused, s.Key)
+		}
+	}
+	if len(refused) > 0 {
+		return startSpec{}, StateNeedsSettings, RefusedSettingsReason(settingTitles(m, refused))
 	}
 	if missing := MissingRequired(m, values); len(missing) > 0 {
 		return startSpec{}, StateNeedsSettings, NeedsSettingsReason(settingTitles(m, missing))
@@ -226,6 +239,8 @@ var inherited = []string{"PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_COLLATE
 	"LC_MONETARY", "LC_NUMERIC", "LC_TIME"}
 
 // environ is a plugin's whole environment. It is built from this list, so nothing else of obor web's reaches a plugin.
+// OBOR_NO_SELF_HOST has OBOR_BIN run the installed obor, also for a plugin whose directory is in an obor checkout, and
+// PYTHONDONTWRITEBYTECODE keeps Python from writing beside a git plugin's code, which would count as changed on disk.
 func (h host) environ(name string) ([]string, error) {
 	home, err := stateHome(h.env)
 	if err != nil {
@@ -246,7 +261,8 @@ func (h host) environ(name string) ([]string, error) {
 		}
 	}
 	out = append(out, "OBOR_STATE_HOME="+home, "OBOR_BIN="+h.shim, "OBOR_PLUGIN_NAME="+name,
-		"OBOR_PLUGIN_API="+strconv.Itoa(APIVersion), "OBOR_PLUGIN_DATA="+data, "OBOR_PLUGIN_SETTINGS="+settings)
+		"OBOR_PLUGIN_API="+strconv.Itoa(APIVersion), "OBOR_PLUGIN_DATA="+data, "OBOR_PLUGIN_SETTINGS="+settings,
+		"OBOR_NO_SELF_HOST=1", "PYTHONDONTWRITEBYTECODE=1")
 	if h.webURL != "" {
 		out = append(out, "OBOR_WEB_URL="+h.webURL)
 	}
@@ -266,7 +282,7 @@ func (h host) prepare(name string, values Values) error {
 	if err != nil {
 		return err
 	}
-	out, err := encodeSettingsFile(values)
+	out, err := encodeEffective(values)
 	if err != nil {
 		return err
 	}

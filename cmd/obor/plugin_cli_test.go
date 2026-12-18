@@ -242,7 +242,7 @@ func TestPluginAddLinkedNoAndYes(t *testing.T) {
 			t.Errorf("add printed the secret: %q", text)
 		}
 		b, err := os.ReadFile(mustSettingsPath(t, env, "demo"))
-		if err != nil || !strings.Contains(string(b), `"bot_token": "s3cr3t-token"`) || !strings.Contains(string(b), `"chat_id": "chat-42"`) {
+		if err != nil || !strings.Contains(string(b), `"secret": "s3cr3t-token"`) || !strings.Contains(string(b), `"chat_id": "chat-42"`) {
 			t.Errorf("settings after add = %s, %v; want both required values", b, err)
 		}
 	})
@@ -713,7 +713,7 @@ func TestPluginSetSettings(t *testing.T) {
 		t.Fatalf("secret from stdin: exit %d, %q", rc, text)
 	}
 	b, _ = os.ReadFile(settingsPath)
-	if !strings.Contains(string(b), `"bot_token": "`+secret+`"`) {
+	if !strings.Contains(string(b), `"secret": "`+secret+`"`) {
 		t.Errorf("settings file lacks the stdin secret: %s", b)
 	}
 	if rc, text := mustRun("", "push_after_min", "0"); rc != 1 || !strings.Contains(text, "below min") {
@@ -779,8 +779,8 @@ func TestPluginSetDropsStoredKeysItDoesNotTake(t *testing.T) {
 	for _, c := range []struct {
 		name, stored, dropped string
 	}{
-		{"unknown key", `{"chat_id":"abc","bot_token":"tok","old_key":"x"}`, "old_key"},
-		{"refused value", `{"chat_id":"abc","bot_token":"tok","push_after_min":"not-a-number"}`, "push_after_min"},
+		{"unknown key", `{"version":1,"values":{"chat_id":"abc","bot_token":{"secret":"tok"},"old_key":"x"}}`, "old_key"},
+		{"refused value", `{"version":1,"values":{"chat_id":"abc","bot_token":{"secret":"tok"},"push_after_min":"not-a-number"}}`, "push_after_min"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -801,7 +801,7 @@ func TestPluginSetDropsStoredKeysItDoesNotTake(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(string(b), `"chat_id": "new"`) || !strings.Contains(string(b), `"bot_token": "tok"`) ||
+			if !strings.Contains(string(b), `"chat_id": "new"`) || !strings.Contains(string(b), `"secret": "tok"`) ||
 				strings.Contains(string(b), `"`+c.dropped+`"`) {
 				t.Errorf("settings after save = %s; want chat_id new, bot_token kept and %q gone", b, c.dropped)
 			}
@@ -814,7 +814,7 @@ func TestPluginSetDropsStoredKeysItDoesNotTake(t *testing.T) {
 		writePluginManifest(t, dir, demoManifest)
 		setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 		settingsPath := mustSettingsPath(t, env, "demo")
-		pluginWriteFile(t, settingsPath, `{"chat_id":"abc","bot_token":"tok","push_after_min":"not-a-number"}`)
+		pluginWriteFile(t, settingsPath, `{"version":1,"values":{"chat_id":"abc","bot_token":{"secret":"tok"},"push_after_min":"not-a-number"}}`)
 		var out bytes.Buffer
 		if rc := pluginRun([]string{"set", "demo", "push_after_min", "5"}, &pluginIO{env: env, out: &out}); rc != 0 {
 			t.Fatalf("set: exit %d, %q", rc, out.String())
@@ -830,6 +830,45 @@ func TestPluginSetDropsStoredKeysItDoesNotTake(t *testing.T) {
 			t.Errorf("settings after repairing the refused value = %s; want push_after_min 5", b)
 		}
 	})
+}
+
+// TestPluginSetShowsNoStoredSecret: the prompt shows neither a secret whose setting is plain text now nor any value of a
+// settings file without a version, and the answers replace the file. The latter is said.
+func TestPluginSetShowsNoStoredSecret(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		stored string
+		says   bool
+	}{
+		"a secret under another type": {`{"version":1,"values":{"chat_id":{"secret":"hunter2"},"bot_token":"hunter2"}}`, false},
+		"a file without a version":    {`{"chat_id":"hunter2","bot_token":"hunter2"}`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			home, env := pluginStateHome(t)
+			dir := filepath.Join(home, "src")
+			writePluginManifest(t, dir, demoManifest)
+			setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
+			path := mustSettingsPath(t, env, "demo")
+			pluginWriteFile(t, path, c.stored)
+			var out bytes.Buffer
+			io := &pluginIO{env: env, in: strings.NewReader("new-token\nnew-chat\n" + strings.Repeat("\n", 10)), out: &out, tty: true, noEcho: echoOff}
+			if rc := pluginRun([]string{"set", "demo"}, io); rc != 0 {
+				t.Fatalf("set: exit %d, %q", rc, out.String())
+			}
+			text := out.String()
+			if !strings.Contains(text, "Chat id (chat_id) [not set]: ") || !strings.Contains(text, "Bot token (bot_token) [not set]: ") || strings.Contains(text, "hunter2") {
+				t.Errorf("set printed %q; want both prompts as not set and no stored value", text)
+			}
+			if strings.Contains(text, "plugin demo: "+plugins.SettingsFormReason()) != c.says {
+				t.Errorf("set printed %q; want the file's form named: %v", text, c.says)
+			}
+			b, err := os.ReadFile(path)
+			if err != nil || strings.Contains(string(b), "hunter2") || !strings.Contains(string(b), `"secret": "new-token"`) || !strings.Contains(string(b), `"chat_id": "new-chat"`) {
+				t.Errorf("settings after set = %s, %v; want the answers alone", b, err)
+			}
+		})
+	}
 }
 
 // TestPluginSetNoKey verifies the no-key prompt/read path separately.
@@ -854,7 +893,7 @@ func TestPluginSetNoKey(t *testing.T) {
 	}
 	b, _ := os.ReadFile(mustSettingsPath(t, env, "demo"))
 	text := string(b)
-	for _, want := range []string{`"token": "tok-123"`, `"count": 7`, `"on": true`} {
+	for _, want := range []string{`"secret": "tok-123"`, `"count": 7`, `"on": true`} {
 		if !strings.Contains(text, want) {
 			t.Errorf("settings file lacks %s: %s", want, text)
 		}

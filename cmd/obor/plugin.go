@@ -534,6 +534,16 @@ func removedSettings(st plugins.Stored, values plugins.Values) []string {
 	return out
 }
 
+// readStored is the plugin's stored settings. It says when their file is in a form obor does not read: none is there then,
+// and a save replaces the file.
+func (io *pluginIO) readStored(m plugins.Manifest) (plugins.Stored, error) {
+	stored, err := plugins.ReadStored(io.env, m)
+	if stored.OtherForm {
+		fmt.Fprintf(io.out, "plugin %s: %s\n", m.Name, plugins.SettingsFormReason())
+	}
+	return stored, err
+}
+
 // sayRemovedSettings prints the stored keys a save left out.
 func (io *pluginIO) sayRemovedSettings(dropped []string) {
 	if len(dropped) > 0 {
@@ -573,7 +583,7 @@ func askMissingSettings(io *pluginIO, m plugins.Manifest) int {
 		reportMissingSettings(io, m, values)
 		return 0
 	}
-	stored, err := plugins.ReadStored(io.env, m)
+	stored, err := io.readStored(m)
 	if err != nil {
 		return io.failErr(err)
 	}
@@ -585,7 +595,7 @@ func askMissingSettings(io *pluginIO, m plugins.Manifest) int {
 // as `obor plugin set` (a secret with no echo), saves the non-empty answers and requests a restart when the file did
 // not change.
 func askRequiredSettings(io *pluginIO, m plugins.Manifest) (plugins.Values, error) {
-	stored, err := plugins.ReadStored(io.env, m)
+	stored, err := io.readStored(m)
 	if err != nil {
 		return nil, err
 	}
@@ -955,7 +965,7 @@ func pluginSet(io *pluginIO, args []string) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	stored, err := plugins.ReadStored(io.env, m)
+	stored, err := io.readStored(m)
 	if err != nil {
 		return io.failErr(err)
 	}

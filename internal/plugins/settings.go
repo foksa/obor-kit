@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,67 +8,28 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"obor/internal/config"
 	"obor/internal/project"
 )
 
-// ParseSettings decodes a settings.json's bytes against m: a JSON object whose keys are m's setting keys, with
-// values of their declared types (a secret becomes a Secret). A missing key is allowed (ApplyDefaults supplies its
-// default, MissingRequired reports it when required); an unknown key, a wrong type, a number out of min/max or a
-// value not among a choice's choices is an error.
-func ParseSettings(m Manifest, data []byte) (Values, error) {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
-		return nil, errors.New("settings must be a JSON object")
-	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &raw); err != nil || raw == nil {
-		return nil, errors.New("settings must be a JSON object")
-	}
-	decl := settingsByKey(m)
-	out := Values{}
-	keys := make([]string, 0, len(raw))
-	for k := range raw {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		s, ok := decl[key]
-		if !ok {
-			return nil, fmt.Errorf("unknown setting %q", key)
-		}
-		v, err := ParseValue(s, raw[key])
-		if err != nil {
-			return nil, fmt.Errorf("setting %q: %v", key, err)
-		}
-		out[key] = v
-	}
-	return out, nil
+// settingsVersion is the version of settings.json.
+const settingsVersion = 1
+
+// settingsDoc is settings.json: each value by its key, a secret as storedSecret and any other as plain JSON. So a value
+// the owner typed as a secret is known as one without the manifest.
+type settingsDoc struct {
+	Version int            `json:"version"`
+	Values  map[string]any `json:"values"`
 }
 
-// ReadSettings reads ~/.obor/plugins/<m.Name>/settings.json and parses it against m: a missing file is empty
-// Values and AbsentRev. The returned rev is config.Rev of the very bytes parsed.
-func ReadSettings(env project.Env, m Manifest) (Values, string, error) {
-	path, err := SettingsPath(env, m.Name)
-	if err != nil {
-		return nil, "", err
-	}
-	b, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return Values{}, AbsentRev, nil
-	case err != nil:
-		return nil, "", fmt.Errorf("obor: cannot read %s: %v", path, err)
-	}
-	rev := config.Rev(b)
-	v, err := ParseSettings(m, b)
-	if err != nil {
-		return nil, rev, fmt.Errorf("obor: %s: %v", path, err)
-	}
-	return v, rev, nil
+// storedSecret is a secret in settings.json.
+type storedSecret struct {
+	Secret string `json:"secret"`
 }
+
+// errOtherForm is a settings.json that is a JSON object, but not a settingsDoc of settingsVersion.
+var errOtherForm = errors.New(SettingsFormReason())
 
 // Stored is a plugin's settings.json read value by value, so that one its manifest does not accept hides no other.
 type Stored struct {
@@ -77,6 +37,9 @@ type Stored struct {
 	Refused map[string]json.RawMessage // the manifest's settings whose stored value it does not accept
 	Unknown []string                   // the stored keys the manifest does not have, sorted
 	Rev     string                     // the file's revision, AbsentRev for no file
+	// OtherForm is a file in a form this obor does not read. Nothing of it is in the fields above but Rev, so a save on
+	// Rev replaces the whole file.
+	OtherForm bool
 }
 
 // ReadStored reads ~/.obor/plugins/<m.Name>/settings.json against m. Only a file that cannot be read or is no JSON
@@ -86,11 +49,11 @@ func ReadStored(env project.Env, m Manifest) (Stored, error) {
 	if err != nil {
 		return Stored{}, err
 	}
-	raw, rev, err := readRaw(path)
-	if err != nil {
+	raw, rev, err := readValues(path)
+	st := Stored{Values: Values{}, Refused: map[string]json.RawMessage{}, Rev: rev, OtherForm: errors.Is(err, errOtherForm)}
+	if err != nil && !st.OtherForm {
 		return Stored{}, err
 	}
-	st := Stored{Values: Values{}, Refused: map[string]json.RawMessage{}, Rev: rev}
 	decl := settingsByKey(m)
 	for _, key := range sortedKeys(raw) {
 		s, ok := decl[key]
@@ -105,8 +68,9 @@ func ReadStored(env project.Env, m Manifest) (Stored, error) {
 	return st, nil
 }
 
-// readRaw is the settings file at path as its keys and raw values, and its revision: none and AbsentRev for no file.
-func readRaw(path string) (map[string]json.RawMessage, string, error) {
+// readValues is the settings file at path as its keys and raw values, and its revision: none and AbsentRev for no file.
+// Its error never holds a value; errOtherForm comes with the revision.
+func readValues(path string) (map[string]json.RawMessage, string, error) {
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -114,15 +78,21 @@ func readRaw(path string) (map[string]json.RawMessage, string, error) {
 	case err != nil:
 		return nil, "", fmt.Errorf("obor: cannot read %s: %v", path, err)
 	}
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(b, &raw); err != nil || raw == nil {
+	var doc, values map[string]json.RawMessage
+	if err := json.Unmarshal(b, &doc); err != nil || doc == nil {
 		return nil, "", fmt.Errorf("obor: %s: settings must be a JSON object", path)
 	}
-	return raw, config.Rev(b), nil
+	var version int
+	if len(doc) != 2 || json.Unmarshal(doc["version"], &version) != nil || version != settingsVersion ||
+		json.Unmarshal(doc["values"], &values) != nil || values == nil {
+		return nil, config.Rev(b), errOtherForm
+	}
+	return values, config.Rev(b), nil
 }
 
 // DropStaleSettings takes out of name's settings.json every value that m does not accept: a setting it does not have, or
-// a value of another type or range. One such value keeps the whole file from being read. It returns the keys it dropped.
+// a value of another type or range. One refused value keeps the plugin from starting. It returns the keys it dropped: none
+// for a file in another form, which stays for the owner to enter again.
 func DropStaleSettings(env project.Env, m Manifest) ([]string, error) {
 	st, err := ReadStored(env, m)
 	if err != nil {
@@ -138,13 +108,26 @@ func DropStaleSettings(env project.Env, m Manifest) ([]string, error) {
 }
 
 // SaveSettings writes values, exactly as given, to ~/.obor/plugins/<m.Name>/settings.json under a bounded lock,
-// checking base against the file's fresh revision (ErrConflict) and validating values against m (ErrInvalid).
+// checking base against the file's fresh revision (ErrConflict) and validating values against m (ErrInvalid). It holds
+// the list's lock too and refuses a plugin that is not listed or is being removed, so no file outlives its plugin.
 // ApplyDefaults is the caller's step when the manifest's defaults belong in the file. The file is 0600 in a 0700
 // directory, temp and rename, and a final symlink is refused. It returns the new file's revision.
 func SaveSettings(env project.Env, m Manifest, base string, values Values) (string, error) {
 	path, err := SettingsPath(env, m.Name)
 	if err != nil {
 		return "", err
+	}
+	listPath, listLock, err := lockList(env)
+	if err != nil {
+		return "", err
+	}
+	defer listLock.Unlock()
+	l, _, err := readListFile(listPath)
+	if err != nil {
+		return "", err
+	}
+	if _, err := l.Lookup(m.Name); err != nil {
+		return "", fmt.Errorf("obor: %w", err)
 	}
 	if err := ensurePrivateDir(filepath.Dir(path)); err != nil {
 		return "", fmt.Errorf("obor: cannot prepare %s: %v", filepath.Dir(path), err)
@@ -160,7 +143,7 @@ func SaveSettings(env project.Env, m Manifest, base string, values Values) (stri
 	if err := ValidateSettings(m, values); err != nil {
 		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	out, err := encodeSettingsFile(values)
+	out, err := encodeStored(values)
 	if err != nil {
 		return "", fmt.Errorf("obor: cannot encode the settings: %v", err)
 	}
@@ -238,31 +221,19 @@ func ValidateSettings(m Manifest, values Values) error {
 	return nil
 }
 
-// CheckSettings is ValidateSettings plus its required settings present (MissingRequired empty).
-func CheckSettings(m Manifest, values Values) error {
-	if err := ValidateSettings(m, values); err != nil {
-		return err
-	}
-	if missing := MissingRequired(m, values); len(missing) > 0 {
-		return fmt.Errorf("%w: missing required settings: %s", ErrInvalid, strings.Join(missing, ", "))
-	}
-	return nil
-}
-
-// ParseValue decodes one raw JSON setting value according to s. Its error never holds the value.
+// ParseValue decodes one value of settings.json according to s: {"secret": "<text>"} for a secret, and for nothing else.
+// Its error never holds the value.
 func ParseValue(s Setting, raw json.RawMessage) (any, error) {
 	switch s.Type {
 	case TypeString:
 		return parseString(raw, "value")
 	case TypeSecret:
-		if isNull(raw) {
-			return nil, errors.New("expected a secret string")
+		var o map[string]json.RawMessage
+		var text *string
+		if json.Unmarshal(raw, &o) != nil || len(o) != 1 || json.Unmarshal(o["secret"], &text) != nil || text == nil {
+			return nil, errors.New(`expected a secret: {"secret": "<text>"}`)
 		}
-		var str string
-		if err := json.Unmarshal(raw, &str); err != nil {
-			return nil, errors.New("expected a secret string")
-		}
-		return NewSecret(str), nil
+		return NewSecret(*text), nil
 	case TypeNumber:
 		f, err := parseNumber(raw, "value")
 		if err != nil {
@@ -340,20 +311,38 @@ func numberValue(v any) (float64, bool) {
 	return f, !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
-// encodeSettingsFile is values as the plain JSON object a plugin reads: secrets revealed, keys sorted.
-func encodeSettingsFile(values Values) ([]byte, error) {
+// encodeStored is values as settings.json holds them, keys sorted.
+func encodeStored(values Values) ([]byte, error) {
+	out, err := plainValues(values, func(text string) any { return storedSecret{text} })
+	if err != nil {
+		return nil, err
+	}
+	return marshalDoc(settingsDoc{Version: settingsVersion, Values: out})
+}
+
+// encodeEffective is values as the plain JSON object a plugin reads: secrets revealed, keys sorted.
+func encodeEffective(values Values) ([]byte, error) {
+	out, err := plainValues(values, func(text string) any { return text })
+	if err != nil {
+		return nil, err
+	}
+	return marshalDoc(out)
+}
+
+// plainValues is values for JSON, the text of each secret as secret answers it.
+func plainValues(values Values, secret func(text string) any) (map[string]any, error) {
 	out := make(map[string]any, len(values))
 	for key, v := range values {
 		switch x := v.(type) {
 		case Secret:
-			out[key] = x.Reveal()
+			out[key] = secret(x.Reveal())
 		case string, bool, float64, float32, int, int64:
 			out[key] = x
 		default:
 			return nil, fmt.Errorf("setting %q: unsupported value type %T", key, v)
 		}
 	}
-	return marshalDoc(out)
+	return out, nil
 }
 
 // settingsByKey is m's settings by key.

@@ -9,6 +9,9 @@ import (
 	"obor/internal/project"
 )
 
+// v1 is a settings file that holds values, a JSON object.
+func v1(values string) string { return `{"version":1,"values":` + values + `}` }
+
 // logEntry is a linked plugin demo with a secret token, a secret key and a plain note, its settings file as given ("" for
 // no file).
 func logEntry(t *testing.T, settings string) (project.Env, Entry) {

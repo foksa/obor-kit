@@ -235,6 +235,8 @@ func TestStateReasonWords(t *testing.T) {
 		{"needs settings one", plugins.NeedsSettingsReason([]string{"Chat id"}), "Chat id is not set"},
 		{"needs settings two", plugins.NeedsSettingsReason([]string{"Bot token", "Chat id"}), "Bot token and Chat id are not set"},
 		{"needs settings three", plugins.NeedsSettingsReason([]string{"Bot token", "Chat id", "Web url"}), "Bot token, Chat id and one more"},
+		{"refused setting one", plugins.RefusedSettingsReason([]string{"Chat id"}), "the stored value does not fit, enter it again: Chat id"},
+		{"refused settings two", plugins.RefusedSettingsReason([]string{"A", "B"}), "the stored values do not fit, enter them again: A and B"},
 		{"needs settings four", plugins.NeedsSettingsReason([]string{"A", "B", "C", "D"}), "A, B and 2 more"},
 		{"missing program", plugins.MissingProgramReason("bun", plugins.WebPath), "bun is not on obor web's PATH"},
 		{"terminal path notice, none recorded", plugins.TerminalPathNotice(false),

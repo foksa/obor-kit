@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,9 @@ const formManifest = `{"api":1,"name":"form","version":"1.2.0","description":"Ev
 {"key":"high","title":"High","type":"number","max":9.5},
 {"key":"stopped","title":"Stopped too","type":"boolean","default":true},
 {"key":"colour","title":"Colour","type":"choice","choices":[{"value":"amber","title":"Amber"},{"value":"grey","title":"Grey"}]}]}`
+
+// v1 is a settings file that holds values, a JSON object.
+func v1(values string) string { return `{"version":1,"values":` + values + `}` }
 
 // pluginServer is obor web over a temp state home with one linked plugin, form (formManifest), and its settings file
 // ("" for none).
@@ -119,7 +123,7 @@ func settingOf(t *testing.T, row PluginRow, key string) PluginSetting {
 // set, a stored value the manifest refuses with what is wrong.
 func TestPluginsRoute(t *testing.T) {
 	t.Parallel()
-	s, env, now := pluginServer(t, `{"token":"`+tokenSecret+`","chat":"42","minutes":0,"stopped":false}`)
+	s, env, now := pluginServer(t, v1(`{"token":{"secret":"`+tokenSecret+`"},"chat":"42","minutes":0,"stopped":false}`))
 	saveState(t, env, "form", plugins.PluginState{State: plugins.StateFailing, Restarts: 7,
 		LastExit: &plugins.Exit{Code: 1, At: now.Add(-time.Second)}, NextStart: now.Add(59 * time.Second),
 		LastLine: "refused •••\x07"})
@@ -168,7 +172,7 @@ func TestPluginsRoute(t *testing.T) {
 // refused not among them.
 func TestPluginsRouteEmptyRequired(t *testing.T) {
 	t.Parallel()
-	for file, want := range map[string]int{"": 2, `{"chat":""}`: 2, `{"chat":5}`: 1, `{"token":"a","chat":"42"}`: 0} {
+	for file, want := range map[string]int{"": 2, v1(`{"chat":""}`): 2, v1(`{"chat":5}`): 1, v1(`{"token":{"secret":"a"},"chat":"42"}`): 0} {
 		s, _, _ := pluginServer(t, file)
 		if p := pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins[0]; p.EmptyRequired != want {
 			t.Errorf("with %q: %d required settings empty, want %d", file, p.EmptyRequired, want)
@@ -251,7 +255,7 @@ func TestPluginsRouteStoredAsSecret(t *testing.T) {
 	t.Parallel()
 	const problem = "Stored as a secret: enter it again"
 	object := ` {"secret":"` + tokenSecret + `"}`
-	s, _, _ := pluginServer(t, `{"token":"a","chat":`+object+`,"minutes":`+object+`,"stopped":`+object+`,"colour":`+object+`}`)
+	s, _, _ := pluginServer(t, v1(`{"token":{"secret":"a"},"chat":`+object+`,"minutes":`+object+`,"stopped":`+object+`,"colour":`+object+`}`))
 	r := get(t, s.Handler(), "/api/plugins")
 	noSecret(t, "GET /api/plugins", r)
 	p := pluginsOf(t, r).Plugins[0]
@@ -272,6 +276,43 @@ func TestPluginsRouteStoredAsSecret(t *testing.T) {
 		if refused.Errors[key] != problem {
 			t.Errorf("the save's %s: %q, want %q", key, refused.Errors[key], problem)
 		}
+	}
+}
+
+// TestPluginsRouteBareSecret: text stored under a setting that is a secret is refused with its own problem and is not in
+// the answer.
+func TestPluginsRouteBareSecret(t *testing.T) {
+	t.Parallel()
+	s, _, _ := pluginServer(t, v1(`{"token":"`+tokenSecret+`","chat":"42"}`))
+	r := get(t, s.Handler(), "/api/plugins")
+	noSecret(t, "GET /api/plugins", r)
+	if got := settingOf(t, pluginsOf(t, r).Plugins[0], "token"); !got.Set || got.Value != nil || got.Problem != "Not stored as a secret: enter it again" {
+		t.Errorf("token %+v, want set, no value and its problem", got)
+	}
+}
+
+// TestPluginsRouteOtherForm: of a settings file without a version the page gets an empty form and no value, and a save of
+// the entered settings replaces the file.
+func TestPluginsRouteOtherForm(t *testing.T) {
+	t.Parallel()
+	s, env, _ := pluginServer(t, `{"token":"`+tokenSecret+`","chat":"chat-never-shown","minutes":7}`)
+	saveState(t, env, "form", plugins.PluginState{State: plugins.StateNeedsSettings, Reason: plugins.SettingsFormReason()})
+	r := get(t, s.Handler(), "/api/plugins")
+	noSecret(t, "GET /api/plugins", r)
+	p := pluginsOf(t, r).Plugins[0]
+	if p.State != plugins.StateNeedsSettings || !strings.Contains(p.Reason, "enter the settings again") || p.SettingsError != "" ||
+		p.EmptyRequired != 2 || len(p.Settings) != 9 {
+		t.Fatalf("plugin %+v, want what to do and a form with its two required settings empty", p)
+	}
+	for _, set := range p.Settings {
+		if set.Set || set.Value != nil || set.Problem != "" {
+			t.Errorf("%s %+v, want it empty", set.Key, set)
+		}
+	}
+	r = post(s.Handler(), "/api/plugins/save", saveBody(t, p.Rev, map[string]any{"token": keySecret, "chat": "43"}), DefaultListen)
+	noSecret(t, "a save", r)
+	if r.Code != http.StatusOK || settingOf(t, pluginsOf(t, r).Plugins[0], "chat").Value != "43" {
+		t.Errorf("save: %d %s, want the entered settings", r.Code, r.Body.String())
 	}
 }
 
@@ -359,7 +400,7 @@ func saveBody(t *testing.T, base string, set map[string]any, clear ...string) st
 // answers the plugins with no secret.
 func TestPluginSave(t *testing.T) {
 	t.Parallel()
-	s, env, _ := pluginServer(t, `{"token":"`+tokenSecret+`","chat":"42","prefix":"x","gone":"stale"}`)
+	s, env, _ := pluginServer(t, v1(`{"token":{"secret":"`+tokenSecret+`"},"chat":"42","prefix":"x","gone":"stale"}`))
 	rev := pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins[0].Rev
 	r := post(s.Handler(), "/api/plugins/save",
 		saveBody(t, rev, map[string]any{"key": keySecret, "minutes": 7, "stopped": false, "colour": "grey", "chat": "43"}, "prefix"), DefaultListen)
@@ -371,20 +412,21 @@ func TestPluginSave(t *testing.T) {
 	if p.Rev == rev || settingOf(t, p, "chat").Value != "43" || !settingOf(t, p, "key").Set || settingOf(t, p, "prefix").Set {
 		t.Errorf("answer %+v, want the saved values on a new revision", p)
 	}
-	var file map[string]any
+	var doc struct{ Values map[string]any }
 	b, err := os.ReadFile(settingsPath(t, env, "form"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(b, &file); err != nil {
+	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"token": tokenSecret, "key": keySecret, "chat": "43", "minutes": float64(7), "stopped": false, "colour": "grey"}
+	secret := func(text string) any { return map[string]any{"secret": text} }
+	file, want := doc.Values, map[string]any{"token": secret(tokenSecret), "key": secret(keySecret), "chat": "43", "minutes": float64(7), "stopped": false, "colour": "grey"}
 	if len(file) != len(want) {
 		t.Errorf("file %v, want %v", file, want)
 	}
 	for k, v := range want {
-		if file[k] != v {
+		if !reflect.DeepEqual(file[k], v) {
 			t.Errorf("file's %s = %v, want %v", k, file[k], v)
 		}
 	}
@@ -402,9 +444,9 @@ func TestPluginSave(t *testing.T) {
 // and writes nothing.
 func TestPluginSaveOldRevision(t *testing.T) {
 	t.Parallel()
-	s, env, _ := pluginServer(t, `{"token":"`+tokenSecret+`","chat":"42"}`)
+	s, env, _ := pluginServer(t, v1(`{"token":{"secret":"`+tokenSecret+`"},"chat":"42"}`))
 	rev := pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins[0].Rev
-	now := `{"token":"` + tokenSecret + `","chat":"changed"}`
+	now := v1(`{"token":{"secret":"` + tokenSecret + `"},"chat":"changed"}`)
 	writeFile(t, settingsPath(t, env, "form"), now)
 	r := post(s.Handler(), "/api/plugins/save", saveBody(t, rev, map[string]any{"key": keySecret}), DefaultListen)
 	if r.Code != http.StatusConflict {
@@ -423,7 +465,7 @@ func TestPluginSaveOldRevision(t *testing.T) {
 // plugins as they are, and writes nothing, though the settings file is the same.
 func TestPluginSaveOtherForm(t *testing.T) {
 	t.Parallel()
-	const file = `{"token":"a","chat":"42"}`
+	file := v1(`{"token":{"secret":"a"},"chat":"42"}`)
 	for name, change := range map[string]func(t *testing.T, env project.Env, e plugins.Entry){
 		"removed and added from another source": func(t *testing.T, env project.Env, e plugins.Entry) {
 			setList(t, env)
@@ -475,20 +517,20 @@ func TestPluginSaveRefused(t *testing.T) {
 		error      string
 		want       map[string]string
 	}{
-		{"one per kind", `{"token":"` + tokenSecret + `","chat":"42"}`,
+		{"one per kind", v1(`{"token":{"secret":"` + tokenSecret + `"},"chat":"42"}`),
 			map[string]any{"minutes": 61, "low": 0, "high": 10, "chat": 5, "stopped": "yes", "colour": "pink", "key": []string{keySecret}}, nil,
 			"Nothing was saved: 7 settings need a change.",
 			map[string]string{"minutes": "Must be 1 to 60", "low": "Must be 1 or more", "high": "Must be 9.5 or less", "chat": "Must be text",
 				"stopped": "Must be on or off", "colour": "Not one of the choices", "key": "Must be text"}},
-		{"not a number", `{"token":"a","chat":"42"}`, map[string]any{"minutes": "soon"}, nil,
+		{"not a number", v1(`{"token":{"secret":"a"},"chat":"42"}`), map[string]any{"minutes": "soon"}, nil,
 			"Nothing was saved: 1 setting needs a change.", map[string]string{"minutes": "Not a number"}},
 		{"required ones empty", "", map[string]any{"chat": ""}, nil, "Nothing was saved: 2 settings need a change.",
 			map[string]string{"token": "Required", "chat": "Required"}},
-		{"a required secret cleared", `{"token":"` + tokenSecret + `","chat":"42"}`, nil, []string{"token"},
+		{"a required secret cleared", v1(`{"token":{"secret":"` + tokenSecret + `"},"chat":"42"}`), nil, []string{"token"},
 			"Nothing was saved: 1 setting needs a change.", map[string]string{"token": "Required"}},
-		{"a stored value left as it is", `{"token":"a","chat":"42","minutes":99}`, map[string]any{"chat": "43"}, nil,
+		{"a stored value left as it is", v1(`{"token":{"secret":"a"},"chat":"42","minutes":99}`), map[string]any{"chat": "43"}, nil,
 			"Nothing was saved: 1 setting needs a change.", map[string]string{"minutes": "Must be 1 to 60"}},
-		{"a key the manifest does not have", `{"token":"a","chat":"42"}`, map[string]any{"nope": "x"}, nil,
+		{"a key the manifest does not have", v1(`{"token":{"secret":"a"},"chat":"42"}`), map[string]any{"nope": "x"}, nil,
 			"Nothing was saved: 1 setting needs a change.", map[string]string{"nope": "The plugin has no such setting"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -520,7 +562,7 @@ func TestPluginSaveRefused(t *testing.T) {
 // TestPluginEnable: the switch changes the list and the answer says what follows before the supervisor has acted.
 func TestPluginEnable(t *testing.T) {
 	t.Parallel()
-	s, env, now := pluginServer(t, `{"token":"`+tokenSecret+`","chat":"42"}`)
+	s, env, now := pluginServer(t, v1(`{"token":{"secret":"`+tokenSecret+`"},"chat":"42"}`))
 	saveState(t, env, "form", plugins.PluginState{State: plugins.StateRunning, PID: 7, Since: now.Add(-time.Hour)})
 	for _, c := range []struct {
 		on   bool

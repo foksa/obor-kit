@@ -70,39 +70,10 @@ func LoadList(env project.Env) (List, error) {
 	return l, err
 }
 
-// SaveList writes l to the plugin list under a bounded lock, checking base against the file's fresh revision
-// (ErrConflict) and validating l (ErrInvalid), atomically (0600 in a 0700 directory), refusing a final symlink. It
-// returns the new file's revision.
-func SaveList(env project.Env, base string, l List) (string, error) {
-	path, err := ListPath(env)
-	if err != nil {
-		return "", err
-	}
-	if err := ensurePrivateDir(filepath.Dir(path)); err != nil {
-		return "", fmt.Errorf("obor: cannot prepare %s: %v", filepath.Dir(path), err)
-	}
-	lock, err := lockFile(path)
-	if err != nil {
-		return "", err
-	}
-	defer lock.Unlock()
-	if err := checkBase(path, base); err != nil {
-		return "", err
-	}
-	return writeListLocked(path, l)
-}
-
 // UpdateList applies update to the plugin list under its lock: it reads the list fresh, calls update and writes
 // the result atomically, returning the new revision. Two writers racing both apply their change.
 func UpdateList(env project.Env, update func(*List) error) (string, error) {
-	path, err := ListPath(env)
-	if err != nil {
-		return "", err
-	}
-	if err := ensurePrivateDir(filepath.Dir(path)); err != nil {
-		return "", fmt.Errorf("obor: cannot prepare %s: %v", filepath.Dir(path), err)
-	}
-	lock, err := lockFile(path)
+	path, lock, err := lockList(env)
 	if err != nil {
 		return "", err
 	}
@@ -117,6 +88,19 @@ func UpdateList(env project.Env, update func(*List) error) (string, error) {
 	return writeListLocked(path, l)
 }
 
+// lockList takes the plugin list's lock, and returns the list's path with it. A caller that also locks a plugin's own
+// file takes this one first.
+func lockList(env project.Env) (path string, lock *project.Lock, err error) {
+	if path, err = ListPath(env); err != nil {
+		return "", nil, err
+	}
+	if err := ensurePrivateDir(filepath.Dir(path)); err != nil {
+		return "", nil, fmt.Errorf("obor: cannot prepare %s: %v", filepath.Dir(path), err)
+	}
+	lock, err = lockFile(path)
+	return path, lock, err
+}
+
 // ValidateList checks l: version 1 (absent is 1), every entry's name valid and unique, its source in bounds, a
 // linked entry with no ref or commit and a git entry with a full commit, restarts not negative, and keep_data only with
 // removing.
@@ -128,7 +112,7 @@ func ValidateList(l List) error {
 	for i, e := range l.Plugins {
 		at := fmt.Sprintf("plugins[%d]", i)
 		if !ValidName(e.Name) {
-			return fmt.Errorf("%s.name %q is invalid: must match [a-z0-9-]+ with 1 to %d characters", at, e.Name, maxNameLen)
+			return fmt.Errorf("%s.name %q is invalid: must match [a-z0-9][a-z0-9-]* with 1 to %d characters", at, e.Name, maxNameLen)
 		}
 		if seen[e.Name] {
 			return fmt.Errorf("%s.name: duplicate plugin %q", at, e.Name)

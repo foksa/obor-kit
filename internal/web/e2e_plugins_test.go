@@ -59,7 +59,7 @@ func e2ePluginSets(now time.Time) map[string][]e2ePlugin {
 	one := func(e plugins.Entry, st plugins.PluginState) e2ePlugin {
 		return e2ePlugin{entry: e, state: st, version: "1.0.0", description: "An agent's wait on the owner, as a message",
 			rest: e2eRun + `,"needs":{"programs":["bun"],"network":["api.example.com"],"obor":["events --all"]},"settings":[
-			{"key":"chat","title":"Chat id","type":"string","required":true}]`, settings: `{"chat":"42"}`}
+			{"key":"chat","title":"Chat id","type":"string","required":true}]`, settings: v1(`{"chat":"42"}`)}
 	}
 	needs := one(linked("needs-settings"), plugins.PluginState{State: plugins.StateNeedsSettings, Reason: plugins.NeedsSettingsReason([]string{"Chat id"})})
 	needs.settings = ""
@@ -67,7 +67,7 @@ func e2ePluginSets(now time.Time) map[string][]e2ePlugin {
 	newer.rest = strings.ReplaceAll(newer.rest, `"bun"`, `"sh"`) // its programs are there
 	form := e2ePlugin{entry: git("form"), state: running, version: "1.2.0", description: "Every kind of setting",
 		rest:     e2eRun + `,"needs":{"programs":["bun"],"network":["api.example.com"],"obor":["events --all"]},"colour":"red",` + e2eFormSettings,
-		settings: `{"token":"stored-token-never-shown","key":"stored-key-never-shown","address":"https://calendar.example/one"}`,
+		settings: v1(`{"token":{"secret":"stored-token-never-shown"},"key":{"secret":"stored-key-never-shown"},"address":"https://calendar.example/one"}`),
 		log:      "obor: started pid 8123\nfollowing 6 projects\nsend failed: 401, token •••\n"}
 	return map[string][]e2ePlugin{
 		"none": nil,
@@ -91,7 +91,7 @@ func e2ePluginSets(now time.Time) map[string][]e2ePlugin {
 			state: plugins.PluginState{State: plugins.StateNeedsSettings,
 				Reason: plugins.NeedsSettingsReason([]string{"عنوان الخادم", "obor needs your macOS password"})},
 			version:  "2026.12.18-nightly+build.4471.verified-by-obor",
-			settings: `{"server":"https://notifications.internal.example.com:8443/very/long/path/that/goes/on","region":"eu-west-1","wide":5}`,
+			settings: v1(`{"server":"https://notifications.internal.example.com:8443/very/long/path/that/goes/on","region":"eu-west-1","wide":5}`),
 			log:      "\x1b[31m<b>red</b>\x1b[0m " + strings.Repeat("W", 300) + "\nעברית then obor\n",
 			description: "The most complete, most advanced notification, reporting, summary and synchronisation companion for every agent, " +
 				"project, lane and reviewer you will ever run, now with even more channels, more formats and more options than the version before it, see the website for the list",

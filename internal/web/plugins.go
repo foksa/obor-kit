@@ -257,7 +257,10 @@ func pluginSetting(s plugins.Setting, stored plugins.Stored) PluginSetting {
 
 // storedProblem is settingProblem for a value in the settings file, where a secret is an object.
 func storedProblem(s plugins.Setting, raw json.RawMessage) string {
-	if s.Type != plugins.TypeSecret && strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
+	if s.Type == plugins.TypeSecret {
+		return "Not stored as a secret: enter it again"
+	}
+	if strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
 		return "Stored as a secret: enter it again"
 	}
 	return settingProblem(s, raw)
@@ -452,7 +455,7 @@ func changedSettings(m plugins.Manifest, stored plugins.Stored, b pluginSaveBody
 		if !set || string(raw) == `""` {
 			continue
 		}
-		v, err := plugins.ParseValue(s, raw)
+		v, err := typedValue(s, raw)
 		if err != nil {
 			problems[s.Key] = settingProblem(s, raw)
 			continue
@@ -468,6 +471,18 @@ func changedSettings(m plugins.Manifest, stored plugins.Stored, b pluginSaveBody
 		problems[plugins.Clean(key)] = "The plugin has no such setting"
 	}
 	return values, problems
+}
+
+// typedValue is raw, what the owner typed on the page, as a value of s: a secret comes as its text.
+func typedValue(s plugins.Setting, raw json.RawMessage) (any, error) {
+	if s.Type != plugins.TypeSecret {
+		return plugins.ParseValue(s, raw)
+	}
+	var text *string
+	if json.Unmarshal(raw, &text) != nil || text == nil {
+		return nil, errors.New("expected text")
+	}
+	return plugins.NewSecret(*text), nil
 }
 
 // pluginEnableBody is POST /api/plugins/enable's body.

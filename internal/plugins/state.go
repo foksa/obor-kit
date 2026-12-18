@@ -265,6 +265,34 @@ func secondsUntil(next, now time.Time) int {
 // NeedsSettingsReason words the settings that block a start from their titles: one "Chat id is not set",
 // two "Bot token and Chat id are not set", three or more "Bot token, Chat id and one more".
 func NeedsSettingsReason(titles []string) string {
+	list, n := titleList(titles)
+	switch n {
+	case 1:
+		return list + " is not set"
+	case 2:
+		return list + " are not set"
+	}
+	return list
+}
+
+// RefusedSettingsReason words the settings whose stored value is not one they take from their titles: "the stored value
+// does not fit, enter it again: Chat id".
+func RefusedSettingsReason(titles []string) string {
+	list, n := titleList(titles)
+	if n == 1 {
+		return "the stored value does not fit, enter it again: " + list
+	}
+	return "the stored values do not fit, enter them again: " + list
+}
+
+// SettingsFormReason is a settings.json in a form this obor does not read: another version, or none.
+func SettingsFormReason() string {
+	return "its " + SettingsFile + " is not in the form this obor reads: enter the settings again"
+}
+
+// titleList is titles as a reason lists them, "A", "A and B", "A, B and one more" or "A, B and 2 more", and how many
+// they are. One that shows nothing is left out.
+func titleList(titles []string) (list string, n int) {
 	clean := make([]string, 0, len(titles))
 	for _, t := range titles {
 		if t = Clean(t); t != "" {
@@ -273,15 +301,15 @@ func NeedsSettingsReason(titles []string) string {
 	}
 	switch len(clean) {
 	case 0:
-		return ""
+		return "", 0
 	case 1:
-		return clean[0] + " is not set"
+		return clean[0], 1
 	case 2:
-		return clean[0] + " and " + clean[1] + " are not set"
+		return clean[0] + " and " + clean[1], 2
 	case 3:
-		return clean[0] + ", " + clean[1] + " and one more"
+		return clean[0] + ", " + clean[1] + " and one more", 3
 	}
-	return fmt.Sprintf("%s, %s and %d more", clean[0], clean[1], len(clean)-2)
+	return fmt.Sprintf("%s, %s and %d more", clean[0], clean[1], len(clean)-2), len(clean)
 }
 
 // Whose PATH a program is looked for on, as MissingProgramReason words it.

@@ -219,7 +219,7 @@ func TestParseManifest(t *testing.T) {
 			wantErr: "min_obor 9.0.0 is newer than this obor 0.64.0"},
 
 		// Hostile names.
-		{name: "name with a parent path", mut: func(m map[string]any) { m["name"] = "../evil" }, wantErr: "name is invalid: must match [a-z0-9-]+"},
+		{name: "name with a parent path", mut: func(m map[string]any) { m["name"] = "../evil" }, wantErr: "name is invalid: must match [a-z0-9][a-z0-9-]*"},
 		{name: "name with a slash", mut: func(m map[string]any) { m["name"] = "a/b" }, wantErr: "is invalid"},
 		{name: "name with uppercase", mut: func(m map[string]any) { m["name"] = "Evil" }, wantErr: "is invalid"},
 		{name: "name with a space", mut: func(m map[string]any) { m["name"] = "evil name" }, wantErr: "is invalid"},
@@ -413,7 +413,7 @@ func TestValidName(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]bool{
 		"a": true, "demo-plugin": true, "0": true, "a-b-c": true,
-		"": false, "A": false, "a/b": false, "a_b": false, "../x": false,
+		"": false, "A": false, "a/b": false, "a_b": false, "../x": false, "-demo": false, "--all": false, "a-": true,
 		strings.Repeat("a", 64): true, strings.Repeat("a", 65): false,
 	} {
 		if got := plugins.ValidName(name); got != want {

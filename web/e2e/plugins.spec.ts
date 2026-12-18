@@ -14,9 +14,10 @@ const record = async (request: APIRequestContext, name: string, state: string) =
   ok(await request.post(`${backend()}/e2e/plugins/state`, { data: { name, state } }));
 const log = async (request: APIRequestContext, name: string, text: string) =>
   ok(await request.post(`${backend()}/e2e/plugins/log?name=${name}`, { data: text, headers: { "Content-Type": "text/plain" } }));
-const byHand = async (request: APIRequestContext, name: string, settings: object) =>
-  ok(await request.put(`${backend()}/e2e/plugins/settings?name=${name}`, { data: JSON.stringify(settings), headers: { "Content-Type": "text/plain" } }));
-const file = async (request: APIRequestContext, name: string) => (await request.get(`${backend()}/e2e/plugins/settings?name=${name}`)).json();
+// byHand writes values as the plugin's settings file, and file reads its values: a secret is { secret: "its text" }.
+const byHand = async (request: APIRequestContext, name: string, values: object) =>
+  ok(await request.put(`${backend()}/e2e/plugins/settings?name=${name}`, { data: JSON.stringify({ version: 1, values }), headers: { "Content-Type": "text/plain" } }));
+const file = async (request: APIRequestContext, name: string) => (await (await request.get(`${backend()}/e2e/plugins/settings?name=${name}`)).json()).values;
 
 const row = (page: Page, name: string) => page.locator(`[data-plugin="${name}"]`);
 
@@ -58,7 +59,7 @@ test("a filled form saves every kind at once, on the file, and a reload shows it
   await save.click();
   await expect(form.getByText(/^Saved \d\d:\d\d · restarted$/)).toBeVisible();
   await expect(save).toBeDisabled();
-  expect(await file(request, "form")).toEqual({ token: `stored-token-${STORED}`, key: `stored-key-${STORED}`,
+  expect(await file(request, "form")).toEqual({ token: { secret: `stored-token-${STORED}` }, key: { secret: `stored-key-${STORED}` },
     address: "https://calendar.example/two", minutes: 7, stopped: false, colour: "amber" });
   await page.reload();
   await expect(form.getByLabel("Minutes between checks")).toHaveValue("7");
@@ -193,7 +194,7 @@ test("a secret is replaced, cancelled and cleared, and no stored one reaches the
   await form.getByRole("button", { name: "Save and restart" }).click();
   await expect(form.getByText(/^Saved /)).toBeVisible();
   const saved = await file(request, "form");
-  expect(saved.token).toBe("typed-2");
+  expect(saved.token).toEqual({ secret: "typed-2" });
   expect(saved).not.toHaveProperty("key");
   await expect(form.getByRole("button", { name: "Replace Bot token…" })).toBeVisible();
   await expect(form.getByLabel("Private key", { exact: true })).toHaveValue("");

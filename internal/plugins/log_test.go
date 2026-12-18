@@ -39,26 +39,30 @@ func filesOf(t *testing.T, l *pluginLog) (prev, log string) {
 func TestPluginLogHidesSecrets(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, settings, run, line, want string }{
-		{"twice in a line", `{"token":"12:ab/c"}`, "", "sent 12:ab/c twice 12:ab/c", "sent ••• twice •••"},
-		{"a URL's path and query", `{"token":"12:ab/c"}`, "", "GET /bot12:ab%2Fc?t=12%3Aab%2Fc", "GET /bot•••?t=•••"},
-		{"a quoted string", `{"token":"a\"b\\c"}`, "", `{"token":"a\"b\\c"}`, `{"token":"•••"}`},
-		{"a colour code inside", `{"token":"abcdef"}`, "", "abc\x1b[31mdef!", "•••!"},
-		{"an escape that swallows its first character", `{"token":"hunter2"}`, "", "a\x1b[hunter2 \x1bhunter2!", "a••• •••!"},
-		{"in a window title", `{"token":"hunter2"}`, "", "a\x1b]0;hunter2\x07b", "ab"},
-		{"a tab inside", `{"token":"ab\tcd"}`, "", "x ab\tcd", "x •••"},
-		{"each line of a key", `{"key":"BEGIN\nabc123\nEND"}`, "", "got abc123", "got •••"},
-		{"more than ASCII", `{"token":"žutič"}`, "", "je žutič ž", "je ••• ž"},
-		{"one begins with the other", `{"token":"abc","key":"abcdef"}`, "", "abcdef abc", "••• •••"},
-		{"one inside the other", `{"token":"cd","key":"abcdef"}`, "", "abcdef cd", "••• •••"},
-		{"one overlaps the other", `{"token":"xabc","key":"abcdef"}`, "", "-xabcdef-", "-•••-"},
-		{"a very short one", `{"token":"7"}`, "", "17 and 8", "1••• and 8"},
-		{"a very short one beside a colour code", `{"token":"m","key":"abcdef"}`, "", "abc\x1b[31mdef.", "•••."},
-		{"the value the process was started with", `{"token":"new-one"}`, "old-one", "old-one new-one", "••• •••"},
-		{"a key the manifest does not have", `{"gone":"hunter2"}`, "", "hunter2", "•••"},
-		{"a secret written as a number", `{"token":987654}`, "", "is 987654", "is •••"},
-		{"no secret", `{"token":"abc","note":"hello"}`, "", "hello world ab", "hello world ab"},
+		{"twice in a line", v1(`{"token":{"secret":"12:ab/c"}}`), "", "sent 12:ab/c twice 12:ab/c", "sent ••• twice •••"},
+		{"a URL's path and query", v1(`{"token":{"secret":"12:ab/c"}}`), "", "GET /bot12:ab%2Fc?t=12%3Aab%2Fc", "GET /bot•••?t=•••"},
+		{"a quoted string", v1(`{"token":{"secret":"a\"b\\c"}}`), "", `{"token":"a\"b\\c"}`, `{"token":"•••"}`},
+		{"a colour code inside", v1(`{"token":{"secret":"abcdef"}}`), "", "abc\x1b[31mdef!", "•••!"},
+		{"an escape that swallows its first character", v1(`{"token":{"secret":"hunter2"}}`), "", "a\x1b[hunter2 \x1bhunter2!", "a••• •••!"},
+		{"in a window title", v1(`{"token":{"secret":"hunter2"}}`), "", "a\x1b]0;hunter2\x07b", "ab"},
+		{"a tab inside", v1(`{"token":{"secret":"ab\tcd"}}`), "", "x ab\tcd", "x •••"},
+		{"each line of a key", v1(`{"key":{"secret":"BEGIN\nabc123\nEND"}}`), "", "got abc123", "got •••"},
+		{"more than ASCII", v1(`{"token":{"secret":"žutič"}}`), "", "je žutič ž", "je ••• ž"},
+		{"one begins with the other", v1(`{"token":{"secret":"abc"},"key":{"secret":"abcdef"}}`), "", "abcdef abc", "••• •••"},
+		{"one inside the other", v1(`{"token":{"secret":"cd"},"key":{"secret":"abcdef"}}`), "", "abcdef cd", "••• •••"},
+		{"one overlaps the other", v1(`{"token":{"secret":"xabc"},"key":{"secret":"abcdef"}}`), "", "-xabcdef-", "-•••-"},
+		{"a very short one", v1(`{"token":{"secret":"7"}}`), "", "17 and 8", "1••• and 8"},
+		{"a very short one beside a colour code", v1(`{"token":{"secret":"m"},"key":{"secret":"abcdef"}}`), "", "abc\x1b[31mdef.", "•••."},
+		{"the value the process was started with", v1(`{"token":{"secret":"new-one"}}`), "old-one", "old-one new-one", "••• •••"},
+		{"a key the manifest does not have", v1(`{"gone":{"secret":"hunter2"}}`), "", "hunter2", "•••"},
+		{"a secret written as a number", v1(`{"token":{"secret":987654}}`), "", "is 987654", "is •••"},
+		{"no secret", v1(`{"token":{"secret":"abc"},"note":"hello"}`), "", "hello world ab", "hello world ab"},
+		{"as the effective settings file spells it", v1(`{"token":{"secret":"a&b<c>"}}`), "", `{"token": "a\u0026b\u003cc\u003e"}`, `{"token": "•••"}`},
+		{"a secret under a setting of another type", v1(`{"note":{"secret":"hunter2"}}`), "", "is hunter2", "is •••"},
 		{"no settings", "", "", "a\tb\x07", "a  b"},
 		{"settings that do not load", `{"token":"hunter2"`, "", "is hunter2", "•••"},
+		{"settings in a form without a version", `{"token":"hunter2","note":"hello"}`, "", "hello hunter2", "•••"},
+		{"settings of another version", `{"version":2,"values":{"token":{"secret":"hunter2"}}}`, "", "is hunter2", "•••"},
 	} {
 		for _, way := range []string{"at once", "byte by byte", "at the end"} {
 			t.Run(c.name+" "+way, func(t *testing.T) {
@@ -108,17 +112,17 @@ func TestPluginLogBeginForgetsTheLastLine(t *testing.T) {
 	}
 }
 
-// TestPluginLogWithoutAManifest: with no manifest to say which setting is a secret, every stored text is one.
+// TestPluginLogWithoutAManifest: what is a secret is read from the settings file alone.
 func TestPluginLogWithoutAManifest(t *testing.T) {
 	t.Parallel()
-	env, e := logEntry(t, `{"token":"abc","note":"hello"}`)
+	env, e := logEntry(t, v1(`{"token":{"secret":"abc"},"note":"hello"}`))
 	if err := os.Remove(filepath.Join(e.Source, ManifestFile)); err != nil {
 		t.Fatal(err)
 	}
 	l := logFor(t, env, e, "")
 	fmt.Fprint(l, "hello abc\n")
-	if _, got := filesOf(t, l); got != "••• •••\n" {
-		t.Errorf("logged %q; want both values hidden", got)
+	if _, got := filesOf(t, l); got != "hello •••\n" {
+		t.Errorf("logged %q; want the secret hidden and the note shown", got)
 	}
 }
 
@@ -138,7 +142,7 @@ func TestPluginLogLongLine(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			for at := range len(c.secret) + 1 {
-				env, e := logEntry(t, `{"token":"hunter2","key":"r2d2hu","gone":"žutič"}`)
+				env, e := logEntry(t, v1(`{"token":{"secret":"hunter2"},"key":{"secret":"r2d2hu"},"gone":{"secret":"žutič"}}`))
 				l := logFor(t, env, e, "")
 				fmt.Fprint(l, pad+" z"+c.secret[:at]) // longer than maxHeld
 				_, early := filesOf(t, l)
@@ -168,7 +172,7 @@ func TestPluginLogKeepsLittleBack(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			env, e := logEntry(t, `{"token":"hunter2","key":"7"}`)
+			env, e := logEntry(t, v1(`{"token":{"secret":"hunter2"},"key":{"secret":"7"}}`))
 			l := logFor(t, env, e, "")
 			fmt.Fprint(l, "hunt")
 			part := strings.Repeat(chunk, (8<<10)/len(chunk))
@@ -190,7 +194,7 @@ func TestPluginLogUnreadableSettingsMidLine(t *testing.T) {
 	l := logFor(t, env, e, "")
 	fmt.Fprint(l, strings.Repeat("x", maxHeld)+" hunt")
 	path, _ := SettingsPath(env, e.Name)
-	if err := os.WriteFile(path, []byte(`{"token":"hunter2"}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(v1(`{"token":{"secret":"hunter2"}}`)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Fprint(l, "er2 rest\nnext\n")
@@ -203,7 +207,7 @@ func TestPluginLogUnreadableSettingsMidLine(t *testing.T) {
 // where the log is moved aside, and the supervisor's lines stay lines of their own.
 func TestPluginLogIsBounded(t *testing.T) {
 	t.Parallel()
-	env, e := logEntry(t, `{"token":"hunter2"}`)
+	env, e := logEntry(t, v1(`{"token":{"secret":"hunter2"}}`))
 	l := logFor(t, env, e, "")
 	l.max = 1000
 	for i := range 100 {
