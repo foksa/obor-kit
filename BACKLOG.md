@@ -31,8 +31,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   herdr's waited 21 h. In flight: T-2276 (the nightly runs with no terminal; a note after 5 min without one; RV-431's fix is T-2278), T-2277 (the
   Linux checks start the `container` service; `TestInboxRegistrationIsBounded`). The 12-18 nightly: race 0.
 - **Plugin system (owner: build it, 12-18):** T-2279 (manifest, list) → T-2280 (commands) and T-2281 (obor web runs
-  them) → T-2282 (update, pin), T-2283 (guard), T-2285 (the phone notifier as a plugin) → T-2284 (docs, gemini). The
-  designer draws the Settings page part (`docs/ui/plugins.md`); its tasks come after the owner sees it. The owner's proof:
+  them) → T-2282 (update, pin), T-2283 (guard), T-2285 (the phone notifier as a plugin) → T-2284 (docs, gemini). Settings
+  page (`docs/ui/plugins.md`): T-2288 (other devices), T-2289 (plugins). The owner's proof:
   add the notifier, restart the Mac, a wait reaches the phone with no terminal open.
 - T-2286: serve starts `herdr server` itself (owner 12-18). Moving a herdr project to hc or Rex needs no study (owner):
   stop it, then `obor lead` in the other terminal. The phone notifier is down since the 12-17 restart,
