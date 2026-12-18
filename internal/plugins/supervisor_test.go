@@ -672,6 +672,53 @@ func TestSupervisorLastLine(t *testing.T) {
 	})
 }
 
+// A new run starts with no last line of the run before it: one run that printed an error and four that ended silently
+// leave failing with no last line, and a run that printed in its last run shows that line while failing.
+func TestSupervisorLastLineOfTheRun(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		lines [5]string
+		want  string
+	}{
+		{name: "four silent runs after an error", lines: [5]string{"old fatal error"}, want: ""},
+		{name: "an error in the last run", lines: [5]string{"", "", "", "", "old fatal error"}, want: "old fatal error"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				r.list(r.plugin("demo", nil))
+				stop := r.run(r.supervisor())
+				defer stop()
+				for i, wait := range []time.Duration{0, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second} {
+					pass(wait)
+					runs := r.started()
+					if len(runs) != i+1 {
+						t.Fatalf("precondition: %d runs, want %d", len(runs), i+1)
+					}
+					if i > 0 {
+						if got := r.state("demo").LastLine; got != "" {
+							t.Fatalf("run %d shows the last line %q of the run before", i+1, got)
+						}
+					}
+					if c.lines[i] != "" {
+						fmt.Fprint(runs[i].out, c.lines[i]+"\n")
+					}
+					runs[i].done <- Exit{Code: 1}
+					synctest.Wait()
+					if i < 4 {
+						if got := r.state("demo"); got.State != StateRestarting || got.LastLine != c.lines[i] {
+							t.Fatalf("after exit %d: %+v; want restarting with last line %q", i+1, got, c.lines[i])
+						}
+					}
+				}
+				if got := r.state("demo"); got.State != StateFailing || got.LastLine != c.want {
+					t.Errorf("failing: %+v; want last line %q", got, c.want)
+				}
+			})
+		})
+	}
+}
+
 // A secret the plugin printed, and the owner replaced since, is in no part in the log files, state.json, the page's lines
 // or the command's after the restart, however long it is.
 func TestSupervisorReplacedSecret(t *testing.T) {

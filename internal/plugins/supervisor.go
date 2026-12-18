@@ -458,6 +458,7 @@ func (s *Supervisor) start(ctx context.Context, u *unit) {
 		return
 	}
 	u.proc, u.stopping, u.url = p, false, s.url
+	u.st.LastLine = ""
 	u.startedAt, u.membersAt, u.lineAt = now, now.Add(membersFirst), now.Add(lineEvery)
 	if u.st.LastExit != nil {
 		u.st.Restarts++
