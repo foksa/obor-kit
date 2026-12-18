@@ -464,8 +464,8 @@ its file lock and revision check, `POST /api/settings/test`, which submits a tes
 without writing state, and the two plugin routes, which write `~/.obor/plugins/<name>/settings.json` (under its file
 lock and revision check; an unchanged file for an enabled plugin bumps the restart counter in `~/.obor/plugins.json`)
 and `~/.obor/plugins.json` (under its file lock), with the plugin supervisor acting on the changed files. No plugin API
-answer holds a stored secret: `type: "secret"` settings report `set` without `value`, and `obor plugin logs` and
-`GET /api/plugins/log` replace every stored secret with dots (`•••`, `internal/plugins/logmask.go`). It listens on loopback (`127.0.0.1:6267`; the launchd
+answer holds a stored secret: a value stored as one reports `set` without `value`, whatever type its setting has now, and
+a plugin's log holds every stored secret as dots (`•••`, written so: `internal/plugins/logmask.go`). It listens on loopback (`127.0.0.1:6267`; the launchd
 agent's listen) or, with `--listen <ip>:<port>`, on the Mac's Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48;
 owner 12-07, to test: the phone over the tailnet, no SSH tunnel); any other host (a LAN address, every interface) is
 refused. There is no login: on a Tailscale address every tailnet device has full control, as its startup line says.
@@ -718,6 +718,12 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
     runs (`--yes` does not skip confirmation when an update changes `run.command`, `needs`, or `settings`), and `set`
     stores owner values in `~/.obor/plugins/<name>/settings.json` (mode `0600`), reading `secret` values with no echo or
     from stdin, never from argv.
+  - **A plugin's settings** (`settings.json`, `{"version": 1, "values": {…}}`; `internal/plugins/settings.go`): a secret is
+    stored as `{"secret": "<text>"}` and any other value as plain JSON, so what the owner typed as a secret is known as
+    one without the manifest. Each value is read by itself (`ReadStored`): a key the manifest does not have is left out
+    of the start, and a value of another type is refused, never shown, and the plugin is in `needs settings` until it is
+    entered again. A file in another form is refused whole. A save holds the list's lock too and refuses a plugin that is
+    not listed or is being removed.
   - **The supervisor** (`internal/plugins/supervisor.go`): one per machine, whichever `obor web` holds
     `~/.obor/plugins/supervisor.lock`, with no plugin in the list too, and records its `PATH` in `state.json`, which
     `obor plugin add` checks against (any other `obor web` finds the lock held, runs none, and tries the lock again
@@ -729,7 +735,8 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
     `obor web`'s `PATH`, and required settings (`needs settings`); writes effective settings (owner values plus manifest
     defaults) to `~/.obor/plugins/<name>/settings.effective.json` (mode `0600`) and ensures
     `~/.obor/plugins/<name>/data/` (mode `0700`); and launches `run.command` in its own process group with a built
-    environment (no `OBOR_ROLE`, `OBOR_LANE`, `OBOR_PANE`, or terminal variables). Stdout, stderr, and supervisor lines
+    environment (no `OBOR_ROLE`, `OBOR_LANE`, `OBOR_PANE`, or terminal variables; `OBOR_NO_SELF_HOST=1`, so `OBOR_BIN` is
+    the installed obor, and `PYTHONDONTWRITEBYTECODE=1`, so Python adds no file to a checkout). Stdout, stderr, and supervisor lines
     go to `~/.obor/plugins/<name>/log` (rotated at 5 MiB to `log.1`). Stops send `SIGTERM` to the group, 5 s grace, then
     `SIGKILL` (bounded at 10 s when `obor web` exits or follows a new binary). Unexpected exits restart with 1 s–60 s
     exponential backoff, reset after a 30 s run; 5 consecutive exits without a 30 s run set `failing` (retrying every

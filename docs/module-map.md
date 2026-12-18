@@ -58,9 +58,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `SaveList`, `UpdateList`), the supervisor's `state.json` (`PluginState`, `Exit`, `ReadState`, `SaveState`, the eight
   state words, `Describe` and the reason builders the CLI and web page share, `StartPath` and the recorded `obor web`
   `PATH`), a plugin's `settings.json`
-  checked against its manifest (`ParseSettings`, `ReadSettings`, `SaveSettings`, `ApplyDefaults`,
-  `MissingRequired`, `ValidateSettings`, `CheckSettings`, `ReadStored`, which reads it value by value, the never-printing
-  `Secret` and `Values`), and the paths under `project.StateHome`. `State.Shown` is a listed plugin's state on
+  checked against its manifest (`ReadStored`, which reads it value by value, `SaveSettings`, `ApplyDefaults`,
+  `MissingRequired`, `ValidateSettings`, the never-printing `Secret` and `Values`), and the paths under `project.StateHome`. `State.Shown` is a listed plugin's state on
   the Settings page, and `change.go` has the page's changes of the list. `LogLines` (`logread.go`) is a log's bytes as the lines `obor
   plugin logs` and the page (`LogTail`) show: cleaned of control characters. Each file is written under a lock with a revision check and a private 0600
   write in a 0700 directory. `Supervisor` runs the plugins (`obor web` starts it, `cmd/obor/webplugins.go`): one per
