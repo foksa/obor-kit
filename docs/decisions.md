@@ -9,6 +9,12 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-18 (trial defaults: the owner took each recommendation of `docs/research/v0.64.0-fix-plan.md` section 5): **what the
+  plugin system's first release fixes in place.** `settings.json` marks each secret itself (`{"secret": "…"}`) and carries a
+  version; the notifier's `web_url` setting goes, its links use obor web's address; one desktop note when a plugin
+  `cannot start` or `needs settings` for a minute; a linked directory runs whatever is in it and the guard does not protect it
+  (the add screen and README say so); exit code 78 is reserved; API 1 promises `seq` within one store only, and neither
+  `task`/`attempt` nor the log's path and size. The notes are easy to change later; the formats are not.
 - 2026-12-18 (owner said yes to the lead's proposal; trial default): **the `tailscale serve` rule stays the one way into
   obor web from other devices**; no address switch and no second listener. Settings shows its state and the commands, and
   plugins get the address as `OBOR_WEB_URL` (T-2281, T-2287, `docs/ui/plugins.md`).
