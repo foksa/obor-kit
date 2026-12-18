@@ -92,6 +92,22 @@ func TestPluginLogHidesSecrets(t *testing.T) {
 	}
 }
 
+// TestPluginLogBeginForgetsTheLastLine: a new run has no last output line until it prints one.
+func TestPluginLogBeginForgetsTheLastLine(t *testing.T) {
+	t.Parallel()
+	env, e := logEntry(t, "")
+	l := logFor(t, env, e, "")
+	fmt.Fprint(l, "old fatal error\n")
+	l.finish()
+	if got := l.lastLine(); got != "old fatal error" {
+		t.Fatalf("precondition: last line %q", got)
+	}
+	l.begin(e, nil)
+	if got := l.lastLine(); got != "" {
+		t.Errorf("the new run's last line is %q, want none", got)
+	}
+}
+
 // TestPluginLogWithoutAManifest: with no manifest to say which setting is a secret, every stored text is one.
 func TestPluginLogWithoutAManifest(t *testing.T) {
 	t.Parallel()

@@ -98,6 +98,7 @@ type unit struct {
 	membersAt time.Time // the next look at proc's group
 	lineAt    time.Time // the next look at its output
 	noteAt    time.Time // the next try of its note
+	noteOf    string    // the state noteAt is about, "" while it has no note
 }
 
 type exited struct {
@@ -110,8 +111,8 @@ type webURL struct {
 	ok  bool
 }
 
-// Run runs the plugins until ctx ends, and returns once they are stopped. With no plugin in the list it reads the list
-// and does nothing else.
+// Run runs the plugins until ctx ends, and returns once they are stopped. With no plugin in the list it still holds the
+// lock and records its PATH: the first add checks the plugin's programs on it.
 func (s *Supervisor) Run(ctx context.Context) {
 	if s.launch == nil {
 		s.launch = launch
@@ -159,26 +160,13 @@ func (s *Supervisor) Run(ctx context.Context) {
 	s.shutdown()
 }
 
-// holds reports whether this supervisor runs the plugins. It takes the lock once there is a plugin to run or a record of
-// one that ran, and first ends what an obor web that died left running.
+// holds reports whether this supervisor runs the plugins: it has the lock, or takes it now and first ends what an obor
+// web that died left running.
 func (s *Supervisor) holds(ctx context.Context) bool {
 	if s.lock != nil {
 		return true
 	}
 	if time.Now().Before(s.lockAt) {
-		return false
-	}
-	list, err := LoadList(s.Env)
-	if err != nil {
-		s.say("list", "%v", err)
-	}
-	path, perr := StatePath(s.Env)
-	if perr != nil {
-		s.say("list", "%v", perr)
-		return false
-	}
-	rev, err := currentRev(path)
-	if len(list.Plugins) == 0 && err == nil && rev == AbsentRev {
 		return false
 	}
 	lockPath, err := SupervisorLockPath(s.Env)
@@ -430,8 +418,8 @@ func (u *unit) readLine() {
 	}
 }
 
-// start checks u and starts it, or records why not. A start the system refused and a checkout that is not its commit
-// are tried again; any other failed check waits for a change.
+// start checks u and starts it, or records why not and tries again after backoffMax: a missing program or a checkout's
+// files can be put right with no change of the list or the settings.
 func (s *Supervisor) start(ctx context.Context, u *unit) {
 	u.startAt = time.Time{}
 	h := host{env: s.Env, goos: runtime.GOOS, version: s.Version, shim: s.Shim, webURL: s.url,
@@ -454,6 +442,7 @@ func (s *Supervisor) start(ctx context.Context, u *unit) {
 	spec, state, reason := h.check(u.entry)
 	if state != "" {
 		u.st = PluginState{State: state, Reason: bounded(reason, maxReasonLen)}
+		u.startAt = time.Now().Add(backoffMax)
 		return
 	}
 	var p *process
@@ -479,6 +468,7 @@ func (s *Supervisor) start(ctx context.Context, u *unit) {
 	u.st.PID, u.st.PGID, u.st.PIDStart = p.pid, p.pid, ""
 	u.st.Since, u.st.NextStart, u.st.Reason = now, time.Time{}, ""
 	s.recordGroup(ctx, u)
+	s.save() // before the next unit's start, which can take long: an obor web killed meanwhile leaves a group on record
 	u.log.say("started pid %d", p.pid)
 	if !u.entry.Linked {
 		if err := dropOldCode(s.Env, u.entry); err != nil {

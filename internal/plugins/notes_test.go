@@ -66,8 +66,23 @@ const (
 	failingNote = "note plugin/demo: obor: plugin demo is failing: exit 1, 4 restarts · tries again every 60 s. Its log: obor plugin logs demo"
 	changedNote = "note plugin/demo: obor: plugin demo changed on disk: 2 files differ from aaaaaaa · not started. " +
 		"To put its files back: obor plugin update demo"
-	demoGone = "withdraw plugin/demo"
+	cannotStartNote = "note plugin/demo: obor: plugin demo cannot start: bun is not on obor web's PATH. obor web: Settings, Plugins"
+	needsNote       = "note plugin/demo: obor: plugin demo needs settings: Chat id is not set. obor web: Settings, Plugins"
+	demoGone        = "withdraw plugin/demo"
 )
+
+// needsChat is the extra of a plugin that needs the program bun and the setting chat, which setChat stores.
+var needsChat = map[string]any{"needs": needsBun["needs"],
+	"settings": []map[string]any{{"key": "chat", "title": "Chat id", "type": "string", "required": true}}}
+
+func (r *rig) setChat() {
+	r.t.Helper()
+	path, err := SettingsPath(r.env, "demo")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	write(r.t, path, `{"chat":"5"}`, 0o600)
+}
 
 // A git plugin whose files are not its commit's does not start, with the state and its reason; one that cannot be
 // checked does not start either. Once the check passes it starts by itself.
@@ -164,6 +179,135 @@ func TestSupervisorNotesOnceAcrossRestart(t *testing.T) {
 			r.wantNotes("the files are back", changedNote, demoGone)
 		})
 	})
+}
+
+// A plugin that cannot start or needs settings sends its one note once that has lasted a minute, and none when it ends
+// first. obor web starting again sends no second one, and the state's end withdraws it.
+func TestSupervisorNotesAfterAMinute(t *testing.T) {
+	for _, c := range []struct {
+		name, state, note string
+		extra             map[string]any
+		before, fix       func(r *rig)
+	}{
+		{name: "cannot start", state: StateCannotStart, note: cannotStartNote, extra: needsBun,
+			before: func(*rig) {}, fix: func(r *rig) { r.bun(true) }},
+		{name: "needs settings", state: StateNeedsSettings, note: needsNote, extra: needsChat,
+			before: func(r *rig) { r.bun(true) }, fix: (*rig).setChat},
+	} {
+		begin := func(t *testing.T) (r *rig, stop func()) {
+			t.Helper()
+			r = newRig(t)
+			c.before(r)
+			r.list(r.plugin("demo", c.extra))
+			stop = r.run(r.supervisor())
+			if got := r.state("demo"); got.State != c.state {
+				t.Fatalf("precondition: %+v, want %s", got, c.state)
+			}
+			return r, stop
+		}
+		t.Run(c.name+" lasts", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r, stop := begin(t)
+				pass(noteRetry - time.Millisecond)
+				r.wantNotes("before the minute is over")
+				pass(pollEvery)
+				r.wantNotes("after a minute", c.note)
+				pass(3 * noteRetry)
+				r.wantNotes("three minutes later", c.note)
+				stop()
+
+				stop = r.run(r.supervisor())
+				defer stop()
+				pass(3 * noteRetry)
+				r.wantNotes("obor web started again", c.note)
+				c.fix(r)
+				pass(backoffMax + pollEvery)
+				if got := r.state("demo"); got.State != StateRunning {
+					t.Fatalf("precondition: %+v, want it to run", got)
+				}
+				r.wantNotes("it runs", c.note, demoGone)
+			})
+		})
+		t.Run(c.name+" ends first", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r, stop := begin(t)
+				defer stop()
+				pass(noteRetry / 2)
+				c.fix(r)
+				pass(3 * noteRetry)
+				if got := r.state("demo"); got.State != StateRunning {
+					t.Fatalf("precondition: %+v, want it to run", got)
+				}
+				r.wantNotes("it ran within the minute")
+			})
+		})
+	}
+}
+
+// A plugin that goes from needs settings to cannot start within the first minute sends one note, for cannot start, a
+// minute after that began.
+func TestSupervisorNotesTheLaterState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.bun(true)
+		r.list(r.plugin("demo", needsChat))
+		stop := r.run(r.supervisor())
+		defer stop()
+		if got := r.state("demo"); got.State != StateNeedsSettings {
+			t.Fatalf("precondition: %+v, want needs settings", got)
+		}
+		pass(noteRetry / 2)
+		r.bun(false)
+		if err := RequestRestart(r.env, "demo"); err != nil {
+			t.Fatal(err)
+		}
+		pass(pollEvery)
+		if got := r.state("demo"); got.State != StateCannotStart {
+			t.Fatalf("precondition: %+v, want cannot start", got)
+		}
+		pass(noteRetry - 2*pollEvery)
+		r.wantNotes("a minute after the first state began")
+		pass(2 * pollEvery)
+		r.wantNotes("a minute after the later one began", cannotStartNote)
+		pass(3 * noteRetry)
+		r.wantNotes("three minutes later", cannotStartNote)
+	})
+}
+
+// Disabling or removing a plugin whose note says that it does not start withdraws the note.
+func TestSupervisorStartNoteEndsWithThePlugin(t *testing.T) {
+	for _, c := range []struct {
+		name, note string
+		bun        bool
+		end        func(r *rig) error
+	}{
+		{"cannot start, disabled", cannotStartNote, false, func(r *rig) error { return SetEnabled(r.env, "demo", false) }},
+		{"cannot start, removed", cannotStartNote, false, func(r *rig) error { return Remove(context.Background(), r.env, "demo", false) }},
+		{"needs settings, disabled", needsNote, true, func(r *rig) error { return SetEnabled(r.env, "demo", false) }},
+		{"needs settings, removed", needsNote, true, func(r *rig) error { return Remove(context.Background(), r.env, "demo", false) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				if c.bun {
+					r.bun(true)
+				}
+				r.list(r.plugin("demo", needsChat))
+				stop := r.run(r.supervisor())
+				defer stop()
+				pass(noteRetry + pollEvery)
+				r.wantNotes("the precondition", c.note)
+				if err := c.end(r); err != nil {
+					t.Fatal(err)
+				}
+				pass(2 * pollEvery)
+				r.wantNotes(c.name, c.note, demoGone)
+				if st, err := LoadState(r.env); err != nil || len(st.Noted) != 0 {
+					t.Errorf("state.json still names a note: %+v, %v", st, err)
+				}
+			})
+		})
+	}
 }
 
 // Switching a noted plugin off or removing it withdraws its note, also when obor web did not run meanwhile.

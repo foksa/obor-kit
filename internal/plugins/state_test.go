@@ -3,6 +3,7 @@ package plugins_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,8 @@ func TestStateFile(t *testing.T) {
 			LastExit: &plugins.Exit{Code: 1, Signal: "", At: exited}, NextStart: next, LastLine: "last output line",
 		},
 		"other": {State: plugins.StateDisabled, Reason: "disabled by owner"},
-	}}
+	}, Noted: map[string]string{"a": plugins.StateFailing, "b": plugins.StateChangedOnDisk, "c": plugins.StateCannotStart,
+		"d": plugins.StateNeedsSettings}}
 	rev, err := plugins.SaveState(env, plugins.AbsentRev, want)
 	if err != nil {
 		t.Fatalf("SaveState: %v", err)
@@ -60,6 +62,9 @@ func TestStateFile(t *testing.T) {
 	}
 	if got.Path != want.Path {
 		t.Errorf("path = %q, want %q", got.Path, want.Path)
+	}
+	if !maps.Equal(got.Noted, want.Noted) {
+		t.Errorf("noted = %v, want %v", got.Noted, want.Noted)
 	}
 	d := got.Plugins["demo"]
 	if d.PID != want.Plugins["demo"].PID || d.PIDStart != want.Plugins["demo"].PIDStart || d.PGID != want.Plugins["demo"].PGID ||
@@ -100,6 +105,7 @@ func TestStateValidation(t *testing.T) {
 		{"reason over-long", plugins.State{Plugins: map[string]plugins.PluginState{"a": {State: plugins.StateCannotStart, Reason: strings.Repeat("r", 1001)}}}, "reason: too long"},
 		{"path over-long", plugins.State{Path: strings.Repeat("p", 8193)}, "path: too long"},
 		{"last line over-long", plugins.State{Plugins: map[string]plugins.PluginState{"a": {State: plugins.StateFailing, LastLine: strings.Repeat("l", 1001)}}}, "last_line: too long"},
+		{"a note about a state without one", plugins.State{Noted: map[string]string{"a": plugins.StateRunning}}, `noted.a: "running" is not a state with a note`},
 		{"version 2", plugins.State{Version: intPtr(2)}, "version 2"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

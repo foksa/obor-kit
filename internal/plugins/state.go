@@ -112,7 +112,7 @@ type State struct {
 	// Path is the PATH the supervisor had at its start: the directories a plugin's programs are looked up on, even
 	// from a terminal with another PATH.
 	Path string `json:"path,omitempty"`
-	// Noted is the state, failing or changed on disk, that each plugin's owner note tells of, while there is one.
+	// Noted is the state (one of noteState's) that each plugin's owner note tells of, while there is one.
 	Noted map[string]string `json:"noted,omitempty"`
 }
 
@@ -404,7 +404,7 @@ func LoadState(env project.Env) (State, error) {
 }
 
 // StartPath is the PATH plugin start checks use: the PATH the supervisor recorded in state.json at its start, or
-// this terminal's PATH when none is recorded (recorded false: obor web has not run with a plugin yet). err is a
+// this terminal's PATH when none is recorded (recorded false: obor web has not run yet). err is a
 // state file that does not load.
 func StartPath(env project.Env) (path string, recorded bool, err error) {
 	st, _, err := ReadState(env)

@@ -11,13 +11,17 @@ import (
 
 const (
 	noteWait  = 10 * time.Second // bounds showing or withdrawing one note
-	noteRetry = time.Minute      // the wait before a note that did not show is tried again
+	noteRetry = time.Minute      // the wait before a note that did not show is tried again, and noteDelay's
 )
 
-// notes keeps one owner note per plugin that is failing or changed on disk. s.noted is which state each plugin's note
+// notes keeps one owner note per plugin in a state that has one (noteState). s.noted is which state each plugin's note
 // tells of; state.json keeps it, so an obor web that starts again sends no second one. One note is shown or withdrawn at
 // a time, beside the loop: a desktop can take seconds to answer.
 func (s *Supervisor) notes(ctx context.Context) {
+	now := time.Now()
+	for _, u := range s.units {
+		u.noteDue(now)
+	}
 	if s.Notify == nil || !s.listRead || s.telling {
 		return
 	}
@@ -27,20 +31,41 @@ func (s *Supervisor) notes(ctx context.Context) {
 			return
 		}
 	}
-	now := time.Now()
 	for name, u := range s.units {
-		if !u.wanted() || !noteState(u.st.State) {
-			u.noteAt = time.Time{}
-			continue
-		}
-		if s.noted[name] == "" && !now.Before(u.noteAt) && s.post(ctx, name, u) {
+		if u.noteOf != "" && s.noted[name] == "" && !now.Before(u.noteAt) && s.post(ctx, name, u) {
 			return
 		}
 	}
 }
 
+// noteDue sets when u's note is first due, at the pass that finds u in another state than the one before.
+func (u *unit) noteDue(now time.Time) {
+	state := u.st.State
+	if !u.wanted() || !noteState(state) {
+		state = ""
+	}
+	if state != u.noteOf {
+		u.noteOf, u.noteAt = state, now.Add(noteDelay(state))
+	}
+}
+
 // noteState reports whether state is one the owner gets a note about.
-func noteState(state string) bool { return state == StateFailing || state == StateChangedOnDisk }
+func noteState(state string) bool {
+	switch state {
+	case StateFailing, StateChangedOnDisk, StateCannotStart, StateNeedsSettings:
+		return true
+	}
+	return false
+}
+
+// noteDelay is how long state lasts before its note. An add leaves its plugin in needs settings or cannot start until
+// the owner has finished it, so these two wait.
+func noteDelay(state string) time.Duration {
+	if state == StateCannotStart || state == StateNeedsSettings {
+		return noteRetry
+	}
+	return 0
+}
 
 // noteOver reports whether the state that name's note tells of has ended. A plugin on its way to a start has not shown
 // yet whether it has, and neither has a run after failing until it lasts.
@@ -71,11 +96,15 @@ func (s *Supervisor) post(ctx context.Context, name string, u *unit) bool {
 		return false
 	}
 	state, reason := u.st.Describe(now)
-	n := osnotify.Note{Key: noteKey(name), Kind: osnotify.KindPlugin, Title: "obor: plugin " + name + " is failing",
-		Body: reason + ". Its log: obor plugin logs " + name}
-	if state == StateChangedOnDisk {
-		n.Title = "obor: plugin " + name + " changed on disk"
+	n := osnotify.Note{Key: noteKey(name), Kind: osnotify.KindPlugin, Title: "obor: plugin " + name + " " + state}
+	switch state {
+	case StateFailing:
+		n.Title = "obor: plugin " + name + " is failing"
+		n.Body = reason + ". Its log: obor plugin logs " + name
+	case StateChangedOnDisk:
 		n.Body = reason + ". To put its files back: obor plugin update " + name
+	default: // cannot start, needs settings
+		n.Body = reason + ". obor web: Settings, Plugins"
 	}
 	// Recorded before it is sent: an obor web that ends meanwhile sends no second one.
 	s.noted[name] = state

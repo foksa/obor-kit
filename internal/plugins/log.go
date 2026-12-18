@@ -42,11 +42,12 @@ type pluginLog struct {
 	last   string // the last output line that is not blank
 }
 
-// begin tells the log that e starts with the settings values: its output can hold their secrets.
+// begin tells the log that e starts with the settings values: its output can hold their secrets. The new run has no last
+// line yet.
 func (l *pluginLog) begin(e Entry, values Values) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.entry, l.run, l.mask = e, secretsIn(values), nil
+	l.entry, l.run, l.mask, l.last = e, secretsIn(values), nil, ""
 }
 
 // Write takes a plugin's output. The line that has not ended is kept back: it can stop inside a secret.

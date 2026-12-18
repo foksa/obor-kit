@@ -103,6 +103,14 @@ func TestSupervisorEndsWhatAKilledOneLeft(t *testing.T) {
 			if err := web.Start(); err != nil {
 				t.Fatal(err)
 			}
+			t.Cleanup(func() {
+				_ = web.Process.Kill()
+				_ = web.Wait()
+				// A KILL of obor web leaves its plugin's group, which state.json names until a supervisor has ended it.
+				if st, err := LoadState(r.env); err == nil && st.Plugins["demo"].PGID > 0 {
+					_ = sysproc.SignalGroup(st.Plugins["demo"].PGID, syscall.SIGKILL)
+				}
+			})
 			leader, child := pids(t, r, 0)
 			t.Cleanup(func() { _ = sysproc.SignalGroup(leader, syscall.SIGKILL) })
 			until(t, "the group in state.json", func() bool {

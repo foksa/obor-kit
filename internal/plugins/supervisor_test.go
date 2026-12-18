@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"obor/internal/osnotify"
+	"obor/internal/project"
 	"obor/internal/sysproc"
 )
 
@@ -101,6 +103,19 @@ func (r *rig) plugin(name string, extra map[string]any) Entry {
 	write(r.t, filepath.Join(dir, ManifestFile), string(b), 0o644)
 	write(r.t, filepath.Join(dir, "run.sh"), "#!/bin/sh\nexit 0\n", 0o755)
 	return Entry{Name: name, Source: dir, Linked: true, Enabled: true}
+}
+
+// needsBun is the extra of a plugin that needs the program bun, which bun puts on the rig's PATH or takes away.
+var needsBun = map[string]any{"needs": map[string]any{"programs": []string{"bun"}}}
+
+func (r *rig) bun(there bool) {
+	r.t.Helper()
+	path := filepath.Join(r.path, "bun")
+	if there {
+		write(r.t, path, "#!/bin/sh\n", 0o755)
+	} else if err := os.Remove(path); err != nil {
+		r.t.Fatal(err)
+	}
 }
 
 func write(t *testing.T, path, text string, perm os.FileMode) {
@@ -378,10 +393,6 @@ func TestSupervisorFollowsChanges(t *testing.T) {
 		s.WebURL = func(context.Context) (string, bool) { r.mu.Lock(); defer r.mu.Unlock(); return url, known }
 		stop := r.run(s)
 		defer stop()
-		pass(3 * time.Second)
-		if entries, _ := os.ReadDir(r.home); len(entries) != 0 {
-			t.Fatalf("with no plugin the supervisor wrote %v", entries)
-		}
 		last := func(want int, name string) *fakeRun {
 			t.Helper()
 			runs := r.started()
@@ -728,17 +739,92 @@ func TestSupervisorReplacedSecret(t *testing.T) {
 	}
 }
 
-// The supervisor records its PATH in state.json when it runs.
-func TestSupervisorRecordsPath(t *testing.T) {
+// With no plugin in the list the supervisor holds the lock and records its PATH in state.json, and frees the lock at its
+// end.
+func TestSupervisorWithNoPlugin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
-		r.list(r.plugin("demo", nil))
+		lockPath, err := SupervisorLockPath(r.env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock := project.NewLock(lockPath)
+		if st, err := LoadState(r.env); err != nil || st.Path != "" || lock.Held() {
+			t.Fatalf("precondition: %+v, %v, the lock held %v; want neither", st, err, lock.Held())
+		}
 		stop := r.run(r.supervisor())
 		defer stop()
-		pass(5 * time.Second)
-		st, err := LoadState(r.env)
-		if err != nil || st.Path != r.path {
-			t.Errorf("state.json path = %q, %v; want the supervisor's PATH %q", st.Path, err, r.path)
+		if !lock.Held() {
+			t.Error("the supervisor does not hold the lock")
+		}
+		if st, err := LoadState(r.env); err != nil || st.Path != r.path || len(st.Plugins) != 0 {
+			t.Errorf("state.json = %+v, %v; want the supervisor's PATH %q and no plugin", st, err, r.path)
+		}
+		stop()
+		if lock.Held() {
+			t.Error("the lock is held after the supervisor's end")
+		}
+	})
+}
+
+// A plugin whose program is missing is tried again every minute, with the same state and no line in its log, and runs
+// once the program is there.
+func TestSupervisorRetriesARefusedStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.list(r.plugin("demo", needsBun))
+		stop := r.run(r.supervisor())
+		defer stop()
+		first := r.state("demo")
+		if first.State != StateCannotStart || first.Reason != "bun is not on obor web's PATH" {
+			t.Fatalf("precondition: %+v, want cannot start", first)
+		}
+		pass(3*backoffMax + pollEvery)
+		if got := r.state("demo"); !reflect.DeepEqual(got, first) || len(r.started()) != 0 {
+			t.Errorf("after three tries: %+v with %d runs; want %+v and none", got, len(r.started()), first)
+		}
+		logPath, _ := LogPath(r.env, "demo")
+		if b, err := os.ReadFile(logPath); len(b) != 0 || (err != nil && !errors.Is(err, os.ErrNotExist)) {
+			t.Errorf("the tries logged %q, %v", b, err)
+		}
+		r.bun(true)
+		pass(backoffMax)
+		if got := r.state("demo"); got.State != StateRunning || got.Reason != "" || len(r.started()) != 1 {
+			t.Errorf("a minute after the program came: %+v with %d runs; want one that runs", got, len(r.started()))
+		}
+	})
+}
+
+// A started plugin is in state.json with its pid and start time before the next one starts.
+func TestSupervisorRecordsEachStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.processes = []sysproc.Process{{PID: 1000, PGID: 1000, Start: "a"}}
+		r.list(r.plugin("demo", nil), r.plugin("other", nil))
+		s := r.supervisor()
+		var atSecond State
+		s.launch = func(spec startSpec, out io.Writer, grace time.Duration) (*process, error) {
+			if len(r.started()) == 1 {
+				var err error
+				if atSecond, err = LoadState(r.env); err != nil {
+					t.Error(err)
+				}
+			}
+			return r.launch(spec, out, grace)
+		}
+		stop := r.run(s)
+		defer stop()
+		if n := len(r.started()); n != 2 {
+			t.Fatalf("precondition: %d runs, want 2", n)
+		}
+		var recorded []PluginState
+		for _, p := range atSecond.Plugins {
+			if p.PID != 0 {
+				recorded = append(recorded, p)
+			}
+		}
+		if len(recorded) != 1 || recorded[0].PID != 1000 || recorded[0].PGID != 1000 || recorded[0].PIDStart != "a" {
+			t.Errorf("at the second start state.json names %+v; want the first one's pid 1000 and its start", recorded)
 		}
 	})
 }
