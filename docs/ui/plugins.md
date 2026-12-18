@@ -184,13 +184,14 @@ when the way in is back.
 
 ### `OBOR_WEB_URL`
 
-A plugin gets the first `https://` rule address, else the direct `http://` listener address, without a closing slash, as
-`OBOR_WEB_URL`. It is absent while there is none.
+A plugin gets the first `https://` address of a rule at the root, else the direct `http://` listener address, without a
+closing slash, as `OBOR_WEB_URL`. It is absent while there is none. A rule on a path (`--set-path`) gives no address: the
+page loads its files from the root. With only such rules, the card's reason says that the page needs a rule at the root.
 
 - It follows the **way in**, not whether Tailscale runs at that moment: stopping Tailscale must not restart every plugin,
   and a link sent meanwhile works once Tailscale is back.
 - A changed, new or removed address restarts the running plugins, as a changed setting does. When obor cannot ask
-  Tailscale, the last known address stays.
+  Tailscale or read its rules, the last known address stays.
 - With a Funnel rule it is the same address.
 
 ## Narrow width

@@ -157,8 +157,7 @@ type Server struct {
 	// fits is the terminal view's Fit per pane (fit.go); recs the projects whose state records this obor web (fitoff.go).
 	fits fitBoard
 	recs recorded
-	// tailscale is this Mac's Tailscale DNS name (Tailscale): an atomic, since a failed start read is retried while
-	// requests run.
+	// tailscale is this Mac's Tailscale DNS name (Tailscale): an atomic, since reach sets it while requests run.
 	tailscale atomic.Pointer[string]
 
 	// pingEvery and pongWait are the terminal socket's keepalive (0: termPingEvery, termPongWait): a test shortens them.
@@ -167,10 +166,9 @@ type Server struct {
 	writeWait time.Duration
 }
 
-// Tailscale is this Mac's own Tailscale DNS name (lower case, no trailing dot), read at start by cmd/obor from
-// `tailscale status --json` and retried until Tailscale answers: obor web answers https://<name>/ behind `tailscale
-// serve --bg 6267`, whose proxy keeps the page's Host. "" when there is no name (no CLI, no answer). A name read
-// successfully is never re-read (a rename needs a restart).
+// Tailscale is this Mac's own Tailscale DNS name (lower case, no trailing dot) as the last answer of reach that had one
+// gave it: obor web answers https://<name>/ behind `tailscale serve --bg 6267`, whose proxy keeps the page's Host. ""
+// while no answer had a name (no CLI, no answer).
 func (s *Server) Tailscale() string {
 	if name := s.tailscale.Load(); name != nil {
 		return *name
@@ -178,9 +176,11 @@ func (s *Server) Tailscale() string {
 	return ""
 }
 
-// SetTailscale sets the name Tailscale answers for, safe while requests run.
-func (s *Server) SetTailscale(name string) {
-	s.tailscale.Store(&name)
+// SetTailscale sets the name Tailscale answers for, safe while requests run, and says whether it is another one than
+// before.
+func (s *Server) SetTailscale(name string) (changed bool) {
+	old := s.tailscale.Swap(&name)
+	return old == nil || *old != name
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).
@@ -298,9 +298,9 @@ var pageBuild = sync.OnceValue(func() string { return buildID(distFS) })
 
 // methods is the request check in front of every route: no page may frame obor web (X-Frame-Options and a
 // frame-ancestors CSP on every response, so a crafted page cannot frame Send, Interrupt, Resume or Setup's switch);
-// the Host must be one of obor web's names (answersTo; 403); then GET and HEAD everywhere but the write routes, POST
-// only on those and only from the page itself (sameOrigin; 403), and anything else 405. Every /api/ response, refusal
-// or not, names the page's build.
+// the Host must be one of obor web's names (answersTo, learnsHost; 403); then GET and HEAD everywhere but the write
+// routes, POST only on those and only from the page itself (sameOrigin; 403), and anything else 405. Every /api/
+// response, refusal or not, names the page's build.
 func (s *Server) methods(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Frame-Options", "DENY")
@@ -310,7 +310,7 @@ func (s *Server) methods(h http.Handler) http.Handler {
 				w.Header().Set(BuildHeader, id)
 			}
 		}
-		if !s.answersTo(r.Host) {
+		if !s.answersTo(r.Host) && !s.learnsHost(r) {
 			fail(w, http.StatusForbidden, "Host "+strconv.Quote(r.Host)+" is not a name obor web answers to ("+
 				s.hostNames()+")")
 			return
@@ -402,6 +402,17 @@ func (s *Server) hostNames() string {
 func (s *Server) answersTo(host string) bool {
 	name := hostName(host)
 	return name != "" && (loopback(name) || name == s.Tailscale() || s.isListen(host))
+}
+
+// learnsHost is the second check of a Host that answersTo refused: it reads Tailscale once (reach), since the Host may be
+// a name Tailscale has had only since the last read, and asks answersTo again. The read ends within askTimeout and
+// outlives a caller that hangs up, so its answer is cached and a flood of foreign Hosts costs one read per
+// tailscaleCacheFor.
+func (s *Server) learnsHost(r *http.Request) bool {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), askTimeout)
+	defer cancel()
+	s.reach(ctx)
+	return s.answersTo(r.Host)
 }
 
 // isListen is whether host (a request's Host) is Listen's IP and port.
@@ -1166,7 +1177,7 @@ func ListenAddr(listen string) (string, error) {
 	return net.JoinHostPort(host, port), nil
 }
 
-// tailscaleWait bounds one read of Tailscale's CLI: the machine's DNS name and the reach answer (reach.go).
+// tailscaleWait bounds one read of Tailscale's CLI (tailscaleReach).
 const tailscaleWait = 2 * time.Second
 
 // tailscaleApp is Tailscale's Mac app's own CLI: the App Store and standalone apps put no `tailscale` on PATH unless
@@ -1182,42 +1193,12 @@ type tailscaleStatus struct {
 	} `json:"Self"`
 }
 
-// TailscaleName is this Mac's own Tailscale DNS name, lower case and with no trailing dot: the name `tailscale serve`'s
-// HTTPS proxy addresses the page under. It reads `tailscale status --json` once (the CLI on PATH, else Tailscale's Mac
-// app), within tailscaleWait. No CLI, no answer, no name or unreadable JSON is an error naming why (and "").
-func TailscaleName(ctx context.Context) (string, error) {
-	bin, err := tailscaleFind()
-	if err != nil {
-		return "", err
-	}
-	return tailscaleName(ctx, bin, tailscaleExec)
-}
-
-// tailscaleName is TailscaleName's read: one bounded `tailscale status --json` read and parse, then the name from it.
-func tailscaleName(ctx context.Context, bin tailscaleBin, run tailscaleCmd) (string, error) {
-	st, err := tailscaleStatusRead(ctx, bin, run)
-	if err != nil {
-		return "", err
-	}
-	return tailscaleNameOf(st)
-}
-
 // tailscaleSelfName is the machine's own DNS name from a parsed status, lower case and with no trailing dot.
 func tailscaleSelfName(st tailscaleStatus) string {
 	return strings.ToLower(strings.TrimSuffix(st.Self.DNSName, "."))
 }
 
-// tailscaleNameOf is the machine's own DNS name from a parsed status, or an error when it has none.
-func tailscaleNameOf(st tailscaleStatus) (string, error) {
-	name := tailscaleSelfName(st)
-	if name == "" {
-		return "", errors.New("tailscale status --json: no Self.DNSName (is Tailscale logged in?)")
-	}
-	return name, nil
-}
-
-// tailscaleStatusRead is one bounded `tailscale status --json` read (within tailscaleWait) and parse. TailscaleName,
-// whose Host check cmd/obor retries until Tailscale answers, and the reach reader share it.
+// tailscaleStatusRead is one bounded `tailscale status --json` read (within tailscaleWait) and parse.
 func tailscaleStatusRead(ctx context.Context, bin tailscaleBin, run tailscaleCmd) (tailscaleStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, tailscaleWait)
 	defer cancel()

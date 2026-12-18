@@ -515,9 +515,10 @@ fields) outside a `fold*` function or a helper only folds call, naming the file,
 - **The terminal's outage** (`outage.go`): in memory, and one machine-wide state file per terminal kind,
   `<state home>/terminal-gone-<kind>.json` (since when, and when a serve claimed its owner note), which every serve on
   that terminal shares and the first one to find the terminal back removes. No fact records it.
-- **The internet note** (`internal/web/internet.go`): `<state home>/internet-open-<port>` is there while obor web on
-  that port has told the owner of a Funnel rule that opens it to the internet. obor web writes it once the note went and
-  removes it once the rule is gone, so an obor web that starts again sends no second note. No fact records it.
+- **The internet note** (`internal/web/internet.go`): `<state home>/internet-open-<listen address>` is there while
+  the obor web on that address has told the owner of a Funnel rule that opens it to the internet. obor web writes it
+  once the note went and removes it once the rule is gone, so an obor web that starts again sends no second note. No
+  fact records it.
 - **A plugin's note** (`internal/plugins/notes.go`): `noted` in `<state home>/plugins/state.json` names the state
   (`failing`, `changed on disk`) that each plugin's owner note tells of, while there is one. The obor web that runs the
   plugins writes it, so the next one sends no second note. No fact records it.

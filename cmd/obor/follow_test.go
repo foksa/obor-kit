@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -43,7 +42,7 @@ func (e *execRec) got() [][]string {
 // is stubbed too, so the test runs no tailscale CLI, and its plugins are those of an empty state home.
 func follows(t *testing.T, changed func() bool, rec *execRec) {
 	t.Helper()
-	w, x, tn, tr := binaryWatch, selfExec, tailscaleName, tailscaleReach
+	w, x, tr := binaryWatch, selfExec, tailscaleReach
 	t.Setenv("OBOR_STATE_HOME", t.TempDir())
 	binaryWatch = func(project.Env) func() (selfexec.Bin, bool) {
 		if changed == nil {
@@ -52,9 +51,8 @@ func follows(t *testing.T, changed func() bool, rec *execRec) {
 		return func() (selfexec.Bin, bool) { return selfexec.Bin{Path: "/kit/obor", Version: "obor v9.9.9"}, changed() }
 	}
 	selfExec = rec.exec
-	tailscaleName = func(context.Context) (string, error) { return "", errors.New("a test's Mac has no Tailscale") }
 	tailscaleReach = func(context.Context, string) web.Reach { return web.Reach{State: web.ReachNotInstalled} }
-	t.Cleanup(func() { binaryWatch, selfExec, tailscaleName, tailscaleReach = w, x, tn, tr })
+	t.Cleanup(func() { binaryWatch, selfExec, tailscaleReach = w, x, tr })
 }
 
 // waitUntil polls ok for up to 10 s.

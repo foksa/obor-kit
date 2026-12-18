@@ -3,8 +3,8 @@ package main
 // obor web: a page for every obor project on the machine, in its own process (never inside serve: serve is the
 // one writer, and a handler there would share its restarts). It listens on localhost, or on the Mac's Tailscale address
 // (owner 12-07, to test: the phone over the tailnet, no SSH tunnel; no login, so every tailnet device has full
-// control; a LAN address stays refused), answers under this Mac's Tailscale DNS name (read at start and retried until
-// Tailscale answers, so `tailscale serve --bg 6267` can put Tailscale's HTTPS in front), serves the read model's JSON
+// control; a LAN address stays refused), answers under this Mac's Tailscale DNS name (web.Server reads it, so
+// `tailscale serve --bg 6267` can put Tailscale's HTTPS in front), serves the read model's JSON
 // (view.Build as obor status --json builds it) and one embedded HTML page. No auth; its two verbs, the Setup page's
 // edits, are requests to the project's serve, taken only from the page's own origin.
 
@@ -73,11 +73,10 @@ func webCmd(args []string) int {
 	defer func() { _ = desk.Close() }()
 	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Term: webTerm(project.OSEnv),
 		Env: project.OSEnv, Desktop: webDesktop(desk), ClickFocus: runtime.GOOS == "darwin", Listen: ln.Addr().String(),
-		Notify: notifyChain(desk, "", nil), Withdraw: desk.Withdraw, CommitDate: commitDates()}
+		Reach: tailscaleReach, Notify: notifyChain(desk, "", nil), Withdraw: desk.Withdraw, CommitDate: commitDates()}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go tailscaleWatch(ctx, ws, tailscaleName, flushWriter{})
-	go ws.WatchInternet(ctx)
+	go ws.WatchInternet(ctx) // its first question is the read of Tailscale at start
 	srv := &http.Server{Handler: ws.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Fprintln(flushWriter{}, webBanner(ln.Addr().String())) // said before the first request, not when the process ends
 	go func() {
@@ -86,7 +85,7 @@ func webCmd(args []string) int {
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
 	}()
-	stopPlugins := startPlugins(ctx, project.OSEnv, ln.Addr(), ws.Notify, ws.Withdraw)
+	stopPlugins := startPlugins(ctx, project.OSEnv, ws.WebURL, ws.Notify, ws.Withdraw)
 	defer stopPlugins()
 	var followed atomic.Bool
 	if next := binaryWatch(project.OSEnv); next != nil {
@@ -240,63 +239,8 @@ func (d desktopBackend) Info() web.NotifyInfo {
 // webFollowEvery is how often obor web asks whether a new obor binary is there; a test shortens it.
 var webFollowEvery = 30 * time.Second
 
-// tailscaleEvery and tailscaleMax are how obor web waits to read its Tailscale name again after a failed read at
-// start: the first wait, and the cap each further wait doubles to. A test shortens them.
-var (
-	tailscaleEvery = 15 * time.Second
-	tailscaleMax   = 5 * time.Minute
-)
-
-// tailscaleWatch reads this Mac's Tailscale DNS name without holding up obor web's start: it says the name once it
-// answers, retrying while Tailscale is not up, until ctx ends.
-func tailscaleWatch(ctx context.Context, ws *web.Server, lookup func(context.Context) (string, error), w io.Writer) {
-	if tailscaleAtStart(ctx, ws, lookup, w) {
-		return
-	}
-	tailscaleRetry(ctx, ws, lookup, w)
-}
-
-// tailscaleAtStart reads this Mac's Tailscale DNS name once (web.TailscaleName writes no config) and says it, or why
-// there is none; false means tailscaleWatch retries until Tailscale answers.
-func tailscaleAtStart(ctx context.Context, ws *web.Server, lookup func(context.Context) (string, error), w io.Writer) bool {
-	name, err := lookup(ctx)
-	if err != nil {
-		errf("obor web: no Tailscale name: %v", err)
-		return false
-	}
-	setTailscale(ws, name, w)
-	return true
-}
-
-// tailscaleRetry reads this Mac's Tailscale DNS name until Tailscale answers, after a failed read at start: first
-// after tailscaleEvery, doubling to tailscaleMax, until ctx ends. The success line is said once, by the read that
-// answers; a failed retry says nothing.
-func tailscaleRetry(ctx context.Context, ws *web.Server, lookup func(context.Context) (string, error), w io.Writer) {
-	for wait := tailscaleEvery; ; {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-		if name, err := lookup(ctx); err == nil {
-			setTailscale(ws, name, w)
-			return
-		}
-		if wait *= 2; wait > tailscaleMax {
-			wait = tailscaleMax
-		}
-	}
-}
-
-// setTailscale sets the name obor web answers under and says its one line.
-func setTailscale(ws *web.Server, name string, w io.Writer) {
-	ws.SetTailscale(name)
-	fmt.Fprintf(w, "obor web: https://%s/ (Tailscale serve; the certificate is Tailscale's)\n", name)
-}
-
-// tailscaleName is this Mac's Tailscale DNS name, read at the start and retried until Tailscale answers
-// (web.TailscaleName writes no config): a test stubs it, so no test runs the tailscale CLI.
-var tailscaleName = web.TailscaleName
+// tailscaleReach is web.TailscaleReach; a test stubs it, so no test runs the tailscale CLI.
+var tailscaleReach = web.TailscaleReach
 
 // heldBy is a refused bind's hint at the port's holder, when it is known: on the default listen, the machine's
 // obor.web job when its manager runs it as another process. "" when the holder cannot be told — the manager

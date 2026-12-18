@@ -89,12 +89,13 @@ type Reach struct {
 	rulesKnown bool `json:"-"`
 }
 
-// ReachURL is the address at which other devices open r, without a closing slash: its first https rule address,
-// else the direct http listener address, "" for none. It follows the way in, not whether Tailscale runs. ok is false
-// when r does not tell (Tailscale could not be asked, starting or signed out, with no known address).
+// ReachURL is the address at which other devices open r, without a closing slash: its first https rule address at the
+// root (atRoot), else the direct http listener address, "" for none. It follows the way in, not whether Tailscale runs.
+// With no such address, ok is false when r does not tell: its rules were not read, or Tailscale is starting or signed
+// out.
 func ReachURL(r Reach) (url string, ok bool) {
 	for _, a := range r.Addresses {
-		if strings.HasPrefix(a.Address, "https://") {
+		if strings.HasPrefix(a.Address, "https://") && atRoot(a) {
 			return strings.TrimSuffix(a.Address, "/"), true
 		}
 	}
@@ -103,11 +104,19 @@ func ReachURL(r Reach) (url string, ok bool) {
 			return strings.TrimSuffix(a.Address, "/"), true
 		}
 	}
-	switch r.State {
-	case ReachCouldNotAsk, ReachStarting, ReachSignedOut:
-		return "", false
-	}
-	return "", true
+	return "", r.rulesKnown && r.State != ReachStarting && r.State != ReachSignedOut
+}
+
+// atRoot is whether a's address has no path. The page loads its files from the root, so it does not open at an address
+// with one.
+func atRoot(a ReachAddress) bool {
+	u, err := url.Parse(a.Address)
+	return err == nil && (u.Path == "" || u.Path == "/")
+}
+
+// onlyPaths is whether ways in lead to obor web and none of them is at the root.
+func onlyPaths(addresses []ReachAddress) bool {
+	return len(addresses) > 0 && !slices.ContainsFunc(addresses, atRoot)
 }
 
 // The words of Reach that several states share.
@@ -121,6 +130,7 @@ const (
 		"access rules stop them."
 	reachOnInternet = "Anyone who finds this address has full control: they read every project and agent, type to them, " +
 		"and change settings."
+	reachNeedsRoot = "obor web's page needs a rule at the root: it does not open at an address with a path."
 )
 
 // tailscaleCacheFor is how long TailscaleReach keeps its answer before reading the CLI again; a test shortens it.
@@ -130,7 +140,8 @@ var tailscaleCacheFor = 5 * time.Second
 var tailscaleNow = time.Now
 
 // tailscaleCached is TailscaleReach's last answer, keyed by the listener address it was read for; the last known ways
-// in stay here when a later read cannot ask Tailscale.
+// in stay here when a later read cannot ask Tailscale. mu is held while Tailscale is read: callers at the same moment
+// wait for one read and share its answer.
 var tailscaleCached struct {
 	mu     sync.Mutex
 	at     time.Time
@@ -146,7 +157,9 @@ func (s *Server) reachAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.reach(ctx))
 }
 
-// reach is obor web's one read of Reach. Each answer goes to WatchInternet too, except one its caller gave up on.
+// reach is obor web's one read of Reach: the card, the plugins' address, the internet note and the Host check all learn
+// from it. An answer with a name sets the name obor web answers to and, when it is a new one, says its address; an answer
+// without one changes nothing. Each answer goes to WatchInternet too, except one its caller gave up on.
 func (s *Server) reach(ctx context.Context) Reach {
 	read := s.Reach
 	if read == nil {
@@ -155,11 +168,17 @@ func (s *Server) reach(ctx context.Context) Reach {
 	listen := cmp.Or(s.Listen, DefaultListen)
 	r := read(ctx, listen)
 	r.Local = "http://" + listen + "/"
+	if r.Name != "" && s.SetTailscale(r.Name) {
+		s.logf("https://%s/ (Tailscale serve; the certificate is Tailscale's)", r.Name)
+	}
 	if ctx.Err() == nil {
 		s.reached.put(r)
 	}
 	return r
 }
+
+// WebURL is ReachURL of a fresh answer: the plugins' OBOR_WEB_URL.
+func (s *Server) WebURL(ctx context.Context) (url string, ok bool) { return ReachURL(s.reach(ctx)) }
 
 // reachListen is the address obor web listens on as TailscaleReach reads it: the default listen when listen is "",
 // its host and port, whether the host is loopback or a Tailscale IP, and that IP.
@@ -198,9 +217,6 @@ func parseReachListen(listen string) reachListen {
 	}
 	return l
 }
-
-// listenPort is the local TCP port obor web listens on (DefaultPort when Listen is empty or has none).
-func (s *Server) listenPort() int { return parseReachListen(s.Listen).port }
 
 // targetIsHere is whether a proxy handler's target host, port and root path forwards to this listener. A loopback
 // listener takes localhost and its own loopback IP (and any loopback IP when it listens on localhost, which can
@@ -267,18 +283,15 @@ type tailscaleCmd func(ctx context.Context, path string, args ...string) ([]byte
 // state, reason, the ways in that lead to it (each with its kind and off command), the command that turns a rule on,
 // and the other port when a rule leads elsewhere. It reads `tailscale status --json` and
 // `tailscale serve status --json` (the CLI on PATH, else Tailscale's Mac app) within one tailscaleWait, and caches
-// the answer for tailscaleCacheFor. It only reads: Tailscale's configuration is never changed, nor is Tailscale
-// started. When Tailscale cannot be asked, the last known ways in stay.
+// the answer for tailscaleCacheFor; calls at the same moment share one read. It only reads: Tailscale's configuration
+// is never changed, nor is Tailscale started. When Tailscale cannot be asked, the last known ways in stay.
 func TailscaleReach(ctx context.Context, listen string) Reach {
 	l := parseReachListen(listen)
-	now := tailscaleNow()
 	tailscaleCached.mu.Lock()
-	if tailscaleCached.known && tailscaleCached.listen == l.addr && now.Before(tailscaleCached.at.Add(tailscaleCacheFor)) {
-		ans := tailscaleCached.ans
-		tailscaleCached.mu.Unlock()
-		return ans
+	defer tailscaleCached.mu.Unlock()
+	if tailscaleCached.known && tailscaleCached.listen == l.addr && tailscaleNow().Before(tailscaleCached.at.Add(tailscaleCacheFor)) {
+		return tailscaleCached.ans
 	}
-	tailscaleCached.mu.Unlock()
 	bin, err := tailscaleFind()
 	var ans Reach
 	rulesKnown := false
@@ -290,7 +303,6 @@ func TailscaleReach(ctx context.Context, listen string) Reach {
 	if ctx.Err() != nil { // the caller's own cancel or deadline: never poison the shared cache
 		return ans
 	}
-	tailscaleCached.mu.Lock()
 	if tailscaleCached.known && tailscaleCached.listen == l.addr && !rulesKnown {
 		prev := tailscaleCached.ans
 		if ans.Name == "" {
@@ -311,7 +323,6 @@ func TailscaleReach(ctx context.Context, listen string) Reach {
 		ans.OtherPort, ans.OtherAddress = prev.OtherPort, prev.OtherAddress
 	}
 	tailscaleCached.known, tailscaleCached.at, tailscaleCached.listen, tailscaleCached.ans = true, tailscaleNow(), l.addr, ans
-	tailscaleCached.mu.Unlock()
 	return ans
 }
 
@@ -420,6 +431,9 @@ func tailscaleReach(ctx context.Context, listen string, bin tailscaleBin, run ta
 		case hasKind(addresses, ReachKindFunnel):
 			r.State, r.Title = ReachFunnel, "Anyone on the internet can open obor web"
 			r.Reason = "A Tailscale Funnel rule forwards to obor web."
+			if onlyPaths(addresses) {
+				r.Reason += " " + reachNeedsRoot
+			}
 			r.Warning, r.OffNote = reachOnInternet, "Then look here again: your tailnet may still have a way in."
 		case l.tailnet:
 			r.State, r.Title = ReachListen, "Your tailnet can open obor web"
@@ -439,6 +453,9 @@ func tailscaleReach(ctx context.Context, listen string, bin tailscaleBin, run ta
 			r.Reason = "could not ask Tailscale: " + serveProblem
 		case len(addresses) > 0:
 			r.State, r.Title = ReachServe, "Your tailnet can open obor web"
+			if onlyPaths(addresses) {
+				r.Reason = reachNeedsRoot
+			}
 			r.Warning = reachOnTailnet
 			r.OffNote = "This page then stops on your other devices. Only this machine can turn it on again."
 			if len(addresses) > 1 {
@@ -459,10 +476,16 @@ func tailscaleReach(ctx context.Context, listen string, bin tailscaleBin, run ta
 		case hasKind(addresses, ReachKindFunnel):
 			r.Reason = "A Funnel rule is in place: starting Tailscale opens obor web to the whole internet, at " +
 				firstFunnel(addresses) + "/."
+			if onlyPaths(addresses) {
+				r.Reason += " " + reachNeedsRoot
+			}
 		case len(addresses) > 0:
-			if addresses[0].Kind == ReachKindListen {
+			switch {
+			case onlyPaths(addresses):
+				r.Reason = "The rule is in place, on a path: " + addresses[0].Address + "/. " + reachNeedsRoot
+			case addresses[0].Kind == ReachKindListen:
 				r.Reason = "The direct listener is in place: " + addresses[0].Address + "/ works again once Tailscale runs."
-			} else {
+			default:
 				r.Reason = "The rule is in place: " + addresses[0].Address + "/ works again once Tailscale runs."
 			}
 			if !rulesKnown {

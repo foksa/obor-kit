@@ -29,8 +29,12 @@ import (
 	"obor/internal/view"
 )
 
-// TestMain isolates the tests and removes the project template New copies.
-func TestMain(m *testing.M) { testkit.Main(m) }
+// TestMain isolates the tests and removes the project template New copies. No test runs the tailscale CLI: a server
+// with no Reach of its own, whose Host check asks for every foreign Host, finds none.
+func TestMain(m *testing.M) {
+	tailscaleFind = func() (tailscaleBin, error) { return tailscaleBin{}, errors.New("a test's Mac has no Tailscale") }
+	testkit.Main(m)
+}
 
 // fixture is one project with a store and serve's answer, the view built from both (as obor status builds it) and a
 // server over that one project. The store holds: T-01's dispatch, submission (a report), spec and a green gate; a job's
@@ -558,30 +562,6 @@ func TestTailscaleNamePassesTheHostAndOriginRules(t *testing.T) {
 	}
 }
 
-// TestTailscaleNameSetAfterStart: the name read after obor web started is the one its Host and Origin rules answer
-// under from then on: a request under the name is refused before it is set and passes after, with no restart.
-func TestTailscaleNameSetAfterStart(t *testing.T) {
-	_, _, s := fixture(t)
-	spy := &callSpy{reply: "PAUSE CLEARED"}
-	s.Call = spy.call
-	h := s.Handler()
-	const name = "mac.tailnet-abc.ts.net"
-	if w := at(h, http.MethodGet, "/api/projects", name); w.Code != http.StatusForbidden {
-		t.Fatalf("precondition: before the name is read, GET as %s: %d %s, want 403", name, w.Code, w.Body.String())
-	}
-	s.SetTailscale(name)
-	if w := at(h, http.MethodGet, "/api/projects", name); w.Code != http.StatusOK {
-		t.Errorf("GET as %s once set: %d %s, want 200", name, w.Code, w.Body.String())
-	}
-	https := func(r *http.Request) { r.Header.Set("Origin", "https://"+name) }
-	if w := post(h, "/api/pause?project=pj", `{"clear":true}`, name, https); w.Code != http.StatusOK {
-		t.Errorf("the https page's POST as %s once set: %d %s, want 200", name, w.Code, w.Body.String())
-	}
-	if got := len(spy.all()); got != 1 {
-		t.Errorf("the page's one POST asked serve %d times, want once", got)
-	}
-}
-
 // TestListenLocalhostOnly: --listen takes a loopback host and a port ("" is the fixed default); any other host is
 // refused, and so is no host at all (every interface).
 func TestListenLocalhostOnly(t *testing.T) {
@@ -664,52 +644,6 @@ func TestTailscaleListenHostServed(t *testing.T) {
 	s.Listen = "[fd7a:115c:a1e0::1]:8787"
 	if w := at(h, http.MethodGet, "/api/projects", "[fd7a:115c:a1e0::1]:8787"); w.Code != http.StatusOK {
 		t.Errorf("GET under the IPv6 listen address: %d %s, want 200", w.Code, w.Body.String())
-	}
-}
-
-// TestTailscaleName: `tailscale status --json`'s Self.DNSName is obor web's name, lower case and without its trailing
-// dot, read within tailscaleWait; a failed command, unreadable JSON or no name is no name, with the reason. With no
-// tailscale CLI at all — neither on PATH nor Tailscale's Mac app — there is no name either.
-func TestTailscaleName(t *testing.T) {
-	for _, c := range []struct {
-		name, out, want string
-		fail            bool
-	}{
-		{"trailing dot dropped and lower case", `{"Self":{"DNSName":"MacBook-Pro.tailnet-abc.ts.net."}}`,
-			"macbook-pro.tailnet-abc.ts.net", false},
-		{"no trailing dot", `{"Self":{"DNSName":"mac.tailnet-abc.ts.net"}}`, "mac.tailnet-abc.ts.net", false},
-		{"other fields aside", `{"Self":{"DNSName":"mac.ts.net.","TailscaleIPs":["100.67.51.2"]},"Peer":{}}`,
-			"mac.ts.net", false},
-		{"no name", `{"Self":{}}`, "", true},
-		{"not JSON", `not json`, "", true},
-		{"a command that fails", "", "", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			bin := tailscaleBin{path: "/fake/tailscale", word: "tailscale"}
-			run := func(ctx context.Context, path string, args ...string) ([]byte, error) {
-				if path != bin.path || strings.Join(args, " ") != "status --json" {
-					t.Errorf("ran %q %v, want %q status --json", path, args, bin.path)
-				}
-				if d, ok := ctx.Deadline(); !ok || time.Until(d) > tailscaleWait {
-					t.Errorf("the read's context has no deadline within %v", tailscaleWait)
-				}
-				if c.fail && c.out == "" {
-					return nil, errors.New("exit status 1")
-				}
-				return []byte(c.out), nil
-			}
-			got, err := tailscaleName(context.Background(), bin, run)
-			if got != c.want || (err != nil) != c.fail {
-				t.Errorf("tailscaleName() = %q, %v; want %q, an error: %v", got, err, c.want, c.fail)
-			}
-		})
-	}
-	t.Setenv("PATH", t.TempDir())
-	app := tailscaleApp
-	tailscaleApp = filepath.Join(t.TempDir(), "Tailscale")
-	t.Cleanup(func() { tailscaleApp = app })
-	if name, err := TailscaleName(context.Background()); err == nil || name != "" {
-		t.Errorf("no CLI: TailscaleName() = %q, %v; want no name and the reason", name, err)
 	}
 }
 

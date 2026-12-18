@@ -1,15 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"obor/internal/app/port"
 	"obor/internal/config"
@@ -21,79 +17,6 @@ import (
 	"obor/internal/testkit"
 	"obor/internal/web"
 )
-
-// obor web's Tailscale name is read again until Tailscale answers: a lookup that fails twice and then succeeds sets
-// the name once, and the one success line is all it says (a failed retry says nothing). Not parallel: it shortens the
-// package's retry waits.
-func TestTailscaleRetrySetsTheNameOnce(t *testing.T) {
-	every, max := tailscaleEvery, tailscaleMax
-	tailscaleEvery, tailscaleMax = time.Millisecond, 3*time.Millisecond
-	t.Cleanup(func() { tailscaleEvery, tailscaleMax = every, max })
-
-	const name = "mac.tailnet-abc.ts.net"
-	calls := 0
-	lookup := func(context.Context) (string, error) {
-		calls++
-		if calls <= 2 {
-			return "", errors.New("Tailscale is not up yet")
-		}
-		return name, nil
-	}
-	var w bytes.Buffer
-	ws := &web.Server{}
-	tailscaleRetry(context.Background(), ws, lookup, &w)
-	if calls != 3 {
-		t.Errorf("the retries read %d times, want 3 (two failures, then the answer)", calls)
-	}
-	if got := ws.Tailscale(); got != name {
-		t.Errorf("the name is %q, want %q once the third read answered", got, name)
-	}
-	want := "obor web: https://" + name + "/ (Tailscale serve; the certificate is Tailscale's)\n"
-	if got := w.String(); got != want {
-		t.Errorf("the retries said %q, want the one success line %q", got, want)
-	}
-}
-
-// Tailscale comes up after obor web's start: the background watch that started with the server learns the DNS name,
-// and from then on the Host check answers a request under that name with no restart.
-func TestTailscaleNameLearnedAfterStartServesHost(t *testing.T) {
-	every, max := tailscaleEvery, tailscaleMax
-	tailscaleEvery, tailscaleMax = time.Millisecond, 3*time.Millisecond
-	t.Cleanup(func() { tailscaleEvery, tailscaleMax = every, max })
-
-	const name = "mac.tailnet-abc.ts.net"
-	calls := 0
-	lookup := func(context.Context) (string, error) {
-		calls++
-		if calls == 1 {
-			return "", errors.New("Tailscale is not up yet")
-		}
-		return name, nil
-	}
-	ws := &web.Server{Reach: func(context.Context, string) web.Reach {
-		return web.Reach{State: web.ReachServe, Name: name, Addresses: []web.ReachAddress{{Address: "https://" + name, Kind: web.ReachKindServe}}}
-	}}
-	h := ws.Handler()
-	code := func() int {
-		r := httptest.NewRequest(http.MethodGet, "/api/reach", nil)
-		r.Host = name
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		return w.Code
-	}
-	if got := code(); got != http.StatusForbidden {
-		t.Fatalf("precondition: before Tailscale answers, GET /api/reach as %s: %d, want 403", name, got)
-	}
-	var w bytes.Buffer
-	go tailscaleWatch(context.Background(), ws, lookup, &w)
-	waitUntil(t, "the Tailscale name", func() bool { return ws.Tailscale() == name })
-	if got := code(); got != http.StatusOK {
-		t.Errorf("GET /api/reach as %s after Tailscale answered: %d, want 200", name, got)
-	}
-	if calls < 2 {
-		t.Errorf("the watch read Tailscale %d times, want a failed start read and a later one", calls)
-	}
-}
 
 // obor web is localhost only — a --listen whose host is not loopback (or has no host: every interface) is
 // refused before anything starts, exit 2 (the hosts it refuses: internal/web's TestListenLocalhostOnly) — and the

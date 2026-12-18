@@ -1,14 +1,18 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -120,6 +124,26 @@ func TestTailscaleReachTable(t *testing.T) {
 			name: "rule with a path", status: rvRunning, wantServe: true, wantRules: true,
 			serve:     `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/obor":{"Proxy":"http://127.0.0.1:6267"}}}}}`,
 			wantState: ReachServe, wantName: rvName, wantAddrs: []ReachAddress{servePath},
+			wantReason: []string{"needs a rule at the root"},
+		},
+		{
+			name: "Funnel on a path", status: rvRunning, wantServe: true, wantRules: true,
+			serve:     `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/obor":{"Proxy":"http://127.0.0.1:6267"}}}},"AllowFunnel":{"mac.tailnet-abc.ts.net:443":true}}`,
+			wantState: ReachFunnel, wantName: rvName,
+			wantAddrs: []ReachAddress{{Address: "https://" + rvName + "/obor", Kind: ReachKindFunnel,
+				Off: "tailscale funnel --https=443 --set-path=/obor off"}},
+			wantReason: []string{"Funnel rule forwards to obor web", "needs a rule at the root"},
+		},
+		{
+			name: "stopped, a rule with a path", status: rvStopped, wantServe: true, wantRules: true,
+			serve:     `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/obor":{"Proxy":"http://127.0.0.1:6267"}}}}}`,
+			wantState: ReachStopped, wantName: rvName, wantAddrs: []ReachAddress{servePath},
+			wantReason: []string{"in place, on a path", "needs a rule at the root"}, wantNot: []string{"works again"},
+		},
+		{
+			name: "a name in capitals with no closing dot", serve: rvServeRoot, wantServe: true, wantRules: true,
+			status:    `{"BackendState":"Running","Self":{"DNSName":"Mac.Tailnet-ABC.ts.net"}}`,
+			wantState: ReachServe, wantName: rvName, wantAddrs: []ReachAddress{serve443},
 		},
 		{
 			name: "root and another path both lead here", status: rvRunning, wantServe: true, wantRules: true,
@@ -799,8 +823,9 @@ func TestTailscaleReachDoesNotCacheCallerCancel(t *testing.T) {
 	}
 }
 
-// TestReachURL: the plugin address is the first https rule address, else the direct http listener address, whether
-// Tailscale runs or not; with neither there is none, and an answer that does not tell is not known.
+// TestReachURL: the plugin address is the first https rule address at the root, else the direct http listener address,
+// whether Tailscale runs or not; with neither there is none, and an answer that does not tell, the rules not read
+// included, is not known.
 func TestReachURL(t *testing.T) {
 	at := func(urls ...string) (out []ReachAddress) {
 		for _, u := range urls {
@@ -826,11 +851,16 @@ func TestReachURL(t *testing.T) {
 		{"stopped, with a rule", Reach{State: ReachStopped, Addresses: at("https://a.ts.net")}, "https://a.ts.net", true},
 		{"could not ask, the last rule kept", Reach{State: ReachCouldNotAsk, Addresses: at("https://a.ts.net")}, "https://a.ts.net", true},
 		{"could not ask", Reach{State: ReachCouldNotAsk}, "", false},
-		{"starting", Reach{State: ReachStarting}, "", false},
-		{"signed out", Reach{State: ReachSignedOut}, "", false},
-		{"no rule", Reach{State: ReachNoRule}, "", true},
-		{"stopped, no rule", Reach{State: ReachStopped}, "", true},
-		{"not installed", Reach{State: ReachNotInstalled}, "", true},
+		{"starting", Reach{State: ReachStarting, rulesKnown: true}, "", false},
+		{"signed out", Reach{State: ReachSignedOut, rulesKnown: true}, "", false},
+		{"no rule", Reach{State: ReachNoRule, rulesKnown: true}, "", true},
+		{"stopped, no rule", Reach{State: ReachStopped, rulesKnown: true}, "", true},
+		{"stopped, the rules not read", Reach{State: ReachStopped}, "", false},
+		{"not installed", Reach{State: ReachNotInstalled}, "", false},
+		{"a rule on a path", Reach{State: ReachServe, rulesKnown: true, Addresses: at("https://a.ts.net/obor")}, "", true},
+		{"a rule on a path before one at the root", Reach{State: ReachServe, rulesKnown: true, Addresses: at("https://a.ts.net/obor", "https://a.ts.net:8443")}, "https://a.ts.net:8443", true},
+		{"could not ask, the last rule on a path", Reach{State: ReachCouldNotAsk, Addresses: at("https://a.ts.net/obor")}, "", false},
+		{"direct listener with a rule on a path", Reach{State: ReachListen, rulesKnown: true, Addresses: withDirect(listen, "https://a.ts.net/obor")}, listen, true},
 		{"direct listener, no rule", Reach{State: ReachListen, Addresses: direct(listen)}, listen, true},
 		{"direct listener with a rule here", Reach{State: ReachListen, Addresses: withDirect(listen, "https://a.ts.net")}, "https://a.ts.net", true},
 		{"direct listener with a rule elsewhere", Reach{State: ReachListen, Addresses: direct(listen), OtherPort: 8788, OtherAddress: "https://a.ts.net"}, listen, true},
@@ -878,6 +908,133 @@ func TestReachAPIReturnsReach(t *testing.T) {
 			len(got.Addresses) != 1 || got.Addresses[0] != want.Addresses[0] {
 			t.Errorf("listen %q: GET /api/reach = %+v, want %+v", c.listen, got, want)
 		}
+	}
+}
+
+// TestWebURLIsTheServersOneRead: the plugins' question asks for the server's listen address, and its answer also sets
+// the name the Host check takes and reaches the internet note.
+func TestWebURLIsTheServersOneRead(t *testing.T) {
+	_, _, s := fixture(t)
+	s.Listen = rvListen
+	asked := ""
+	s.Reach = func(_ context.Context, listen string) Reach {
+		asked = listen
+		return Reach{State: ReachFunnel, Name: rvName, Addresses: funnelOpen.Addresses}
+	}
+	if s.Tailscale() != "" {
+		t.Fatalf("precondition: the name is %q before any read", s.Tailscale())
+	}
+	if url, ok := s.WebURL(context.Background()); url != "https://"+rvName+":8443" || !ok || asked != rvListen {
+		t.Errorf("WebURL asked for %q and is %q, %v; want %s and the first rule's address", asked, url, ok, rvListen)
+	}
+	if s.Tailscale() != rvName {
+		t.Errorf("the name is %q after the read, want %q", s.Tailscale(), rvName)
+	}
+	select {
+	case r := <-s.reached.answers():
+		if r.State != ReachFunnel {
+			t.Errorf("the internet note got %+v, want the Funnel answer", r)
+		}
+	default:
+		t.Error("the internet note got no answer")
+	}
+}
+
+// TestHostCheckLearnsTailscalesName: a request under the name Tailscale has had since the last read is answered after
+// one read, and its page may write; a foreign Host stays refused, with one read per cache time however many ask at once
+// and also when the caller hangs up; an answer without a name keeps the name; after a rename the new name is answered
+// and the old one refused. The address is said once per name.
+func TestHostCheckLearnsTailscalesName(t *testing.T) {
+	find, run, now, every := tailscaleFind, tailscaleExec, tailscaleNow, tailscaleCacheFor
+	t.Cleanup(func() {
+		tailscaleFind, tailscaleExec, tailscaleNow, tailscaleCacheFor = find, run, now, every
+		forgetTailscaleReach()
+	})
+	forgetTailscaleReach()
+	var reads atomic.Int64
+	name := "" // the name Tailscale reports, "" while it does not answer
+	tailscaleFind = func() (tailscaleBin, error) { return tailscaleBin{path: "/fake/tailscale", word: "tailscale"}, nil }
+	tailscaleExec = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[0] == "serve" {
+			return []byte(`{}`), nil
+		}
+		reads.Add(1)
+		time.Sleep(5 * time.Millisecond) // requests at the same moment overlap this read
+		if name == "" {
+			return nil, errors.New("no answer")
+		}
+		return []byte(`{"BackendState":"Running","Self":{"DNSName":"` + name + `."}}`), nil
+	}
+	clock := time.Unix(1700000000, 0)
+	tailscaleNow = func() time.Time { return clock }
+	tailscaleCacheFor = 5 * time.Second
+	_, _, s := fixture(t)
+	var log bytes.Buffer
+	s.Log = &log
+	s.Call = (&callSpy{reply: "PAUSE CLEARED"}).call
+	h := s.Handler()
+	want := func(when, host string, code int, total int64) {
+		t.Helper()
+		if w := at(h, http.MethodGet, "/api/projects", host); w.Code != code || reads.Load() != total {
+			t.Errorf("%s: GET as %s: %d after %d reads, want %d after %d", when, host, w.Code, reads.Load(), code, total)
+		}
+	}
+	flood := func(when string, total int64) {
+		t.Helper()
+		var wg sync.WaitGroup
+		var refused atomic.Int64
+		for range 20 {
+			wg.Go(func() {
+				if at(h, http.MethodGet, "/api/projects", "evil.example").Code == http.StatusForbidden {
+					refused.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if refused.Load() != 20 || reads.Load() != total {
+			t.Errorf("%s: %d of 20 foreign requests refused after %d reads, want all after %d", when, refused.Load(), reads.Load(), total)
+		}
+	}
+	later := func() { clock = clock.Add(tailscaleCacheFor + time.Second) }
+
+	want("a loopback Host asks nothing", DefaultListen, http.StatusOK, 0)
+	want("Tailscale does not answer yet", rvName, http.StatusForbidden, 1)
+	name = rvName
+	later()
+	want("the name is there", rvName, http.StatusOK, 2)
+	if w := post(h, "/api/pause?project=pj", `{"clear":true}`, rvName,
+		func(r *http.Request) { r.Header.Set("Origin", "https://"+rvName) }); w.Code != http.StatusOK {
+		t.Errorf("the https page's POST: %d %s, want 200", w.Code, w.Body.String())
+	}
+
+	flood("within the cache time", 2)
+	later()
+	flood("after the cache time", 3)
+	later()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	gone := httptest.NewRequest(http.MethodGet, "/api/projects", nil).WithContext(ctx)
+	gone.Host = "evil.example"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, gone)
+	if w.Code != http.StatusForbidden || reads.Load() != 4 {
+		t.Errorf("a caller that hung up: %d after %d reads, want 403 after 4", w.Code, reads.Load())
+	}
+	want("after the caller that hung up", "evil.example", http.StatusForbidden, 4)
+
+	name = ""
+	later()
+	want("an answer without a name", "evil.example", http.StatusForbidden, 5)
+	want("the name stays", rvName, http.StatusOK, 5)
+
+	const renamed = "new.tailnet-abc.ts.net"
+	name = renamed
+	later()
+	want("renamed", renamed, http.StatusOK, 6)
+	want("the old name", rvName, http.StatusForbidden, 6)
+	said := "obor web: https://%s/ (Tailscale serve; the certificate is Tailscale's)\n"
+	if got := log.String(); got != fmt.Sprintf(said+said, rvName, renamed) {
+		t.Errorf("obor web said %q, want each name's address once", got)
 	}
 }
 

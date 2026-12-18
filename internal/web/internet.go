@@ -5,11 +5,11 @@ package web
 // obor web that starts again sends none, and withdraws it once the rule is gone.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"time"
 
@@ -181,14 +181,18 @@ func internetBody(r Reach) string {
 		"it off is in obor web: Settings, Other devices."
 }
 
-// internetKey is the note's key and internetRecord the file that says it was sent, both of this obor web's port: a
-// second obor web on another port has rules of its own.
-func (s *Server) internetKey() string { return "web/internet/" + strconv.Itoa(s.listenPort()) }
+// internetKey is the note's key and internetRecord the file that says it was sent, both of the address this obor web
+// listens on (listenName): a second obor web, on another port or on another address with the same port, has rules of its
+// own.
+func (s *Server) internetKey() string { return "web/internet/" + s.listenName() }
+
+// listenName is the listen address as a file name part.
+func (s *Server) listenName() string { return project.SafeName(cmp.Or(s.Listen, DefaultListen)) }
 
 func (s *Server) internetRecord() (string, error) {
 	path, err := settings.Path(s.envOf())
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(filepath.Dir(path), "internet-open-"+strconv.Itoa(s.listenPort())), nil
+	return filepath.Join(filepath.Dir(path), "internet-open-"+s.listenName()), nil
 }

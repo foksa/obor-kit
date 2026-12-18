@@ -79,8 +79,8 @@ var (
 )
 
 const (
-	internetNoted = "note web/internet/6267"
-	internetTaken = "withdraw web/internet/6267"
+	internetNoted = "note web/internet/127.0.0.1_6267"
+	internetTaken = "withdraw web/internet/127.0.0.1_6267"
 )
 
 // TestInternetNoteOnceAcrossRestart: a Funnel rule that opens obor web sends one note that names its address; the rule
@@ -230,17 +230,35 @@ func TestWatchInternetAsksWhenNothingElseDoes(t *testing.T) {
 	})
 }
 
-// TestInternetNotePerPort: a second obor web on another port, which no Funnel rule opens, leaves the first one's note.
-func TestInternetNotePerPort(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		g := &internetRig{t: t, home: t.TempDir(), reach: funnelOpen}
-		_, stop := g.start("")
-		stop()
-		g.want("the precondition", internetNoted)
-		g.reach = Reach{State: ReachOtherPort}
-		_, stop = g.start("127.0.0.1:8787")
-		g.is(g.reach)
-		stop()
-		g.want("the other port's obor web", internetNoted)
-	})
+// TestInternetNotePerListenAddress: a second obor web, on another port or on another address with the same port, which
+// no Funnel rule opens, leaves the first one's note; opened by one, it has its own and withdraws only that.
+func TestInternetNotePerListenAddress(t *testing.T) {
+	for _, c := range []struct {
+		listen, name string
+		closed       Reach // its answer while no Funnel rule opens it
+	}{
+		{"127.0.0.1:8787", "127.0.0.1_8787", Reach{State: ReachOtherPort, rulesKnown: true}},
+		{rvListen, "100.101.102.103_6267", Reach{State: ReachListen, rulesKnown: true}},
+	} {
+		t.Run(c.listen, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				g := &internetRig{t: t, home: t.TempDir(), reach: funnelOpen}
+				_, stop := g.start("")
+				stop()
+				g.want("the precondition", internetNoted)
+				g.reach = c.closed
+				_, stop = g.start(c.listen)
+				defer stop()
+				g.is(c.closed)
+				g.want("the other obor web, not open", internetNoted)
+				g.is(funnelOpen)
+				g.want("the other obor web, open", internetNoted, "note web/internet/"+c.name)
+				g.is(c.closed)
+				g.want("closed again", internetNoted, "note web/internet/"+c.name, "withdraw web/internet/"+c.name)
+				if _, err := os.Stat(filepath.Join(g.home, "internet-open-127.0.0.1_6267")); err != nil {
+					t.Errorf("the first obor web's record: %v, want it kept", err)
+				}
+			})
+		})
+	}
 }
