@@ -43,8 +43,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   Tailscale address (README, `ListenAddr`, the card's state from T-2290): the rule is the one way in (decisions 12-18).
 - **Three deep dives before v0.64.0 (owner 12-18; astra added to the usual two): running.** Brief:
   `.obor/drafts/DD-v0.64.0-brief.md` (one for all; none sees another's report). gemini: done, moved to
-  `/private/tmp/claude-501/s/989700273457/scratchpad/dives/` (hold for a short fix wave: 2 P1, 7 P2); opus →
-  `docs/reviews/DD-v0.64.0-opus.md` and astra → `docs/research/DD-v0.64.0-astra.md` run. Then an advisor verifies all three against the code and plans the fixes; fixes; smoke;
+  `/private/tmp/claude-501/s/989700273457/scratchpad/dives/` (hold for a short fix wave: 2 P1, 7 P2); astra: done, moved there too
+  (hold: 6 P1 topics). opus → `docs/reviews/DD-v0.64.0-opus.md` runs. Then an advisor verifies all three against the code and plans the fixes; fixes; smoke;
   release v0.64.0; the owner's iPad check, `make ship`, the restart test.
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
