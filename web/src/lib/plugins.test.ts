@@ -8,7 +8,7 @@ import {
 const setting = (s: Partial<PluginSetting>): PluginSetting => ({ key: "k", title: "K", type: "string", required: false, set: false, ...s });
 const row = (p: Partial<PluginRow>): PluginRow => ({
   name: "x", version: "1", description: "", linked: false, source: "", enabled: true, state: "running", reason: "", needs_you: false, on_save: "restart", run: "",
-  needs: { programs: [], network: [], obor: [] }, warnings: [], settings: [], rev: "r1", ...p,
+  needs: { programs: [], network: [], obor: [] }, warnings: [], settings: [], installation: "i1", rev: "r1", ...p,
 });
 
 describe("plugin states", () => {

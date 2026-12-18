@@ -506,6 +506,35 @@ func TestPluginSaveOtherForm(t *testing.T) {
 	}
 }
 
+// TestPluginInstallation: a row's installation moves with the source, the commit and a setting's type, and not with the
+// settings file.
+func TestPluginInstallation(t *testing.T) {
+	t.Parallel()
+	e := plugins.Entry{Name: "form", Source: "https://example.com/a.git", Commit: "c1"}
+	m := plugins.Manifest{Settings: []plugins.Setting{{Key: "key", Type: plugins.TypeSecret}}}
+	was := installationOf(e, m)
+	source, commit := e, e
+	source.Source, commit.Commit = "https://example.com/b.git", "c2"
+	typed := plugins.Manifest{Settings: []plugins.Setting{{Key: "key", Type: plugins.TypeString}}}
+	for what, now := range map[string]string{"source": installationOf(source, m), "commit": installationOf(commit, m), "type": installationOf(e, typed)} {
+		if now == was {
+			t.Errorf("another %s leaves the installation %q", what, now)
+		}
+	}
+
+	s, env, _ := pluginServer(t, v1(`{"chat":"42"}`))
+	row := func() PluginRow { return pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins[0] }
+	before := row()
+	writeFile(t, settingsPath(t, env, "form"), v1(`{"chat":"43"}`))
+	after := row()
+	if before.Rev == after.Rev {
+		t.Fatalf("precondition: the settings file's change leaves the revision %q", after.Rev)
+	}
+	if before.Installation == "" || after.Installation != before.Installation {
+		t.Errorf("installation %q, then %q after a change of the settings file, want the same", before.Installation, after.Installation)
+	}
+}
+
 // TestPluginSaveRefused: a save with settings that do not hold is 400 with a message per key and without the values, and
 // writes nothing. A stored value the manifest refuses counts until it is changed.
 func TestPluginSaveRefused(t *testing.T) {

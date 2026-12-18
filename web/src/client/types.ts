@@ -927,8 +927,8 @@ export interface PluginsAnswer {
 }
 
 // PluginRow is one plugin: what the list and its manifest say, its state with obor's reason, and its settings. A manifest
-// that does not load (manifest_error) leaves the rest of it empty. rev is the revision of its installation, its settings'
-// keys and types, and its settings file: a save's base.
+// that does not load (manifest_error) leaves the rest of it empty. installation is a hash of what is installed and of its
+// settings' keys and types: what an edit was typed for. rev is the revision of that and of its settings file: a save's base.
 export interface PluginRow {
   name: string;
   version: string;
@@ -957,6 +957,7 @@ export interface PluginRow {
   warnings: string[];
   settings: PluginSetting[];
   settings_error?: string;
+  installation: string;
   rev: string;
 }
 

@@ -113,7 +113,7 @@
   .said { flex: 1 1 180px; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
   .said[data-kind="saved"] { color: var(--ok); }
   .said[data-kind="refused"] { color: var(--bad); }
-  .said[data-kind="maybe"] { color: var(--wait); }
+  .said:is([data-kind="maybe"], [data-kind="dropped"]) { color: var(--wait); }
   @media (max-width: 700px) {
     .f { display: flex; flex-direction: column; }
     .control :global(:is(.field, .choice)) { height: var(--ui-touch); font-size: 16px; }

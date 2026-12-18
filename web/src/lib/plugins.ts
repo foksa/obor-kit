@@ -141,11 +141,12 @@ export function hintOf(s: PluginSetting): Piece[] {
 
 // ---- the foot ----
 
-// Result is what the last save came to.
+// Result is what the last save, or the edits, came to.
 export type Result =
   | { kind: "saved"; text: string }
   | { kind: "refused"; text: string } // nothing was saved
-  | { kind: "maybe"; text: string }; // no answer, or an unreadable one
+  | { kind: "maybe"; text: string } // no answer, or an unreadable one
+  | { kind: "dropped"; text: string }; // the edits were typed for another installation
 
 // saveLabel is the save button's: what the save does to the plugin.
 export const saveLabel = (p: PluginRow): string => (p.on_save ? `Save and ${p.on_save}` : "Save");
@@ -153,6 +154,8 @@ export const saveLabel = (p: PluginRow): string => (p.on_save ? `Save and ${p.on
 // savedText is the foot after a save of p, the plugin as it was before it, at a time on the browser's clock.
 export const savedText = (p: PluginRow, at: string): string =>
   `Saved ${at}` + (p.on_save ? ` · ${p.on_save}ed` : "");
+
+export const droppedText = "This plugin was replaced or its settings changed. Your edits were dropped: enter them again.";
 
 export const changesText = (n: number): string => `${n} unsaved change${n === 1 ? "" : "s"}`;
 

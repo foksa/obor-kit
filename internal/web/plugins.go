@@ -50,7 +50,8 @@ type PluginsAnswer struct {
 // restart; "": nothing), and EmptyRequired how many required settings a start would find empty. Refusal is, for one that
 // cannot start, the CLI's sentence on why and what to do (plugins.StartRefusal on the PATH state.json records).
 // ManifestError is why obor-plugin.json does not load: the fields after it are then empty. SettingsError is why its
-// settings file cannot be read at all. Rev is formRev, the base of a save.
+// settings file cannot be read at all. Installation is installationOf, what an edit was typed for. Rev is formRev, the
+// base of a save.
 type PluginRow struct {
 	Name          string          `json:"name"`
 	Version       string          `json:"version"`
@@ -79,6 +80,7 @@ type PluginRow struct {
 	Warnings      []string        `json:"warnings"` // the manifest's keys that obor does not know
 	Settings      []PluginSetting `json:"settings"`
 	SettingsError string          `json:"settings_error,omitempty"`
+	Installation  string          `json:"installation"`
 	Rev           string          `json:"rev"`
 }
 
@@ -188,6 +190,7 @@ func (s *Server) pluginRow(r *http.Request, e plugins.Entry, state plugins.State
 			row.Refusal = plugins.Clean(plugins.StartRefusal(state.Path, true, e.Name, root, m))
 		}
 	}
+	row.Installation = installationOf(e, m)
 	stored, err := plugins.ReadStored(env, m)
 	if err != nil {
 		row.SettingsError = pluginError(err)
@@ -205,11 +208,15 @@ func (s *Server) pluginRow(r *http.Request, e plugins.Entry, state plugins.State
 	return row
 }
 
-// formRev is the revision of what a plugin's form is drawn from: its installation (the list entry's source and commit),
-// its settings' keys and types, and fileRev, the settings file's revision. A value typed for one installation or type is
-// never saved into another.
+// formRev is the revision of what a plugin's form is drawn from: installationOf and fileRev, the settings file's revision.
+// A value typed for one installation or type is never saved into another.
 func formRev(e plugins.Entry, m plugins.Manifest, fileRev string) string {
-	of := []string{e.Source, strconv.FormatBool(e.Linked), e.Ref, e.Path, e.Commit, fileRev}
+	return config.Rev([]byte(installationOf(e, m) + " " + fileRev))
+}
+
+// installationOf is a hash of the list entry's source and commit and of its settings' keys and types.
+func installationOf(e plugins.Entry, m plugins.Manifest) string {
+	of := []string{e.Source, strconv.FormatBool(e.Linked), e.Ref, e.Path, e.Commit}
 	for _, s := range m.Settings {
 		of = append(of, s.Key, string(s.Type))
 	}
