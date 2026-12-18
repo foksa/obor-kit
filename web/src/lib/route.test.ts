@@ -31,6 +31,14 @@ describe("routes", () => {
     expect(parseRoute(href.settings("a/b"))).toEqual({ kind: "settings", project: "", id: "a/b", section: "" });
     for (const h of ["#/settings/pj/x", "#/settingsx"]) expect(parseRoute(h).kind).toBe("");
   });
+  it("parses Settings at a plugin and at its log, and a project named plugin as before", () => {
+    expect(parseRoute("#/settings/plugin/desk-light")).toEqual({ kind: "settings", project: "", id: "", section: "", plugin: "desk-light", log: false });
+    expect(parseRoute("#/settings/plugin/desk-light/log")).toMatchObject({ kind: "settings", plugin: "desk-light", log: true });
+    expect(parseRoute(href.plugin("a b", true))).toMatchObject({ plugin: "a b", log: true });
+    expect(parseRoute(href.plugin("x"))).toMatchObject({ plugin: "x", log: false });
+    expect(parseRoute("#/settings/plugin")).toEqual({ kind: "settings", project: "", id: "plugin", section: "" });
+    for (const h of ["#/settings/plugin/x/y", "#/settings/plugin/x/log/y"]) expect(parseRoute(h).kind).toBe("");
+  });
   it("parses a project's tasks page, tasks/<project>, and links to it", () => {
     expect(parseRoute("#/tasks/obor-kit")).toEqual({ kind: "tasks", project: "obor-kit", id: "", section: "" });
     expect(parseRoute("#/tasks/a%20b")).toEqual({ kind: "tasks", project: "a b", id: "", section: "" });

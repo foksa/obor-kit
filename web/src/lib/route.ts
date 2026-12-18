@@ -1,6 +1,6 @@
 // Routes: a hash as a page and the hash of every page a link points to. Help ("h") and Settings ("settings") are the
-// pages of no project (Help's section is a README section's title, the one it opens at; Settings' id may name a project: the row it opens at; the route's project stays empty, so the
-// sidebar selects none); "tasks" is a project's list of every task, "docs" its tracked markdown (the id: a doc's
+// pages of no project (Help's section is a README section's title, the one it opens at; Settings' id may name a project: the row it opens at, or its
+// plugin a plugin, at its log with log; the route's project stays empty, so the sidebar selects none); "tasks" is a project's list of every task, "docs" its tracked markdown (the id: a doc's
 // path, "" the list; the section: a heading id in that doc, "" its top). An agent's console takes an optional view
 // after the agent's name: "history" is its History; none, or any other word (a bookmarked "screen", "chat" or "term"),
 // is its default view, the Terminal.
@@ -13,6 +13,8 @@ export interface Route {
   id: string;
   section: string;
   view?: AgentView; // the agent route's view (absent: the console's default view)
+  plugin?: string; // the settings route's plugin (absent: none)
+  log?: boolean; // and that it opens at the plugin's log
 }
 
 const KINDS = new Set(["", "p", "s", "tasks", "docs", "t", "a", "j"]); // the kinds parseRoute splits ("h", help, is matched whole)
@@ -28,6 +30,8 @@ const dec = (s: string | undefined) => {
 export function parseRoute(hash: string): Route {
   const help = /^#?\/?h(?:\/([^/#]*))?\/?$/.exec(String(hash || ""));
   if (help) return { kind: "h", project: "", id: "", section: dec(help[1]) };
+  const plugin = /^#?\/?settings\/plugin\/([^/#]+)(\/log)?\/?$/.exec(String(hash || ""));
+  if (plugin) return { kind: "settings", project: "", id: "", section: "", plugin: dec(plugin[1]), log: !!plugin[2] };
   const set = /^#?\/?settings(?:\/([^/#]*))?\/?$/.exec(String(hash || ""));
   if (set) return { kind: "settings", project: "", id: dec(set[1]), section: "" };
   const raw = String(hash || "").replace(/^#\/?/, "");
@@ -54,6 +58,8 @@ export const href = {
   help: (section = "") => (section ? `#/h/${enc(section)}` : "#/h"),
   // settings is the Settings page, at project's row (its Customise open) when project is given
   settings: (p = "") => (p ? `#/settings/${enc(p)}` : "#/settings"),
+  // plugin is the Settings page at a plugin's row, at its log with log
+  plugin: (name: string, log = false) => `#/settings/plugin/${enc(name)}` + (log ? "/log" : ""),
   project: (p: string) => `#/p/${enc(p)}`,
   setup: (p: string) => `#/s/${enc(p)}`,
   tasks: (p: string) => `#/tasks/${enc(p)}`,

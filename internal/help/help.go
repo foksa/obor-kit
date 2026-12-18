@@ -135,7 +135,7 @@ var StepDescriptions = map[string]string{
 	"plugin disable": "switch a plugin off; its settings and data stay",
 	"plugin restart": "stop and start a plugin again (after editing a linked directory)",
 	"plugin set":     "set a setting; no key asks for each, and a secret is read with no echo or from stdin, never from argv",
-	"plugin logs":    "print a plugin's log (-f follows it)",
+	"plugin logs":    "print a plugin's log, its stored secrets as dots (-f follows it)",
 }
 
 // Usage is the usage line of name, "usage: " included: a command's (Commands) or a step's (Steps). It prints no line

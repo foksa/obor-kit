@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -151,12 +152,17 @@ func pluginGitCtx(ctx context.Context, dir string, env []string, args ...string)
 	return project.GitCtxEnv(ctx, dir, env, append(pluginGitConfigArgs(), args...)...)
 }
 
-// checkoutChanges counts the files of the checkout at dir that are not as commit has them (plugins.CompareCheckout).
-// git only lists the commit: the checkout's own .git can have changed too, so nothing in it may fetch a missing object
-// (which runs the remote's commands) or stand in for another one.
-func checkoutChanges(ctx context.Context, dir, commit string) (int, error) {
+// checkoutGit is one git read of the plugin checkout at dir. Its own .git can have changed too, so nothing in it may fetch
+// a missing object (which runs the remote's commands) or stand in for another one; args name a plumbing command, which
+// runs no program that the checkout's config names.
+func checkoutGit(ctx context.Context, dir string, args ...string) (string, error) {
 	env := append(pluginGitEnv(""), "GIT_ALLOW_PROTOCOL=none", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1")
-	out, err := pluginGitCtx(ctx, dir, env, "--git-dir="+filepath.Join(dir, ".git"), "ls-tree", "-r", "-z", "--full-tree", commit)
+	return pluginGitCtx(ctx, dir, env, append([]string{"--git-dir=" + filepath.Join(dir, ".git")}, args...)...)
+}
+
+// checkoutChanges counts the files of the checkout at dir that are not as commit has them (plugins.CompareCheckout).
+func checkoutChanges(ctx context.Context, dir, commit string) (int, error) {
+	out, err := checkoutGit(ctx, dir, "ls-tree", "-r", "-z", "--full-tree", commit)
 	if err != nil {
 		return 0, err
 	}
@@ -165,6 +171,44 @@ func checkoutChanges(ctx context.Context, dir, commit string) (int, error) {
 		return 0, err
 	}
 	return plugins.CompareCheckout(ctx, dir, tree)
+}
+
+// commitDates is the date of a checkout's commit (zero: it cannot be read). A commit does not change, so each is read
+// once.
+func commitDates() func(ctx context.Context, dir, commit string) time.Time {
+	var known sync.Map
+	return func(ctx context.Context, dir, commit string) time.Time {
+		if at, ok := known.Load(commit); ok {
+			return at.(time.Time)
+		}
+		out, err := checkoutGit(ctx, dir, "cat-file", "commit", commit)
+		if err != nil {
+			return time.Time{}
+		}
+		at := commitDate(out)
+		if !at.IsZero() {
+			known.Store(commit, at)
+		}
+		return at
+	}
+}
+
+// commitDate is the committer's time, in their zone, of a commit as git cat-file prints it (zero: none).
+func commitDate(commit string) time.Time {
+	header, _, _ := strings.Cut(commit, "\n\n")
+	for line := range strings.Lines(header) {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[0] != "committer" {
+			continue
+		}
+		sec, err := strconv.ParseInt(fields[len(fields)-2], 10, 64)
+		zone, zerr := time.Parse("-0700", fields[len(fields)-1])
+		if err != nil || zerr != nil {
+			return time.Time{}
+		}
+		return time.Unix(sec, 0).In(zone.Location())
+	}
+	return time.Time{}
 }
 
 // parseTree reads the output of git ls-tree -z.
@@ -389,65 +433,6 @@ func pathWithin(root, p string) bool {
 		return false
 	}
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel))
-}
-
-// projectCheckoutOf names the obor project checkout the physical directory lies in, or "". A linked worktree's
-// .git file leads to its common git directory, whose parent is the main checkout where the project config lives.
-func projectCheckoutOf(path string) string {
-	physical, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		physical = filepath.Clean(path)
-	}
-	if fi, err := os.Stat(physical); err == nil && !fi.IsDir() {
-		physical = filepath.Dir(physical)
-	}
-	hasConfig := func(dir string) bool {
-		_, err := os.Stat(filepath.Join(dir, ".obor", "config.json"))
-		return err == nil
-	}
-	for cur := physical; ; {
-		if hasConfig(cur) {
-			return cur
-		}
-		marker := filepath.Join(cur, ".git")
-		if fi, err := os.Stat(marker); err == nil {
-			if fi.IsDir() {
-				return ""
-			}
-			b, err := os.ReadFile(marker)
-			if err != nil {
-				return ""
-			}
-			line := strings.TrimSpace(string(b))
-			if !strings.HasPrefix(line, "gitdir:") {
-				return ""
-			}
-			gitDir := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
-			if !filepath.IsAbs(gitDir) {
-				gitDir = filepath.Join(cur, gitDir)
-			}
-			common := gitDir
-			if b, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
-				c := strings.TrimSpace(string(b))
-				if c != "" {
-					if !filepath.IsAbs(c) {
-						c = filepath.Join(gitDir, c)
-					}
-					common = c
-				}
-			}
-			main := filepath.Dir(filepath.Clean(common))
-			if hasConfig(main) {
-				return main
-			}
-			return ""
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return ""
-		}
-		cur = parent
-	}
 }
 
 // gitCommitInfo reads the commit's date, subject and file count for the add screen; an unreadable piece is blank.

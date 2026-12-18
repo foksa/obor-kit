@@ -30,3 +30,14 @@
   goes after them if the state is still there. `noted` in `~/.obor/plugins/state.json` records it, so a restart of `obor web`
   sends no second one. It is withdrawn once a run lasts 30 s, the files are the commit's again, or the plugin is switched
   off or removed."
+
+## T-2289: `docs/design.md` names nine write routes
+
+"obor web's write path" needs these facts:
+
+- `obor web` has eleven write routes: add `POST /api/plugins/save` and `POST /api/plugins/enable`, the Settings page's plugin
+  section.
+- The exceptions to "each other write is a request on the project's app socket" include both. They write
+  `~/.obor/plugins/<name>/settings.json` and `~/.obor/plugins.json` under their file locks, the save with a revision check.
+  The supervisor acts on the changed files.
+- No answer holds a stored secret. `obor plugin logs` and `GET /api/plugins/log` show each one as dots.

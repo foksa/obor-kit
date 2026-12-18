@@ -59,8 +59,11 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   state words, `Describe` and the reason builders the CLI and web page share, `StartPath` and the recorded `obor web`
   `PATH`), a plugin's `settings.json`
   checked against its manifest (`ParseSettings`, `ReadSettings`, `SaveSettings`, `ApplyDefaults`,
-  `MissingRequired`, `ValidateSettings`, `CheckSettings`, the never-printing `Secret` and `Values`), and the
-  paths under `project.StateHome`. Each file is written under a lock with a revision check and a private 0600
+  `MissingRequired`, `ValidateSettings`, `CheckSettings`, `ReadStored`, which reads it value by value, the never-printing
+  `Secret` and `Values`), and the paths under `project.StateHome`. `State.Shown` is a listed plugin's state on
+  the Settings page, and `change.go` has the page's changes of the list. `LogLines` (`logmask.go`) is the one way to a log's lines, for `obor plugin
+  logs` and the page (`LogTail`): cleaned, every stored secret as dots, an unfinished line held back, and a log that begins
+  inside a line continued from `log.1`. Each file is written under a lock with a revision check and a private 0600
   write in a 0700 directory. `Supervisor` runs the plugins (`obor web` starts it, `cmd/obor/webplugins.go`): one per
   machine, by `supervisor.lock`; `Run` is its one deciding goroutine, which reads the list and the settings files every
   second and makes the processes match. `host.check` (`check.go`) is what must hold before a start and the environment,
@@ -555,13 +558,16 @@ every subcommand `cmd/obor` dispatches is listed in `help.Commands` (`internal/h
   `fitoff.go`: `GET /api/v1/fits` and the state record each obor web leaves, so `obor fit off` finds it), and the
   page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into `internal/web/dist`
   (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build). Loopback or the Mac's
-  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its nine write routes, one table
+  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its eleven write routes, one table
   (`writeRoutes`, which the guard's list of web writes matches): `POST /api/config` (a list of changes and the config
   revision they were made on, one commit), `POST /api/pause`, the four agent-session writes,
   `POST /api/v1/fits/release` (obor web's own Fit state, `fitoff.go`) and the Settings page's
   `POST /api/settings/save` and `POST /api/settings/test` (`settings.go`, beside the read
-  `GET /api/settings`), taken only from the page's own origin: all but the release and the settings
-  save are requests on the project's app socket (`wire`), where serve writes; the release ends a hold
+  `GET /api/settings`), `POST /api/plugins/save` and `POST /api/plugins/enable` (`plugins.go`, beside the reads
+  `GET /api/plugins` and `GET /api/plugins/log`), taken only from the page's own origin: all but the release, the settings
+  writes and the plugin writes are requests on the project's app socket (`wire`), where serve writes; the plugin writes
+  change `internal/plugins`' files under their locks, no answer holds a stored secret, and the plugin's supervisor acts on
+  the changed files; the release ends a hold
   obor web keeps in memory, and the settings save writes the machine settings file itself under its
   lock and revision check while the test note submits through the desktop backend (`Server.Desktop`,
   wired in `cmd/obor/web.go`) and writes nothing. `GET /api/reach` (`reach.go`) says in words whether other devices can

@@ -917,6 +917,89 @@ export interface Reach {
   other_address?: string;
 }
 
+// PluginsAnswer is GET /api/plugins and a plugin write's answer: why the list does not load (no plugin then), which obor
+// web runs the plugins (other: the one with runner_pid), and each plugin in the list's order.
+export interface PluginsAnswer {
+  error?: string;
+  runner: "here" | "other" | "none";
+  runner_pid?: number;
+  plugins: PluginRow[];
+}
+
+// PluginRow is one plugin: what the list and its manifest say, its state with obor's reason, and its settings. A manifest
+// that does not load (manifest_error) leaves the rest of it empty. rev is the settings file's revision, a save's base.
+export interface PluginRow {
+  name: string;
+  version: string;
+  description: string;
+  linked: boolean;
+  source: string;
+  ref?: string;
+  path?: string; // the plugin's directory in the repository
+  commit?: string;
+  commit_date?: string;
+  project?: string; // the project whose checkout a linked directory lies in
+  enabled: boolean;
+  state: string;
+  reason: string;
+  needs_you: boolean; // it waits for the owner
+  on_save?: "start" | "restart"; // what a save of its settings does to it (absent: nothing)
+  empty_required?: number; // the required settings a start would find empty
+  since?: number;
+  next_start?: number;
+  restarts?: number;
+  last_line?: string;
+  missing_program?: string; // it is not on obor web's PATH, whose directories are program_path
+  program_path?: string;
+  manifest_error?: string;
+  run: string;
+  needs: PluginNeeds;
+  warnings: string[];
+  settings: PluginSetting[];
+  settings_error?: string;
+  rev: string;
+}
+
+// PluginNeeds is what the author says the plugin uses.
+export interface PluginNeeds {
+  programs: string[];
+  network: string[];
+  obor: string[];
+}
+
+// PluginSetting is one setting and its stored value. A secret has set and never value; its default is the word "set".
+// title is "" when the author's shows nothing. problem is why the stored value is not one the setting takes.
+export interface PluginSetting {
+  key: string;
+  title: string;
+  type: "string" | "secret" | "number" | "boolean" | "choice";
+  description?: string;
+  required: boolean;
+  default?: string | number | boolean;
+  min?: number;
+  max?: number;
+  choices?: PluginChoice[];
+  set: boolean;
+  value?: string | number | boolean;
+  problem?: string;
+}
+
+export interface PluginChoice {
+  value: string;
+  title: string;
+}
+
+// PluginLog is GET /api/plugins/log: the log's last lines, the newest last, every stored secret as dots.
+export interface PluginLog {
+  lines: string[];
+}
+
+// PluginSaveRefusal is a plugin save's 400: the message of each setting that needs a change, by key.
+export interface PluginSaveRefusal {
+  error: string;
+  errors: Record<string, string>;
+}
+
 // SettingsTestAnswer is POST /api/settings/test's answer: the backend that took the fixed note, and the note.
 export interface SettingsTestAnswer {
   backend: string;

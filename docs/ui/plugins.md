@@ -203,7 +203,7 @@ At 700 px and under (boards 3 to 5, 11):
 
 ## Data
 
-None of this exists yet. Go decides every state, reason and time; the page presents them.
+Go decides every state, reason and time; the page presents them.
 
 | Route | Holds |
 | --- | --- |

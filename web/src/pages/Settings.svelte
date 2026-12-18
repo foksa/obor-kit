@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Settings page: what belongs to this machine rather than to a project, in groups that each read and fail by
-  // themselves, with a jump row above them. Other devices (ui/Reach) says whether other devices can open obor web, read
+  // themselves, with a jump row above them. Plugins (ui/Plugins) are the programs obor web runs for the owner: their state,
+  // settings and log, read again every 2 s. Other devices (ui/Reach) says whether other devices can open obor web, read
   // again every 30 s and when the window gets the focus back. Notifications are saved at once to the settings file
   // (~/.obor/settings.json): whether the desktop backend takes notes (and a test note),
   // each kind on or off, the wait before a "waits on you" note, what a click on a note opens (macOS), quiet hours, and
@@ -31,9 +32,13 @@
   import Pill from "../ui/Pill.svelte";
   import Stale from "../ui/Stale.svelte";
   import Reach from "../ui/Reach.svelte";
+  import Plugins from "../ui/Plugins.svelte";
+  import { PluginStore } from "../lib/pluginstore.svelte";
+  import { needYouText } from "../lib/plugins";
 
-  // open is the project whose row the page opens at, Customise open (#/settings/<project>; "": none).
-  let { open = "" }: { open?: string } = $props();
+  // open is the project whose row the page opens at, Customise open (#/settings/<project>; "": none), plugin the plugin
+  // it opens at (#/settings/plugin/<name>), at its log with log.
+  let { open = "", plugin = "", log = false }: { open?: string; plugin?: string; log?: boolean } = $props();
 
   const narrow = new MediaQuery("max-width: 700px");
 
@@ -50,11 +55,15 @@
   live.start();
   const reach = new Live<ReachAnswer>((sig) => api.reach(sig), "", 30_000);
   reach.start();
-  const again = () => void reach.read().catch(() => {}); // a failed read is the section's error
-  onDestroy(() => { live.stop(); reach.stop(); });
+  const plugins = new PluginStore(api);
+  plugins.live.start();
+  const again = () => { for (const l of [reach, plugins.live]) void l.read().catch(() => {}); }; // a failed read is the section's error
+  onDestroy(() => { live.stop(); reach.stop(); plugins.live.stop(); });
+  const needYou = $derived(needYouText(plugins.live.data?.plugins ?? []));
 
   // ---- the jump row ----
   let notesHead: HTMLElement | undefined = $state();
+  let pluginsHead: HTMLElement | undefined = $state();
   let reachHead: HTMLElement | undefined = $state();
   function jump(e: MouseEvent, to: HTMLElement | undefined) {
     e.preventDefault(); // the hash is the page's route
@@ -128,6 +137,7 @@
   </div>
   <nav class="jump" aria-label="On this page">
     <a href={href.settings()} onclick={(e) => jump(e, notesHead)}>Notifications</a>
+    <a href={href.settings()} onclick={(e) => jump(e, pluginsHead)}>Plugins{#if needYou}{#if narrow.current}<span class="alarm wait" role="img" aria-label={needYou}></span>{:else}<span class="small need">{needYou}</span>{/if}{/if}</a>
     <a href={href.settings()} onclick={(e) => jump(e, reachHead)}>Other devices{#if reach.data?.state === "funnel"}<span class="alarm" role="img" aria-label="open to the internet"></span>{/if}</a>
   </nav>
 
@@ -289,7 +299,16 @@
     <p class="muted small">You change this file here or by hand. A project's lead may change it too; obor denies every other agent.</p>
   {/if}
 
-  <section class="sec devices" aria-labelledby="devices-h">
+  <section class="sec group" aria-labelledby="plugins-h">
+    <div class="sh">
+      <h2 class="lbl" id="plugins-h" tabindex="-1" bind:this={pluginsHead}>Plugins</h2>
+      <span class="muted small">{narrow.current ? "run by obor web" : "programs you added, run by obor web for as long as it runs"}</span>
+      {#if plugins.live.data}<Stale error={plugins.live.error} />{/if}
+    </div>
+    <Plugins store={plugins} at={plugin} {log} />
+  </section>
+
+  <section class="sec group" aria-labelledby="devices-h">
     <div class="sh">
       <h2 class="lbl" id="devices-h" tabindex="-1" bind:this={reachHead}>Other devices</h2>
       {#if reach.data?.local}<span class="muted small path">this machine always has <code>{reach.data.local}</code></span>{/if}
@@ -307,6 +326,8 @@
     border: 1px solid var(--line); color: var(--fg-2); }
   .jump a:hover { border-color: var(--faint); text-decoration: none; }
   .alarm { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+  .alarm.wait { background: var(--wait); }
+  .need { color: var(--wait); }
   .sh h2:focus { outline: none; }
   .save { margin-left: auto; color: var(--ok); }
   .save.bad { color: var(--bad); }
@@ -358,7 +379,7 @@
   .krname.set { font-weight: 600; }
   .pkindsedit p { margin: 8px 0 0; }
   .foot { margin: 0; }
-  .devices { border-top: 1px solid var(--line-soft); padding-top: 26px; }
+  .group { border-top: 1px solid var(--line-soft); padding-top: 26px; }
   .left { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; }
   .ltext { flex: 1; min-width: 200px; }
   :global(.mute-menu[data-presentation="sheet"]) { padding: 8px 8px calc(8px + var(--sab)); }

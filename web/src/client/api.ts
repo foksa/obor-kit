@@ -1,6 +1,6 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
-  AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, Machine, Prompt,
+  AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, Machine, PluginLog, PluginsAnswer, Prompt,
   ProjectsEntry, ProjectView, Reach, Settings, SettingsAnswer, SettingsTestAnswer, Setup, TaskDetail, TaskRow,
 } from "./types";
 
@@ -23,9 +23,10 @@ export interface ClientOptions {
 export type Client = ReturnType<typeof createClient>;
 
 // ApiError is a request that failed: the prose a person reads, the HTTP status (0: no answer), a v1 refusal's code
-// ("": none), and network: no answer reached the client (the request may or may not have arrived).
+// ("": none), network: no answer reached the client (the request may or may not have arrived), and body, the refusal's
+// JSON (null: none).
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code = "", readonly network = false) {
+  constructor(message: string, readonly status: number, readonly code = "", readonly network = false, readonly body: unknown = null) {
     super(message);
   }
 }
@@ -73,7 +74,7 @@ export function createClient(opts: ClientOptions = {}) {
   async function refused(r: Response): Promise<ApiError> {
     let body: { error?: string; code?: string } | null = null;
     try { body = await r.json(); } catch { body = null; }
-    return new ApiError(body?.error || `${r.status} ${r.statusText}`, r.status, body?.code || "");
+    return new ApiError(body?.error || `${r.status} ${r.statusText}`, r.status, body?.code || "", false, body);
   }
 
   async function send<T>(path: string, init: RequestInit): Promise<T> {
@@ -162,6 +163,14 @@ export function createClient(opts: ClientOptions = {}) {
     // desktop backend.
     settings: (s?: AbortSignal) => get<SettingsAnswer>("/api/settings", s),
     settingsSave: (b: { base: string; settings: Settings }) => post<SettingsAnswer>("/api/settings/save", b),
+    // The plugins: each with its state, manifest and settings; a save of one plugin's changed settings on the revision the
+    // page read (409: the plugins as they are now in the error's body; 400: PluginSaveRefusal); a switch on or off; and
+    // the last lines of a plugin's log.
+    plugins: (s?: AbortSignal) => get<PluginsAnswer>("/api/plugins", s),
+    pluginsSave: (b: { name: string; base: string; set: Record<string, unknown>; clear: string[] }) =>
+      post<PluginsAnswer>("/api/plugins/save", b),
+    pluginsEnable: (b: { name: string; enabled: boolean }) => post<PluginsAnswer>("/api/plugins/enable", b),
+    pluginLog: (name: string, s?: AbortSignal) => get<PluginLog>(`/api/plugins/log?name=${enc(name)}`, s),
     // reach is whether other devices can open this obor web, and how (the Settings page's Other devices).
     reach: (s?: AbortSignal) => get<Reach>("/api/reach", s),
     settingsTest: () => post<SettingsTestAnswer>("/api/settings/test", {}),

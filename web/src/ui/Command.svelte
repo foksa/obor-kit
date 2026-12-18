@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Command is a line to copy: a command to run, or with prose a text to paste. A browser gives the page no clipboard
+  // Command is a line to copy: a command to run, or with prose a text to paste. placeholder is what the reader fills in
+  // after it, shown and not copied: a shell would read its < as a redirect. A browser gives the page no clipboard
   // on a plain http address that is not localhost: Copy then selects the text, so the reader copies it by hand.
   import { onDestroy } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
-  let { text, prose = false }: { text: string; prose?: boolean } = $props();
+  let { text, prose = false, placeholder = "" }: { text: string; prose?: boolean; placeholder?: string } = $props();
 
   let line: HTMLElement | undefined = $state();
   let copied = $state(false);
@@ -24,7 +25,7 @@
 </script>
 
 <div class="command">
-  <span class="line" class:mono={!prose} bind:this={line}>{text}</span>
+  <span class="line" class:mono={!prose}><span bind:this={line}>{text}</span>{#if placeholder}<span class="muted">{placeholder}</span>{/if}</span>
   <Button class="btn copy" data-copied={copied ? "" : undefined} aria-label={copied ? "Copied" : "Copy " + text} onclick={copy}>{copied ? "Copied" : "Copy"}</Button>
 </div>
 

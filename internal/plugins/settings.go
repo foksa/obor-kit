@@ -40,7 +40,7 @@ func ParseSettings(m Manifest, data []byte) (Values, error) {
 		if !ok {
 			return nil, fmt.Errorf("unknown setting %q", key)
 		}
-		v, err := parseValue(s, raw[key])
+		v, err := ParseValue(s, raw[key])
 		if err != nil {
 			return nil, fmt.Errorf("setting %q: %v", key, err)
 		}
@@ -71,40 +71,69 @@ func ReadSettings(env project.Env, m Manifest) (Values, string, error) {
 	return v, rev, nil
 }
 
-// DropStaleSettings takes out of name's settings.json every value that m does not accept: a setting it does not have, or
-// a value of another type or range. One such value keeps the whole file from being read. It returns the keys it dropped.
-func DropStaleSettings(env project.Env, m Manifest) ([]string, error) {
+// Stored is a plugin's settings.json read value by value, so that one its manifest does not accept hides no other.
+type Stored struct {
+	Values  Values                     // the values the manifest accepts
+	Refused map[string]json.RawMessage // the manifest's settings whose stored value it does not accept
+	Unknown []string                   // the stored keys the manifest does not have, sorted
+	Rev     string                     // the file's revision, AbsentRev for no file
+}
+
+// ReadStored reads ~/.obor/plugins/<m.Name>/settings.json against m. Only a file that cannot be read or is no JSON
+// object is an error.
+func ReadStored(env project.Env, m Manifest) (Stored, error) {
 	path, err := SettingsPath(env, m.Name)
 	if err != nil {
-		return nil, err
+		return Stored{}, err
 	}
+	raw, rev, err := readRaw(path)
+	if err != nil {
+		return Stored{}, err
+	}
+	st := Stored{Values: Values{}, Refused: map[string]json.RawMessage{}, Rev: rev}
+	decl := settingsByKey(m)
+	for _, key := range sortedKeys(raw) {
+		s, ok := decl[key]
+		if !ok {
+			st.Unknown = append(st.Unknown, key)
+		} else if v, err := ParseValue(s, raw[key]); err != nil {
+			st.Refused[key] = raw[key]
+		} else {
+			st.Values[key] = v
+		}
+	}
+	return st, nil
+}
+
+// readRaw is the settings file at path as its keys and raw values, and its revision: none and AbsentRev for no file.
+func readRaw(path string) (map[string]json.RawMessage, string, error) {
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return nil, nil
+		return nil, AbsentRev, nil
 	case err != nil:
-		return nil, fmt.Errorf("obor: cannot read %s: %v", path, err)
+		return nil, "", fmt.Errorf("obor: cannot read %s: %v", path, err)
 	}
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return nil, fmt.Errorf("obor: %s: settings must be a JSON object", path)
+	if err := json.Unmarshal(b, &raw); err != nil || raw == nil {
+		return nil, "", fmt.Errorf("obor: %s: settings must be a JSON object", path)
 	}
-	decl, kept := settingsByKey(m), Values{}
-	var dropped []string
-	for key, value := range raw {
-		if s, ok := decl[key]; ok {
-			if v, err := parseValue(s, value); err == nil {
-				kept[key] = v
-				continue
-			}
-		}
-		dropped = append(dropped, key)
+	return raw, config.Rev(b), nil
+}
+
+// DropStaleSettings takes out of name's settings.json every value that m does not accept: a setting it does not have, or
+// a value of another type or range. One such value keeps the whole file from being read. It returns the keys it dropped.
+func DropStaleSettings(env project.Env, m Manifest) ([]string, error) {
+	st, err := ReadStored(env, m)
+	if err != nil {
+		return nil, err
 	}
+	dropped := append(sortedKeys(st.Refused), st.Unknown...)
 	if len(dropped) == 0 {
 		return nil, nil
 	}
 	sort.Strings(dropped)
-	_, err = SaveSettings(env, m, config.Rev(b), kept)
+	_, err = SaveSettings(env, m, st.Rev, st.Values)
 	return dropped, err
 }
 
@@ -220,8 +249,8 @@ func CheckSettings(m Manifest, values Values) error {
 	return nil
 }
 
-// parseValue decodes one raw JSON setting value according to s.
-func parseValue(s Setting, raw json.RawMessage) (any, error) {
+// ParseValue decodes one raw JSON setting value according to s. Its error never holds the value.
+func ParseValue(s Setting, raw json.RawMessage) (any, error) {
 	switch s.Type {
 	case TypeString:
 		return parseString(raw, "value")

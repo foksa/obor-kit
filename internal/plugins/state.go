@@ -47,6 +47,32 @@ func ValidState(state string) bool {
 	return false
 }
 
+// NeedsOwner reports whether a plugin in p waits for its owner: it is on, and its state ends by their hand.
+func (p PluginState) NeedsOwner(enabled bool) bool {
+	switch p.State {
+	case StateNeedsSettings, StateCannotStart, StateFailing, StateChangedOnDisk:
+		return enabled
+	}
+	return false
+}
+
+// What a save of a plugin's settings makes the supervisor do, as OnSave says it.
+const (
+	OnSaveStart   = "start"
+	OnSaveRestart = "restart"
+)
+
+// OnSave is what a save of the settings does to a plugin in p: "" for one that is off.
+func (p PluginState) OnSave(enabled bool) string {
+	switch {
+	case !enabled:
+		return ""
+	case p.State == StateNeedsSettings:
+		return OnSaveStart
+	}
+	return OnSaveRestart
+}
+
 // PluginState is what the supervisor last saw of one plugin.
 type PluginState struct {
 	PID       int       `json:"pid,omitempty"`
@@ -88,6 +114,28 @@ type State struct {
 	Path string `json:"path,omitempty"`
 	// Noted is the state, failing or changed on disk, that each plugin's owner note tells of, while there is one.
 	Noted map[string]string `json:"noted,omitempty"`
+}
+
+// Shown is the listed plugin e's state as the Settings page shows it: what the supervisor recorded, or what
+// follows from the list where the supervisor has not acted on it yet. manifestErr is why e's manifest does not load.
+func (s State) Shown(env project.Env, e Entry, manifestErr error) PluginState {
+	p, recorded := s.Plugins[e.Name]
+	switch {
+	case e.Removing, !e.Enabled && p.PID > 0:
+		return PluginState{State: StateStopping}
+	case !e.Enabled:
+		return PluginState{State: StateDisabled}
+	case !recorded && manifestErr != nil:
+		if root, err := EntryRoot(env, e); err == nil {
+			if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
+				return PluginState{State: StateCannotStart, Reason: NoDirectoryReason()}
+			}
+		}
+		return PluginState{State: StateCannotStart, Reason: ManifestReason(manifestErr)}
+	case !recorded || p.State == StateDisabled:
+		return PluginState{State: StateRestarting}
+	}
+	return p
 }
 
 // Describe is the state's word and its reason line as the CLI and obor web show them at now: one place

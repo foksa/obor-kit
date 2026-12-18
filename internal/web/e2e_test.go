@@ -16,7 +16,7 @@ package web
 // file lives in a temp state home, the Settings page lists the scripted projects, and /e2e/settings reads (GET) or
 // writes (PUT; empty removes it) the file by hand, as an editor would. Whether other devices can open obor web is one of
 // e2eReach's recorded Tailscale answers, read as obor reads Tailscale's own (POST /e2e/reach names it; none at first: no
-// rule), never this machine's. The frames are the
+// rule), never this machine's. The plugins of the Settings page are e2e_plugins_test.go's. The frames are the
 // conformance suite's captures (tests/conformance/testdata/question), some with the highlight moved or a mark changed.
 //
 // It runs only when asked: `go test -c -tags e2e` builds it, and the binary run with -test.run '^TestE2EBackend$'
@@ -117,6 +117,8 @@ type e2eBackend struct {
 	mu        sync.Mutex
 	order     []*e2eProject
 	streams   atomic.Int64
+	// pluginLock is the plugin supervisor's lock, held while a set of plugins is there (e2e_plugins_test.go).
+	pluginLock *project.Lock
 }
 
 // TestE2EBackend serves the scripted backend until it is stopped (see the file's comment). It is no test of its own:
@@ -135,7 +137,8 @@ func TestE2EBackend(t *testing.T) {
 	// home and the Settings page lists the scripted projects, never this machine's.
 	s := &Server{Projects: b.list, Build: b.build, Rows: b.rows, Agent: b.detail, Task: b.detail, Call: b.call,
 		Kit: filepath.Join("..", ".."), Term: b.term, StreamPoll: 250 * time.Millisecond, Env: b.env, Listed: b.listed,
-		ClickFocus: true, Reach: b.reachOf}
+		ClickFocus: true, Reach: b.reachOf,
+		CommitDate: func(context.Context, string, string) time.Time { return time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC) }}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/e2e/reach", b.reachAPI)
 	mux.HandleFunc("/api/reach", func(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +152,8 @@ func TestE2EBackend(t *testing.T) {
 		s.Handler().ServeHTTP(w, r)
 	})
 	mux.HandleFunc("/e2e/settings", b.settingsAPI)
+	mux.HandleFunc("/e2e/plugins", b.pluginsAPI)
+	mux.HandleFunc("/e2e/plugins/", b.pluginsAPI)
 	mux.HandleFunc("/e2e/new", b.newAPI)
 	mux.HandleFunc("/e2e/writes", b.writesAPI)
 	mux.HandleFunc("/e2e/step", b.stepAPI)
@@ -231,10 +236,13 @@ func (b *e2eBackend) listed() []project.ListedProject {
 	return out
 }
 
-// env is the machine environment the settings routes read: only OBOR_STATE_HOME, the temp state home.
+// env is the machine environment the settings and plugin routes read: OBOR_STATE_HOME, the temp state home, and a PATH.
 func (b *e2eBackend) env(key string) (string, bool) {
-	if key == "OBOR_STATE_HOME" {
+	switch key {
+	case "OBOR_STATE_HOME":
 		return b.stateHome, true
+	case "PATH":
+		return "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", true
 	}
 	return "", false
 }

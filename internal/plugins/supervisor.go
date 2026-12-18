@@ -427,7 +427,7 @@ func (s *Supervisor) remove(u *unit) {
 // readLine records the plugin's last output line, its secrets taken out.
 func (u *unit) readLine(ended bool) {
 	if line := u.log.lastLine(ended); line != "" {
-		u.st.LastLine = bounded(withoutSecrets(line, u.values), maxLastLineLen)
+		u.st.LastLine = bounded(maskOf(u.values).Replace(line), maxLastLineLen)
 	}
 }
 

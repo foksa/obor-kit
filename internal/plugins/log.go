@@ -63,7 +63,7 @@ func (l *pluginLog) say(format string, args ...any) {
 }
 
 // lastLine is the plugin's last output line that is not blank. An unfinished line counts once the plugin has ended:
-// before that it can stop inside a secret, which withoutSecrets would not know.
+// before that it can stop inside a secret, which a mask would not know.
 func (l *pluginLog) lastLine(ended bool) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -134,9 +134,7 @@ func (l *pluginLog) open(flag int) bool {
 }
 
 // outputLine is b as a last output line: valid text, cleaned and trimmed.
-func outputLine(b []byte) string {
-	return strings.TrimSpace(Clean(strings.ToValidUTF8(string(b), "")))
-}
+func outputLine(b []byte) string { return strings.TrimSpace(plain(string(b))) }
 
 // bounded is s cut to max characters.
 func bounded(s string, max int) string {
@@ -144,20 +142,4 @@ func bounded(s string, max int) string {
 		return s
 	}
 	return string([]rune(s)[:max-1]) + "…"
-}
-
-// withoutSecrets is line with every secret of values replaced by dots, each line of a secret by itself.
-func withoutSecrets(line string, values Values) string {
-	for _, v := range values {
-		s, ok := v.(Secret)
-		if !ok {
-			continue
-		}
-		for part := range strings.Lines(s.Reveal()) {
-			if part = strings.TrimSpace(Clean(part)); part != "" {
-				line = strings.ReplaceAll(line, part, "•••")
-			}
-		}
-	}
-	return line
 }

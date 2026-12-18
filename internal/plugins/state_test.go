@@ -247,3 +247,29 @@ func TestStateReasonWords(t *testing.T) {
 		})
 	}
 }
+
+// TestNeedsOwnerAndOnSave: for every state, on and off, whether the plugin waits for its owner and what a save does.
+func TestNeedsOwnerAndOnSave(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[string]struct {
+		needs  bool
+		onSave string
+	}{
+		plugins.StateRunning:       {false, plugins.OnSaveRestart},
+		plugins.StateRestarting:    {false, plugins.OnSaveRestart},
+		plugins.StateStopping:      {false, plugins.OnSaveRestart},
+		plugins.StateDisabled:      {false, plugins.OnSaveRestart},
+		plugins.StateNeedsSettings: {true, plugins.OnSaveStart},
+		plugins.StateCannotStart:   {true, plugins.OnSaveRestart},
+		plugins.StateFailing:       {true, plugins.OnSaveRestart},
+		plugins.StateChangedOnDisk: {true, plugins.OnSaveRestart},
+	} {
+		p := plugins.PluginState{State: state}
+		if needs, onSave := p.NeedsOwner(true), p.OnSave(true); needs != want.needs || onSave != want.onSave {
+			t.Errorf("%s, on: needs the owner %v, a save does %q; want %v, %q", state, needs, onSave, want.needs, want.onSave)
+		}
+		if needs, onSave := p.NeedsOwner(false), p.OnSave(false); needs || onSave != "" {
+			t.Errorf("%s, off: needs the owner %v, a save does %q; want neither", state, needs, onSave)
+		}
+	}
+}

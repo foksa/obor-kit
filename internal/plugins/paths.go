@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"obor/internal/project"
 )
@@ -151,6 +152,82 @@ func EntryRoot(env project.Env, e Entry) (string, error) {
 		return "", fmt.Errorf("obor: plugin %s: invalid path %q", e.Name, e.Path)
 	}
 	return filepath.Join(dir, filepath.FromSlash(e.Path)), nil
+}
+
+// EntryManifest is the manifest of the listed plugin e, its warnings with it. One that names another plugin is an error:
+// the settings and the paths are keyed by name. oborVersion "" skips the min_obor check.
+func EntryManifest(env project.Env, e Entry, oborVersion string) (Manifest, []string, error) {
+	root, err := EntryRoot(env, e)
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	m, warnings, err := LoadManifest(ManifestPath(root), oborVersion)
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	if m.Name != e.Name {
+		return Manifest{}, nil, otherNameError{manifest: m.Name, list: e.Name}
+	}
+	return m, warnings, nil
+}
+
+// ProjectCheckout names the obor project checkout the physical directory lies in, or "". A linked worktree's
+// .git file leads to its common git directory, whose parent is the main checkout where the project config lives.
+func ProjectCheckout(path string) string {
+	physical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		physical = filepath.Clean(path)
+	}
+	if fi, err := os.Stat(physical); err == nil && !fi.IsDir() {
+		physical = filepath.Dir(physical)
+	}
+	hasConfig := func(dir string) bool {
+		_, err := os.Stat(filepath.Join(dir, ".obor", "config.json"))
+		return err == nil
+	}
+	for cur := physical; ; {
+		if hasConfig(cur) {
+			return cur
+		}
+		marker := filepath.Join(cur, ".git")
+		if fi, err := os.Stat(marker); err == nil {
+			if fi.IsDir() {
+				return ""
+			}
+			b, err := os.ReadFile(marker)
+			if err != nil {
+				return ""
+			}
+			line := strings.TrimSpace(string(b))
+			if !strings.HasPrefix(line, "gitdir:") {
+				return ""
+			}
+			gitDir := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+			if !filepath.IsAbs(gitDir) {
+				gitDir = filepath.Join(cur, gitDir)
+			}
+			common := gitDir
+			if b, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+				c := strings.TrimSpace(string(b))
+				if c != "" {
+					if !filepath.IsAbs(c) {
+						c = filepath.Join(gitDir, c)
+					}
+					common = c
+				}
+			}
+			main := filepath.Dir(filepath.Clean(common))
+			if hasConfig(main) {
+				return main
+			}
+			return ""
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
 }
 
 // RemoveFiles deletes a removed plugin's code, settings and log from ~/.obor/plugins/<name>. With keepData it leaves

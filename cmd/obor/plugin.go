@@ -382,7 +382,7 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	}
 	screen := pluginAddScreen{
 		manifest: m, warnings: warnings, info: info,
-		projectCheckout: projectCheckoutOf(info.record),
+		projectCheckout: plugins.ProjectCheckout(info.record),
 	}
 	screen.write(io.out)
 	if !opts.yes {
@@ -842,11 +842,7 @@ func pluginList(io *pluginIO) int {
 }
 
 func loadEntryManifest(io *pluginIO, e plugins.Entry) (plugins.Manifest, []string, error) {
-	root, err := plugins.EntryRoot(io.env, e)
-	if err != nil {
-		return plugins.Manifest{}, nil, err
-	}
-	return plugins.LoadManifest(plugins.ManifestPath(root), version.Version)
+	return plugins.EntryManifest(io.env, e, version.Version)
 }
 
 // pluginRemove is `obor plugin remove <name> [--keep-data]`. Its OK means that no process of the plugin runs and its
@@ -1125,25 +1121,43 @@ func pluginLogs(io *pluginIO, args []string) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	if l.Index(name) < 0 {
+	i := l.Index(name)
+	if i < 0 {
 		return io.fail("no plugin named %q", name)
 	}
 	path, err := plugins.LogPath(io.env, name)
 	if err != nil {
 		return io.failErr(err)
 	}
+	lines := &plugins.LogLines{Env: io.env, Entry: l.Plugins[i]}
+	write := func(b []byte) error {
+		shown, err := lines.Add(b)
+		for _, line := range shown {
+			fmt.Fprintln(io.out, line)
+		}
+		return err
+	}
 	if !follow {
-		b, err := os.ReadFile(path)
+		f, err := lines.Open()
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return 0
-			}
+			return io.failErr(err)
+		}
+		if f == nil {
+			return 0
+		}
+		defer f.Close()
+		b, err := stdiio.ReadAll(f)
+		if err != nil {
 			return io.fail("cannot read %s: %v", path, err)
 		}
-		_, _ = io.out.Write(b)
+		if err := write(b); err != nil {
+			return io.failErr(err)
+		}
 		return 0
 	}
-	pumpLog(io.ctx, path, io.out, io.flush)
+	if err := pumpLog(io.ctx, path, lines.Open, write, io.flush); err != nil {
+		return io.failErr(err)
+	}
 	return 0
 }
 
@@ -1167,24 +1181,28 @@ func pluginLogsArgs(args []string) (name string, follow, ok bool) {
 	return name, follow, name != ""
 }
 
-// pumpLog writes the log from its start, then follows appends until ctx ends, handling truncation and rotation.
-func pumpLog(ctx context.Context, path string, w stdiio.Writer, flush func()) {
+// pumpLog hands write the log at path from its start, then follows appends until ctx ends or a step fails, handling
+// truncation and rotation. openLog opens the log (nil: there is none).
+func pumpLog(ctx context.Context, path string, openLog func() (*os.File, error), write func([]byte) error, flush func()) error {
+	var failed error
 	var f *os.File
 	open := func() {
 		if f != nil {
 			_ = f.Close()
 		}
-		f, _ = os.Open(path)
+		f, failed = openLog()
 	}
 	read := func() {
-		if f == nil {
+		if f == nil || failed != nil {
 			return
 		}
 		buf := make([]byte, 32<<10)
 		for {
 			n, err := f.Read(buf)
 			if n > 0 {
-				_, _ = w.Write(buf[:n])
+				if failed = write(buf[:n]); failed != nil {
+					return
+				}
 				if flush != nil {
 					flush()
 				}
@@ -1199,17 +1217,24 @@ func pumpLog(ctx context.Context, path string, w stdiio.Writer, flush func()) {
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
 	for {
+		if failed != nil {
+			if f != nil {
+				_ = f.Close()
+			}
+			return failed
+		}
 		select {
 		case <-ctx.Done():
 			if f != nil {
 				_ = f.Close()
 			}
-			return
+			return nil
 		case <-tick.C:
 		}
 		fi, err := os.Stat(path)
 		if err != nil {
 			if f != nil {
+				read() // what was written before it was moved aside
 				_ = f.Close()
 				f = nil
 			}
@@ -1222,6 +1247,9 @@ func pumpLog(ctx context.Context, path string, w stdiio.Writer, flush func()) {
 		}
 		ffi, ferr := f.Stat()
 		if ferr != nil || !os.SameFile(fi, ffi) {
+			if read(); failed != nil {
+				continue
+			}
 			open()
 			read()
 			continue

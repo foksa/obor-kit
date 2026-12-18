@@ -118,6 +118,13 @@ var goStructs = map[string]reflect.Type{
 	"SettingsTestAnswer":   reflect.TypeOf(SettingsTestAnswer{}),
 	"Reach":                reflect.TypeOf(Reach{}),
 	"ReachAddress":         reflect.TypeOf(ReachAddress{}),
+	"PluginsAnswer":        reflect.TypeOf(PluginsAnswer{}),
+	"PluginRow":            reflect.TypeOf(PluginRow{}),
+	"PluginNeeds":          reflect.TypeOf(PluginNeeds{}),
+	"PluginSetting":        reflect.TypeOf(PluginSetting{}),
+	"PluginChoice":         reflect.TypeOf(PluginChoice{}),
+	"PluginLog":            reflect.TypeOf(PluginLog{}),
+	"PluginSaveRefusal":    reflect.TypeOf(PluginSaveRefusal{}),
 }
 
 // tsOnly are the interfaces with no same-named Go struct: help's rows are help.Command and help.Section (web.Help ties

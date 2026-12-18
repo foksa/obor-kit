@@ -477,6 +477,10 @@ func TestPluginAddGitHooksAndFilterNeverRun(t *testing.T) {
 	if n, err := checkoutChanges(t.Context(), codeDir, commit); n != 0 || err != nil {
 		t.Errorf("a fresh checkout: %d files differ from its commit, %v", n, err)
 	}
+	want := strings.TrimSpace(pluginTestGit(t, codeDir, "show", "-s", "--format=%ci", commit))
+	if at := commitDates()(t.Context(), codeDir, commit); at.Format("2006-01-02 15:04:05 -0700") != want {
+		t.Errorf("the commit's date = %s, want git's %s", at, want)
+	}
 	if b, err := os.ReadFile(filepath.Join(codeDir, ".git", "config")); err == nil &&
 		(strings.Contains(string(b), "filter.evil") || strings.Contains(string(b), "hooksPath")) {
 		t.Errorf("checkout .git/config copied source config: %s", b)

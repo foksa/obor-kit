@@ -135,6 +135,11 @@ func (e minOborError) Error() string {
 	return fmt.Sprintf("min_obor %s is newer than this obor %s", e.need, e.have)
 }
 
+// otherNameError is a manifest that names another plugin than the list does.
+type otherNameError struct{ manifest, list string }
+
+func (e otherNameError) Error() string { return OtherNameReason(e.manifest, e.list) }
+
 // ManifestPath is the manifest file in a plugin's root directory.
 func ManifestPath(root string) string { return filepath.Join(root, ManifestFile) }
 

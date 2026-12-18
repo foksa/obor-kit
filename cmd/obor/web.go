@@ -73,7 +73,7 @@ func webCmd(args []string) int {
 	defer func() { _ = desk.Close() }()
 	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Term: webTerm(project.OSEnv),
 		Env: project.OSEnv, Desktop: webDesktop(desk), ClickFocus: runtime.GOOS == "darwin", Listen: ln.Addr().String(),
-		Notify: notifyChain(desk, "", nil), Withdraw: desk.Withdraw}
+		Notify: notifyChain(desk, "", nil), Withdraw: desk.Withdraw, CommitDate: commitDates()}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go tailscaleWatch(ctx, ws, tailscaleName, flushWriter{})

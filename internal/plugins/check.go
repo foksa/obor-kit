@@ -169,7 +169,7 @@ func (h host) check(e Entry) (spec startSpec, state, reason string) {
 	}
 	m, _, err := LoadManifest(ManifestPath(dir), h.version)
 	if err != nil {
-		return startSpec{}, StateCannotStart, manifestReason(err)
+		return startSpec{}, StateCannotStart, ManifestReason(err)
 	}
 	program, reason, _ := runnable(h.goos, e.Name, dir, m, h.path)
 	if reason != "" {
@@ -190,11 +190,14 @@ func (h host) check(e Entry) (spec startSpec, state, reason string) {
 		values: ApplyDefaults(m, values)}, "", ""
 }
 
-// manifestReason words a manifest that does not load.
-func manifestReason(err error) string {
+// ManifestReason words a manifest that does not load.
+func ManifestReason(err error) string {
 	var api apiError
 	var old minOborError
+	var other otherNameError
 	switch {
+	case errors.As(err, &other):
+		return other.Error()
 	case errors.As(err, &api):
 		return APIReason(api.need, APIVersion)
 	case errors.As(err, &old):

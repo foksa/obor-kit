@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"obor/internal/help"
@@ -745,6 +746,101 @@ func TestPluginLogs(t *testing.T) {
 	var no bytes.Buffer
 	if rc := pluginRun([]string{"logs", "nope"}, &pluginIO{env: env, out: &no}); rc != 1 {
 		t.Errorf("logs unknown plugin: exit %d", rc)
+	}
+}
+
+// TestPluginLogsHideSecrets checks that logs, with and without -f, show a role's agent no stored secret.
+func TestPluginLogsHideSecrets(t *testing.T) {
+	t.Parallel()
+	home, _ := pluginStateHome(t)
+	env := pluginTestEnv("OBOR_STATE_HOME="+home, "OBOR_ROLE=worker")
+	dir := filepath.Join(home, "src")
+	writePluginManifest(t, dir, demoManifest)
+	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
+		{Name: "demo", Source: dir, Linked: true, Enabled: true},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	logPath, _ := plugins.LogPath(env, "demo")
+	pluginWriteFile(t, mustSettingsPath(t, env, "demo"), `{"bot_token":"hunter2"}`)
+	pluginWriteFile(t, logPath, "sent hunter2\nagain\n")
+	var out bytes.Buffer
+	if rc := pluginRun([]string{"logs", "demo"}, &pluginIO{env: env, out: &out}); rc != 0 || out.String() != "sent •••\nagain\n" {
+		t.Errorf("logs: exit %d, %q", rc, out.String())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	buf := &pluginLockedBuffer{}
+	// the first flush follows the log's first bytes: it ends the command
+	if rc := pluginRun([]string{"logs", "demo", "-f"}, &pluginIO{env: env, out: &pluginCancelWriter{buf, cancel}, ctx: ctx}); rc != 0 ||
+		!strings.HasPrefix(buf.String(), "sent •••\n") || strings.Contains(buf.String(), "hunter2") {
+		t.Errorf("logs -f: exit %d, %q", rc, buf.String())
+	}
+}
+
+// TestPluginLogsAcrossARotation checks that a secret which the log's move to log.1 split is hidden, its second half too,
+// by logs and by logs -f, for a move before the command and one while it follows, which loses no line.
+func TestPluginLogsAcrossARotation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) { // logs -f polls on the bubble's clock
+		home, env := pluginStateHome(t)
+		dir := filepath.Join(home, "src")
+		writePluginManifest(t, dir, demoManifest)
+		if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
+			{Name: "demo", Source: dir, Linked: true, Enabled: true},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		logPath, _ := plugins.LogPath(env, "demo")
+		prevPath, _ := plugins.LogPrevPath(env, "demo")
+		pluginWriteFile(t, mustSettingsPath(t, env, "demo"), `{"bot_token":"hunter2"}`)
+		pluginWriteFile(t, prevPath, "one\nsent hunt")
+		pluginWriteFile(t, logPath, "er2 ok\nnext\n")
+		const want = "sent ••• ok\nnext\n"
+		var out bytes.Buffer
+		if rc := pluginRun([]string{"logs", "demo"}, &pluginIO{env: env, out: &out}); rc != 0 || out.String() != want {
+			t.Errorf("logs: exit %d, %q; want %q", rc, out.String(), want)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		buf := &pluginLockedBuffer{}
+		done := make(chan int, 1)
+		go func() { done <- pluginRun([]string{"logs", "demo", "-f"}, &pluginIO{env: env, out: buf, ctx: ctx}) }()
+		time.Sleep(time.Second)
+		if buf.String() != want {
+			t.Errorf("logs -f: %q, want %q", buf.String(), want)
+		}
+		pluginWriteFile(t, logPath, "er2 ok\nnext\nlast of the old\nagain hunt")
+		if err := os.Rename(logPath, prevPath); err != nil {
+			t.Fatal(err)
+		}
+		pluginWriteFile(t, logPath, "er2 new\n")
+		time.Sleep(time.Second)
+		cancel()
+		if rc, all := <-done, want+"last of the old\nagain ••• new\n"; rc != 0 || buf.String() != all {
+			t.Errorf("logs -f past a move: exit %d, %q; want %q", rc, buf.String(), all)
+		}
+	})
+}
+
+// pluginCancelWriter writes to its buffer and then ends the command that writes.
+type pluginCancelWriter struct {
+	*pluginLockedBuffer
+	cancel func()
+}
+
+func (w *pluginCancelWriter) Write(p []byte) (int, error) {
+	defer w.cancel()
+	return w.pluginLockedBuffer.Write(p)
+}
+
+func pluginWriteFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

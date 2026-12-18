@@ -5,7 +5,7 @@
 <script lang="ts">
   // Select is a choice of one option from a popup list: ui-sdk's select (a select-only combobox: the trigger opens a
   // listbox, arrows move, Enter or Space chooses, typing finds). The empty string is a value like any other; a value
-  // no option holds shows the placeholder.
+  // no option holds shows the placeholder. wrap shows each option whole in the list, on several lines when it is long.
   import {
     Select,
     SelectContent,
@@ -22,10 +22,11 @@
     placeholder?: string;
     disabled?: boolean;
     class?: string;
+    wrap?: boolean;
     onchange?: (v: string) => void;
   }
 
-  let { options, value = $bindable(), label, placeholder = "", disabled = false, class: cls = "", onchange = undefined }:
+  let { options, value = $bindable(), label, placeholder = "", disabled = false, class: cls = "", wrap = false, onchange = undefined }:
     Props = $props();
   const items = $derived(options.map((o) => (typeof o === "string" ? { value: o, label: o, disabled: false } : { disabled: false, ...o })));
   const selected = $derived(items.some((o) => o.value === value) ? value : null);
@@ -41,7 +42,7 @@
   <SelectTrigger class={cls ? "ui-sel " + cls : "ui-sel"} aria-label={label}>
     <SelectValue />
   </SelectTrigger>
-  <SelectContent class="ui-sel-list" sideOffset={4}>
+  <SelectContent class={wrap ? "ui-sel-list wrap" : "ui-sel-list"} sideOffset={4}>
     {#each items as o (o.value)}
       <SelectItem value={o.value} disabled={o.disabled}>
         {o.label}
@@ -61,6 +62,8 @@
     font-family: var(--ui-font-mono);
   }
   :global(.ui-sel-list [data-slot="select-item"]) { gap: 12px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  :global(.ui-sel-list.wrap) { max-width: min(480px, calc(100vw - 16px)); font-family: inherit; }
+  :global(.ui-sel-list.wrap [data-slot="select-item"]) { height: auto; min-height: 32px; padding-block: 6px; white-space: normal; overflow-wrap: anywhere; }
   :global(.ui-sel-list [data-slot="select-item"][data-selected]) { color: var(--ui-primary); }
   :global(.ui-sel-list [data-slot="select-item-indicator"]) { --ui-icon-size: 12px; }
 </style>

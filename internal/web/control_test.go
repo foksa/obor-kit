@@ -240,9 +240,9 @@ func TestPostElsewhereNamesEveryWriteRoute(t *testing.T) {
 		t.Fatalf("POST /api/view: %d (Allow %q), want 405 with Allow GET, HEAD", w.Code, w.Header().Get("Allow"))
 	}
 	paths := WritePaths()
-	if len(paths) != 9 || !slices.Contains(paths, "/api/v1/agent/start") || !slices.Contains(paths, FitsReleasePath) ||
+	if len(paths) != 11 || !slices.Contains(paths, "/api/v1/agent/start") || !slices.Contains(paths, FitsReleasePath) ||
 		!slices.Contains(paths, "/api/settings/save") || !slices.Contains(paths, "/api/settings/test") {
-		t.Fatalf("precondition: the table's nine write routes, the start's, the Fits' release and the settings writes among them: %q", paths)
+		t.Fatalf("precondition: the table's eleven write routes, the start's, the Fits' release and the settings writes among them: %q", paths)
 	}
 	for _, path := range paths {
 		if !strings.Contains(w.Body.String(), path+",") && !strings.Contains(w.Body.String(), path+" ") {

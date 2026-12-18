@@ -760,8 +760,8 @@ loop:
 // webWriteRoutes are the paths of obor web's write routes (internal/web/web.go's writeRoutes): the agent-session
 // writes /api/v1/agent/prompt, /api/v1/agent/interrupt, /api/v1/agent/start and
 // /api/v1/task/resume, the Setup writes /api/config and /api/pause, the Fits' release /api/v1/fits/release (an
-// agent runs `obor fit off`), and the Settings writes /api/settings/save and /api/settings/test. A test holds it
-// equal to web.WritePaths; a read route needs no entry.
+// agent runs `obor fit off`), and the Settings writes /api/settings/save, /api/settings/test, /api/plugins/save and
+// /api/plugins/enable. A test holds it equal to web.WritePaths; a read route needs no entry.
 var webWriteRoutes = []string{
 	"/api/v1/agent/prompt",
 	"/api/v1/agent/interrupt",
@@ -772,6 +772,8 @@ var webWriteRoutes = []string{
 	"/api/v1/fits/release",
 	"/api/settings/save",
 	"/api/settings/test",
+	"/api/plugins/save",
+	"/api/plugins/enable",
 }
 
 // webWrite denies a shell command of any obor agent (the lead included) that names one of obor web's write routes at
