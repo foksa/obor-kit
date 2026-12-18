@@ -40,22 +40,29 @@ type outage struct {
 	settled  bool   // its note was claimed, here or by another serve
 	posted   bool   // this serve posted its note
 	failed   string // the last error of recording it, logged once
+	// unstarted is why serve could not start the terminal (port.StartFailure; "": it tried no start, or none failed).
+	unstarted string
 }
 
 // outageKey is the key of terminal's note: the terminal's, no project's, so every serve withdraws the same note.
 func outageKey(terminal string) string { return "terminal/" + terminal }
 
-// outageNote is the owner's note that terminal is not running and the projects names wait for it.
-func outageNote(terminal string, names []string) osnotify.Note {
+// outageNote is the owner's note that terminal is not running and the projects names wait for it, with why obor could
+// not start it (unstarted "": it did not try).
+func outageNote(terminal string, names []string, unstarted string) osnotify.Note {
 	verb := " are"
 	if len(names) == 1 {
 		verb = " is"
+	}
+	why := ""
+	if unstarted != "" {
+		why = ". obor could not start it: " + unstarted
 	}
 	return osnotify.Note{
 		Key:   outageKey(terminal),
 		Kind:  osnotify.KindTerminalGone,
 		Title: "obor: no terminal",
-		Body:  terminal + " isn't running: " + strings.Join(names, ", ") + verb + " waiting for it",
+		Body:  terminal + " isn't running: " + strings.Join(names, ", ") + verb + " waiting for it" + why,
 	}
 }
 
@@ -71,6 +78,7 @@ func (a *App) terminalMissing(err error) {
 	st.down = port.NotRunning(err)
 	since, down := st.since, st.down
 	a.mu.Unlock()
+	st.unstarted = port.StartFailure(err)
 	if !down {
 		return
 	}
@@ -144,7 +152,7 @@ func (a *App) tellOutage(ctx context.Context) {
 		return
 	}
 	names, why := a.outageNames(o, now)
-	note := outageNote(o.Terminal, names)
+	note := outageNote(o.Terminal, names, st.unstarted)
 	if len(names) == 0 {
 		a.logResult(note, "not shown: "+why, o.Terminal)
 		return

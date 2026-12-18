@@ -56,6 +56,17 @@ var terminalRows = []terminalKind{{
 		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
 			Note: port.NoteOf(p), Stream: s, Size: s}
 	},
+	// serve's copy starts a server when none runs (herdr.Server). macOS only: systemd ends every process of serve's unit
+	// with it, whatever its process group, so a server started there would not outlive serve.
+	Serve: func(t port.Terminal) port.Terminal {
+		if runtime.GOOS != "darwin" {
+			return t
+		}
+		p := t.Panes.(herdr.Panes)
+		p.Server = &herdr.Server{Environ: os.Environ()}
+		t.Panes = p
+		return t
+	},
 	Record: herdr.RecordApp,
 }, {
 	Descriptor: terminals.HC,
@@ -247,7 +258,8 @@ func recordHostApp(cfg *config.Config, env project.Env, out io.Writer) {
 	}
 }
 
-// serveTerminal is t as serve watches it: the row's Serve hook where it has one (hc's core hold), else t.
+// serveTerminal is t as serve watches it: the row's Serve hook where it has one (hc's core hold, herdr's server
+// start), else t.
 func serveTerminal(cfg *config.Config, t port.Terminal) port.Terminal {
 	k, ok := kindOf(cfg)
 	if !ok || k.Serve == nil {

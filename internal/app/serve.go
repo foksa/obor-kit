@@ -128,6 +128,8 @@ func (a *App) Serve(ctx context.Context) error {
 				} else {
 					a.logf("terminal: gone (%v); waiting for it, retrying up to every %s", err, a.opt.RetryMax)
 				}
+			} else if why := port.StartFailure(err); why != "" && why != a.outage.unstarted {
+				a.logf("terminal: obor could not start it: %s", why)
 			}
 			ended = nil
 			a.terminalMissing(err)

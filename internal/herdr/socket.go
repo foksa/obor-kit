@@ -63,6 +63,7 @@ type Error struct {
 	// reached: the request was written to herdr's socket and no error answer came back (a write or read that failed,
 	// an answer obor cannot read): herdr may have acted on it (Reached).
 	reached bool
+	start   string // why obor's last start of the server failed (StartFailure)
 }
 
 // Reached: a request that failed with err may still have been carried out by herdr. False only for herdr's own
@@ -78,6 +79,9 @@ func Reached(err error) bool {
 func (e *Error) NotFound() bool    { return e.Kind == NotFound }
 func (e *Error) Unavailable() bool { return e.Kind == Unavailable }
 func (e *Error) Refreshed() bool   { return e.Code == "refresh" }
+
+// StartFailure is why obor's start of the server failed, "" when none did (port.StartFailure).
+func (e *Error) StartFailure() string { return e.start }
 
 // PaneBusy: herdr says the pane is not an available shell to start an agent in (agent_pane_busy, pane_not_available).
 func (e *Error) PaneBusy() bool { return e.Code == "agent_pane_busy" || e.Code == "pane_not_available" }

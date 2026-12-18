@@ -26,7 +26,7 @@ const (
 )
 
 // herdrLive: H-L8, H-L7, H-L4, H-L3, H-L5, H-L9, H-L1 (timeout), the contract (H-C), H-L12, H-L13, H-L14 (claude;
-// TURN=1), H-L6 last (it restarts the session). H-L2 needs a
+// TURN=1), H-L6 and H-L15 to H-L18 (live_server.go) last (they restart the session). H-L2 needs a
 // known dialog: it runs in the claude session (Claude's trust dialog); H-L1's answer timing is measured on each agent
 // kind's start.
 func herdrLive(l *lab, turn bool) {
@@ -34,6 +34,10 @@ func herdrLive(l *lab, turn bool) {
 	pane, err := l.workspace("conf", l.lane)
 	if err != nil {
 		report("FAIL", "H-L7", "no workspace in the throwaway session: "+err.Error(), "deep dive §6")
+		return
+	}
+	if os.Getenv("SERVER") == "1" { // the rows of obor's start of a server alone (live_server.go)
+		serverRows(l, pane)
 		return
 	}
 	hL7(l, pane)
@@ -54,6 +58,11 @@ func herdrLive(l *lab, turn bool) {
 	report("SKIP", "H-L2", "runs in the claude session (KIND=claude): Claude's trust dialog is the known dialog it needs",
 		at(launchGo, "l.H.Prompt(")+", F3.3")
 	hL6(l, pane)
+	if again, err := l.workspace("server", l.lane); err != nil {
+		report("FAIL", "H-L15", "no workspace after H-L6: "+err.Error(), serverGo)
+	} else {
+		serverRows(l, again)
+	}
 }
 
 // The contract's rows are herdr's live rows too, for the SKIP lines when herdr cannot run.

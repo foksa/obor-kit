@@ -3,7 +3,7 @@ package main
 // liveIDs are each kind's live rows, for the SKIP lines when the kind cannot run. Every case id a kind's live tier
 // reports is here (liveids_test.go fails on one that is not).
 var liveIDs = map[string][]string{
-	"herdr":    {"H-L1", "H-L2", "H-L3", "H-L4", "H-L5", "H-L6", "H-L7", "H-L8", "H-L9", "H-L12", "H-L13", "H-L14"},
+	"herdr":    {"H-L1", "H-L2", "H-L3", "H-L4", "H-L5", "H-L6", "H-L7", "H-L8", "H-L9", "H-L12", "H-L13", "H-L14", "H-L15", "H-L16", "H-L17", "H-L18"},
 	"claude":   {"CC-L1", "CC-L2", "CC-L3", "CC-L4", "CC-L5", "CC-L6", "CC-L7", "CC-L8", "CC-L9", "CC-L10", "CC-L11", "CC-L12", "H-L2", "OP-L1", "OP-L2", "OP-L3", "OP-L4", "OP-L5", "AN-L1", "AN-L2"},
 	"codex":    {"CX-L1", "CX-L2", "CX-L3", "CX-L4", "CX-L5", "CX-L6", "H-L11", "H-L14", "OP-L1", "OP-L2", "OP-L3", "OP-L4", "AN-L1", "AN-L2"},
 	"opencode": {"OC-L1", "OC-L2", "OC-L3", "OC-L4", "OC-L5", "OC-L6", "OC-L7", "OC-L8", "OC-L9", "OC-L10", "H-L14", "OP-L1", "OP-L2", "OP-L3", "OP-L4", "OP-L5", "AN-L1", "AN-L2"},

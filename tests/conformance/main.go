@@ -10,7 +10,8 @@
 // WW-L1 alone (live_working.go), which the hc and Rex tiers run too; FIT=1 with a TERMINAL: the Fit row FIT-L1 on the
 // shell, no agent started, live_fit.go;
 // NEWLINE=1 with a TERMINAL: the newline row NL-L1, the bytes each key a new line could be reaches a byte reader on the
-// shell with, no agent started, live_newline.go). Each check prints one line,
+// shell with, no agent started, live_newline.go; SERVER=1 with KIND=herdr: obor's start of a herdr server alone,
+// live_server.go). Each check prints one line,
 // `PASS|FAIL|SKIP|WARN <id> <fact> (<driver file:line>, CAP §x)`, and the last line sums them (CAP:
 // docs/research/agent-cli-and-herdr-capabilities.md, the tools' facts).
 // The exit status is 1 when any check FAILs. A tool that is not installed, or a check that cannot run (no auth, no

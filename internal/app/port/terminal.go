@@ -413,6 +413,16 @@ func NotRunning(err error) bool {
 	return errors.As(err, &e) && e.Unavailable()
 }
 
+// StartFailure is why the adapter could not start the terminal that is not running (an error in the chain with
+// StartFailure()); "" when it tried no start, or none failed. The same failure again reads the same.
+func StartFailure(err error) string {
+	var e interface{ StartFailure() string }
+	if !errors.As(err, &e) {
+		return ""
+	}
+	return e.StartFailure()
+}
+
 // Unsent: err is a refusal the terminal made before sending anything (an error in the chain with Unsent() true): hc's
 // Write without Enter of a text it cannot type whole. Any other Write error may come after the text reached the pane.
 func Unsent(err error) bool {

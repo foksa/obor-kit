@@ -1099,6 +1099,19 @@ herdr plugin: serve restores its panes itself ("After a herdr restart" above).
   down (launchd's agent uninstalled; a serve launchd does not run refuses the move), the kind is recorded and serve's
   records of the old terminal are dropped (`terminal-instance`, `terminal-runs`), serve is installed again on the new
   terminal, its panes are identified afresh, and the lead starts in the caller's pane.
+- **herdr's server** (macOS): before each subscribe serve starts `herdr server` when nothing listens on the socket, and
+  never stops or restarts one that runs (`internal/herdr/server.go`). No other obor command starts one.
+  - The server outlives serve: it has its own session and process group, the home directory as its working directory
+    and `herdr-server.log` as its output. Its environment is serve's without any terminal's, obor's or a Claude
+    session's identity names.
+  - One serve of the machine starts at a time (a lock beside the socket). The next one finds that server.
+  - A server this serve has seen running is started only once it is gone for 30 s: whoever stopped it, an update
+    included, may start it themselves.
+  - A start that fails is logged once per reason and tried again after 30 s, doubling up to 5 minutes. The
+    `terminal_gone` note names the reason.
+  - Only the default session's socket and a named session's are started. Any other `HERDR_SOCKET_PATH` is a failed
+    start, because it does not say which session's state the server would load and save.
+  - On Linux serve starts none: systemd ends every process of serve's unit with it.
 - **hc's core** gives every terminal its own environment, and any `hc` call starts a core with its caller's: serve
   starts a core that is down from a scrubbed environment (no other terminal's identity name) and never restarts
   or stops one that runs; serve's connect and `obor setup check` refuse a core whose environment holds another
@@ -1114,7 +1127,7 @@ macOS the note's terminal pane (the click, below).
 - **Kinds:** `needs_you`, `dialog` (an agent at a permission prompt, question or trust dialog), `lead_asks`
   (`obor idle --owner`), `idle`, `restart_failed`, `terminal_gone`. Off by default: `idle`, `lead_asks`.
 - **`terminal_gone`:** once a serve has found its terminal not running for 5 minutes: "<terminal> isn't running:
-  <projects> are waiting for it".
+  <projects> are waiting for it", and why serve could not start it when its start failed.
   - The delay counts from that serve's own first failed subscribe, so a Mac that boots during an outage gives the
     owner 5 minutes to start the terminal.
   - It takes the desktop path alone (obor.app or osascript on macOS, D-Bus on Linux), never the terminal's toast.

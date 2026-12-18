@@ -14,6 +14,9 @@ import (
 // Panes is port.Panes over the herdr socket.
 type Panes struct {
 	S *Socket
+	// Server, when set, is serve's hold on herdr's server (server.go): each Subscribe first starts one when none runs.
+	// nil: a subscribe only dials.
+	Server *Server
 }
 
 var _ port.Panes = Panes{}
@@ -22,8 +25,13 @@ var _ port.Panes = Panes{}
 // It pings first: a herdr on another protocol is refused with a clear error. An EventStatus carries the pane as read
 // after the event in New (name, group, cwd and its session too), like an EventCreated. A pane's Group is its workspace's
 // label as the stream's snapshot listed it: a new or renamed workspace ends the stream (Code refresh), so the labels
-// hold for the stream's life.
+// hold for the stream's life. With Server set it first makes sure a server runs (Server.ready).
 func (p Panes) Subscribe(ctx context.Context) (*port.Stream, error) {
+	if p.Server != nil {
+		if err := p.Server.ready(ctx, p.S.Path); err != nil {
+			return nil, err
+		}
+	}
 	var s *Socket
 	var err error
 	if p.S.Conn != nil { // given its connections (a herdr served in memory): no path to dial

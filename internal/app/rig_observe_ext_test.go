@@ -84,6 +84,7 @@ type term struct {
 	groups   map[string]string // by group id (a pane id's part before the colon): the group's name
 	fg       map[string]int    // by pane: the foreground process group setForeground set (0: the rig's default)
 	gone     bool              // terminalGone: every call fails as the terminal's not running
+	unstart  string            // terminalUnstarted's reason: gone, and the adapter's start of it failed
 	down     string            // terminalDown's message: the terminal answers no snapshot
 	blocked  string            // promptBlocked's message: every prompt refused
 	onPrompt func(to string)   // beforePrompt's
@@ -130,8 +131,11 @@ type held struct {
 func (tm *term) before(c testkit.Call) error {
 	tm.mu.Lock()
 	gone, down, blocked, onPrompt, h := tm.gone, tm.down, tm.blocked, tm.onPrompt, tm.holds[c.Op]
+	unstart := tm.unstart
 	tm.mu.Unlock()
 	switch {
+	case gone && unstart != "":
+		return &unstartedError{&testkit.TermError{Msg: "the terminal is not running", Gone: true}, unstart}
 	case gone:
 		return &testkit.TermError{Msg: "the terminal is not running", Gone: true}
 	case down != "" && (c.Op == testkit.OpSubscribe || c.Op == testkit.OpSnapshot):
@@ -295,6 +299,22 @@ func (tm *term) terminalGone() {
 	tm.gone = true
 	tm.mu.Unlock()
 	tm.endStream()
+}
+
+// unstartedError is a terminal's not running whose start by the adapter failed (port.StartFailure).
+type unstartedError struct {
+	error
+	why string
+}
+
+func (e *unstartedError) Unwrap() error        { return e.error }
+func (e *unstartedError) StartFailure() string { return e.why }
+
+// terminalUnstarted has the gone terminal's adapter fail to start it, for why.
+func (tm *term) terminalUnstarted(why string) {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	tm.unstart = why
 }
 
 // terminalBack is the terminal up again on the same panes, after terminalGone.

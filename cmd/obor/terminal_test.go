@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -28,7 +29,7 @@ func fakeTerminal(s *herdr.Socket, env project.Env) port.Terminal {
 
 // The selector builds hc's adapter for terminal kind "hc": its panes, control and setup over one client of the
 // env's core, with the env guard as its check; serve's copy holds the core (a start of a core that is down, the
-// guard at each subscribe), the other commands' only dial. herdr's has no check and serve's is unchanged.
+// guard at each subscribe), the other commands' only dial. herdr's has no check, and serve's copy starts a server.
 func TestTerminalSelectsHC(t *testing.T) {
 	t.Parallel()
 	hcCfg := config.OnTerminal(terminals.HC.Name)
@@ -60,8 +61,12 @@ func TestTerminalSelectsHC(t *testing.T) {
 		t.Errorf("the default terminal: panes %T, check set %v, note set %v; want herdr's, no check and its note",
 			h.Panes, h.Check != nil, h.Note != nil)
 	}
-	if _, ok := serveTerminal(nil, h).Panes.(herdr.Panes); !ok {
-		t.Errorf("serve's herdr terminal changed")
+	if h.Panes.(herdr.Panes).Server != nil {
+		t.Errorf("the commands' herdr terminal starts a server: only serve's does")
+	}
+	if sp := serveTerminal(nil, h).Panes.(herdr.Panes); (sp.Server != nil) != (runtime.GOOS == "darwin") ||
+		sp.S != h.Panes.(herdr.Panes).S {
+		t.Errorf("serve's herdr terminal: server %v on %s; want one on macOS alone, over the same socket", sp.Server, runtime.GOOS)
 	}
 }
 

@@ -133,6 +133,36 @@ func TestOutageNoteOncePerOutage(t *testing.T) {
 	})
 }
 
+// A terminal serve could not start: one log line per reason however often it fails, and the note names the last one.
+func TestOutageNamesTheFailedStart(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r, d := outageRig(t)
+		r.start()
+		r.terminalGone()
+		r.waitGone()
+		r.gonePasses()
+		const line = "terminal: obor could not start it: "
+		if out := r.out.String(); strings.Contains(out, line) {
+			t.Fatalf("precondition: no start has failed:\n%s", out)
+		}
+		for _, why := range []string{"no herdr", "no room"} {
+			r.terminalUnstarted(why)
+			r.waitFor("the line of "+why, func() bool { return strings.Contains(r.out.String(), line+why) })
+			r.gonePasses()
+			if n := strings.Count(r.out.String(), line+why); n != 1 {
+				t.Errorf("%d lines of %q, want 1:\n%s", n, why, r.out)
+			}
+		}
+		r.laterGone(5 * time.Minute)
+		wantNotes(t, d, 1, "gone 5m")
+		want := "herdr isn't running: proj is waiting for it. obor could not start it: no room"
+		if got := d.all()[0].Body; got != want {
+			t.Errorf("note %q, want %q", got, want)
+		}
+	})
+}
+
 // A short outage that nobody was told of withdraws nothing.
 func TestOutageShortWithdrawsNothing(t *testing.T) {
 	t.Parallel()
