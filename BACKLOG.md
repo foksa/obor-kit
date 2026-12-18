@@ -25,14 +25,14 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   (sony's report; T-2255, T-2256, RV-428), the nightly race fix (T-2257), lead docs from sony's feedback (T-2258), and a docs
   pass on gemini (owner: docs by gemini) with the new `writing-docs` skill (trial defaults: our own skill, it owns the
   writing rules; T-2269..T-2275, RV-430). obor-kit is on `merge.style: squash`.
-- **In flight:** nothing.
 - **Watch:** the reader test's cost (RV-430 needed 21 readers); if a docs task still costs that much, propose it as
   reviewer-only.
-- **After the 12-18 nightly ends** (started 12:09, late): read its race and check_linux results, then spec (1) the
-  nightly runs while the terminal is gone: `advance` (`internal/app/loop.go`) returns before `a.nightly` when not
-  connected, so herdr down from the 12-17 15:21 restart to 12-18 12:08 skipped the 02:00 run; (2) if check_linux is red
-  on `TestInboxRegistrationIsBounded` again (1.7 s against its 1 s bound), slow guest or real delay on Linux. Owner asked:
-  one note when the terminal stays gone after a restart (serve logs it and tells nobody).
+- **12-17 15:21 restart** (by hand; herdr not started until 12-18 12:08): hc and Rex projects came back by themselves,
+  herdr's waited 21 h. In flight: T-2276 (the nightly runs with no terminal; a note after 5 min without one), T-2277 (the
+  Linux checks start the `container` service; `TestInboxRegistrationIsBounded`). The 12-18 nightly: race 0.
+- **With the owner (12-18):** serve starts `herdr server` itself (as it does hc); cost of moving the herdr projects to hc;
+  the phone notifier out of its herdr pane (owner: no pane for something like a plugin). It and the tailnet
+  `obor web --listen` are down since the restart.
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
   candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
