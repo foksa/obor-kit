@@ -86,12 +86,15 @@ func webCmd(args []string) int {
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
 	}()
+	stopPlugins := startPlugins(ctx, project.OSEnv, ln.Addr())
+	defer stopPlugins()
 	var followed atomic.Bool
 	if next := binaryWatch(project.OSEnv); next != nil {
 		changed := func() bool { _, ok := next(); return ok }
-		go watchBinary(ctx, changed, func() { followed.Store(true); _ = srv.Close() })
+		go watchBinary(ctx, changed, func() { stopPlugins(); followed.Store(true); _ = srv.Close() })
 	}
 	err = srv.Serve(ln)
+	stopPlugins()
 	// the panes a Fit holds get their size back before this process ends (a crash leaves them at the held size), and
 	// the projects' records of this obor web (obor fit off finds it by them) go
 	if ferr := ws.ReleaseFits(); ferr != nil {

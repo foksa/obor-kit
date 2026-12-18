@@ -1,0 +1,552 @@
+package plugins
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"obor/internal/sysproc"
+)
+
+// rig is a machine's plugin files in a temp state home, with a supervisor whose processes are fakes. Its tests run in a
+// synctest bubble, so the poll, the backoff and the stable run are on the bubble's clock.
+type rig struct {
+	t    *testing.T
+	home string
+	path string // PATH
+	out  *safeBuffer
+
+	mu        sync.Mutex
+	runs      []*fakeRun
+	refuse    error // what a launch answers
+	slowStop  time.Duration
+	processes []sysproc.Process
+}
+
+// fakeRun is one launched process.
+type fakeRun struct {
+	pid  int
+	at   time.Time
+	spec startSpec
+	out  io.Writer
+	done chan Exit
+	told bool // stop was called
+}
+
+type safeBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (b *safeBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *safeBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+func newRig(t *testing.T) *rig {
+	t.Helper()
+	dir := t.TempDir()
+	r := &rig{t: t, home: filepath.Join(dir, "home"), path: filepath.Join(dir, "bin"), out: &safeBuffer{}}
+	for _, d := range []string{r.home, r.path} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return r
+}
+
+func (r *rig) env(k string) (string, bool) {
+	v, ok := map[string]string{"OBOR_STATE_HOME": r.home, "HOME": "/home/x", "PATH": r.path, "LANG": "C.UTF-8",
+		"OBOR_ROLE": "lead", "SECRET_OF_WEB": "x"}[k]
+	return v, ok
+}
+
+// plugin writes a linked plugin's directory with its manifest, the keys of extra added or replaced, and a script it runs.
+func (r *rig) plugin(name string, extra map[string]any) Entry {
+	r.t.Helper()
+	dir := filepath.Join(filepath.Dir(r.home), "code-"+name)
+	m := map[string]any{"api": 1, "name": name, "version": "1.0.0", "description": "A test plugin",
+		"run": map[string]any{"command": []string{"./run.sh"}}}
+	for k, v := range extra {
+		m[k] = v
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	write(r.t, filepath.Join(dir, ManifestFile), string(b), 0o644)
+	write(r.t, filepath.Join(dir, "run.sh"), "#!/bin/sh\nexit 0\n", 0o755)
+	return Entry{Name: name, Source: dir, Linked: true, Enabled: true}
+}
+
+func write(t *testing.T, path, text string, perm os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), perm); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *rig) list(entries ...Entry) {
+	r.t.Helper()
+	if _, err := UpdateList(r.env, func(l *List) error { l.Plugins = entries; return nil }); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *rig) launch(spec startSpec, out io.Writer, _ time.Duration) (*process, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.refuse != nil {
+		return nil, r.refuse
+	}
+	f := &fakeRun{pid: 1000 + len(r.runs), at: time.Now(), spec: spec, out: out, done: make(chan Exit, 1)}
+	r.runs = append(r.runs, f)
+	slow := r.slowStop
+	return &process{pid: f.pid, done: f.done, stop: sync.OnceFunc(func() {
+		r.mu.Lock()
+		f.told = true
+		r.mu.Unlock()
+		time.AfterFunc(slow, func() { f.done <- Exit{Code: -1, Signal: "SIGTERM"} })
+	})}, nil
+}
+
+func (r *rig) table(context.Context) ([]sysproc.Process, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.processes), nil
+}
+
+func (r *rig) started() []*fakeRun {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.runs)
+}
+
+// supervisor is a supervisor over the rig's fakes.
+func (r *rig) supervisor() *Supervisor {
+	return &Supervisor{Env: r.env, Shim: "/kit/bin/obor", Version: "v0.64.0", Out: r.out, launch: r.launch,
+		processes: r.table}
+}
+
+// run starts s and returns what stops it and waits for its end.
+func (r *rig) run(s *Supervisor) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.Run(ctx) }()
+	synctest.Wait()
+	return sync.OnceFunc(func() { cancel(); <-done })
+}
+
+// pass lets d go by and everything that is then due happen.
+func pass(d time.Duration) {
+	time.Sleep(d)
+	synctest.Wait()
+}
+
+func (r *rig) state(name string) PluginState {
+	r.t.Helper()
+	st, err := LoadState(r.env)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return st.Plugins[name]
+}
+
+// Each reason a plugin does not start is its state with the reason, and no process; an enabled one that passes runs.
+func TestSupervisorStates(t *testing.T) {
+	other := map[string]string{"darwin": "linux"}[runtime.GOOS]
+	if other == "" {
+		other = "darwin"
+	}
+	required := map[string]any{"settings": []map[string]any{{"key": "chat", "title": "Chat id", "type": "string", "required": true}}}
+	for _, c := range []struct {
+		name   string
+		extra  map[string]any
+		edit   func(r *rig, e *Entry)
+		state  string // "": not in state.json
+		reason string // a part of it
+		runs   int
+	}{
+		{name: "enabled", state: StateRunning, runs: 1},
+		{name: "not in the list", edit: func(_ *rig, e *Entry) { e.Name = "another" }},
+		{name: "disabled", edit: func(_ *rig, e *Entry) { e.Enabled = false }, state: StateDisabled},
+		{name: "missing program", extra: map[string]any{"needs": map[string]any{"programs": []string{"bun"}}},
+			state: StateCannotStart, reason: "bun is not on obor web's PATH"},
+		{name: "missing command", extra: map[string]any{"run": map[string]any{"command": []string{"bun", "main.ts"}}},
+			state: StateCannotStart, reason: "bun is not on obor web's PATH"},
+		{name: "a needed program that is there", extra: map[string]any{"needs": map[string]any{"programs": []string{"bun"}}},
+			edit:  func(r *rig, _ *Entry) { write(r.t, filepath.Join(r.path, "bun"), "#!/bin/sh\n", 0o755) },
+			state: StateRunning, runs: 1},
+		{name: "a script that cannot be run", extra: map[string]any{"run": map[string]any{"command": []string{"./no.sh"}}},
+			state: StateCannotStart, reason: "is not there or cannot be run"},
+		{name: "missing required setting", extra: required, state: StateNeedsSettings, reason: "Chat id is not set"},
+		{name: "a setting of the wrong type", extra: required, edit: func(r *rig, e *Entry) {
+			p, _ := SettingsPath(r.env, e.Name)
+			write(r.t, p, `{"chat":5}`, 0o600)
+		}, state: StateNeedsSettings, reason: `setting "chat"`},
+		{name: "wrong platform", extra: map[string]any{"platforms": []string{other}},
+			state: StateCannotStart, reason: "it runs only on " + other + "; this is " + runtime.GOOS},
+		{name: "too new api", extra: map[string]any{"api": 2},
+			state: StateCannotStart, reason: "it needs plugin api 2; this obor speaks api 1"},
+		{name: "too new min_obor", extra: map[string]any{"min_obor": "0.66.0"},
+			state: StateCannotStart, reason: "it needs obor 0.66.0 or later; this is 0.64.0"},
+		{name: "another name in the manifest", extra: map[string]any{"name": "other"},
+			state: StateCannotStart, reason: "names the plugin other, the list names it demo"},
+		{name: "broken manifest", extra: map[string]any{"version": ""},
+			state: StateCannotStart, reason: "obor-plugin.json does not load: version is required"},
+		{name: "no directory", edit: func(_ *rig, e *Entry) { e.Source += "-gone" },
+			state: StateCannotStart, reason: "its directory is not there"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				e := r.plugin("demo", c.extra)
+				if c.edit != nil {
+					c.edit(r, &e)
+				}
+				if e.Name == "demo" {
+					r.list(e)
+				} else {
+					r.list()
+				}
+				stop := r.run(r.supervisor())
+				defer stop()
+				pass(5 * time.Second)
+				got := r.state("demo")
+				if got.State != c.state || !strings.Contains(got.Reason, c.reason) || (c.reason == "") != (got.Reason == "") {
+					t.Errorf("state %q, reason %q; want %q, %q", got.State, got.Reason, c.state, c.reason)
+				}
+				if n := len(r.started()); n != c.runs {
+					t.Errorf("%d processes started, want %d", n, c.runs)
+				}
+				if (got.PID != 0) != (c.runs > 0) {
+					t.Errorf("state names pid %d with %d processes", got.PID, c.runs)
+				}
+			})
+		})
+	}
+}
+
+// An exit, whatever its code, is followed by a restart after 1, 2, 4 and 8 s; the fifth in a row is failing, tried
+// every 60 s; a run of 30 s ends failing, sets the wait back to 1 s and starts the count over.
+func TestSupervisorBackoff(t *testing.T) {
+	for _, code := range []int{0, 1} {
+		t.Run(fmt.Sprintf("exit %d", code), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				r.list(r.plugin("demo", nil))
+				stop := r.run(r.supervisor())
+				defer stop()
+				exit := func(runs int) PluginState {
+					t.Helper()
+					if n := len(r.started()); n != runs {
+						t.Fatalf("precondition: %d runs, want %d", n, runs)
+					}
+					r.started()[runs-1].done <- Exit{Code: code}
+					synctest.Wait()
+					return r.state("demo")
+				}
+				for i, wait := range []time.Duration{1, 2, 4, 8, 60, 60} {
+					wait *= time.Second
+					want := StateRestarting
+					if i >= 4 {
+						want = StateFailing
+					}
+					at := time.Now()
+					got := exit(i + 1)
+					if got.State != want || got.PID != 0 || got.LastExit == nil || got.LastExit.Code != code ||
+						!got.NextStart.Equal(at.Add(wait)) {
+						t.Fatalf("after exit %d: %+v; want %s, no pid, exit %d, next start in %s", i+1, got, want, code, wait)
+					}
+					pass(wait - time.Millisecond)
+					if n := len(r.started()); n != i+1 {
+						t.Fatalf("restart %d came before its %s", i+1, wait)
+					}
+					pass(time.Millisecond)
+					if n := len(r.started()); n != i+2 {
+						t.Fatalf("restart %d did not come after %s", i+1, wait)
+					}
+				}
+				if got := r.state("demo"); got.State != StateFailing || got.PID == 0 || got.Restarts != 6 {
+					t.Fatalf("a failing plugin's new run: %+v; want still failing, with its pid and 6 restarts", got)
+				}
+				pass(stableAfter)
+				if got := r.state("demo"); got.State != StateRunning {
+					t.Fatalf("after a run of %s: %q, want running", stableAfter, got.State)
+				}
+				at := time.Now()
+				if got := exit(7); got.State != StateRestarting || !got.NextStart.Equal(at.Add(time.Second)) {
+					t.Errorf("the exit after a long run: %+v; want restarting in 1 s", got)
+				}
+				pass(time.Second)
+				for i, wait := range []time.Duration{2, 4, 8, 16} { // the long run's exit is none of the five
+					if got := exit(8 + i); got.State != StateRestarting {
+						t.Fatalf("short exit %d after a long run: %q, want restarting", i+1, got.State)
+					}
+					pass(wait * time.Second)
+				}
+				if got := exit(12); got.State != StateFailing {
+					t.Errorf("the fifth short exit after a long run: %q, want failing", got.State)
+				}
+			})
+		})
+	}
+}
+
+// The list, the settings file and the address for other devices change while the supervisor runs: each change starts,
+// stops or restarts its plugin and no other, with no backoff; a list that does not load changes nothing.
+func TestSupervisorFollowsChanges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.slowStop = 2 * time.Second
+		demo, other := r.plugin("demo", map[string]any{"settings": []map[string]any{{"key": "n", "title": "N", "type": "number", "default": 5}}}),
+			r.plugin("other", nil)
+		url, known := "https://one.ts.net", true
+		s := r.supervisor()
+		s.WebURL = func(context.Context) (string, bool) { r.mu.Lock(); defer r.mu.Unlock(); return url, known }
+		stop := r.run(s)
+		defer stop()
+		pass(3 * time.Second)
+		if entries, _ := os.ReadDir(r.home); len(entries) != 0 {
+			t.Fatalf("with no plugin the supervisor wrote %v", entries)
+		}
+		last := func(want int, name string) *fakeRun {
+			t.Helper()
+			runs := r.started()
+			if len(runs) != want || !slices.Contains(runs[want-1].spec.env, "OBOR_PLUGIN_NAME="+name) {
+				t.Fatalf("%d runs, want %d, the last one %s", len(runs), want, name)
+			}
+			return runs[want-1]
+		}
+		poll := pollEvery + time.Millisecond
+
+		r.list(demo)
+		pass(poll)
+		first := last(1, "demo")
+		if !slices.Contains(first.spec.env, "OBOR_WEB_URL=https://one.ts.net") {
+			t.Errorf("the first start has no address: %q", first.spec.env)
+		}
+		r.list(demo, other)
+		pass(poll)
+		kept := last(2, "other")
+		if first.told {
+			t.Error("adding a plugin stopped another")
+		}
+
+		listPath, _ := ListPath(r.env)
+		good, err := os.ReadFile(listPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, listPath, "{", 0o600)
+		pass(poll)
+		if first.told || kept.told || !strings.Contains(r.out.String(), "is not a JSON object") {
+			t.Errorf("a broken list: stopped %v %v, said %q; want both running and the error", first.told, kept.told, r.out)
+		}
+		write(t, listPath, string(good), 0o600)
+
+		set, _ := SettingsPath(r.env, "demo")
+		write(t, set, `{"n":7}`, 0o600)
+		pass(poll)
+		if got := r.state("demo"); got.State != StateStopping || got.PID != first.pid || !first.told {
+			t.Fatalf("a changed setting: %+v, told %v; want stopping, its pid still there", got, first.told)
+		}
+		pass(r.slowStop)
+		last(3, "demo")
+		effective, _ := EffectiveSettingsPath(r.env, "demo")
+		if b, _ := os.ReadFile(effective); !strings.Contains(string(b), `"n": 7`) {
+			t.Errorf("the effective settings after the change: %s", b)
+		}
+
+		demo.Restarts++
+		r.list(demo, other)
+		pass(poll + r.slowStop)
+		run4 := last(4, "demo")
+
+		demo.Enabled = false
+		r.list(demo, other)
+		pass(poll + r.slowStop)
+		if got := r.state("demo"); got.State != StateDisabled || got.PID != 0 || !run4.told {
+			t.Errorf("a disabled plugin: %+v, told %v", got, run4.told)
+		}
+
+		r.mu.Lock()
+		url, known = "", false
+		r.mu.Unlock()
+		pass(urlEvery + poll)
+		if kept.told {
+			t.Error("an address that cannot be read restarted a plugin")
+		}
+		r.mu.Lock()
+		known = true
+		r.mu.Unlock()
+		pass(urlEvery + poll + r.slowStop)
+		if env := last(5, "other").spec.env; !kept.told || slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "OBOR_WEB_URL") }) {
+			t.Errorf("a removed address: told %v, environment %q; want a restart without OBOR_WEB_URL", kept.told, env)
+		}
+
+		r.list()
+		pass(poll + r.slowStop)
+		if st, err := LoadState(r.env); err != nil || len(st.Plugins) != 0 {
+			t.Errorf("after both were removed: %+v, %v", st, err)
+		}
+		last(5, "other")
+	})
+}
+
+// Of two supervisors one runs the plugins and the other says who does; when the first stops, its plugin is stopped,
+// and the second takes over.
+func TestSupervisorOnePerMachine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.list(r.plugin("demo", nil))
+		stop := r.run(r.supervisor())
+		defer stop()
+		stop2 := r.run(r.supervisor())
+		defer stop2()
+		pass(2 * lockRetry)
+		if n := len(r.started()); n != 1 {
+			t.Fatalf("two supervisors started %d processes, want 1", n)
+		}
+		if want := fmt.Sprintf("another obor web runs them (pid %d)\n", os.Getpid()); strings.Count(r.out.String(), want) != 1 {
+			t.Errorf("the second said %q, want %q once", r.out, want)
+		}
+		stop()
+		if got := r.state("demo"); got.PID != 0 || got.State != StateRestarting || !r.started()[0].told {
+			t.Errorf("after the first stopped: %+v, told %v; want no pid and a stopped process", got, r.started()[0].told)
+		}
+		pass(lockRetry)
+		if n := len(r.started()); n != 2 {
+			t.Errorf("after the first stopped %d processes were started, want the second supervisor's too", n)
+		}
+	})
+}
+
+// A state file that cannot be written is said and stops no plugin; a start the system refuses is tried again.
+func TestSupervisorKeepsRunningOnErrors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.list(r.plugin("demo", nil))
+		r.refuse = errors.New("resource temporarily unavailable")
+		stop := r.run(r.supervisor())
+		defer stop()
+		if got := r.state("demo"); got.State != StateCannotStart || !strings.Contains(got.Reason, "it did not start: resource") {
+			t.Fatalf("a refused start: %+v", got)
+		}
+		path, _ := StatePath(r.env)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(path, "x"), "", 0o600) // a directory: no rename replaces it
+		r.mu.Lock()
+		r.refuse = nil
+		r.mu.Unlock()
+		pass(backoffMax + pollEvery)
+		runs := r.started()
+		if len(runs) != 1 || runs[0].told || !strings.Contains(r.out.String(), path) {
+			t.Fatalf("with no state file: %d runs, said %q; want one that runs, and the path", len(runs), r.out)
+		}
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatal(err)
+		}
+		pass(2 * pollEvery)
+		if got := r.state("demo"); got.State != StateRunning || got.PID != runs[0].pid {
+			t.Errorf("once the file can be written: %+v; want the running plugin", got)
+		}
+	})
+}
+
+// The recorded last output line is the plugin's last whole line, cleaned, with its secrets taken out.
+func TestSupervisorLastLine(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.list(r.plugin("demo", map[string]any{"settings": []map[string]any{{"key": "token", "title": "T", "type": "secret"}}}))
+		set, _ := SettingsPath(r.env, "demo")
+		write(t, set, `{"token":"hunter2"}`, 0o600)
+		stop := r.run(r.supervisor())
+		defer stop()
+		run := r.started()[0]
+		fmt.Fprint(run.out, "one\n\x1b[31mtoken hunter2 refused\x1b[0m\n\nhunt")
+		pass(lineEvery + pollEvery)
+		if got := r.state("demo").LastLine; got != "token ••• refused" {
+			t.Errorf("last line %q", got)
+		}
+		fmt.Fprint(run.out, "er2 again")
+		run.done <- Exit{Code: 1}
+		synctest.Wait()
+		if got := r.state("demo").LastLine; got != "••• again" {
+			t.Errorf("last line after the exit %q", got)
+		}
+	})
+}
+
+// A plugin's output never takes more than two files of the bound, and the supervisor's lines stay lines of their own.
+func TestPluginLogIsBounded(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l := &pluginLog{path: filepath.Join(dir, "log"), prev: filepath.Join(dir, "log.1"), max: 1000}
+	defer l.close()
+	for i := range 100 {
+		fmt.Fprintf(l, "%099d\n", i)
+	}
+	fmt.Fprint(l, "no newline")
+	l.say("exited %d", 1)
+	var all string
+	for _, p := range []string{l.prev, l.path} {
+		b, err := os.ReadFile(p)
+		if err != nil || len(b) == 0 || len(b) > 1000 {
+			t.Errorf("%s: %d bytes, %v; want 1 to 1000", filepath.Base(p), len(b), err)
+		}
+		all += string(b)
+	}
+	if !strings.HasSuffix(all, fmt.Sprintf("%099d\nno newline\nobor: exited 1\n", 99)) {
+		t.Errorf("the logs end in %q", all[max(0, len(all)-150):])
+	}
+}
+
+// A recorded group is the plugin's when one process recorded in it still runs in it: the leader, or a child once the
+// leader is gone. A pid with another start time, or one in another group, is another program's.
+func TestOwnGroup(t *testing.T) {
+	t.Parallel()
+	rec := PluginState{PID: 10, PIDStart: "a", PGID: 10, Members: []Member{{PID: 11, Start: "b"}}}
+	for _, c := range []struct {
+		name    string
+		running []sysproc.Process
+		want    bool
+	}{
+		{"the leader", []sysproc.Process{{PID: 10, PGID: 10, Start: "a"}}, true},
+		{"a child alone", []sysproc.Process{{PID: 11, PGID: 10, Start: "b"}}, true},
+		{"nothing", nil, false},
+		{"the pid reused", []sysproc.Process{{PID: 10, PGID: 10, Start: "z"}, {PID: 12, PGID: 10, Start: "z"}}, false},
+		{"a child's pid in another group", []sysproc.Process{{PID: 11, PGID: 5, Start: "b"}}, false},
+	} {
+		if got := ownGroup(rec, c.running); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	if ownGroup(PluginState{PID: 10, PGID: 10}, []sysproc.Process{{PID: 10, PGID: 10}}) {
+		t.Error("a pid recorded with no start time counts as proof")
+	}
+}

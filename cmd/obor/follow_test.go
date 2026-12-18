@@ -10,6 +10,7 @@ import (
 
 	"obor/internal/project"
 	"obor/internal/selfexec"
+	"obor/internal/web"
 )
 
 // serve and web follow a new obor binary. These tests replace the package's binaryWatch and selfExec (and
@@ -39,10 +40,11 @@ func (e *execRec) got() [][]string {
 }
 
 // follows replaces binaryWatch with changed (nil: off) and selfExec with rec for the test; obor web's Tailscale read
-// is stubbed too, so the test runs no tailscale CLI.
+// is stubbed too, so the test runs no tailscale CLI, and its plugins are those of an empty state home.
 func follows(t *testing.T, changed func() bool, rec *execRec) {
 	t.Helper()
-	w, x, tn := binaryWatch, selfExec, tailscaleName
+	w, x, tn, tr := binaryWatch, selfExec, tailscaleName, tailscaleReach
+	t.Setenv("OBOR_STATE_HOME", t.TempDir())
 	binaryWatch = func(project.Env) func() (selfexec.Bin, bool) {
 		if changed == nil {
 			return nil
@@ -51,7 +53,8 @@ func follows(t *testing.T, changed func() bool, rec *execRec) {
 	}
 	selfExec = rec.exec
 	tailscaleName = func(context.Context) (string, error) { return "", errors.New("a test's Mac has no Tailscale") }
-	t.Cleanup(func() { binaryWatch, selfExec, tailscaleName = w, x, tn })
+	tailscaleReach = func(context.Context, int) web.Reach { return web.Reach{State: web.ReachNotInstalled} }
+	t.Cleanup(func() { binaryWatch, selfExec, tailscaleName, tailscaleReach = w, x, tn, tr })
 }
 
 // waitUntil polls ok for up to 10 s.

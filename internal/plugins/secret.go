@@ -10,8 +10,7 @@ import (
 )
 
 // Secret is a setting of type secret. Its value never prints: every format verb and JSON for output write "set"
-// or "not set", so a log line or an API answer cannot carry it by accident. Reveal is the one way to read it back,
-// for writing the settings file. The value sits behind a pointer so even fmt's invalid-verb output cannot read it.
+// or "not set", so a log line or an API answer cannot carry it by accident. Reveal is the one way to read it back. The value sits behind a pointer so even fmt's invalid-verb output cannot read it.
 type Secret struct {
 	label string
 	value *string
@@ -28,7 +27,7 @@ func NewSecret(v string) Secret {
 // Set reports whether the secret has a value.
 func (s Secret) Set() bool { return s.value != nil }
 
-// Reveal returns the secret's value; only writing the settings file calls it.
+// Reveal returns the secret's value: for writing the settings files, and for taking it out of a plugin's output line.
 func (s Secret) Reveal() string {
 	if s.value == nil {
 		return ""

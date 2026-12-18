@@ -10,3 +10,12 @@
   minutes when no page does, records the note in `${OBOR_STATE_HOME:-~/.obor}/internet-open-<port>`, and withdraws it once
   a read of the rules says the rule is gone. On Linux a note whose obor web restarted meanwhile stays until it expires."
 - **The decision:** "quiet hours → held (not `restart_failed`)" becomes "(not `restart_failed` or `internet_open`)".
+
+## T-2281: `docs/design.md` has no section on plugins
+
+`docs/design.md` is yours. It needs three facts about `obor web`:
+
+- `obor web` runs the machine's plugins (`~/.obor/plugins.json`). The one that holds `~/.obor/plugins/supervisor.lock`
+  runs them; any other tries the lock again every 30 s.
+- "Following a new obor binary": `obor web` stops its plugins before it exits or execs, in at most 10 s.
+- `~/.obor/plugins/state.json` is written by that `obor web` only.

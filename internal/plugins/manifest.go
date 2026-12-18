@@ -1,6 +1,6 @@
 // Package plugins holds the machine-wide plugin files and their rules: the manifest obor-plugin.json, the list
 // ~/.obor/plugins.json, the per-plugin state ~/.obor/plugins/state.json, the plugin's settings.json checked against
-// its manifest, and the paths under project.StateHome. It runs no command and starts no process.
+// its manifest, and the paths under project.StateHome. Supervisor runs the plugins: obor web starts it.
 package plugins
 
 import (
@@ -121,6 +121,20 @@ type Choice struct {
 	Title string `json:"title"`
 }
 
+// apiError is a manifest whose api this obor does not speak.
+type apiError struct{ need int }
+
+func (e apiError) Error() string {
+	return fmt.Sprintf("api %d is not supported (this obor speaks api %d)", e.need, APIVersion)
+}
+
+// minOborError is a manifest whose min_obor is newer than this obor.
+type minOborError struct{ need, have string }
+
+func (e minOborError) Error() string {
+	return fmt.Sprintf("min_obor %s is newer than this obor %s", e.need, e.have)
+}
+
 // ManifestPath is the manifest file in a plugin's root directory.
 func ManifestPath(root string) string { return filepath.Join(root, ManifestFile) }
 
@@ -140,7 +154,7 @@ func LoadManifest(path, oborVersion string) (Manifest, []string, error) {
 	}
 	m, warnings, err := ParseManifest(b, oborVersion)
 	if err != nil {
-		return Manifest{}, nil, fmt.Errorf("obor: %s: %v", path, err)
+		return Manifest{}, nil, fmt.Errorf("obor: %s: %w", path, err)
 	}
 	return m, warnings, nil
 }
@@ -177,7 +191,7 @@ func ParseManifest(data []byte, oborVersion string) (Manifest, []string, error) 
 	}
 	m.API = int(n)
 	if m.API != APIVersion {
-		return Manifest{}, nil, fmt.Errorf("api %d is not supported (this obor speaks api %d)", m.API, APIVersion)
+		return Manifest{}, nil, apiError{need: m.API}
 	}
 	if raw, ok := top["min_obor"]; ok && !isNull(raw) {
 		s, err := exact(raw, "min_obor", maxVersionLen)
@@ -190,7 +204,7 @@ func ParseManifest(data []byte, oborVersion string) (Manifest, []string, error) 
 		m.MinObor = s
 		if oborVersion != "" {
 			if older, ok := version.Older(strings.TrimPrefix(oborVersion, "v"), m.MinObor); ok && older {
-				return Manifest{}, nil, fmt.Errorf("min_obor %s is newer than this obor %s", m.MinObor, oborVersion)
+				return Manifest{}, nil, minOborError{need: m.MinObor, have: oborVersion}
 			}
 		}
 	}

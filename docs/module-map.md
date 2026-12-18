@@ -60,7 +60,13 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   checked against its manifest (`ParseSettings`, `ReadSettings`, `SaveSettings`, `ApplyDefaults`,
   `MissingRequired`, `ValidateSettings`, `CheckSettings`, the never-printing `Secret` and `Values`), and the
   paths under `project.StateHome`. Each file is written under a lock with a revision check and a private 0600
-  write in a 0700 directory. Library only: no command and no process.
+  write in a 0700 directory. `Supervisor` runs the plugins (`obor web` starts it, `cmd/obor/webplugins.go`): one per
+  machine, by `supervisor.lock`; `Run` is its one deciding goroutine, which reads the list and the settings files every
+  second and makes the processes match. `host.check` (`check.go`) is what must hold before a start and the environment,
+  built from a list; `launch` (`process.go`) a plugin's process group; `pluginLog` (`log.go`) its bounded log, whose only
+  writer is obor web. A plugin reads `settings.effective.json` (`EffectiveSettingsPath`), the owner's values with the
+  manifest's defaults. `state.json` records each group's processes by pid and start time, so the next obor web ends what
+  one that died left running (`ownGroup`) and no other program.
 - `config`: effective config. `config.Load(root) (*Config, error)` (every command's, serve's: an unknown key is ignored
   with a warning); `LoadReader` (obor status, obor stop/start, web: the warning returned);
   `LoadForValidate` (obor config validate, the one strict place: a FAIL line per unknown key); `Validate` (removed keys
@@ -81,7 +87,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 - `sysproc`: the one owner of a child command's process group, standard library only: `Group(cmd, grace)` (cmd's own
   group; its cancel TERM-then-KILL after grace, or KILL at once when grace is 0; the returned cleanup KILLs what is
   left), `SignalGroup(pgid, sig)`, `Alive(pid)` (it runs: on Linux a zombie, `/proc/<pid>/stat` state `Z`, has
-  ended). Callers keep their deadlines and `WaitDelay`. `project.Group` is `Group` with `project.Grace` and its
+  ended), `Processes(ctx)` (every running process with its group and start time: `/proc` on Linux, `ps` elsewhere). Callers keep their deadlines and `WaitDelay`. `project.Group` is `Group` with `project.Grace` and its
   `WaitDelay`; `project.PIDAlive` is `Alive`; `agents.RunGroup` runs its commands through `Group` with the caller's
   grace (0 for a --help read, a model list, a delete; agy's TERM grace for its models and sends): the kinds' one way
   to a group. Off unix `Group` makes no group and its cancel and `SignalGroup` refuse with `ErrUnsupported`;

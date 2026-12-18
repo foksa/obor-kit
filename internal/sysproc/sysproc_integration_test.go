@@ -165,3 +165,38 @@ func TestGroupCancelImmediate(t *testing.T) {
 	aliveWithin(t, leader, false)
 	aliveWithin(t, grandchild, false)
 }
+
+// Processes lists a running process with its group and a start time that stays the same, and not one that has ended.
+func TestProcesses(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	find := func() (sysproc.Process, bool) {
+		t.Helper()
+		all, err := sysproc.Processes(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range all {
+			if p.PID == pid {
+				return p, true
+			}
+		}
+		return sysproc.Process{}, false
+	}
+	first, ok := find()
+	if !ok || first.PGID != pid || first.Start == "" {
+		t.Errorf("a running process: %+v, %v; want group %d and a start time", first, ok, pid)
+	}
+	if again, _ := find(); again != first {
+		t.Errorf("read again: %+v, want %+v", again, first)
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	if p, ok := find(); ok {
+		t.Errorf("an ended process is listed: %+v", p)
+	}
+}

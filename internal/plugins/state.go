@@ -32,6 +32,8 @@ const (
 	maxReasonLen   = 1000
 	maxPIDStartLen = 128
 	maxLastLineLen = 1000
+	maxWebURLLen   = 2048
+	maxMembers     = 64
 )
 
 // ValidState reports whether state is one of the plugin states.
@@ -56,6 +58,15 @@ type PluginState struct {
 	LastExit  *Exit     `json:"last_exit,omitempty"`
 	NextStart time.Time `json:"next_start,omitzero"`
 	LastLine  string    `json:"last_line,omitempty"`
+	// Members are processes of the group besides its leader. A leader can end before its children do, and then one of
+	// them still proves that the group is the plugin's.
+	Members []Member `json:"members,omitempty"`
+}
+
+// Member is one process of a plugin's group: its pid and start time.
+type Member struct {
+	PID   int    `json:"pid"`
+	Start string `json:"start"`
 }
 
 // Exit is a plugin process's last exit and when it happened.
@@ -69,6 +80,8 @@ type Exit struct {
 type State struct {
 	Version *int                   `json:"version,omitempty"`
 	Plugins map[string]PluginState `json:"plugins,omitempty"`
+	// WebURL is the last known OBOR_WEB_URL, "" while there is none: it stays when Tailscale cannot be asked.
+	WebURL string `json:"web_url,omitempty"`
 }
 
 // Describe is the state's word and its reason line as the CLI and obor web show them at now: one place
@@ -222,6 +235,21 @@ func MissingProgramReason(program string) string {
 	return Clean(program) + " is not on obor web's PATH"
 }
 
+// NoProgramReason is "its program ./main is not there or cannot be run", for a command that names a path.
+func NoProgramReason(program string) string {
+	return "its program " + Clean(program) + " is not there or cannot be run"
+}
+
+// StartErrorReason is "it did not start: <error> · tries again every 60 s".
+func StartErrorReason(err error) string {
+	return "it did not start: " + Clean(err.Error()) + " · tries again every 60 s"
+}
+
+// OtherNameReason is a manifest that names another plugin than the list does.
+func OtherNameReason(manifest, list string) string {
+	return fmt.Sprintf("obor-plugin.json names the plugin %s, the list names it %s", Clean(manifest), Clean(list))
+}
+
 // OborVersionReason is "it needs obor 0.66.0 or later; this is 0.64.0".
 func OborVersionReason(need, have string) string {
 	return fmt.Sprintf("it needs obor %s or later; this is %s", Clean(need), Clean(have))
@@ -338,6 +366,9 @@ func ValidateState(s State) error {
 	if s.Version != nil && *s.Version != 1 {
 		return fmt.Errorf("version %d (only version 1 is supported)", *s.Version)
 	}
+	if err := checkText(s.WebURL, "web_url", maxWebURLLen); err != nil {
+		return err
+	}
 	for name, p := range s.Plugins {
 		at := "plugins." + name
 		if !ValidName(name) {
@@ -363,6 +394,17 @@ func ValidateState(s State) error {
 		}
 		if err := checkText(p.LastLine, at+".last_line", maxLastLineLen); err != nil {
 			return err
+		}
+		if len(p.Members) > maxMembers {
+			return fmt.Errorf("%s.members: more than %d", at, maxMembers)
+		}
+		for i, m := range p.Members {
+			if m.PID <= 0 {
+				return fmt.Errorf("%s.members[%d].pid %d is not a pid", at, i, m.PID)
+			}
+			if err := checkText(m.Start, fmt.Sprintf("%s.members[%d].start", at, i), maxPIDStartLen); err != nil {
+				return err
+			}
 		}
 		if p.LastExit != nil {
 			if err := checkText(p.LastExit.Signal, at+".last_exit.signal", 64); err != nil {

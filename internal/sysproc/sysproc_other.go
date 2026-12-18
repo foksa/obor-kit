@@ -3,6 +3,7 @@
 package sysproc
 
 import (
+	"context"
 	"os/exec"
 	"syscall"
 	"time"
@@ -20,3 +21,6 @@ func SignalGroup(pgid int, sig syscall.Signal) error { return ErrUnsupported }
 
 // Alive refuses to claim any process runs.
 func Alive(pid int) bool { return false }
+
+// Processes refuses with ErrUnsupported.
+func Processes(ctx context.Context) ([]Process, error) { return nil, ErrUnsupported }

@@ -64,6 +64,26 @@ func SettingsPath(env project.Env, name string) (string, error) {
 	return filepath.Join(dir, "settings.json"), nil
 }
 
+// EffectiveSettingsPath is ~/.obor/plugins/<name>/settings.effective.json: the owner's values and the manifest's
+// defaults, written at each start. OBOR_PLUGIN_SETTINGS names it.
+func EffectiveSettingsPath(env project.Env, name string) (string, error) {
+	dir, err := PluginDir(env, name)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "settings.effective.json"), nil
+}
+
+// SupervisorLockPath is ~/.obor/plugins/supervisor.lock: the obor web that holds it runs the plugins, and the file
+// holds its pid.
+func SupervisorLockPath(env project.Env) (string, error) {
+	dir, err := PluginsDir(env)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "supervisor.lock"), nil
+}
+
 // DataDir is ~/.obor/plugins/<name>/data, the plugin's own state kept across updates.
 func DataDir(env project.Env, name string) (string, error) {
 	dir, err := PluginDir(env, name)
