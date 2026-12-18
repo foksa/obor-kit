@@ -63,7 +63,7 @@ func classifyPluginSourceIn(source string, env project.Env, checkShorthandPath b
 	switch {
 	case strings.HasPrefix(lower, "https://"):
 		if sourceHasUserInfo(s[len("https://"):]) {
-			return pluginSource{}, errors.New("obor: an https source with credentials in the URL is refused: the source is stored and shown; use ssh:// or git's own credentials")
+			return pluginSource{}, errors.New("obor: an https source with credentials in the URL is refused: the source is stored and shown; use ssh:// for a private repository (git's credential helpers are not read)")
 		}
 		return pluginSource{git: true, record: s, clone: s}, nil
 	case strings.HasPrefix(lower, "ssh://"):

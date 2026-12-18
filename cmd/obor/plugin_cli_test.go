@@ -1023,8 +1023,9 @@ func TestPluginClassifySources(t *testing.T) {
 		recorded bool     // classify as a recorded source (plugin update)
 	}{
 		{"https://example.com/o/r", true, "https://example.com/o/r", false, nil, nil, false},
-		{"https://alice:s3cr3t@example.com/o/r", false, "", true, []string{"ssh://", "git's own credentials"}, []string{"alice", "s3cr3t"}, false},
-		{"https://s3cr3t@example.com/o/r", false, "", true, []string{"ssh://", "git's own credentials"}, []string{"s3cr3t"}, false},
+		{"https://alice:s3cr3t@example.com/o/r", false, "", true, []string{"ssh://", "private repository", "credential helpers are not read"}, []string{"alice", "s3cr3t", "git's own credentials"}, false},
+		{"https://s3cr3t@example.com/o/r", false, "", true, []string{"ssh://", "private repository", "credential helpers are not read"}, []string{"s3cr3t", "git's own credentials"}, false},
+		{"https://s3cr3t@example.com/o/r", false, "", true, []string{"ssh://", "private repository", "credential helpers are not read"}, []string{"s3cr3t", "git's own credentials"}, true},
 		{"ssh://git@example.com/o/r", true, "ssh://git@example.com/o/r", false, nil, nil, false},
 		{"git@example.com:o/r", true, "git@example.com:o/r", false, nil, nil, false},
 		{"o/r", true, "o/r", false, nil, nil, false},
