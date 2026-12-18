@@ -78,6 +78,10 @@ export function choiceOptions(s: PluginSetting): { value: string; label: string 
   return s.required || s.default !== undefined ? options : [{ value: "", label: "Not set" }, ...options];
 }
 
+// own is record's own value at key: a setting may be named constructor or __proto__, which every object inherits.
+export const own = <T>(record: Readonly<Record<string, T>>, key: string): T | undefined =>
+  Object.hasOwn(record, key) ? record[key] : undefined;
+
 // withEdit is edits with s set to v. An edit that leaves what is stored is none. A stored value that the setting does not
 // take has no such edit: whatever is chosen replaces it.
 export function withEdit(edits: Edits, s: PluginSetting, v: Edit): Edits {
@@ -95,22 +99,22 @@ function leaves(s: PluginSetting, v: Edit): boolean {
 
 // editsOf is edits without those of a setting the plugin does not have any more.
 export function editsOf(settings: PluginSetting[], edits: Edits): Edits {
-  return Object.fromEntries(settings.filter((s) => s.key in edits).map((s) => [s.key, edits[s.key]]));
+  return Object.fromEntries(settings.filter((s) => Object.hasOwn(edits, s.key)).map((s) => [s.key, edits[s.key]]));
 }
 
 // saveOf is what a save of edits sends: the values to set, a number as one where its text is one (Go words what is
 // wrong with any other text), and the keys to take out of the file.
 export function saveOf(settings: PluginSetting[], edits: Edits): { set: Record<string, unknown>; clear: string[] } {
-  const set: Record<string, unknown> = {};
+  const set: [string, unknown][] = [];
   const clear: string[] = [];
   for (const s of settings) {
-    const v = edits[s.key];
+    const v = own(edits, s.key);
     if (v === undefined) continue;
     const text = typeof v === "string" && s.type === "number" ? v.trim() : v;
     if (text === null || text === "") clear.push(s.key);
-    else set[s.key] = s.type === "number" ? numberOf(text as string) : text;
+    else set.push([s.key, s.type === "number" ? numberOf(text as string) : text]);
   }
-  return { set, clear };
+  return { set: Object.fromEntries(set), clear };
 }
 
 const numberOf = (text: string): number | string => (/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text) ? Number(text) : text);

@@ -82,6 +82,14 @@ describe("edits", () => {
     expect(saveOf(settings, edits)).toEqual({ set: { t: " v ", n: 1.5, bad: "soon", hex: "0x10", b: false, s: "new" }, clear: ["e", "gone"] });
     expect(editsOf([settings[0]], edits)).toEqual({ t: " v " });
   });
+  it("are none for a setting named as something every object inherits, until it is edited", () => {
+    const settings = ["constructor", "__proto__"].map((key) => setting({ key }));
+    expect(Object.keys(editsOf(settings, {}))).toEqual([]);
+    expect(saveOf(settings, {})).toEqual({ set: {}, clear: [] });
+    const edits = settings.reduce<Edits>((e, s) => withEdit(e, s, "v"), {});
+    expect(Object.entries(editsOf(settings, edits))).toEqual([["constructor", "v"], ["__proto__", "v"]]);
+    expect(JSON.stringify(saveOf(settings, edits).set)).toBe('{"constructor":"v","__proto__":"v"}');
+  });
 });
 
 describe("the form's foot", () => {

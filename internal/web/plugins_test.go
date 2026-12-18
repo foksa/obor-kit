@@ -44,7 +44,7 @@ func pluginServer(t *testing.T, settings string) (*Server, project.Env, time.Tim
 	now := time.Date(2026, 12, 18, 12, 44, 0, 0, time.Local)
 	src := filepath.Join(home, "work", "form")
 	writeFile(t, filepath.Join(src, plugins.ManifestFile), formManifest)
-	saveList(t, env, plugins.Entry{Name: "form", Source: src, Linked: true, Enabled: true})
+	setList(t, env, plugins.Entry{Name: "form", Source: src, Linked: true, Enabled: true})
 	if settings != "" {
 		writeFile(t, settingsPath(t, env, "form"), settings)
 	}
@@ -70,14 +70,10 @@ func settingsPath(t *testing.T, env project.Env, name string) string {
 	return path
 }
 
-// saveList makes entries the whole list.
-func saveList(t *testing.T, env project.Env, entries ...plugins.Entry) {
+// setList makes entries the whole list.
+func setList(t *testing.T, env project.Env, entries ...plugins.Entry) {
 	t.Helper()
-	_, rev, err := plugins.ReadList(env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plugins.SaveList(env, rev, plugins.List{Plugins: entries}); err != nil {
+	if _, err := plugins.UpdateList(env, func(l *plugins.List) error { l.Plugins = entries; return nil }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -203,21 +199,91 @@ func TestPluginsRouteWhoRunsThem(t *testing.T) {
 	}
 }
 
-// TestPluginsRouteWhatIsBroken: a list, a manifest or a settings file that does not load is said where it belongs, and a
-// missing program comes with obor web's PATH.
+// macAppPATH is the PATH macOS gives an app.
+const macAppPATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+// TestPluginsRouteRefusal: a plugin that cannot start carries the CLI's sentence on the PATH the supervisor recorded,
+// not on this process's; one in another state carries none.
+func TestPluginsRouteRefusal(t *testing.T) {
+	t.Parallel()
+	s, env, _ := pluginServer(t, "")
+	list, err := plugins.LoadList(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := list.Plugins[0].Source
+	writeFile(t, plugins.ManifestPath(src), strings.Replace(formManifest, `"programs":["sh"]`, `"programs":["no-such-program"]`, 1))
+	m, _, err := plugins.EntryManifest(env, list.Plugins[0], "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := plugins.StartRefusal(macAppPATH, true, "form", src, m)
+	if !strings.Contains(want, "no-such-program") || !strings.Contains(want, "/usr/sbin") {
+		t.Fatalf("precondition: the CLI's sentence %q names the program and the directories", want)
+	}
+	for state, want := range map[string]string{plugins.StateCannotStart: want, plugins.StateFailing: ""} {
+		if err := os.RemoveAll(statePath(t, env)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plugins.SaveState(env, plugins.AbsentRev, plugins.State{Path: macAppPATH, Plugins: map[string]plugins.PluginState{
+			"form": {State: state, Reason: plugins.MissingProgramReason("no-such-program", plugins.WebPath)}}}); err != nil {
+			t.Fatal(err)
+		}
+		p := pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins[0]
+		if p.State != state || p.Refusal != want {
+			t.Errorf("%s: state %q, refusal %q; want %q", state, p.State, p.Refusal, want)
+		}
+	}
+}
+
+func statePath(t *testing.T, env project.Env) string {
+	t.Helper()
+	path, err := plugins.StatePath(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestPluginsRouteStoredAsSecret: a stored object under a setting of another type has its own problem and no value in
+// the answer, and a save that leaves it says the same.
+func TestPluginsRouteStoredAsSecret(t *testing.T) {
+	t.Parallel()
+	const problem = "Stored as a secret: enter it again"
+	object := ` {"secret":"` + tokenSecret + `"}`
+	s, _, _ := pluginServer(t, `{"token":"a","chat":`+object+`,"minutes":`+object+`,"stopped":`+object+`,"colour":`+object+`}`)
+	r := get(t, s.Handler(), "/api/plugins")
+	noSecret(t, "GET /api/plugins", r)
+	p := pluginsOf(t, r).Plugins[0]
+	keys := []string{"chat", "minutes", "stopped", "colour"}
+	for _, key := range keys {
+		if got := settingOf(t, p, key); !got.Set || got.Value != nil || got.Problem != problem {
+			t.Errorf("%s %+v, want set, no value and %q", key, got, problem)
+		}
+	}
+	r = post(s.Handler(), "/api/plugins/save", saveBody(t, p.Rev, map[string]any{"prefix": "x"}), DefaultListen)
+	if r.Code != http.StatusBadRequest {
+		t.Fatalf("save: %d %s, want 400", r.Code, r.Body.String())
+	}
+	noSecret(t, "a save", r)
+	var refused PluginSaveRefusal
+	decode(t, r, &refused)
+	for _, key := range keys {
+		if refused.Errors[key] != problem {
+			t.Errorf("the save's %s: %q, want %q", key, refused.Errors[key], problem)
+		}
+	}
+}
+
+// TestPluginsRouteWhatIsBroken: a list, a manifest or a settings file that does not load is said where it belongs.
 func TestPluginsRouteWhatIsBroken(t *testing.T) {
 	t.Parallel()
 	s, env, _ := pluginServer(t, `["`+tokenSecret+`"`)
-	saveState(t, env, "form", plugins.PluginState{State: plugins.StateCannotStart,
-		Reason: plugins.MissingProgramReason("sh", plugins.WebPath)})
 	r := get(t, s.Handler(), "/api/plugins")
 	noSecret(t, "a broken settings file", r)
 	p := pluginsOf(t, r).Plugins[0]
 	if !strings.Contains(p.SettingsError, plugins.SettingsFile) || len(p.Settings) != 0 {
 		t.Errorf("settings error %q with %d settings, want the file named and no form", p.SettingsError, len(p.Settings))
-	}
-	if p.MissingProgram != "sh" || p.ProgramPath != "/opt/bin:/usr/bin" {
-		t.Errorf("missing program %q on %q", p.MissingProgram, p.ProgramPath)
 	}
 
 	list, err := plugins.LoadList(env)
@@ -239,7 +305,8 @@ func TestPluginsRouteWhatIsBroken(t *testing.T) {
 	}
 }
 
-// TestPluginsRouteSource: a git plugin has its commit's date, a linked one the project whose checkout it lies in.
+// TestPluginsRouteSource: a git plugin has its commit's date, a linked one the listed project whose
+// checkout it lies in, and none where that project is not listed.
 func TestPluginsRouteSource(t *testing.T) {
 	t.Parallel()
 	s, env, _ := pluginServer(t, "")
@@ -253,6 +320,9 @@ func TestPluginsRouteSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(root, ".obor", "config.json"), "{}")
+	if p := pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins[0]; plugins.ProjectCheckout(linked.Source) != root || p.Project != "" {
+		t.Errorf("project %q of a checkout %q that is not listed, want none", p.Project, plugins.ProjectCheckout(linked.Source))
+	}
 	s.Listed = func() []project.ListedProject {
 		return []project.ListedProject{{Project: project.Project{Name: "myapp", Root: root}}}
 	}
@@ -263,7 +333,7 @@ func TestPluginsRouteSource(t *testing.T) {
 		return time.Date(2026, 12, 18, 1, 0, 0, 0, time.UTC)
 	}
 	git := plugins.Entry{Name: "git-one", Source: "https://example.com/o/r", Ref: "main", Commit: commit}
-	saveList(t, env, linked, git)
+	setList(t, env, linked, git)
 	rows := pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins
 	if len(rows) != 2 || rows[0].Project != "myapp" || rows[0].CommitDate != "" {
 		t.Fatalf("rows %+v, want the linked one in myapp first", rows)
@@ -346,6 +416,51 @@ func TestPluginSaveOldRevision(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(settingsPath(t, env, "form")); string(b) != now {
 		t.Errorf("the file is %s, want it unchanged", b)
+	}
+}
+
+// TestPluginSaveOtherForm: a save whose base was read of another installation, or of other setting types, is 409 with the
+// plugins as they are, and writes nothing, though the settings file is the same.
+func TestPluginSaveOtherForm(t *testing.T) {
+	t.Parallel()
+	const file = `{"token":"a","chat":"42"}`
+	for name, change := range map[string]func(t *testing.T, env project.Env, e plugins.Entry){
+		"removed and added from another source": func(t *testing.T, env project.Env, e plugins.Entry) {
+			setList(t, env)
+			e.Source = filepath.Join(filepath.Dir(e.Source), "other")
+			writeFile(t, plugins.ManifestPath(e.Source), formManifest)
+			setList(t, env, e)
+		},
+		"a changed setting type": func(t *testing.T, env project.Env, e plugins.Entry) {
+			writeFile(t, plugins.ManifestPath(e.Source), strings.Replace(formManifest, `"title":"Key","type":"secret","default":"default-never-shown"`,
+				`"title":"Key","type":"string"`, 1))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, env, _ := pluginServer(t, file)
+			list, err := plugins.LoadList(env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := func() string { return pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins[0].Rev }
+			rev := read()
+			if again := read(); rev == "" || again != rev {
+				t.Fatalf("precondition: revision %q, then %q with no change", rev, again)
+			}
+			change(t, env, list.Plugins[0])
+			r := post(s.Handler(), "/api/plugins/save", saveBody(t, rev, map[string]any{"key": keySecret}), DefaultListen)
+			if r.Code != http.StatusConflict {
+				t.Fatalf("save: %d %s, want 409", r.Code, r.Body.String())
+			}
+			noSecret(t, "a conflict", r)
+			if p := pluginsOf(t, r).Plugins[0]; p.Rev == rev || p.Rev != read() {
+				t.Errorf("409 answers revision %q, want the one of now", p.Rev)
+			}
+			if b, _ := os.ReadFile(settingsPath(t, env, "form")); string(b) != file {
+				t.Errorf("the file is %s, want it unchanged", b)
+			}
+		})
 	}
 }
 
@@ -437,7 +552,7 @@ func TestPluginBeingRemoved(t *testing.T) {
 	}
 	e := list.Plugins[0]
 	e.Removing = true
-	saveList(t, env, e)
+	setList(t, env, e)
 	if p := pluginsOf(t, get(t, s.Handler(), "/api/plugins")).Plugins[0]; p.State != plugins.StateStopping {
 		t.Errorf("state %q, want stopping", p.State)
 	}

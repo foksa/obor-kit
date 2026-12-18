@@ -6,7 +6,7 @@
 import { ApiError } from "../client/api";
 import type { PluginRow, PluginsAnswer, PluginSetting } from "../client/types";
 import { Live } from "./live.svelte";
-import { editsOf, saveOf, savedText, withEdit, type Edit, type Edits, type Result } from "./plugins";
+import { editsOf, own, saveOf, savedText, withEdit, type Edit, type Edits, type Result } from "./plugins";
 import { clockText } from "./settings";
 
 export interface PluginApi {
@@ -24,7 +24,7 @@ export class PluginForm {
   open = $state(false);
   tab = $state<Tab>("settings");
   edits = $state.raw<Edits>({});
-  // base is the settings file's revision the edits were begun on.
+  // base is the row's revision (its installation, schema and settings file) the edits were begun on.
   base = $state("");
   // errors is what the last save refused, per key, until that setting is edited.
   errors = $state.raw<Record<string, string>>({});
@@ -55,7 +55,7 @@ export class PluginForm {
     return Object.keys(editsOf(p.settings, this.edits)).length;
   }
 
-  // changedElsewhere is whether the file changed since the edits were begun.
+  // changedElsewhere is whether the row's revision moved since the edits were begun.
   changedElsewhere(p: PluginRow): boolean {
     return !this.saving && this.count(p) > 0 && this.base !== p.rev;
   }
@@ -135,9 +135,10 @@ export class PluginStore {
     }
   }
 
-  // save saves p's edits on the revision the page shows. It is the first setting, in the form's order, that the save
-  // refused ("" for none).
-  async save(p: PluginRow): Promise<string> {
+  // save saves p's edits on the revision they were begun on, or, with mine (the form said that its settings changed and
+  // offered Save mine), on the one the page shows. It is the first setting, in the form's order, that the save refused
+  // ("" for none).
+  async save(p: PluginRow, mine = false): Promise<string> {
     const f = this.form(p.name);
     const sent = editsOf(p.settings, f.edits);
     if (f.saving || !Object.keys(sent).length) return "";
@@ -145,7 +146,7 @@ export class PluginStore {
     f.errors = {};
     f.result = null;
     try {
-      const a = await this.write(() => this.api.pluginsSave({ name: p.name, base: p.rev, ...saveOf(p.settings, sent) }));
+      const a = await this.write(() => this.api.pluginsSave({ name: p.name, base: mine ? p.rev : f.base, ...saveOf(p.settings, sent) }));
       f.edits = {}; // the form was locked while the save ran: all of them were sent
       f.base = rowOf(a, p.name)?.rev ?? "";
       f.result = { kind: "saved", text: savedText(p, clockText(this.now())) };
@@ -169,7 +170,7 @@ export class PluginStore {
       const errors = (err?.body as { errors?: Record<string, string> } | null)?.errors;
       f.errors = errors ?? {};
       f.result = { kind: "refused", text: errors ? err!.message : `Nothing was saved: ${err!.message}` };
-      return p.settings.find((s) => f.errors[s.key])?.key ?? "";
+      return p.settings.find((s) => own(f.errors, s.key))?.key ?? "";
     }
     const read = await this.again();
     const row = read ? rowOf(this.live.data, p.name) : undefined;
@@ -179,7 +180,7 @@ export class PluginStore {
     }
     // what the file holds now is saved; a secret cannot be told
     let left: Edits = {};
-    for (const s of row.settings) if (s.key in f.edits) left = withEdit(left, s, f.edits[s.key]);
+    for (const s of row.settings) if (Object.hasOwn(f.edits, s.key)) left = withEdit(left, s, f.edits[s.key]);
     f.edits = left;
     f.base = row.rev;
     f.result = Object.keys(left).length

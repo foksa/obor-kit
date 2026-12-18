@@ -85,9 +85,21 @@ describe("the plugin store", () => {
     edit("b", "mine");
     await store.save(p());
     expect([p().rev, form.edits, form.changedElsewhere(p()), form.result]).toEqual(["r2", { b: "mine" }, true, null]);
-    await store.save(p());
+    await store.save(p(), true);
     expect(save.mock.calls[1][0].base).toBe("r2");
     expect(form.count(p())).toBe(0);
+  });
+
+  test("a save after a refresh that moved the revision sends the one the edits began on, Save mine the shown one", async () => {
+    const save = vi.fn().mockRejectedValue(new ApiError("409 Conflict", 409, "", false, withA("theirs", "r2")));
+    const { store, reads, p, edit } = await started({ pluginsSave: save });
+    edit("b", "mine");
+    reads.mockResolvedValueOnce(withA("theirs", "r2"));
+    await store.live.read();
+    expect(p().rev, "precondition: the refresh moved it").toBe("r2");
+    await store.save(p());
+    await store.save(p(), true);
+    expect(save.mock.calls.map(([b]) => b.base)).toEqual(["r1", "r2"]);
   });
 
   test("400: each setting's message and the first one refused, until that setting is edited", async () => {

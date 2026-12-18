@@ -927,7 +927,8 @@ export interface PluginsAnswer {
 }
 
 // PluginRow is one plugin: what the list and its manifest say, its state with obor's reason, and its settings. A manifest
-// that does not load (manifest_error) leaves the rest of it empty. rev is the settings file's revision, a save's base.
+// that does not load (manifest_error) leaves the rest of it empty. rev is the revision of its installation, its settings'
+// keys and types, and its settings file: a save's base.
 export interface PluginRow {
   name: string;
   version: string;
@@ -938,7 +939,7 @@ export interface PluginRow {
   path?: string; // the plugin's directory in the repository
   commit?: string;
   commit_date?: string;
-  project?: string; // the project whose checkout a linked directory lies in
+  project?: string; // the listed project whose checkout a linked directory lies in
   enabled: boolean;
   state: string;
   reason: string;
@@ -949,8 +950,7 @@ export interface PluginRow {
   next_start?: number;
   restarts?: number;
   last_line?: string;
-  missing_program?: string; // it is not on obor web's PATH, whose directories are program_path
-  program_path?: string;
+  refusal?: string; // why it cannot start and what to do, in the CLI's words
   manifest_error?: string;
   run: string;
   needs: PluginNeeds;

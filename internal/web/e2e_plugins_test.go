@@ -63,6 +63,8 @@ func e2ePluginSets(now time.Time) map[string][]e2ePlugin {
 	}
 	needs := one(linked("needs-settings"), plugins.PluginState{State: plugins.StateNeedsSettings, Reason: plugins.NeedsSettingsReason([]string{"Chat id"})})
 	needs.settings = ""
+	newer := one(linked("another-obor"), plugins.PluginState{State: plugins.StateCannotStart, Reason: plugins.OborVersionReason("99.0.0", "0.64.0")})
+	newer.rest = strings.ReplaceAll(newer.rest, `"bun"`, `"sh"`) // its programs are there
 	form := e2ePlugin{entry: git("form"), state: running, version: "1.2.0", description: "Every kind of setting",
 		rest:     e2eRun + `,"needs":{"programs":["bun"],"network":["api.example.com"],"obor":["events --all"]},"colour":"red",` + e2eFormSettings,
 		settings: `{"token":"stored-token-never-shown","key":"stored-key-never-shown","address":"https://calendar.example/one"}`,
@@ -79,7 +81,7 @@ func e2ePluginSets(now time.Time) map[string][]e2ePlugin {
 			one(off(linked("disabled")), plugins.PluginState{State: plugins.StateDisabled}),
 			needs,
 			one(linked("cannot-start"), plugins.PluginState{State: plugins.StateCannotStart, Reason: plugins.MissingProgramReason("bun", plugins.WebPath)}),
-			one(linked("another-obor"), plugins.PluginState{State: plugins.StateCannotStart, Reason: plugins.OborVersionReason("99.0.0", "0.64.0")}),
+			newer,
 			one(linked("failing"), plugins.PluginState{State: plugins.StateFailing, LastExit: exit, NextStart: now.Add(time.Minute), Restarts: 7,
 				LastLine: "Unauthorized: the bot token was refused"}),
 			one(git("changed"), plugins.PluginState{State: plugins.StateChangedOnDisk, Reason: plugins.ChangedOnDiskReason(3, e2eCommit)}),
@@ -133,7 +135,7 @@ func (b *e2eBackend) pluginSet(name string) error {
 		return fmt.Errorf("no plugin set %q", name)
 	}
 	var list plugins.List
-	state := plugins.State{Plugins: map[string]plugins.PluginState{}}
+	state := plugins.State{Path: macAppPATH, Plugins: map[string]plugins.PluginState{}}
 	for _, p := range set {
 		e := p.entry
 		if e.Linked {
@@ -166,7 +168,7 @@ func (b *e2eBackend) pluginSet(name string) error {
 	if len(set) == 0 {
 		return nil
 	}
-	if _, err := plugins.SaveList(b.env, plugins.AbsentRev, list); err != nil {
+	if _, err := plugins.UpdateList(b.env, func(l *plugins.List) error { *l = list; return nil }); err != nil {
 		return err
 	}
 	if _, err := plugins.SaveState(b.env, plugins.AbsentRev, state); err != nil {

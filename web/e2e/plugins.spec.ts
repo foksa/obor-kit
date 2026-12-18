@@ -275,7 +275,7 @@ test("each state has its words and what to do; the four that need the owner are 
   const says: Record<string, string[]> = {
     running: ["running", "today"], restarting: ["exit 1 at", "starts again in"], stopping: ["stopping"], disabled: ["disabled"],
     "needs-settings": ["needs settings", "Chat id is not set", "1 required setting is empty.", "Save and start"],
-    "cannot-start": ["bun is not on obor web's PATH", "then switch the plugin off and on. They are: /opt/homebrew/bin:/usr/local/bin"],
+    "cannot-start": ["bun is not on obor web's PATH", "bun is not on obor web's PATH; directories /usr/bin, /bin, /usr/sbin, /sbin; "],
     "another-obor": ["it needs obor 99.0.0 or later"],
     failing: ["exit 1, 7 restarts · tries again every 60 s", "Last line: Unauthorized: the bot token was refused"],
     changed: ["3 files differ from 3f9c2ab · not started", "obor plugin update changed"],

@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode"
 
+	"obor/internal/config"
 	"obor/internal/plugins"
 	"obor/internal/project"
 	"obor/internal/version"
@@ -46,40 +47,39 @@ type PluginsAnswer struct {
 
 // PluginRow is one plugin of the list. State and Reason are PluginState.Describe's words. Since and NextStart are Unix
 // seconds (0: none). NeedsYou is whether it waits for the owner, OnSave what a save of its settings does to it (start or
-// restart; "": nothing), and EmptyRequired how many required settings a start would find empty. MissingProgram is set when it cannot start because that program is not on obor web's PATH, whose
-// directories are Path ("" when another obor web runs the plugins: its PATH is not known here). ManifestError is why
-// obor-plugin.json does not load: the fields after it are then empty. SettingsError is why its settings file cannot be
-// read at all. Rev is that file's revision, the base of a save.
+// restart; "": nothing), and EmptyRequired how many required settings a start would find empty. Refusal is, for one that
+// cannot start, the CLI's sentence on why and what to do (plugins.StartRefusal on the PATH state.json records).
+// ManifestError is why obor-plugin.json does not load: the fields after it are then empty. SettingsError is why its
+// settings file cannot be read at all. Rev is formRev, the base of a save.
 type PluginRow struct {
-	Name           string          `json:"name"`
-	Version        string          `json:"version"`
-	Description    string          `json:"description"`
-	Linked         bool            `json:"linked"`
-	Source         string          `json:"source"` // the linked directory, or the git repository
-	Ref            string          `json:"ref,omitempty"`
-	Path           string          `json:"path,omitempty"` // the plugin's directory in the repository
-	Commit         string          `json:"commit,omitempty"`
-	CommitDate     string          `json:"commit_date,omitempty"`
-	Project        string          `json:"project,omitempty"` // the project whose checkout a linked directory lies in
-	Enabled        bool            `json:"enabled"`
-	State          string          `json:"state"`
-	Reason         string          `json:"reason"`
-	NeedsYou       bool            `json:"needs_you"`
-	OnSave         string          `json:"on_save,omitempty"`
-	EmptyRequired  int             `json:"empty_required,omitempty"`
-	Since          int64           `json:"since,omitempty"`
-	NextStart      int64           `json:"next_start,omitempty"`
-	Restarts       int             `json:"restarts,omitempty"`
-	LastLine       string          `json:"last_line,omitempty"`
-	MissingProgram string          `json:"missing_program,omitempty"`
-	ProgramPath    string          `json:"program_path,omitempty"`
-	ManifestError  string          `json:"manifest_error,omitempty"`
-	Run            string          `json:"run"`
-	Needs          PluginNeeds     `json:"needs"`
-	Warnings       []string        `json:"warnings"` // the manifest's keys that obor does not know
-	Settings       []PluginSetting `json:"settings"`
-	SettingsError  string          `json:"settings_error,omitempty"`
-	Rev            string          `json:"rev"`
+	Name          string          `json:"name"`
+	Version       string          `json:"version"`
+	Description   string          `json:"description"`
+	Linked        bool            `json:"linked"`
+	Source        string          `json:"source"` // the linked directory, or the git repository
+	Ref           string          `json:"ref,omitempty"`
+	Path          string          `json:"path,omitempty"` // the plugin's directory in the repository
+	Commit        string          `json:"commit,omitempty"`
+	CommitDate    string          `json:"commit_date,omitempty"`
+	Project       string          `json:"project,omitempty"` // the listed project whose checkout a linked directory lies in
+	Enabled       bool            `json:"enabled"`
+	State         string          `json:"state"`
+	Reason        string          `json:"reason"`
+	NeedsYou      bool            `json:"needs_you"`
+	OnSave        string          `json:"on_save,omitempty"`
+	EmptyRequired int             `json:"empty_required,omitempty"`
+	Since         int64           `json:"since,omitempty"`
+	NextStart     int64           `json:"next_start,omitempty"`
+	Restarts      int             `json:"restarts,omitempty"`
+	LastLine      string          `json:"last_line,omitempty"`
+	Refusal       string          `json:"refusal,omitempty"`
+	ManifestError string          `json:"manifest_error,omitempty"`
+	Run           string          `json:"run"`
+	Needs         PluginNeeds     `json:"needs"`
+	Warnings      []string        `json:"warnings"` // the manifest's keys that obor does not know
+	Settings      []PluginSetting `json:"settings"`
+	SettingsError string          `json:"settings_error,omitempty"`
+	Rev           string          `json:"rev"`
 }
 
 // PluginNeeds is what the author says the plugin uses.
@@ -148,13 +148,13 @@ func (s *Server) pluginsAnswer(r *http.Request) PluginsAnswer {
 		state = plugins.State{}
 	}
 	for _, e := range list.Plugins {
-		ans.Plugins = append(ans.Plugins, s.pluginRow(r, e, state, ans.Runner))
+		ans.Plugins = append(ans.Plugins, s.pluginRow(r, e, state))
 	}
 	return ans
 }
 
 // pluginRow is the listed plugin e.
-func (s *Server) pluginRow(r *http.Request, e plugins.Entry, state plugins.State, runner string) PluginRow {
+func (s *Server) pluginRow(r *http.Request, e plugins.Entry, state plugins.State) PluginRow {
 	env, now := s.envOf(), s.feedTime()
 	row := PluginRow{Name: e.Name, Linked: e.Linked, Source: plugins.Clean(e.Source), Ref: plugins.Clean(e.Ref),
 		Path: plugins.Clean(e.Path), Commit: e.Commit, Enabled: e.Enabled, Warnings: []string{}, Settings: []PluginSetting{},
@@ -183,14 +183,9 @@ func (s *Server) pluginRow(r *http.Request, e plugins.Entry, state plugins.State
 	row.Needs.Programs = append(row.Needs.Programs, m.Needs.Programs...)
 	row.Needs.Network = append(row.Needs.Network, m.Needs.Network...)
 	row.Needs.Obor = append(row.Needs.Obor, m.Needs.Obor...)
-	if st.State == plugins.StateCannotStart {
-		for _, p := range append([]string{"git", m.Run.Command[0]}, m.Needs.Programs...) {
-			if st.Reason == plugins.MissingProgramReason(p, plugins.WebPath) {
-				row.MissingProgram = plugins.Clean(p)
-				if runner != RunnerOther {
-					row.ProgramPath = plugins.Clean(env.Get("PATH"))
-				}
-			}
+	if st.State == plugins.StateCannotStart && state.Path != "" {
+		if root, err := plugins.EntryRoot(env, e); err == nil {
+			row.Refusal = plugins.Clean(plugins.StartRefusal(state.Path, true, e.Name, root, m))
 		}
 	}
 	stored, err := plugins.ReadStored(env, m)
@@ -198,7 +193,7 @@ func (s *Server) pluginRow(r *http.Request, e plugins.Entry, state plugins.State
 		row.SettingsError = pluginError(err)
 		return row
 	}
-	row.Rev = stored.Rev
+	row.Rev = formRev(e, m, stored.Rev)
 	for _, key := range plugins.MissingRequired(m, stored.Values) {
 		if _, refused := stored.Refused[key]; !refused { // a refused value is there, with its problem
 			row.EmptyRequired++
@@ -208,6 +203,18 @@ func (s *Server) pluginRow(r *http.Request, e plugins.Entry, state plugins.State
 		row.Settings = append(row.Settings, pluginSetting(set, stored))
 	}
 	return row
+}
+
+// formRev is the revision of what a plugin's form is drawn from: its installation (the list entry's source and commit),
+// its settings' keys and types, and fileRev, the settings file's revision. A value typed for one installation or type is
+// never saved into another.
+func formRev(e plugins.Entry, m plugins.Manifest, fileRev string) string {
+	of := []string{e.Source, strconv.FormatBool(e.Linked), e.Ref, e.Path, e.Commit, fileRev}
+	for _, s := range m.Settings {
+		of = append(of, s.Key, string(s.Type))
+	}
+	b, _ := json.Marshal(of) // strings always encode
+	return config.Rev(b)
 }
 
 // pluginSetting is the setting s with its stored value.
@@ -223,7 +230,7 @@ func pluginSetting(s plugins.Setting, stored plugins.Stored) PluginSetting {
 	value, ok := stored.Values[s.Key]
 	raw, refused := stored.Refused[s.Key]
 	if refused {
-		out.Set, out.Problem = true, settingProblem(s, raw)
+		out.Set, out.Problem = true, storedProblem(s, raw)
 	}
 	if s.Type == plugins.TypeSecret {
 		if v, ok := value.(plugins.Secret); ok {
@@ -246,6 +253,14 @@ func pluginSetting(s plugins.Setting, stored plugins.Stored) PluginSetting {
 		}
 	}
 	return out
+}
+
+// storedProblem is settingProblem for a value in the settings file, where a secret is an object.
+func storedProblem(s plugins.Setting, raw json.RawMessage) string {
+	if s.Type != plugins.TypeSecret && strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
+		return "Stored as a secret: enter it again"
+	}
+	return settingProblem(s, raw)
 }
 
 // settingProblem is what the page says under the setting s when raw is not a value it takes. It never holds the value.
@@ -275,7 +290,7 @@ func settingProblem(s plugins.Setting, raw json.RawMessage) string {
 
 func number(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
 
-// projectAt is the name of the listed project at root, else its directory's; "" for no root.
+// projectAt is the name of the listed project at root, "" for any other root.
 func (s *Server) projectAt(root string) string {
 	if root == "" {
 		return ""
@@ -285,7 +300,7 @@ func (s *Server) projectAt(root string) string {
 			return plugins.Clean(p.Name)
 		}
 	}
-	return plugins.Clean(filepath.Base(root))
+	return ""
 }
 
 func unixOrZero(t time.Time) int64 {
@@ -340,8 +355,7 @@ func (s *Server) pluginLogAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, PluginLog{Lines: append([]string{}, lines...)})
 }
 
-// pluginSaveBody is POST /api/plugins/save's body: the plugin, the revision of its settings file that the page read
-// (Rev), the values to set by key (a secret as its text) and the keys to take out of the file.
+// pluginSaveBody is POST /api/plugins/save's body: the plugin, the revision its edits began on (a row's Rev), the values to set by key (a secret as its text) and the keys to take out of the file.
 type pluginSaveBody struct {
 	Name  string                     `json:"name"`
 	Base  string                     `json:"base"`
@@ -356,7 +370,7 @@ type PluginSaveRefusal struct {
 }
 
 // pluginSaveAPI is POST /api/plugins/save: the stored values with the body's changes, written when every setting of the
-// manifest then holds. An old base is 409 with the current answer, a setting that does not hold 400 with a message per
+// manifest then holds. A base of another file, installation or schema is 409 with the current answer, a setting that does not hold 400 with a message per
 // key; nothing is written then. The supervisor restarts the plugin for the changed file.
 func (s *Server) pluginSaveAPI(w http.ResponseWriter, r *http.Request) {
 	var b pluginSaveBody
@@ -364,7 +378,7 @@ func (s *Server) pluginSaveAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b.Name == "" || b.Base == "" {
-		fail(w, http.StatusBadRequest, "name and base (the revision the page read, or absent) are required")
+		fail(w, http.StatusBadRequest, "name and base (the revision the page read) are required")
 		return
 	}
 	e, ok := s.changeableEntry(w, b.Name)
@@ -382,7 +396,7 @@ func (s *Server) pluginSaveAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, pluginError(err))
 		return
 	}
-	if stored.Rev != b.Base {
+	if formRev(e, m, stored.Rev) != b.Base {
 		writeJSON(w, http.StatusConflict, s.pluginsAnswer(r))
 		return
 	}
@@ -395,7 +409,7 @@ func (s *Server) pluginSaveAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, PluginSaveRefusal{Error: "Nothing was saved: " + what + ".", Errors: problems})
 		return
 	}
-	rev, err := plugins.SaveSettings(env, m, b.Base, values)
+	rev, err := plugins.SaveSettings(env, m, stored.Rev, values)
 	switch {
 	case errors.Is(err, plugins.ErrConflict):
 		writeJSON(w, http.StatusConflict, s.pluginsAnswer(r))
@@ -404,7 +418,7 @@ func (s *Server) pluginSaveAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, pluginError(err))
 		return
 	}
-	if rev == b.Base && e.Enabled { // the same file restarts nothing by itself, and the page says it was restarted
+	if rev == stored.Rev && e.Enabled { // the same file restarts nothing by itself, and the page says it was restarted
 		if err := plugins.RequestRestart(env, e.Name); err != nil {
 			fail(w, http.StatusInternalServerError, "saved, but not restarted: "+pluginError(err))
 			return
@@ -430,7 +444,7 @@ func changedSettings(m plugins.Manifest, stored plugins.Stored, b pluginSaveBody
 		delete(left, s.Key)
 		if !changed {
 			if raw, refused := stored.Refused[s.Key]; refused {
-				problems[s.Key] = settingProblem(s, raw)
+				problems[s.Key] = storedProblem(s, raw)
 			}
 			continue
 		}

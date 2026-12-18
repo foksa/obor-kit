@@ -55,7 +55,7 @@ loads; every other one is closed. A state that needs the owner has a coloured ed
 | `stopping` | blue | none; lasts up to 5 s after switching off, and until its files are deleted for a plugin that is being removed | |
 | `disabled` | grey | none | Settings stay and can be changed |
 | `needs settings` | amber | Which: "Chat id is not set"; more than two: "Bot token, Chat id and one more" | The form, open |
-| `cannot start` | red | "bun is not on obor web's PATH"; "it needs obor 0.66.0 or later; this is 0.64.0"; the platform; the `api` numbers; "its directory is not there"; "obor-plugin.json does not load: …" | For a program: the directories on that PATH, and "switch the plugin off and on" |
+| `cannot start` | red | "bun is not on obor web's PATH"; "it needs obor 0.66.0 or later; this is 0.64.0"; the platform; the `api` numbers; "its directory is not there"; "obor-plugin.json does not load: …" | For a program: the sentence `obor plugin add` prints, with the directories on that PATH and what to do |
 | `failing` | red | "exit 1, 7 restarts · tries again every 60 s" | The last output line, and "Show the log" |
 | `changed on disk` | red | "3 files differ from 3f9c2ab · not started" | `obor plugin update <name>` to copy |
 
@@ -107,7 +107,8 @@ prints its own token must not break "obor never shows a stored secret".
 
 **Manage.** What it is, then the commands.
 - Source, the ref it follows, the commit and its date, the command it runs. A linked directory shows its path and "No
-  fixed version. It runs whatever is in that directory at each start", and names the project when it lies inside one.
+  fixed version. It runs whatever is in that directory at each start", and names the project when it lies inside one that
+  `obor projects` lists.
 - "The author says it needs": programs, network, obor commands. Under it: "obor shows this and does not enforce it. The
   plugin runs as you: it can read your files, reach any address and run obor."
 - Manifest keys obor does not know, if any, in one grey line.
@@ -208,7 +209,7 @@ Go decides every state, reason and time; the page presents them.
 
 | Route | Holds |
 | --- | --- |
-| `GET /api/plugins` | The list's error; who runs the plugins; per plugin: name, version, description, source, ref, commit and date, linked path and its project, enabled, state, reason, since, restarts, next start, last output line, run command, needs, unknown keys, the settings list, the values (a secret only as set or not), what is wrong per key, the settings file's revision |
+| `GET /api/plugins` | The list's error; who runs the plugins; per plugin: name, version, description, source, ref, commit and date, linked path and its project, enabled, state, reason, since, restarts, next start, last output line, run command, needs, unknown keys, the settings list, the values (a secret only as set or not), what is wrong per key, why it cannot start in the CLI's words, the revision of its installation, settings' keys and types, and settings file |
 | `GET /api/plugins/log?name=` | The last 200 lines, cleaned, secrets replaced |
 | `POST /api/plugins/save` | `{name, base, set, clear}`. 409 with the current answer, 400 with a message per key. No message repeats a secret |
 | `POST /api/plugins/enable` | `{name, enabled}` |

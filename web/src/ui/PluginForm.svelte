@@ -5,7 +5,7 @@
   import { tick } from "svelte";
   import type { PluginRow, PluginSetting } from "../client/types";
   import type { PluginStore } from "../lib/pluginstore.svelte";
-  import { changesText, choiceOf, choiceOptions, hintOf, idleText, onOf, saveLabel, textOf, titleOf, type Edit } from "../lib/plugins";
+  import { changesText, choiceOf, choiceOptions, hintOf, idleText, onOf, own, saveLabel, textOf, titleOf, type Edit } from "../lib/plugins";
   import Pieces from "./Pieces.svelte";
   import SecretField from "./SecretField.svelte";
   import Select from "./Select.svelte";
@@ -18,7 +18,7 @@
   const elsewhere = $derived(f.changedElsewhere(p));
   const id = (s: PluginSetting) => `set-${p.name}-${s.key}`;
   // a stored value that the setting does not take says so until it is edited
-  const errorOf = (s: PluginSetting) => f.errors[s.key] ?? (s.key in f.edits ? "" : (s.problem ?? ""));
+  const errorOf = (s: PluginSetting) => own(f.errors, s.key) ?? (Object.hasOwn(f.edits, s.key) ? "" : (s.problem ?? ""));
   const edit = (s: PluginSetting, v: Edit) => f.edit(p, s, v);
 
   let form: HTMLFormElement | undefined = $state();
@@ -27,7 +27,7 @@
   async function save(e: SubmitEvent) {
     e.preventDefault();
     const was = document.activeElement instanceof HTMLElement && form?.contains(document.activeElement) ? document.activeElement : null;
-    const refused = await store.save(p);
+    const refused = await store.save(p, elsewhere);
     await tick();
     const now = document.activeElement;
     if (now && now !== document.body && !form?.contains(now)) return;
@@ -63,15 +63,15 @@
           <div class="control">
             {#if s.type === "secret"}
               {#key f.round}
-                <SecretField {s} {title} id={id(s)} plugin={p.name} edit={f.edits[s.key]} {error} onedit={(v) => edit(s, v)} />
+                <SecretField {s} {title} id={id(s)} plugin={p.name} edit={own(f.edits, s.key)} {error} onedit={(v) => edit(s, v)} />
               {/key}
             {:else}
               {#if s.type === "boolean"}
-                <Toggle checked={onOf(s, f.edits[s.key])} label={title} onchange={(on) => edit(s, on)} />
+                <Toggle checked={onOf(s, own(f.edits, s.key))} label={title} onchange={(on) => edit(s, on)} />
               {:else if s.type === "choice"}
-                <Select class="choice" wrap options={choiceOptions(s)} value={choiceOf(s, f.edits[s.key])} label={title} placeholder="Not set" onchange={(v) => edit(s, v)} />
+                <Select class="choice" wrap options={choiceOptions(s)} value={choiceOf(s, own(f.edits, s.key))} label={title} placeholder="Not set" onchange={(v) => edit(s, v)} />
               {:else}
-                <TextField class={s.type === "number" ? "field num" : "field"} id={id(s)} label={title} value={textOf(s, f.edits[s.key])}
+                <TextField class={s.type === "number" ? "field num" : "field"} id={id(s)} label={title} value={textOf(s, own(f.edits, s.key))}
                   placeholder={s.default === undefined ? "" : String(s.default)} inputmode={s.type === "number" ? "decimal" : undefined}
                   invalid={error !== ""} describedby={error || hint.length ? `${id(s)}-note` : undefined} oninput={(v) => edit(s, v)} />
               {/if}

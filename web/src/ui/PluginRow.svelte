@@ -41,8 +41,8 @@
   </div>
 
   {#if f.switchError}<div class="note"><div class="banner bad" role="alert"><p>{f.switchError}</p></div></div>{/if}
-  {#if p.missing_program}
-    <div class="note"><div class="banner bad"><p>Install <code><bdi>{p.missing_program}</bdi></code> in one of the directories obor web looks in, then switch the plugin off and on.{#if p.program_path}{" "}They are: <span class="mono small">{p.program_path}</span>{/if}</p></div></div>
+  {#if p.refusal}
+    <div class="note"><div class="banner bad"><p>{p.refusal}</p></div></div>
   {:else if p.state === "failing"}
     <div class="note"><div class="banner bad">
       <p>{#if p.last_line}Last line: <bdi class="mono small">{p.last_line}</bdi>{:else}It wrote no output.{/if}</p>
