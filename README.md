@@ -373,12 +373,12 @@ once the rule is gone.
 
 Plugins are machine-wide background processes managed by `obor plugin` and supervised by `obor web` (started at login with `obor.web` on macOS or `obor-web.service` on Linux):
 
-- `obor plugin add <dir | url | owner/repo>` — add a local directory (linked in place) or a git repository (`https://`, `ssh://`, `file://`, SCP syntax, or GitHub `owner/repo`, cloned and pinned to a commit; `--ref <tag|branch|commit>`, `--path <subdir>`). Shows what the plugin runs and says it needs, asks for confirmation before running anything, then prompts for required settings.
+- `obor plugin add <dir | url | owner/repo>` — add a local directory (linked in place) or a git repository (`https://`, `ssh://`, `file://`, SCP syntax, or GitHub `owner/repo`, cloned and pinned to a commit; `--ref <tag|branch|commit>`, `--path <subdir>`). A private repository is reached over `ssh://` (`obor`'s fetch reads none of your git config or credential helpers). Shows what the plugin runs and says it needs, asks for confirmation before running anything, then prompts for required settings.
 - `obor plugin set <name> [<key> [<value>]]` — set or clear settings (no key prompts for each). Secrets are read with no echo on a terminal or from stdin, never as an argument.
 - `obor plugin list` — show each plugin's source, commit, state, and whether `obor web` is running (`obor plugin logs <name> [-f]` prints or follows its log; `update`, `enable`, `disable`, and `restart` also manage plugins).
 - `obor plugin remove <name>` — stop the plugin and delete its code, settings, and data (`--keep-data` keeps its data directory).
 
-obor does not sandbox plugins: a plugin runs as you and can read your files, reach any host, and run `obor` as you. Only you add or change plugins, in a plain terminal tab; obor agents cannot.
+obor does not sandbox plugins: a plugin runs as you and can read your files, reach any host, and run `obor` as you. Only you add or change plugins: in a plain terminal tab, or on the Settings page. obor refuses its agents the commands and the files. A linked directory runs whatever is in it, and obor does not protect it from agents; for exact code, use a git repository.
 
 To write a plugin, see `docs/agents/plugins.md`. For the included Telegram wait notifier, see `mods/needs-you-telegram/README.md`.
 

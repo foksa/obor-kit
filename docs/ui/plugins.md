@@ -28,8 +28,9 @@ Order: the head, the jump row, the notification sections and Projects as built, 
   `changed on disk`.
 - **Head:** "this machine, for every project". The text "saved at once to `settings.json`" and its save state move to
   the notification group, since a plugin's settings are in its own file.
-- **Routes:** `#/settings/plugin/<name>` opens the page at that plugin, `#/settings/plugin/<name>/log` at its log (the
-  target of the `failing` and `changed on disk` notes). `#/settings/<project>` stays.
+- **Routes:** `#/settings/plugin/<name>` opens the page at that plugin, `#/settings/plugin/<name>/log` at its log;
+  `#/settings/<project>` stays. A plugin desktop note opens obor web's start page (see `docs/design.md`, "Owner
+  notifications", for when plugin notes are sent and withdrawn).
 - Each section reads and fails by itself: a broken plugin list leaves the rest of the page working.
 
 ## Plugins
@@ -93,12 +94,17 @@ checked together: a token without its chat id is not a state worth starting.
 | Edits | "2 unsaved changes", Discard, and Save and restart; Save and start from `needs settings`; Save when disabled |
 | Refused | "Nothing was saved: 3 settings need a change." Each field has its message; focus goes to the first |
 | Saved | "Saved 12:44 · restarted" |
-| Changed elsewhere meanwhile | Amber: the edits are kept and not saved, the other fields show the new values; Save mine, Discard |
-| No answer from obor web | "Maybe not saved: …", then the file is read again, as the page does today |
+| Settings file changed elsewhere | Amber banner: the edits are kept and not saved, the other fields show the new values; Save mine, Discard |
+| Plugin replaced or settings changed | Amber notice: edits, errors, and any typed secret are dropped ("This plugin was replaced or its settings changed. Your edits were dropped: enter them again.") |
+| No answer from obor web | "Maybe not saved: …", then the file is read again; edits already in the file are dropped, remaining edits keep their original base so a moved revision needs Save mine |
 
-A background refresh never changes a field with an unsaved edit. Closing the row keeps its edits and marks it "unsaved
-changes"; leaving the page drops them, as Setup does. A typed secret lives only in the page's memory. While a form has
-edits its foot sticks to the window's bottom, so a long form can be saved from anywhere.
+A form's edits belong to one installation (source, ref, path, commit) and schema (settings' keys and types). When any
+answer from obor web (poll, write, 409 body, or reread) shows another installation or schema, the form drops its edits,
+errors, and any typed secret and shows the notice above until the next edit or save; "Save mine" is for a changed
+settings file alone. Within the same installation and schema, a background refresh never changes a field with an unsaved
+edit. Closing the row keeps its edits and marks it "unsaved changes"; leaving the page drops them, as Setup does. A
+typed secret lives only in the page's memory. While a form has edits its foot sticks to the window's bottom, so a long
+form can be saved from anywhere.
 
 **Log.** The last 200 lines, newest at the bottom, the plugin's output and obor's own lines together. It follows while
 open and stops when the reader scrolls up or presses Pause. `obor plugin logs <name>` has the rest. Empty: "Nothing
@@ -108,7 +114,7 @@ prints its own token must not break "obor never shows a stored secret".
 **Manage.** What it is, then the commands.
 - Source, the ref it follows, the commit and its date, the command it runs. A linked directory shows its path and "No
   fixed version. It runs whatever is in that directory at each start", and names the project when it lies inside one that
-  `obor projects` lists.
+  `obor projects` lists. obor does not protect a linked directory from agents; for exact code, use a git repository.
 - "The author says it needs": programs, network, obor commands. Under it: "obor shows this and does not enforce it. The
   plugin runs as you: it can read your files, reach any address and run obor."
 - Manifest keys obor does not know, if any, in one grey line.
@@ -132,7 +138,7 @@ Every title, description, version, choice and log line is somebody else's text.
   the key.
 - It cannot pass for obor's. The author line heads the form, each empty secret says where the value goes, and state and
   reason are always obor's words. Board 9 has a plugin whose setting reads "obor needs your macOS password".
-- The commands contain only the name, which is `[a-z0-9-]+`.
+- The commands contain only the name, which is `[a-z0-9][a-z0-9-]*`.
 
 ## Other devices
 
@@ -209,7 +215,7 @@ Go decides every state, reason and time; the page presents them.
 
 | Route | Holds |
 | --- | --- |
-| `GET /api/plugins` | The list's error; who runs the plugins; per plugin: name, version, description, source, ref, commit and date, linked path and its project, enabled, state, reason, since, restarts, next start, last output line, run command, needs, unknown keys, the settings list, the values (a secret only as set or not), what is wrong per key, why it cannot start in the CLI's words, the revision of its installation, settings' keys and types, and settings file |
+| `GET /api/plugins` | The list's error; who runs the plugins; per plugin: name, version, description, source, ref, commit and date, linked path and its project, enabled, state, reason, since, restarts, next start, last output line, run command, needs, unknown keys, the settings list, the values (a secret only as set or not), what is wrong per key, why it cannot start in the CLI's words, its `installation` hash (source, ref, path, commit, and settings' keys and types), and its `rev` (`installation` plus the settings file's revision) |
 | `GET /api/plugins/log?name=` | The last 200 lines, cleaned, secrets replaced |
 | `POST /api/plugins/save` | `{name, base, set, clear}`. 409 with the current answer, 400 with a message per key. No message repeats a secret |
 | `POST /api/plugins/enable` | `{name, enabled}` |
