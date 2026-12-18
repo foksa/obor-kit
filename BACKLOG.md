@@ -7,55 +7,53 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-16 (lead, later). **v0.63.1 shipped and installed**: no dialog note while the owner looks at the agent,
-  for every agent (the owner's sony report: notes at 60 s while typing the lead's answer; T-2251, T-2252);
-  "waits on you" notes withdrawn; `merge.style` merge|squash (owner: configurable, T-2253; obor-kit still on
-  merge: the owner was asked whether to switch); `make ship` tells spaced project names. RV-426, RV-427 closed.
-  Branches: the owner had all 570 stale ones deleted (October pre-store branches, prune's 205, keep/*, audit/*).
-- 2026-12-16 (lead). **v0.63.0 shipped and installed** (owner requests, trial defaults in `docs/decisions.md` 12-16):
-  a lane agent's dialog notifies after 5 s unless the owner is looking (terminal focused pane + front app + unlocked,
-  in-use Mac, or a fresh obor web `seen`; Rex never; `wait_delay` stays the backstop; research
-  `docs/research/notify-focus.md`; T-2243..T-2248); a needs-you note is withdrawn once answered (obor.app, D-Bus;
-  each note's outcome recorded in the log, T-2238..T-2241, T-2245). RV-422..RV-425 closed; four accepted lines
-  (Linux restart withdrawal, macOS first-prompt race, a 5 s-window second occurrence, a one-time upgrade note). The
-  owner tested v0.62's click-to-terminal in another project: works. Also: nightly fixes (race, ETXTBSY, git_procs,
-  CX-S3 passes over Codex Desktop), the six QUESTIONS.md design corrections (T-2249), `make ship` tells a project whose
-  name has spaces (T-2250, after v0.63; "sony video converter" was told by hand).
-- 2026-12-17 (lead). **v0.63.2 shipped and installed**: a worker that stops without a report is a needs-you at once
-  (sony's report; T-2255, T-2256, RV-428), the nightly race fix (T-2257), lead docs from sony's feedback (T-2258), and a docs
-  pass on gemini (owner: docs by gemini) with the new `writing-docs` skill (trial defaults: our own skill, it owns the
-  writing rules; T-2269..T-2275, RV-430). obor-kit is on `merge.style: squash`.
-- **Watch:** the reader test's cost (RV-430 needed 21 readers); if a docs task still costs that much, propose it as
-  reviewer-only.
-- **12-17 15:21 restart** (by hand; herdr not started until 12-18 12:08): hc and Rex projects came back by themselves,
-  herdr's waited 21 h. In flight: T-2276 (the nightly runs with no terminal; a note after 5 min without one; RV-431's fix is T-2278), T-2277 (the
-  Linux checks start the `container` service; `TestInboxRegistrationIsBounded`). The 12-18 nightly: race 0.
-- **Plugin system (owner: build it, 12-18): merged** (T-2279..T-2285, T-2287..T-2293; RV-431..RV-435 closed). The lead ran
-  the Settings page on a throwaway home with four test plugins (save, a refused value, secrets, on/off, a killed obor web):
-  works; the raw log held a printed secret → T-2295 (merged, RV-436 closed). T-2294: design.md. The release is **v0.64.0**. The owner's proof: add
-  the notifier (a plain terminal tab, not `!`), restart the Mac, a wait reaches the phone with no terminal open.
-- T-2286 (merged, RV-432 closed): serve starts `herdr server` itself (owner 12-18). **At the owner's restart test also
-  check**: herdr's projects come back with no herdr window opened; the desktop app attaches to that server; a herdr pane can
-  read a file under ~/Documents (macOS may tie the panes' permissions to obor: inferred, not tested). Moving a herdr project to hc or Rex needs no study (owner):
-  stop it, then `obor lead` in the other terminal. The phone notifier is down since the 12-17 restart,
-  and Tailscale was stopped by it (the owner turns it on). T-2287: obor web reads the `tailscale serve` rule's state.
-- **After the owner has opened obor web from the phone through the `tailscale serve` rule:** delete `obor web --listen` on a
-  Tailscale address (README, `ListenAddr`, the card's state from T-2290): the rule is the one way in (decisions 12-18).
-- **Three deep dives before v0.64.0 (owner 12-18; astra added to the usual two): running.** Brief:
-  `.obor/drafts/DD-v0.64.0-brief.md` (one for all; none sees another's report). gemini: done, moved to
-  `/private/tmp/claude-501/s/989700273457/scratchpad/dives/` (hold for a short fix wave: 2 P1, 7 P2); astra: done, moved there too
-  (hold: 6 P1 topics). opus → `docs/reviews/DD-v0.64.0-opus.md` runs. Then an advisor verifies all three against the code and plans the fixes; fixes; smoke;
-  release v0.64.0; the owner's iPad check, `make ship`, the restart test.
-- **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
-  their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
-  candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
-  open. (4) Possible herdr TUI retirement (owner 12-15).
-- **Ask the owner:** agents and their credentials in the Linux guest (live agent tiers): not without the owner's
-  word. Rex's server licence: none found online.
-- **Disk:** 36 GiB free on 12-15 after the frees; another `needs-you disk` → `make -s trim-go-cache` and stale
-  `container image list` tags, and tell the owner.
-- Unchanged (see `git show 61e6b79ae:BACKLOG.md`): the phone mod pane, `obor web --listen 100.67.51.2:8788` by hand,
-  never probe launchd/sfltool, cleanup list B open (B11 decided: reset), foksa.dev post with foksa-dev's lead.
+State, 2026-12-18 evening. **v0.63.2 is shipped and installed; v0.64.0 is being prepared** (plugins: a minor release).
+- **In flight: the fix plan before v0.64.0.** `ob-advisor` verifies the three deep dives and writes
+  `docs/research/v0.64.0-fix-plan.md`; the line `ob-advisor finished` comes to you. No task is running. The reports:
+  `docs/reviews/DD-v0.64.0-{gemini,astra,opus}.md` (gitignored; keep until the fixes are merged), their brief
+  `.obor/drafts/DD-v0.64.0-brief.md`. All three say: hold for a small fix wave. Joined, not yet verified: a secret whose type
+  becomes `string` is shown; `plugin set` follows a renamed manifest into another plugin's settings; the phone's link
+  gets a 403 when Tailscale starts after obor web; the first `add` checks the wrong PATH and says obor web does not run;
+  `cannot start` is never retried and tells nobody; the notifier README's `web_url` example is a dead link; a Python
+  plugin changes its own checkout; a crash between a plugin's start and its record; `&`/`<` in a secret printed as JSON;
+  the guard and letter case; two obor webs and the internet note; `plugin list` shows stale states.
+- **Next steps, in order:**
+  1. Read the plan, commit it, take its owner decisions to the owner (AskUserQuestion), then dispatch the wave: one task per
+     group of files, `Fixes:` only for an RV; hard tasks get a review on merge, request one for the rest.
+  2. `obor restart ob-advisor --stop`. Delete the DD files once their fixes are merged.
+  3. Smoke (`--model terra`, a line in `docs/smoke.md`), release notes `docs/releases/v0.64.0.md` and
+     `docs/UPGRADE-v0.64.md`, a closing review, `make release V=0.64.0`. obor.app's source is unchanged so far (check; else the
+     owner signs).
+  4. The owner: the iPad Home Screen check (Fleet, Terminal, Full screen: the toolbar sharp), `make ship`, then the restart
+     test below. Tell the sony lead nothing is needed; ship tells every lead.
+- **The owner's restart test:** in a plain terminal tab (not `!`: a command in the lead's session carries the lead's role and
+  is refused) `obor plugin add ~/.obor/kit/mods/needs-you-telegram`, its settings, restart the Mac, open no terminal, an agent
+  waits → a Telegram message whose link opens obor web. Also: herdr's projects are back with no herdr window; the herdr
+  app attaches to that server; a herdr pane reads a file under ~/Documents (macOS may tie its permissions to obor: inferred).
+- **Merged since v0.63.2** (decisions 12-18 in `docs/decisions.md`): the nightly and the rules run with no terminal, and a
+  note after 5 minutes without one (T-2276, T-2278); the Linux checks start `container` (T-2277); serve starts herdr's
+  server (T-2286); the plugin system (T-2279..T-2285, T-2289, T-2291..T-2296; design `docs/research/plugin-system-advice.md`,
+  `docs/ui/plugins.md`); Tailscale's state on the Settings page and `OBOR_WEB_URL` (T-2287, T-2288, T-2290). RV-431..RV-436
+  closed. Why it started: the Mac was restarted by hand on 12-17 15:21 and herdr's projects waited 21 hours.
+- **Practice from this session:**
+  - The lead is refused `obor plugin add` and the other changing verbs, rightly: test the page with `obor web --listen
+    127.0.0.1:<port>` on a throwaway `OBOR_STATE_HOME` and a hand-written `plugins.json`, its notifications off.
+  - The reviewer's sandbox cannot bind localhost or run `ps`: run those tests here (`make web-e2e`, the notifier's
+    `bun test`).
+  - In zsh `log` is a builtin (`/usr/bin/log`), and `$VAR` is not split into words.
+  - Docs tasks carry `Model: gemini:high` and name the `writing-docs` skill. Three findings of one kind on deepseek → a
+    class rule in the spec, and `obor dispatch --model opus:high`.
+- **After the owner has opened obor web from the phone through the `tailscale serve` rule** (Tailscale runs since 12-18
+  afternoon): delete `obor web --listen` on a Tailscale address (README, `ListenAddr`, the card's state from T-2290): the rule
+  is the one way in.
+- **Later, the owner's:** moving herdr's projects to hc or Rex (exit the agents, `obor lead` in the other terminal; no
+  study needed); a notification channel as a plugin sort, so the phone follows quiet hours; the settings trial (v0.60);
+  phone image paste; `obor doctor`; the Docs page's shape.
+- **Watch:** the reader test's cost (RV-430 needed 21 readers): if a docs task still costs that much, propose it as
+  reviewer-only. Claude Code 2.1.352 and agy 1.6.0 ran this wave without trouble.
+- **Ask the owner first:** agents and their credentials in the Linux guest. Rex's server licence: none found online.
+- **Disk:** another `needs-you disk` → `make -s trim-go-cache` and stale `container image list` tags, and tell the owner.
+- Unchanged: never probe launchd/sfltool; cleanup list B open (B11 decided: reset); foksa.dev post with foksa-dev's lead.
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")
