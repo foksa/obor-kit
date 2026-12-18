@@ -75,7 +75,8 @@ func TestPluginAddGitLifecycle(t *testing.T) {
 	if rc != 0 {
 		t.Fatalf("add --yes: exit %d\nstdout:\n%s\nstderr:\n%s", rc, stdout, stderr)
 	}
-	for _, want := range []string{"demo 1.0.0 — A test plugin", "source    " + pluginFileURL(repo), "git repository", "commit    " + commit[:8], "(2 files)", "runs      sh run.sh", "obor does not sandbox plugins"} {
+	for _, want := range []string{"demo 1.0.0 — A test plugin", "source    " + pluginFileURL(repo), "git repository", "commit    " + commit[:8], "(2 files)", "runs      sh run.sh", "obor does not sandbox plugins",
+		plugins.TerminalPathNotice(false)} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("add screen lacks %q:\n%s", want, stdout)
 		}

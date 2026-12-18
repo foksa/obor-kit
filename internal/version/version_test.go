@@ -63,6 +63,29 @@ func TestCurrentLineDropsDevBuild(t *testing.T) {
 	}
 }
 
+// NextRelease is the next minor release after a dev build's tag; a release or an unparsable label has none.
+func TestNextRelease(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		v, want string
+		ok      bool
+	}{
+		{"v0.63.2-dev+abc1234", "0.64.0", true},
+		{"v0.63.2-dev+abc1234-dirty", "0.64.0", true},
+		{"v1.2.3-dev+abc", "1.3.0", true},
+		{"v0.63.2", "", false},
+		{"dev", "", false},
+		{"abc1234", "", false},
+		{"", "", false},
+		{"v0.x.2-dev+abc", "", false},
+	} {
+		got, ok := NextRelease(c.v)
+		if got != c.want || ok != c.ok {
+			t.Errorf("NextRelease(%q) = %q, %v; want %q, %v", c.v, got, ok, c.want, c.ok)
+		}
+	}
+}
+
 // Older reads dotted versions by number (0.1.9 is older than 0.1.21) and refuses a word.
 func TestOlder(t *testing.T) {
 	for _, c := range []struct {

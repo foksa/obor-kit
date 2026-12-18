@@ -385,6 +385,7 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		projectCheckout: plugins.ProjectCheckout(info.record),
 	}
 	screen.write(io.out)
+	io.sayPathChecked(recorded)
 	if !opts.yes {
 		answer, err := askYes(io, "Add it?")
 		if err != nil {
@@ -441,6 +442,7 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		path: path, meta: meta,
 	}
 	screen.write(io.out)
+	io.sayPathChecked(recorded)
 	if !opts.yes {
 		answer, err := askYes(io, "Add it?")
 		if err != nil {
@@ -486,6 +488,14 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	}
 	reportCannotStart(io, startPath, recorded, m, root)
 	return askMissingSettings(io, m)
+}
+
+// sayPathChecked prints the notice that no PATH is recorded yet and the programs were checked on this terminal's
+// PATH, when obor web recorded none.
+func (io *pluginIO) sayPathChecked(recorded bool) {
+	if line := plugins.TerminalPathNotice(recorded); line != "" {
+		fmt.Fprintln(io.out, line)
+	}
 }
 
 // reportCannotStart prints the state cannot start and why when the plugin m just added from dir cannot start on the

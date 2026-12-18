@@ -123,6 +123,12 @@ func TestParseManifest(t *testing.T) {
 			}},
 		{name: "min_obor equal to this obor is valid", mut: func(m map[string]any) { m["min_obor"] = "0.63.2" }},
 		{name: "min_obor with a suffix is valid", mut: func(m map[string]any) { m["min_obor"] = "0.63.2-rc1" }},
+		{name: "min_obor of the next release on a dev build is valid", version: "v0.63.2-dev+abc1234",
+			mut: func(m map[string]any) { m["min_obor"] = "0.64.0" }},
+		{name: "min_obor of the next release on a dirty dev build is valid", version: "v0.63.2-dev+abc1234-dirty",
+			mut: func(m map[string]any) { m["min_obor"] = "0.64.0" }},
+		{name: "min_obor equal to a release build is valid", version: "0.64.0",
+			mut: func(m map[string]any) { m["min_obor"] = "0.64.0" }},
 		{name: "platforms darwin only is valid", mut: func(m map[string]any) { m["platforms"] = []any{"darwin"} }},
 		{name: "settings and needs absent are valid", mut: func(m map[string]any) {
 			delete(m, "settings")
@@ -187,6 +193,9 @@ func TestParseManifest(t *testing.T) {
 			wantErr: "api 2 is not supported (this obor speaks api 1)"},
 		{name: "api zero names both numbers", mut: func(m map[string]any) { m["api"] = 0 },
 			wantErr: "api 0 is not supported (this obor speaks api 1)"},
+		{name: "min_obor of the next release on a release build is refused", version: "v0.63.2",
+			mut:     func(m map[string]any) { m["min_obor"] = "0.64.0" },
+			wantErr: "min_obor 0.64.0 is newer than this obor v0.63.2"},
 		{name: "too new min_obor names both numbers", mut: func(m map[string]any) { m["min_obor"] = "0.99.0" },
 			wantErr: "min_obor 0.99.0 is newer than this obor 0.63.2"},
 		{name: "too new min_obor against a stamped version", version: "v0.63.2-dev+21242f62",

@@ -344,15 +344,24 @@ func TestPluginUpdatePath(t *testing.T) {
 					if strings.Contains(out, "cannot start") {
 						t.Errorf("dry run with the program on the recorded PATH refused:\n%s", out)
 					}
+					if strings.Contains(out, plugins.TerminalPathNotice(false)) {
+						t.Errorf("dry run with a recorded PATH printed the terminal PATH notice:\n%s", out)
+					}
 					if now, _ := os.ReadFile(listPath); !bytes.Equal(now, before) || g.state().PID != pid {
 						t.Errorf("dry run changed the list or stopped pid %d:\n%s", pid, now)
 					}
-					g.want(0, []string{"OK plugin demo updated"}, "y\n", "update", "demo", "--yes")
+					out = g.want(0, []string{"OK plugin demo updated"}, "y\n", "update", "demo", "--yes")
+					if strings.Contains(out, plugins.TerminalPathNotice(false)) {
+						t.Errorf("update with a recorded PATH printed the terminal PATH notice:\n%s", out)
+					}
 				} else {
 					// --all: the program is on the recorded PATH even though the terminal lacks it.
 					out := g.want(0, []string{"OK plugin demo updated"}, "y\n", "update", "--all", "--yes")
 					if strings.Contains(out, "cannot start") {
 						t.Errorf("update with the program only on the recorded PATH refused:\n%s", out)
+					}
+					if strings.Contains(out, plugins.TerminalPathNotice(false)) {
+						t.Errorf("update with a recorded PATH printed the terminal PATH notice:\n%s", out)
 					}
 				}
 				g.is("updated", c2, "v2", 2)
@@ -403,7 +412,13 @@ func TestPluginUpdateNoRecordedPath(t *testing.T) {
 		c1 := g.commitProgram("v1", "v1-tool")
 		g.want(0, nil, "", "add", pluginFileURL(g.repo), "--ref", "main", "--yes")
 		c2 := g.commitProgram("v2", "v2-tool")
-		out := g.want(0, []string{"OK plugin demo updated"}, "y\n", "update", "demo", "--yes")
+		notice := plugins.TerminalPathNotice(false)
+		out := g.want(1, []string{notice, "Update it? [y/N] not updated"}, "n\n", "update", "demo")
+		if strings.Index(out, notice) > strings.Index(out, "Update it? [y/N]") {
+			t.Errorf("update did not say the terminal PATH was checked before asking:\n%s", out)
+		}
+		g.want(0, []string{notice, "dry run: nothing changed"}, "", "update", "--all", "--dry-run")
+		out = g.want(0, []string{notice, "OK plugin demo updated"}, "y\n", "update", "demo", "--yes")
 		if strings.Contains(out, "cannot start") {
 			t.Errorf("update with no recorded PATH refused a program on the terminal PATH:\n%s", out)
 		}

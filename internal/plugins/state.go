@@ -295,6 +295,18 @@ func MissingProgramReason(program, path string) string {
 	return Clean(program) + " is not on " + path
 }
 
+// noRecordedPath says why the terminal's PATH is checked: obor web has not run yet.
+const noRecordedPath = "no PATH is recorded yet: obor web has not run"
+
+// TerminalPathNotice is the line plugin commands print before asking when obor web has recorded no PATH: the
+// programs were checked on this terminal's PATH. "" when a PATH is recorded.
+func TerminalPathNotice(recorded bool) string {
+	if recorded {
+		return ""
+	}
+	return noRecordedPath + ", so the programs were checked on " + TerminalPath
+}
+
 // NoProgramReason is "its program ./main is not there or cannot be run", for a command that names a path.
 func NoProgramReason(program string) string {
 	return "its program " + Clean(program) + " is not there or cannot be run"

@@ -165,7 +165,8 @@ func LoadManifest(path, oborVersion string) (Manifest, []string, error) {
 }
 
 // ParseManifest parses and validates obor-plugin.json's bytes against oborVersion (a release such as "0.63.2", or
-// version.Version's "v0.63.2"; an unparsable build label skips the min_obor comparison). Unknown keys are warnings,
+// version.Version's "v0.63.2"; a dev build "v0.63.2-dev+<sha>" is compared as the next release it is on the way to,
+// and an unparsable build label skips the min_obor comparison). Unknown keys are warnings,
 // one line each, sorted; an unknown api or a too new min_obor is an error naming both numbers.
 func ParseManifest(data []byte, oborVersion string) (Manifest, []string, error) {
 	if len(data) > maxManifestBytes {
@@ -208,7 +209,11 @@ func ParseManifest(data []byte, oborVersion string) (Manifest, []string, error) 
 		}
 		m.MinObor = s
 		if oborVersion != "" {
-			if older, ok := version.Older(strings.TrimPrefix(oborVersion, "v"), m.MinObor); ok && older {
+			have := strings.TrimPrefix(oborVersion, "v")
+			if next, dev := version.NextRelease(have); dev {
+				have = next
+			}
+			if older, ok := version.Older(have, m.MinObor); ok && older {
 				return Manifest{}, nil, minOborError{need: m.MinObor, have: oborVersion}
 			}
 		}

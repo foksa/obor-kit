@@ -42,18 +42,17 @@ type pathLookup struct {
 
 // missingProgram is a program a start check did not find on the PATH it looked on, and whose PATH that was.
 type missingProgram struct {
-	name     string
-	path     string
-	recorded bool
+	name string
+	path pathLookup
 }
 
 // reason is the state reason for a missing program: "bun is not on obor web's PATH"; when no PATH is recorded, it
 // says this terminal's was used instead.
 func (m missingProgram) reason() string {
-	if m.recorded {
+	if m.path.recorded {
 		return MissingProgramReason(m.name, WebPath)
 	}
-	return MissingProgramReason(m.name, TerminalPath) + " (no PATH is recorded yet: obor web has not run)"
+	return MissingProgramReason(m.name, TerminalPath) + " (" + noRecordedPath + ")"
 }
 
 // macAppPATH is the PATH macOS gives an app (internal/service systemPATH): a web job with it is not current when a
@@ -62,16 +61,16 @@ const macAppPATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 // detail is the CLI refusal for a missing program: the reason, the directories on the PATH, and what to do.
 func (m missingProgram) detail(goos string) string {
-	dirs := pathDirs(m.path)
+	dirs := pathDirs(m.path.value)
 	what := "no directories"
 	if len(dirs) > 0 {
 		what = "directories " + strings.Join(dirs, ", ")
 	}
 	head, prog := m.reason()+"; "+what+"; ", Clean(m.name)
 	switch {
-	case !m.recorded:
+	case !m.path.recorded:
 		return head + "put a link to " + prog + " into one of those directories"
-	case goos == "darwin" && m.path == macAppPATH:
+	case goos == "darwin" && m.path.value == macAppPATH:
 		return head + "run obor serve install in a project from a terminal whose PATH has " + prog +
 			" (obor web's PATH is macOS's app PATH, which macOS protects)"
 	default:
@@ -148,7 +147,7 @@ func lookupProgram(dir, name string, path pathLookup) programCheck {
 		p, err = filepath.Abs(p) // an empty PATH entry is obor web's directory, not the plugin's
 	}
 	if err != nil {
-		missing := &missingProgram{name: name, path: path.value, recorded: path.recorded}
+		missing := &missingProgram{name: name, path: path}
 		return programCheck{reason: missing.reason(), missing: missing}
 	}
 	return programCheck{program: p}

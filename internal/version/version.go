@@ -51,6 +51,36 @@ func Release(v string) string {
 	return v
 }
 
+// NextRelease is the release a dev build is on the way to: "v0.63.2-dev+<sha>" and its "-dirty" build hold what
+// "0.64.0" will, the next minor release. ok is false when v is not such a dev build.
+func NextRelease(v string) (next string, ok bool) {
+	i := strings.Index(v, "-dev+")
+	if i <= 0 {
+		return "", false
+	}
+	parts := strings.Split(strings.TrimPrefix(v[:i], "v"), ".")
+	if len(parts) < 2 {
+		return "", false
+	}
+	nums := make([]int, len(parts))
+	for j, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return "", false
+		}
+		nums[j] = n
+	}
+	nums[1]++
+	for j := 2; j < len(nums); j++ {
+		nums[j] = 0
+	}
+	out := make([]string, len(nums))
+	for j, n := range nums {
+		out[j] = strconv.Itoa(n)
+	}
+	return strings.Join(out, "."), true
+}
+
 // devBuild is the shim's source text for a kit's own dist/obor (OBOR_VERSION_SOURCE).
 const devBuild = "dev build"
 

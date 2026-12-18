@@ -158,6 +158,11 @@ func TestPluginAddLinkedNoAndYes(t *testing.T) {
 	if rc := pluginRun([]string{"add", link}, io); rc != 1 || !strings.Contains(out.String(), "Add it? [y/N]") {
 		t.Fatalf("add answered no: exit %d, %q; want 1 and the question", rc, out.String())
 	}
+	notice := plugins.TerminalPathNotice(false)
+	if text := out.String(); !strings.Contains(text, notice) ||
+		strings.Index(text, notice) > strings.Index(text, "Add it? [y/N]") {
+		t.Errorf("add before asking lacks the terminal PATH notice before the question: %q", text)
+	}
 	if strings.Contains(out.String(), "Bot token") {
 		t.Errorf("add asked settings before the owner answered yes: %q", out.String())
 	}
@@ -368,6 +373,13 @@ func TestPluginAddChecksRecordedPath(t *testing.T) {
 			}
 			if c.wantCannot != strings.Contains(text, "cannot start: ") {
 				t.Errorf("cannot start said = %v, want %v:\n%s", strings.Contains(text, "cannot start: "), c.wantCannot, text)
+			}
+			notice := plugins.TerminalPathNotice(false)
+			if c.record && strings.Contains(text, notice) {
+				t.Errorf("with a recorded PATH add printed the terminal PATH notice %q:\n%s", notice, text)
+			}
+			if !c.record && !strings.Contains(text, notice) {
+				t.Errorf("with no recorded PATH add lacks the terminal PATH notice %q:\n%s", notice, text)
 			}
 			for _, want := range c.want {
 				if !strings.Contains(text, want) {

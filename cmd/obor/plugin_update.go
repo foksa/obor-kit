@@ -144,6 +144,7 @@ func updatePlugin(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts) int {
 	screen.asks = asksForMore(old, m)
 	screen.history, screen.files = gitChanges(io, f, codeDir, e.Commit)
 	screen.write(io.out)
+	io.sayPathChecked(recorded)
 	if opts.dryRun {
 		fmt.Fprintln(io.out, "dry run: nothing changed")
 		return 0
