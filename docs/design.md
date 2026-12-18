@@ -449,17 +449,23 @@ version every ten minutes, records a change as fact `version`, and sends the lea
 next start"); it holds or refuses nothing.
 
 ## obor web's write path
-`obor web` reads the read model like `obor status`. It has nine write routes, one table (`writeRoutes`: the mux,
-the POST-only check and the 405's text read it, and the guard's list of web writes matches it): the four agent-session
-writes and the Fits' release ("obor web's agent-session API (v1)" below), the Setup page's two edits, `POST /api/config`
-(`{changes: [{key, value}], base}`: a list of changes, each `agents.difficulty.<level>`, `agents.roles.<role>`,
-`lanes.count`, `agents.kinds.<kind>.args`, `nightly.at` or `web.control`, and `base`, the `.obor/config.json` revision the page read, `config.Rev`: the
-setup's `config_rev`) and `POST /api/pause` (set with a reason and an optional duration, or clear), and the Settings
-page's `POST /api/settings/save` and `POST /api/settings/test`. Each other write is a request on the project's app
-socket (`config_set`, `pause`), so serve stays the one writer; serve down is 503. The exceptions are the Fits' release,
-which ends a hold `obor web` keeps in memory (the Terminal view's Fit, below), `POST /api/settings/save`, which writes
-`~/.obor/settings.json` directly under its file lock and revision check, and `POST /api/settings/test`, which submits a
-test note through the desktop backend without writing state. It listens on loopback (`127.0.0.1:6267`; the launchd
+`obor web` reads the read model like `obor status`. It has eleven write routes, one table (`writeRoutes` in
+`internal/web/web.go`: the mux, the POST-only check and the 405's text read it, and the guard's list of web writes
+matches it): the four agent-session writes and the Fits' release ("obor web's agent-session API (v1)" below), the Setup
+page's two edits, `POST /api/config` (`{changes: [{key, value}], base}`: a list of changes, each
+`agents.difficulty.<level>`, `agents.roles.<role>`, `lanes.count`, `agents.kinds.<kind>.args`, `nightly.at` or
+`web.control`, and `base`, the `.obor/config.json` revision the page read, `config.Rev`: the setup's `config_rev`) and
+`POST /api/pause` (set with a reason and an optional duration, or clear), and the Settings page's
+`POST /api/settings/save`, `POST /api/settings/test`, `POST /api/plugins/save` and `POST /api/plugins/enable`
+(`internal/web/plugins.go`). Each other write is a request on the project's app socket (`config_set`, `pause`), so serve
+stays the one writer; serve down is 503. The exceptions are the Fits' release, which ends a hold `obor web` keeps in
+memory (the Terminal view's Fit, below), `POST /api/settings/save`, which writes `~/.obor/settings.json` directly under
+its file lock and revision check, `POST /api/settings/test`, which submits a test note through the desktop backend
+without writing state, and the two plugin routes, which write `~/.obor/plugins/<name>/settings.json` (under its file
+lock and revision check; an unchanged file for an enabled plugin bumps the restart counter in `~/.obor/plugins.json`)
+and `~/.obor/plugins.json` (under its file lock), with the plugin supervisor acting on the changed files. No plugin API
+answer holds a stored secret: `type: "secret"` settings report `set` without `value`, and `obor plugin logs` and
+`GET /api/plugins/log` replace every stored secret with dots (`•••`, `internal/plugins/logmask.go`). It listens on loopback (`127.0.0.1:6267`; the launchd
 agent's listen) or, with `--listen <ip>:<port>`, on the Mac's Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48;
 owner 12-07, to test: the phone over the tailnet, no SSH tunnel); any other host (a LAN address, every interface) is
 refused. There is no login: on a Tailscale address every tailnet device has full control, as its startup line says.
@@ -711,8 +717,9 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
     stores owner values in `~/.obor/plugins/<name>/settings.json` (mode `0600`), reading `secret` values with no echo or
     from stdin, never from argv.
   - **The supervisor** (`internal/plugins/supervisor.go`): one per machine, whichever `obor web` holds
-    `~/.obor/plugins/supervisor.lock` (a second `obor web` finds the lock held and runs none; on takeover after a dead
-    `obor web`, it ends recorded process groups still running from `~/.obor/plugins/state.json`). It polls the list and
+    `~/.obor/plugins/supervisor.lock` (any other `obor web` finds the lock held, runs none, and tries the lock again
+    every 30 s; on takeover after a dead `obor web`, it ends recorded process groups still running from
+    `~/.obor/plugins/state.json`). It polls the list and
     settings files every 1 s, and polls `OBOR_WEB_URL` (the reachable Tailscale address for other devices, if any) every
     30 s. Before each start it checks enabled, git checkout bytes/mode/kind against the pinned commit (`changed on disk`
     on mismatch), `obor-plugin.json` (`api`, `min_obor`, `platforms`, `name`), `needs.programs` and `run.command[0]` on
@@ -723,8 +730,8 @@ obor app wrote) when the caller has another: the terminal's CLI, which obor web 
     go to `~/.obor/plugins/<name>/log` (rotated at 5 MiB to `log.1`). Stops send `SIGTERM` to the group, 5 s grace, then
     `SIGKILL` (bounded at 10 s when `obor web` exits or follows a new binary). Unexpected exits restart with 1 s–60 s
     exponential backoff, reset after a 30 s run; 5 consecutive exits without a 30 s run set `failing` (retrying every
-    60 s) and post one owner note (kind `plugin`; `changed on disk` posts one too), withdrawn when resolved. State is
-    saved in `~/.obor/plugins/state.json`.
+    60 s) and post one owner note (kind `plugin`; `changed on disk` posts one too; "Owner notifications").
+    `~/.obor/plugins/state.json` is written by that `obor web` only.
 
 ## Serve's work: merge and dispatch
 Serve dispatches waiting tasks (`obor dispatch … --after`), gates, merges, runs the nightly full check
@@ -916,8 +923,9 @@ A second layer that doesn't depend on agent hooks (also covers Codex/opencode la
   restart at each change; `obor status` shows `restarting serve` meanwhile with the same holds, and a failed restart is a needs-you
   `serve restart on the new obor binary failed: <err>` (key `serve`), not tried again by that serve. A serve launchd
   does not run execs `<kit>/bin/obor serve` after it has ended: same pid, same pane; Go's files are close-on-exec, so
-  the flock goes with the exec, and the new serve takes it and removes a leftover socket. Web asks every 30 s: a web
-  launchd runs exits 0 for launchd to start the new build, as serve does there; any other web execs `obor web --listen
+  the flock goes with the exec, and the new serve takes it and removes a leftover socket. Web asks every 30 s: before
+  exiting or execing, it stops its plugins (in at most 10 s; `cmd/obor/webplugins.go`); a web its service manager runs
+  exits 0 for the manager to start the new build, as serve does there; any other web execs `obor web --listen
   <the address it bound>`, so its URL stays and the page's streams reconnect. `scripts/ship` restarts nothing: its last line says they follow within 30 s when idle, else when their work ends (30
 minutes at most). A
   candidate speaking another herdr protocol restarts into today's warning.
@@ -1153,7 +1161,7 @@ herdr plugin: serve restores its panes itself ("After a herdr restart" above).
   guard denies the `hc` and `herdr-app` commands that create, end, type into or relabel terminals; reads stay allowed.
 
 ## Owner notifications (2026-12-13 — owner; plan `docs/plan/settings.md`)
-Serve (and the detached `obor restart`) tells the owner what needs a person through **owner notes**: the platform's
+Serve, `obor web`, and the detached `obor restart` tell the owner what needs a person through **owner notes**: the platform's
 desktop backend (macOS: the signed obor.app's spool; Linux: D-Bus), else the terminal's own toast, else the script
 fallback (macOS osascript). The chain is chosen once per owner; a click opens obor web on the note's page, or on
 macOS the note's terminal pane (the click, below).
@@ -1174,9 +1182,22 @@ macOS the note's terminal pane (the click, below).
   - The first serve to find the terminal back removes the record and withdraws the note, and so does the serve that
     posted it: a D-Bus note can be closed only by the process that posted it. On Linux a note whose serve restarted
     meanwhile stays until it expires (10 minutes). An osascript note cannot be withdrawn.
+- **`internet_open`:** while a Tailscale Funnel rule opens `obor web` to the internet (`internal/web/internet.go`), one
+  note from `obor web` on the desktop path alone (key `web/internet/<port>`). It is the machine's, of no project, and
+  quiet hours do not hold it. `obor web` reads every `/api/reach` answer a page asks for, asks Tailscale itself at start
+  and every 5 minutes when no page does, records the note in `${OBOR_STATE_HOME:-~/.obor}/internet-open-<port>` (so a
+  restart sends no second one), and removes the record and withdraws the note once a read of the rules says no Funnel
+  rule remains. On Linux a note whose `obor web` restarted meanwhile stays until it expires (10 minutes).
+- **`plugin`:** while a plugin is `failing` or `changed on disk` (`internal/plugins/notes.go`), one note per plugin (key
+  `plugin/<name>`) from the `obor web` that runs the plugins, on the desktop path alone. It is the machine's, of no
+  project. Quiet hours hold it (outside the per-project morning summary); the supervisor retries every minute and sends
+  it after quiet hours end if the state still holds. `noted` in `~/.obor/plugins/state.json` records it, so a restart of
+  `obor web` sends no second one. It is withdrawn once a run lasts 30 s (for `failing`), the files match the commit
+  again (for `changed on disk`), or the plugin is disabled or removed. On Linux a note whose `obor web` restarted
+  meanwhile stays until it expires (10 minutes).
 - **The decision** (`settings.Decide`, one function every path calls, the quiet summary included): kind off → dropped;
   a `needs_you` while the project's lead runs and `lead_handles_needs` (default true) → dropped, the lead acts on it;
-  project muted → dropped; quiet hours → held (not `restart_failed`); else shown. Settings change what the owner is
+  project muted → dropped; quiet hours → held (not `restart_failed` or `internet_open`); else shown. Settings change what the owner is
   shown, never what the lead is told.
 - **The delay:** a `dialog` or `lead_asks` note goes only once its wait has lasted its delay and still holds; answering
   sooner means no note. A worker's dialog (a lane agent's: the watchdog's `blocked`, a trust dialog) uses the shorter
@@ -1208,10 +1229,10 @@ macOS the note's terminal pane (the click, below).
 - **The file:** `~/.obor/settings.json` (machine-wide, `internal/settings/settings.go`, version 1; per-project mute and
   kinds keyed by the registry's name), edited on obor web's Settings page or by hand; the lead may write it, the guard
   denies every other role. Keys: `version` (`1`), `notifications.kinds` (`needs_you`, `dialog`, `lead_asks`, `idle`,
-  `restart_failed`, `terminal_gone`), `notifications.lead_handles_needs` (default `true`), `notifications.wait_delay` (`0..3600`, default
+  `restart_failed`, `terminal_gone`, `internet_open`, `plugin`), `notifications.lead_handles_needs` (default `true`), `notifications.wait_delay` (`0..3600`, default
   `60`), `notifications.click` (`"terminal"` default, or `"web"`), `notifications.quiet.{enabled,from,to}` (`"HH:MM"`
   local), and `notifications.projects.<name>.{mute,kinds}` (`mute`: `"on"` or RFC 3339 timestamp). A file that
-  does not load: each serve keeps its last good read; a serve with none uses the defaults.
+  does not load: each reader (serve, `obor web`) keeps its last good read; one with none uses the defaults.
 
 ## Lines to the lead (2026-10-27 — owner decision)
 Serve posts two kinds of lines to the lead (`<project.agent_prefix>-lead`) into its session's inbox (Claude,
