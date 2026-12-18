@@ -471,8 +471,8 @@ owner 12-07, to test: the phone over the tailnet, no SSH tunnel); any other host
 refused. There is no login: on a Tailscale address every tailnet device has full control, as its startup line says.
 Every request's Host must be a loopback name (`localhost`, `127.0.0.1`, `[::1]`, any port), this Mac's Tailscale DNS
 name (`Server.Tailscale`, behind `tailscale serve`; a Host that matches nothing gets one Tailscale read, cached for
-5 s, and a second check, so a name Tailscale reports late is answered at once), or the listen address itself (its IP
-and port), no DNS rebinding of reads either, else 403. A POST is taken only on the write routes, only with the page's own Origin (`http://<Host>`,
+5 s, and a second check, so a name Tailscale reports late is answered once that cache has expired), or the listen
+address itself (its IP and port), no DNS rebinding of reads either, else 403. A POST is taken only on the write routes, only with the page's own Origin (`http://<Host>`,
 or `https://<Tailscale>` behind `tailscale serve`) and a JSON body (403 otherwise); every other route is GET/HEAD
 (405). Serve applies the changes in order to `.obor/config.json`, each to the bytes the one before wrote
 (`config.Edit`), runs `config.Validate` once on the result (refused for a new FAIL), writes the file in its own layout
