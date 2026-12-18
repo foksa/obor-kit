@@ -30,10 +30,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **12-17 15:21 restart** (by hand; herdr not started until 12-18 12:08): hc and Rex projects came back by themselves,
   herdr's waited 21 h. In flight: T-2276 (the nightly runs with no terminal; a note after 5 min without one; RV-431's fix is T-2278), T-2277 (the
   Linux checks start the `container` service; `TestInboxRegistrationIsBounded`). The 12-18 nightly: race 0.
-- **Plugin system (owner: build it, 12-18):** T-2279 (manifest, list) → T-2280 (commands) and T-2281 (obor web runs
-  them) → T-2282 (update, pin), T-2283 (guard), T-2285 (the phone notifier as a plugin) → T-2284 (docs, gemini). Settings
-  page (`docs/ui/plugins.md`): T-2288 (other devices), T-2289 (plugins). The owner's proof:
-  add the notifier, restart the Mac, a wait reaches the phone with no terminal open.
+- **Plugin system (owner: build it, 12-18): merged** (T-2279..T-2285, T-2287..T-2293; RV-431..RV-435 closed). The lead ran
+  the Settings page on a throwaway home with four test plugins (save, a refused value, secrets, on/off, a killed obor web):
+  works; the raw log held a printed secret → T-2295. T-2294: design.md. The release is **v0.64.0**. The owner's proof: add
+  the notifier (a plain terminal tab, not `!`), restart the Mac, a wait reaches the phone with no terminal open.
 - T-2286 (merged, RV-432 closed): serve starts `herdr server` itself (owner 12-18). **At the owner's restart test also
   check**: herdr's projects come back with no herdr window opened; the desktop app attaches to that server; a herdr pane can
   read a file under ~/Documents (macOS may tie the panes' permissions to obor: inferred, not tested). Moving a herdr project to hc or Rex needs no study (owner):
