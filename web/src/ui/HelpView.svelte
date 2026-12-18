@@ -20,7 +20,7 @@
   <Section title={FIRST_STEPS}><Steps {steps} /></Section>
 {/if}
 {#each rest as s (s.title)}
-  <Section title={s.title}>
+  <Section title={s.title} id={s.title}>
     <div class="card pad"><div class="prose">{@html md(s.body, noTask)}</div></div>
   </Section>
 {/each}

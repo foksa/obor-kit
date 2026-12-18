@@ -515,6 +515,9 @@ fields) outside a `fold*` function or a helper only folds call, naming the file,
 - **The terminal's outage** (`outage.go`): in memory, and one machine-wide state file per terminal kind,
   `<state home>/terminal-gone-<kind>.json` (since when, and when a serve claimed its owner note), which every serve on
   that terminal shares and the first one to find the terminal back removes. No fact records it.
+- **The internet note** (`internal/web/internet.go`): `<state home>/internet-open-<port>` is there while obor web on
+  that port has told the owner of a Funnel rule that opens it to the internet. obor web writes it once the note went and
+  removes it once the rule is gone, so an obor web that starts again sends no second note. No fact records it.
 - **git**: lane heads, the scratch, target HEAD, whether a candidate is in the target.
 - **Watchdog timers**, **check output** (files on disk), **activity** (read live before any prompt).
 - **A `job_next` reply** after the first fetch: in memory only, so a repeated call id after a restart is answered

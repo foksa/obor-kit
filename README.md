@@ -296,24 +296,6 @@ the Terminal), and start a stopped lead or role agent
 (Start and a worker's Resume show under the terminal). The **Lead** link in the sidebar and on the project page opens
 the lead's page. The controls are the project's `web.control` switch (Setup → Web → Control), off by default.
 
-**On a phone: an SSH tunnel, or the tailnet.** obor web listens on loopback (`127.0.0.1:6267`) and trusts every
-process of your OS user (`docs/decisions.md`). From the phone, open a tunnel to the Mac and browse through it:
-
-```
-ssh -L 6267:127.0.0.1:6267 <mac>
-```
-
-then open `http://127.0.0.1:6267` in the phone's browser. Or start it by hand on the Mac's Tailscale address
-(`obor web --listen <tailscale-ip>:<port>`; the launchd agent stays on loopback, and a LAN address is refused): there
-is no login, and every device of the tailnet has the owner's full control of every registered project, Setup's
-`web.control` switch included.
-
-**HTTPS over the tailnet: `tailscale serve`.** `tailscale serve --bg 6267` puts Tailscale's HTTPS proxy in front of
-obor web's loopback listen, at `https://<machine>.<tailnet>.ts.net`, with a certificate Tailscale issues; obor web
-answers under this Mac's Tailscale DNS name beside loopback, and takes the page's writes and the terminal's socket from
-it. Enable HTTPS certificates for the tailnet once in the Tailscale admin console's DNS page: the certificate's name
-goes to the public certificate transparency logs, so the machine's name is public.
-
 Trust dialogs: obor's start answers them; one it does not answer waits in the terminal. pi shows no dialogs.
 
 ### Settings
@@ -321,7 +303,7 @@ Trust dialogs: obor's start answers them; one it does not answer waits in the te
 Settings in obor web's sidebar holds what belongs to this machine rather than to a project, in
 `~/.obor/settings.json` (`$OBOR_STATE_HOME/settings.json` when that is set). Its section is notifications: each kind of
 note on or off (something needs you, an agent at a dialog, the lead asking you, an idle project, a failed background
-restart; idle and the lead's questions are off by default, and a needs-you goes only while no lead runs), how long a
+restart, a terminal that is gone, obor web open to the internet; idle and the lead's questions are off by default, and a needs-you goes only while no lead runs), how long a
 dialog or the lead's question waits before its note, daily quiet hours, a test note through this machine's desktop
 notifications, and per project a mute or kinds that differ from the machine's. Each change saves the file at once;
 a file that does not load, or holds a key obor does not know, shows read only until it is fixed by hand. You may edit
@@ -337,7 +319,8 @@ the file by hand too; of the agents, only a project's lead may write it, and obo
       "lead_asks": false,
       "idle": false,
       "restart_failed": true,
-      "terminal_gone": true
+      "terminal_gone": true,
+      "internet_open": true
     },
     "lead_handles_needs": true,
     "wait_delay": 60,
@@ -359,6 +342,31 @@ under `notifications` or `projects.<name>`) may be omitted; absent values use `v
 project overrides. If `notifications.quiet` is present, `from` and `to` are both required valid, different local `HH:MM`
 times, even with `enabled: false`. `wait_delay` takes `0..3600` seconds; `click` is `"terminal"` or `"web"` (macOS only;
 Linux ignores it); `projects.<name>.mute` is `"on"` or an RFC 3339 timestamp.
+
+## Other devices
+
+**On a phone: an SSH tunnel, or the tailnet.** obor web listens on loopback (`127.0.0.1:6267`) and trusts every
+process of your OS user (`docs/decisions.md`). From the phone, open a tunnel to the Mac and browse through it:
+
+```
+ssh -L 6267:127.0.0.1:6267 <mac>
+```
+
+then open `http://127.0.0.1:6267` in the phone's browser. Or start it by hand on the Mac's Tailscale address
+(`obor web --listen <tailscale-ip>:<port>`; the launchd agent stays on loopback, and a LAN address is refused): there
+is no login, and every device of the tailnet has the owner's full control of every registered project, Setup's
+`web.control` switch included.
+
+**HTTPS over the tailnet: `tailscale serve`.** `tailscale serve --bg 6267` puts Tailscale's HTTPS proxy in front of
+obor web's loopback listen, at `https://<machine>.<tailnet>.ts.net`, with a certificate Tailscale issues; obor web
+answers under this Mac's Tailscale DNS name beside loopback, and takes the page's writes and the terminal's socket from
+it. Enable HTTPS certificates for the tailnet once in the Tailscale admin console's DNS page: the certificate's name
+goes to the public certificate transparency logs, so the machine's name is public.
+
+**What is open now.** Settings in obor web's sidebar, "Other devices", says whether other devices can open obor web, at
+which address, and if not, why, with the `tailscale` command that turns the way in on or off. obor runs none of them.
+When a Tailscale Funnel rule opens obor web to the internet, you get one desktop note, in quiet hours too, withdrawn
+once the rule is gone.
 
 ## Repository layout
 

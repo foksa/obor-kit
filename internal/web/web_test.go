@@ -460,7 +460,7 @@ func TestUnknownProjectAndTaskAre404(t *testing.T) {
 func TestEveryRouteRefusesAForeignHost(t *testing.T) {
 	_, _, s := fixture(t)
 	kit := t.TempDir()
-	readme := "# obor\n\n## First steps\n\nw\n\n## Requirements\n\nv\n\n## Install\n\nx\n\n## Set up a project\n\ny\n"
+	readme := "# obor\n\n## First steps\n\nw\n\n## Requirements\n\nv\n\n## Install\n\nx\n\n## Set up a project\n\ny\n\n## Other devices\n\nz\n"
 	if err := os.WriteFile(filepath.Join(kit, "README.md"), []byte(readme), 0o644); err != nil {
 		t.Fatal(err)
 	}

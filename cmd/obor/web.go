@@ -72,10 +72,12 @@ func webCmd(args []string) int {
 	desk := desktopOf(project.OSEnv, nil)
 	defer func() { _ = desk.Close() }()
 	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Term: webTerm(project.OSEnv),
-		Env: project.OSEnv, Desktop: webDesktop(desk), ClickFocus: runtime.GOOS == "darwin", Listen: ln.Addr().String()}
+		Env: project.OSEnv, Desktop: webDesktop(desk), ClickFocus: runtime.GOOS == "darwin", Listen: ln.Addr().String(),
+		Notify: notifyChain(desk, "", nil), Withdraw: desk.Withdraw}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go tailscaleWatch(ctx, ws, tailscaleName, flushWriter{})
+	go ws.WatchInternet(ctx)
 	srv := &http.Server{Handler: ws.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Fprintln(flushWriter{}, webBanner(ln.Addr().String())) // said before the first request, not when the process ends
 	go func() {

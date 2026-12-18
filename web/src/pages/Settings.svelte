@@ -1,6 +1,8 @@
 <script lang="ts">
-  // The Settings page: what belongs to this machine rather than to a project, saved at once to its settings file
-  // (~/.obor/settings.json). Its section is notifications: whether the desktop backend takes notes (and a test note),
+  // The Settings page: what belongs to this machine rather than to a project, in groups that each read and fail by
+  // themselves, with a jump row above them. Other devices (ui/Reach) says whether other devices can open obor web, read
+  // again every 30 s and when the window gets the focus back. Notifications are saved at once to the settings file
+  // (~/.obor/settings.json): whether the desktop backend takes notes (and a test note),
   // each kind on or off, the wait before a "waits on you" note, what a click on a note opens (macOS), quiet hours, and
   // per project a mute or kinds that differ. Each change saves the whole document on the revision the page read
   // (lib/settingsave); a file that does not load, or holds a key obor does not know, makes the page read only; one that
@@ -13,19 +15,22 @@
   import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu";
   import { Live } from "../lib/live.svelte";
   import { api } from "../lib/client";
+  import { href } from "../lib/route";
+  import { scrollClear } from "../lib/jump";
   import {
     browserOffset, choiceOptions, clickOf, CLICKS, clockText, DELAYED, delayChip, delayOf, delayOptions, headCard,
-    heldText, hostZone, KIND_TEXT, KINDS, kindsDiffer, kindsText, leadHandlesOf, machineKind, muteChoiceText, muteText,
+    heldText, hostZone, KIND_TEXT, KINDS, PROJECT_KINDS, kindsDiffer, kindsText, leadHandlesOf, machineKind, muteChoiceText, muteText,
     projectChoice, quietOf, readOnlyReason, removeProject, setClick, setDelay, setKind, setLeadHandles, setMute,
     setProjectKind, setQuiet, testText, type Edit,
   } from "../lib/settings";
   import { Saver, type SaveState } from "../lib/settingsave";
-  import type { Click, NoteKind, SettingsAnswer } from "../client/types";
+  import type { Click, NoteKind, Reach as ReachAnswer, SettingsAnswer } from "../client/types";
   import Toggle from "../ui/Toggle.svelte";
   import Segmented from "../ui/Segmented.svelte";
   import QuietHours from "../ui/QuietHours.svelte";
   import Pill from "../ui/Pill.svelte";
   import Stale from "../ui/Stale.svelte";
+  import Reach from "../ui/Reach.svelte";
 
   // open is the project whose row the page opens at, Customise open (#/settings/<project>; "": none).
   let { open = "" }: { open?: string } = $props();
@@ -43,7 +48,20 @@
     changed: (s, p) => { save = s; pending = p; },
   });
   live.start();
-  onDestroy(() => live.stop());
+  const reach = new Live<ReachAnswer>((sig) => api.reach(sig), "", 30_000);
+  reach.start();
+  const again = () => void reach.read().catch(() => {}); // a failed read is the section's error
+  onDestroy(() => { live.stop(); reach.stop(); });
+
+  // ---- the jump row ----
+  let notesHead: HTMLElement | undefined = $state();
+  let reachHead: HTMLElement | undefined = $state();
+  function jump(e: MouseEvent, to: HTMLElement | undefined) {
+    e.preventDefault(); // the hash is the page's route
+    if (!to) return;
+    scrollClear(to);
+    to.focus({ preventScroll: true });
+  }
 
   const a = $derived(live.data);
   // doc is the file as the controls show it: the last answer with the changes not saved yet applied (null, as defs: the
@@ -101,10 +119,21 @@
   </svg>
 {/snippet}
 
+<svelte:window onfocus={again} />
+
 <div class="page settings">
   <div class="page-head">
     <h1>Settings</h1>
-    <span class="small muted">this machine, for every project · saved at once to <code>{a?.path || "~/.obor/settings.json"}</code></span>
+    <span class="small muted">this machine, for every project</span>
+  </div>
+  <nav class="jump" aria-label="On this page">
+    <a href={href.settings()} onclick={(e) => jump(e, notesHead)}>Notifications</a>
+    <a href={href.settings()} onclick={(e) => jump(e, reachHead)}>Other devices{#if reach.data?.state === "funnel"}<span class="alarm" role="img" aria-label="open to the internet"></span>{/if}</a>
+  </nav>
+
+  <div class="sh">
+    <h2 class="lbl" tabindex="-1" bind:this={notesHead}>Notifications</h2>
+    <span class="small muted path">saved at once to <code>{a?.path || "~/.obor/settings.json"}</code></span>
     <span class="save small" class:bad={save.kind === "error" || save.kind === "conflict"} aria-live="polite">{saveText}</span>
     {#if a}<Stale error={live.error} />{/if}
   </div>
@@ -186,7 +215,7 @@
     {/if}
 
     <section class="sec" aria-labelledby="quiet-h">
-      <div class="sh"><h2 class="lbl" id="quiet-h">Quiet hours</h2><span class="muted small">every day, in every project · a failed restart still shows</span></div>
+      <div class="sh"><h2 class="lbl" id="quiet-h">Quiet hours</h2><span class="muted small">every day, in every project · a failed restart and obor web open to the internet still show</span></div>
       <div class="card pad">
         <QuietHours {...quiet} {zone} disabled={locked} onchange={(p) => change(setQuiet(p))} />
       </div>
@@ -228,7 +257,7 @@
               </div>
               {#if isOpen && st && doc && defs}
                 <div class="pkindsedit" id="kinds-{p.name}">
-                  {#each KINDS as k (k)}
+                  {#each PROJECT_KINDS as k (k)}
                     {@const choice = projectChoice(doc, p.name, k)}
                     <div class="kr">
                       <span class="krname" class:set={choice !== "machine"}>{KIND_TEXT[k].name}</span>
@@ -257,13 +286,28 @@
       {/each}
     </section>
 
-    <p class="muted small footer">You change this file here or by hand. A project's lead may change it too; obor denies every other agent.</p>
+    <p class="muted small">You change this file here or by hand. A project's lead may change it too; obor denies every other agent.</p>
   {/if}
+
+  <section class="sec devices" aria-labelledby="devices-h">
+    <div class="sh">
+      <h2 class="lbl" id="devices-h" tabindex="-1" bind:this={reachHead}>Other devices</h2>
+      {#if reach.data?.local}<span class="muted small path">this machine always has <code>{reach.data.local}</code></span>{/if}
+      {#if reach.data}<Stale error={reach.error} />{/if}
+    </div>
+    <Reach reach={reach.data} error={reach.error} />
+  </section>
 </div>
 
 <style>
   .settings { max-width: 980px; margin: 0; gap: 26px; }
-  .page-head > .small { min-width: 0; overflow-wrap: anywhere; }
+  .path { min-width: 0; overflow-wrap: anywhere; }
+  .jump { display: flex; flex-wrap: wrap; gap: 8px; }
+  .jump a { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid var(--line); color: var(--fg-2); }
+  .jump a:hover { border-color: var(--faint); text-decoration: none; }
+  .alarm { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+  .sh h2:focus { outline: none; }
   .save { margin-left: auto; color: var(--ok); }
   .save.bad { color: var(--bad); }
   .lines:empty { display: none; }
@@ -313,14 +357,15 @@
   .krname { flex: 1; min-width: 200px; }
   .krname.set { font-weight: 600; }
   .pkindsedit p { margin: 8px 0 0; }
-  .foot, .footer { margin: 0; }
-  .footer { border-top: 1px solid var(--line-soft); padding-top: 14px; }
+  .foot { margin: 0; }
+  .devices { border-top: 1px solid var(--line-soft); padding-top: 26px; }
   .left { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; }
   .ltext { flex: 1; min-width: 200px; }
   :global(.mute-menu[data-presentation="sheet"]) { padding: 8px 8px calc(8px + var(--sab)); }
   :global(.mute-menu[data-presentation="sheet"] [data-slot="menu-item"]) { min-height: var(--ui-touch); padding-inline: 12px; font-size: 15px; }
 
   @media (max-width: 700px) {
+    .jump a { height: var(--ui-touch); }
     .kind { flex-direction: row-reverse; padding: 12px 14px; }
     .ktitle { display: none; }
     .lead { min-height: var(--ui-touch); margin-top: 4px; }

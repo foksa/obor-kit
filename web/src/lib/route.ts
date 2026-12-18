@@ -1,5 +1,5 @@
 // Routes: a hash as a page and the hash of every page a link points to. Help ("h") and Settings ("settings") are the
-// pages of no project (Settings' id may name a project: the row it opens at; the route's project stays empty, so the
+// pages of no project (Help's section is a README section's title, the one it opens at; Settings' id may name a project: the row it opens at; the route's project stays empty, so the
 // sidebar selects none); "tasks" is a project's list of every task, "docs" its tracked markdown (the id: a doc's
 // path, "" the list; the section: a heading id in that doc, "" its top). An agent's console takes an optional view
 // after the agent's name: "history" is its History; none, or any other word (a bookmarked "screen", "chat" or "term"),
@@ -26,7 +26,8 @@ const dec = (s: string | undefined) => {
 // A doc's section is the "#<heading id>" after its path (href.docs encodes a "#" in the path, so the one there is the
 // section's); an id no heading has is kept as given, and the page opens the doc at its top.
 export function parseRoute(hash: string): Route {
-  if (/^#?\/?h\/?$/.test(String(hash || ""))) return { kind: "h", project: "", id: "", section: "" };
+  const help = /^#?\/?h(?:\/([^/#]*))?\/?$/.exec(String(hash || ""));
+  if (help) return { kind: "h", project: "", id: "", section: dec(help[1]) };
   const set = /^#?\/?settings(?:\/([^/#]*))?\/?$/.exec(String(hash || ""));
   if (set) return { kind: "settings", project: "", id: dec(set[1]), section: "" };
   const raw = String(hash || "").replace(/^#\/?/, "");
@@ -49,7 +50,8 @@ export function parseRoute(hash: string): Route {
 const enc = encodeURIComponent;
 export const href = {
   fleet: () => "#/",
-  help: () => "#/h",
+  // help is the Help page, at one of README's sections (its title) when section is given
+  help: (section = "") => (section ? `#/h/${enc(section)}` : "#/h"),
   // settings is the Settings page, at project's row (its Customise open) when project is given
   settings: (p = "") => (p ? `#/settings/${enc(p)}` : "#/settings"),
   project: (p: string) => `#/p/${enc(p)}`,

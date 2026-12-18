@@ -254,7 +254,7 @@
         {:else if route.kind === "t"}<Task project={route.project} id={route.id} />
         {:else if route.kind === "a"}<Agent project={route.project} id={route.id} view={route.view} />
         {:else if route.kind === "j"}<Job project={route.project} id={route.id} />
-        {:else if route.kind === "h"}<Help />
+        {:else if route.kind === "h"}<Help section={route.section} />
         {:else if route.kind === "settings"}<Settings open={route.id} />
         {/if}
       {/key}

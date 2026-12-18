@@ -58,6 +58,7 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/help"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/settings"
 	"obor/internal/store"
@@ -122,6 +123,12 @@ type Server struct {
 	// control that types into it, with launch's refusals (nil: the route answers unreadable; cmd/obor wires it through
 	// the project's terminal).
 	Term func(ctx context.Context, root, agent string) (TermPane, error)
+	// Notify shows an owner note on the desktop path alone and names the backend that showed it, and Withdraw removes
+	// the one shown under a key: WatchInternet's (nil Notify: it sends none; cmd/obor wires both).
+	Notify   func(ctx context.Context, n osnotify.Note) (backend string, err error)
+	Withdraw func(ctx context.Context, key string) error
+	// reached hands each Reach answer to WatchInternet.
+	reached reachBox
 	// Env is the machine environment the settings file lives in (settings.Path of it), for
 	// /api/settings, its save and /api/projects' muted rows (nil: project.OSEnv).
 	Env project.Env

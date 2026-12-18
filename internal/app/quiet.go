@@ -54,7 +54,7 @@ func quietMember(it quietItem, start, end time.Time) bool {
 		if !it.observed {
 			return false
 		}
-	default: // idle, restart_failed, terminal_gone and no kind: never a summary item
+	default: // idle, restart_failed, terminal_gone, internet_open and no kind: never a summary item
 		return false
 	}
 	if !it.eligible || it.message {

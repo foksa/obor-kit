@@ -119,6 +119,8 @@ describe("projects", () => {
     ["the same as the machine", row({}), {}, "as this machine"],
     ["idle on where the machine has it off", row({ kinds: { ...row({}).kinds, idle: true } }), {}, "idle on"],
     ["two kinds differ", row({ kinds: { ...row({}).kinds, idle: true, restart_failed: false } }), {}, "idle on · restart failed off"],
+    ["the internet note, which is of no project", row({ kinds: { ...row({}).kinds, internet_open: false } }),
+      { notifications: { kinds: { internet_open: true } } }, "as this machine"],
     ["the machine's switch moved to match", row({ kinds: { ...row({}).kinds, idle: true } }),
       { notifications: { kinds: { idle: true } } }, "as this machine"],
   ] as const)("kindsText: %s", (_, p, s, want) => {
@@ -164,7 +166,7 @@ describe("the file's state and the head card", () => {
       "/home/o/.obor/settings.json: notifications.sound: unknown key. Notes follow its known keys; the page is read only until it is fixed by hand."],
     ["quiet hours now, until Go's end text", answer({ quiet: { now: true, end: 1, end_text: "08:00 tomorrow" } }), "wait",
       "Quiet hours · until 08:00 tomorrow",
-      "Notes wait until 08:00 tomorrow; then one note per project for what fell due and is still open. A failed restart shows at once."],
+      "Notes wait until 08:00 tomorrow; then one note per project for what fell due and is still open. A failed restart, and obor web open to the internet, show at once."],
     ["macOS denies obor", answer({ notify: { backend: "app", capable: true, authorization: "denied" } }), "bad",
       "macOS shows no obor notes",
       "Notifications are off for obor in System Settings › Notifications › obor. Turn them on there; this page cannot."],

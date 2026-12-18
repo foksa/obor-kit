@@ -567,15 +567,17 @@ func eligible(s Settings, project string, kind osnotify.Kind, now time.Time, lea
 
 // Decide is the one decision at the moment a note would go: ineligible (Eligible) drops it;
 // quiet hours now hold an eligible note, except a restart_failed note, which goes through quiet
-// hours (it has no morning recap); otherwise it shows. The returned reason is the log line for
+// hours (it has no morning recap), and an internet_open one, which does not wait for the morning;
+// otherwise it shows. The returned reason is the log line for
 // a note that does not show ("off in settings", "muted", "the lead handles it", "quiet hours";
 // "" when shown). A project with no entry uses the machine's kinds only. dialog, lead_asks,
-// restart_failed and terminal_gone are unaffected by the lead check.
+// restart_failed, terminal_gone and internet_open are unaffected by the lead check. An internet_open
+// note is the machine's, of no project (project "").
 func Decide(s Settings, project string, kind osnotify.Kind, now time.Time, leadRuns bool) (Outcome, string) {
 	if ok, reason := eligible(s, project, kind, now, leadRuns); !ok {
 		return OutcomeDropped, reason
 	}
-	if on, _, _ := QuietAt(s, now); on && kind != osnotify.KindRestartFailed {
+	if on, _, _ := QuietAt(s, now); on && kind != osnotify.KindRestartFailed && kind != osnotify.KindInternetOpen {
 		return OutcomeHeld, "quiet hours"
 	}
 	return OutcomeShown, ""

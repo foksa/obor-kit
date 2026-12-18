@@ -59,6 +59,8 @@ func TestTailscaleReachTable(t *testing.T) {
 		wantRules   bool
 		port        int
 		wantState   ReachState
+		wantTitle   string
+		wantOnNote  string // a part of it ("": no on command is offered)
 		wantName    string
 		wantReason  []string
 		wantNot     []string
@@ -68,46 +70,46 @@ func TestTailscaleReachTable(t *testing.T) {
 	}{
 		{
 			name: "stopped no rule", status: rvStopped, serve: `{}`, wantServe: true, wantRules: true,
-			wantState: ReachStopped, wantName: rvName, wantReason: []string{"Tailscale is stopped", "Start Tailscale first"},
+			wantTitle: "Only this machine can open obor web", wantOnNote: "Tailscale then forwards https://" + rvName + "/ to obor web", wantState: ReachStopped, wantName: rvName, wantReason: []string{"Tailscale is stopped", "Start Tailscale first"},
 		},
 		{
 			name: "stopped rule there", status: rvStopped, serve: rvServeRoot, wantServe: true, wantRules: true,
-			wantState: ReachStopped, wantName: rvName, wantReason: []string{"Tailscale is stopped", "works again once it runs"},
+			wantTitle: "Other devices cannot open obor web: Tailscale is stopped", wantState: ReachStopped, wantName: rvName, wantReason: []string{"https://" + rvName + "/", "works again once Tailscale runs"},
 			wantAddrs: []ReachAddress{serve443},
 		},
 		{
 			name: "stopped funnel rule", status: rvStopped, serve: rvFunnelRoot, wantServe: true, wantRules: true,
-			wantState: ReachStopped, wantName: rvName, wantReason: []string{"Tailscale is stopped", "whole internet"},
+			wantTitle: "Other devices cannot open obor web: Tailscale is stopped", wantState: ReachStopped, wantName: rvName, wantReason: []string{"https://" + rvName + "/", "whole internet"},
 			wantAddrs: []ReachAddress{funnel443},
 		},
 		{
 			name:   "starting",
 			status: `{"BackendState":"Starting","Self":{"DNSName":"mac.tailnet-abc.ts.net."}}`, serve: `{}`, wantServe: true, wantRules: true,
-			wantState: ReachStarting, wantName: rvName, wantReason: []string{"starting", "moment"},
+			wantTitle: "Tailscale is starting", wantState: ReachStarting, wantName: rvName, wantReason: []string{"moment"},
 		},
 		{
 			name:   "no state is starting",
 			status: `{"BackendState":"NoState"}`, serve: `{}`, wantServe: true, wantRules: true,
-			wantState: ReachStarting, wantReason: []string{"starting", "moment"},
+			wantTitle: "Tailscale is starting", wantState: ReachStarting, wantReason: []string{"moment"},
 		},
 		{
 			name:   "signed out",
 			status: `{"BackendState":"NeedsLogin","Self":{"DNSName":""}}`, serve: `{}`, wantServe: true, wantRules: true,
-			wantState: ReachSignedOut, wantReason: []string{"signed out", "tailscale up"},
+			wantTitle: "Other devices cannot open obor web: Tailscale is signed out", wantState: ReachSignedOut, wantReason: []string{"Sign in", "tailscale up"},
 		},
 		{
 			name:   "waiting for approval",
 			status: `{"BackendState":"NeedsMachineAuth"}`, serve: `{}`, wantServe: true, wantRules: true,
-			wantState: ReachSignedOut, wantReason: []string{"approval", "admin console"},
+			wantTitle: "Other devices cannot open obor web: this machine waits for approval", wantState: ReachSignedOut, wantReason: []string{"Approve", "admin console"},
 		},
 		{
 			name: "funnel rule", status: rvRunning, serve: rvFunnelRoot, wantServe: true, wantRules: true,
-			wantState: ReachFunnel, wantName: rvName, wantReason: []string{"Funnel", "internet"},
+			wantTitle: "Anyone on the internet can open obor web", wantState: ReachFunnel, wantName: rvName, wantReason: []string{"Funnel"},
 			wantAddrs: []ReachAddress{funnel443},
 		},
 		{
 			name: "serve rule", status: rvRunning, serve: rvServeRoot, wantServe: true, wantRules: true,
-			wantState: ReachServe, wantName: rvName, wantAddrs: []ReachAddress{serve443},
+			wantTitle: "Your tailnet can open obor web", wantState: ReachServe, wantName: rvName, wantAddrs: []ReachAddress{serve443},
 		},
 		{
 			name: "rule with a path", status: rvRunning, wantServe: true, wantRules: true,
@@ -147,19 +149,19 @@ func TestTailscaleReachTable(t *testing.T) {
 		{
 			name: "other port only", status: rvRunning, wantServe: true, wantRules: true,
 			serve:     `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8788"}}}}}`,
-			wantState: ReachOtherPort, wantName: rvName, wantReason: []string{"8788", "not obor web's port 6267"},
+			wantTitle: "Other devices cannot open obor web", wantOnNote: "Check first what uses port 8788", wantState: ReachOtherPort, wantName: rvName, wantReason: []string{"8788", "not obor web's port 6267"},
 			wantOther: 8788, wantOtherAt: "https://" + rvName,
 		},
 		{
 			name: "https+insecure proxy elsewhere", status: rvRunning, wantServe: true, wantRules: true,
-			serve:     `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"https+insecure://localhost:8443"}}}}}`,
-			wantState: ReachOtherPort, wantName: rvName, wantReason: []string{"8443", "not obor web's port 6267"},
+			serve:      `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"https+insecure://localhost:8443"}}}}}`,
+			wantOnNote: "Check first what uses port 8443", wantState: ReachOtherPort, wantName: rvName, wantReason: []string{"8443", "not obor web's port 6267"},
 			wantOther: 8443, wantOtherAt: "https://" + rvName,
 		},
 		{
 			name: "foreground funnel rule", status: rvRunning, wantServe: true, wantRules: true,
 			serve:     `{"TCP":{},"Web":{},"Foreground":{"sess-1":{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:6267"}}}},"AllowFunnel":{"mac.tailnet-abc.ts.net:443":true}}}}`,
-			wantState: ReachFunnel, wantName: rvName, wantReason: []string{"Funnel", "internet"},
+			wantState: ReachFunnel, wantName: rvName, wantReason: []string{"Funnel"},
 			wantAddrs: []ReachAddress{{Address: "https://" + rvName, Kind: ReachKindFunnel, Off: ""}},
 		},
 		{
@@ -176,11 +178,28 @@ func TestTailscaleReachTable(t *testing.T) {
 		},
 		{
 			name: "no rule", status: rvRunning, serve: `{}`, wantServe: true, wantRules: true,
-			wantState: ReachNoRule, wantName: rvName, wantReason: []string{"Only this machine", "127.0.0.1:6267"},
+			wantTitle: "Only this machine can open obor web", wantOnNote: "Tailscale then forwards https://" + rvName + "/ to obor web", wantState: ReachNoRule, wantName: rvName, wantReason: []string{"no tailscale serve rule", "127.0.0.1:6267"},
 		},
 		{
 			name: "empty serve output", status: rvRunning, serve: " \n", wantServe: true, wantRules: true,
-			wantState: ReachNoRule, wantName: rvName, wantReason: []string{"Only this machine"},
+			wantOnNote: "Tailscale then forwards https://" + rvName + "/ to obor web", wantState: ReachNoRule, wantName: rvName, wantReason: []string{"no tailscale serve rule"},
+		},
+		{
+			name: "the on command's address is free: the other rule is on 8443", status: rvRunning, wantServe: true, wantRules: true,
+			serve:      `{"TCP":{"8443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8788"}}}}}`,
+			wantOnNote: "Tailscale then forwards https://" + rvName + "/ to obor web", wantState: ReachOtherPort, wantName: rvName,
+			wantReason: []string{"8788"}, wantOther: 8788, wantOtherAt: "https://" + rvName + ":8443",
+		},
+		{
+			name: "of two other ports, the one at the on command's address", status: rvRunning, wantServe: true, wantRules: true,
+			serve:      `{"TCP":{"443":{"HTTPS":true},"10000":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:10000":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9999"}}},"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8788"}}}}}`,
+			wantOnNote: "Check first what uses port 8788", wantState: ReachOtherPort, wantName: rvName,
+			wantReason: []string{"8788"}, wantOther: 8788, wantOtherAt: "https://" + rvName,
+		},
+		{
+			name: "stopped and the rules cannot be read", status: rvStopped, serveErr: errors.New("serve broke"), wantServe: true,
+			wantTitle: "Other devices cannot open obor web: Tailscale is stopped",
+			wantState: ReachStopped, wantName: rvName, wantReason: []string{"could not read its rules", "serve broke"},
 		},
 		{
 			name: "unknown fields", wantServe: true, wantRules: true,
@@ -213,7 +232,7 @@ func TestTailscaleReachTable(t *testing.T) {
 		},
 		{
 			name: "broken status JSON", status: `{"BackendState":`,
-			wantState: ReachCouldNotAsk, wantReason: []string{"could not ask Tailscale", "tailscale status --json"},
+			wantTitle: "Not known whether other devices can open obor web", wantState: ReachCouldNotAsk, wantReason: []string{"could not ask Tailscale", "tailscale status --json"},
 		},
 		{
 			name: "broken serve JSON", status: rvRunning, serve: `{"Web":`, wantServe: true,
@@ -221,7 +240,7 @@ func TestTailscaleReachTable(t *testing.T) {
 		},
 		{
 			name: "status command fails", statusErr: errors.New("exit status 1"),
-			wantState: ReachCouldNotAsk, wantReason: []string{"could not ask Tailscale", "tailscale status --json", "exit status 1"},
+			wantTitle: "Not known whether other devices can open obor web", wantState: ReachCouldNotAsk, wantReason: []string{"could not ask Tailscale", "tailscale status --json", "exit status 1"},
 		},
 		{
 			name:      "failed command names stderr's first line",
@@ -239,7 +258,7 @@ func TestTailscaleReachTable(t *testing.T) {
 		},
 		{
 			name: "serve command hangs", status: rvRunning, hangServe: true, wantServe: true,
-			wantState: ReachCouldNotAsk, wantName: rvName, wantReason: []string{"tailscale serve status --json", "timed out"},
+			wantTitle: "Not known whether other devices can open obor web", wantState: ReachCouldNotAsk, wantName: rvName, wantReason: []string{"tailscale serve status --json", "timed out"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -319,6 +338,15 @@ func TestTailscaleReachTable(t *testing.T) {
 			}
 			if got.State != c.wantState {
 				t.Errorf("state = %q, want %q (reason %q)", got.State, c.wantState, got.Reason)
+			}
+			if c.wantTitle != "" && got.Title != c.wantTitle || got.Title == "" {
+				t.Errorf("title = %q, want %q", got.Title, c.wantTitle)
+			}
+			if open := got.State == ReachServe || got.State == ReachFunnel; (got.Warning != "") != open || (got.OffNote != "") != open {
+				t.Errorf("state %s: warning %q, off note %q; want both exactly while a way in is open", got.State, got.Warning, got.OffNote)
+			}
+			if (got.OnNote != "") != (c.wantOnNote != "") || !strings.Contains(got.OnNote, c.wantOnNote) {
+				t.Errorf("on note = %q, want it to contain %q", got.OnNote, c.wantOnNote)
 			}
 			if got.Name != c.wantName {
 				t.Errorf("name = %q, want %q", got.Name, c.wantName)
@@ -523,10 +551,11 @@ func TestReachAPIReturnsReach(t *testing.T) {
 	for _, c := range []struct {
 		listen string
 		port   int
+		local  string
 	}{
-		{"", DefaultPort},
-		{"127.0.0.1:8787", 8787},
-		{"100.64.0.10:9000", 9000},
+		{"", DefaultPort, "http://127.0.0.1:6267/"},
+		{"127.0.0.1:8787", 8787, "http://127.0.0.1:8787/"},
+		{"100.64.0.10:9000", 9000, "http://100.64.0.10:9000/"},
 	} {
 		_, _, s := fixture(t)
 		s.Listen = c.listen
@@ -545,7 +574,7 @@ func TestReachAPIReturnsReach(t *testing.T) {
 		var got Reach
 		decode(t, r, &got)
 		if got.State != want.State || got.Reason != want.Reason || got.Name != want.Name || got.On != want.On ||
-			got.OtherPort != want.OtherPort || got.OtherAddress != want.OtherAddress ||
+			got.OtherPort != want.OtherPort || got.OtherAddress != want.OtherAddress || got.Local != c.local ||
 			len(got.Addresses) != 1 || got.Addresses[0] != want.Addresses[0] {
 			t.Errorf("listen %q: GET /api/reach = %+v, want %+v", c.listen, got, want)
 		}

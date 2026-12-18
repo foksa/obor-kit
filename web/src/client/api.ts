@@ -1,7 +1,7 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
   AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, Machine, Prompt,
-  ProjectsEntry, ProjectView, Settings, SettingsAnswer, SettingsTestAnswer, Setup, TaskDetail, TaskRow,
+  ProjectsEntry, ProjectView, Reach, Settings, SettingsAnswer, SettingsTestAnswer, Setup, TaskDetail, TaskRow,
 } from "./types";
 
 export interface ClientOptions {
@@ -162,6 +162,8 @@ export function createClient(opts: ClientOptions = {}) {
     // desktop backend.
     settings: (s?: AbortSignal) => get<SettingsAnswer>("/api/settings", s),
     settingsSave: (b: { base: string; settings: Settings }) => post<SettingsAnswer>("/api/settings/save", b),
+    // reach is whether other devices can open this obor web, and how (the Settings page's Other devices).
+    reach: (s?: AbortSignal) => get<Reach>("/api/reach", s),
     settingsTest: () => post<SettingsTestAnswer>("/api/settings/test", {}),
     // The agent-session API (v1): the agents (one project's, or the machine's when p is empty), what needs the owner,
     // the two streams (the agent stream asked for its status alone), and the writes, each with the client's call id (a

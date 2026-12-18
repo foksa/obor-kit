@@ -12,7 +12,7 @@ import (
 )
 
 // /api/help is the command table (help.Groups, help.Commands), README's opening paragraph (intro) and its "First
-// steps", "Requirements", "Install" and "Set up a project" sections, read at the request: a README changed after
+// steps", "Requirements", "Install", "Set up a project" and "Other devices" sections, read at the request: a README changed after
 // the start shows its new text.
 func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 	t.Parallel()
@@ -20,7 +20,7 @@ func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 	readme := filepath.Join(kit, "README.md")
 	write := func(install string) {
 		text := "# obor\n\nopening\n\n## First steps\n\nfirst\n\n## Requirements\n\nneeded\n\n## Install\n\n" + install + "\n\n```sh\n## not a heading in a code block\n```\n\n" +
-			"## Set up a project\n\nrun `obor init`\n\n## Everyday commands\n\nnot shown\n"
+			"## Set up a project\n\nrun `obor init`\n\n## Everyday commands\n\nnot shown\n\n## Other devices\n\nthe phone\n"
 		if err := os.WriteFile(readme, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -43,6 +43,7 @@ func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 		{Title: "Requirements", Body: "needed"},
 		{Title: "Install", Body: "curl one\n\n```sh\n## not a heading in a code block\n```"},
 		{Title: "Set up a project", Body: "run `obor init`"},
+		{Title: "Other devices", Body: "the phone"},
 	}
 	if !reflect.DeepEqual(got.Sections, want) {
 		t.Errorf("/api/help sections: %q; want %q", got.Sections, want)
@@ -54,7 +55,7 @@ func TestHelpAPIIsTheTableAndReadmeSections(t *testing.T) {
 	// read at the request, not at the start
 	write("curl two")
 	decode(t, get(t, h, "/api/help"), &got)
-	if len(got.Sections) != 4 || !strings.HasPrefix(got.Sections[2].Body, "curl two") {
+	if len(got.Sections) != len(want) || !strings.HasPrefix(got.Sections[2].Body, "curl two") {
 		t.Errorf("/api/help after a README change: %q; want the new Install text", got.Sections)
 	}
 
@@ -80,7 +81,7 @@ func TestKitReadmeHasHelpSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, err := help.Sections(string(b))
-	if err != nil || len(s) != 4 || !strings.Contains(s[0].Body, "obor init") || !strings.Contains(s[1].Body, "herdr") ||
+	if err != nil || len(s) != len(help.SectionNames) || !strings.Contains(s[0].Body, "obor init") || !strings.Contains(s[1].Body, "herdr") ||
 		!strings.Contains(s[2].Body, "install.sh") || !strings.Contains(s[3].Body, "obor init") {
 		t.Errorf("README sections: %q, %v", s, err)
 	}

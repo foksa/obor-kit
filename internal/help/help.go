@@ -142,7 +142,7 @@ func Write(w io.Writer) {
 }
 
 // SectionNames is README's sections the Help page shows, in order.
-var SectionNames = []string{"First steps", "Requirements", "Install", "Set up a project"}
+var SectionNames = []string{"First steps", "Requirements", "Install", "Set up a project", "Other devices"}
 
 // Section is one README section: its heading and its markdown body (without the heading line).
 type Section struct {

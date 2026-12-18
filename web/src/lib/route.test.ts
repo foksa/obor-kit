@@ -17,7 +17,8 @@ describe("routes", () => {
   it("parses help, the one page of no project (T-854)", () => {
     for (const h of ["#/h", "#/h/", "#h"]) expect(parseRoute(h)).toEqual({ kind: "h", project: "", id: "", section: "" });
     expect(parseRoute(href.help())).toEqual({ kind: "h", project: "", id: "", section: "" });
-    for (const h of ["#/h/pj", "#/h/pj/x"]) expect(parseRoute(h).kind).toBe("");
+    expect(parseRoute(href.help("Other devices")), "at one of README's sections").toEqual({ kind: "h", project: "", id: "", section: "Other devices" });
+    expect(parseRoute("#/h/pj/x").kind).toBe("");
   });
   it("parses Settings, a page of no project, and settings/<project> with the project as its id and no route project", () => {
     for (const h of ["#/settings", "#/settings/", "#settings"]) {

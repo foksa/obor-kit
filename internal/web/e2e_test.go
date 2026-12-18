@@ -14,7 +14,9 @@ package web
 // page well before its screen does). POST /e2e/step moves the script one step on by hand (a new frame with no write),
 // and GET /e2e/streams counts the stream connections open now (the agent's and the list feed's). The machine settings
 // file lives in a temp state home, the Settings page lists the scripted projects, and /e2e/settings reads (GET) or
-// writes (PUT; empty removes it) the file by hand, as an editor would. The frames are the
+// writes (PUT; empty removes it) the file by hand, as an editor would. Whether other devices can open obor web is one of
+// e2eReach's recorded Tailscale answers, read as obor reads Tailscale's own (POST /e2e/reach names it; none at first: no
+// rule), never this machine's. The frames are the
 // conformance suite's captures (tests/conformance/testdata/question), some with the highlight moved or a mark changed.
 //
 // It runs only when asked: `go test -c -tags e2e` builds it, and the binary run with -test.run '^TestE2EBackend$'
@@ -24,6 +26,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -107,6 +110,7 @@ func (p *e2eProject) move(next int) {
 type e2eBackend struct {
 	base      string
 	stateHome string // the settings file's state home (OBOR_STATE_HOME)
+	reach     string // the e2eReach answer /api/reach gives; "broken": the route fails
 	cfg       *config.Config
 	cfgFile   string
 	agent     string
@@ -126,13 +130,24 @@ func TestE2EBackend(t *testing.T) {
 		t.Fatal("the config names no lead")
 	}
 	b := &e2eBackend{base: t.TempDir(), cfg: cfg, cfgFile: filepath.Join(p.Root, ".obor", "config.json"), agent: lead,
-		stateHome: t.TempDir()}
+		stateHome: t.TempDir(), reach: "no-rule"}
 	// Kit is this checkout: /api/help reads its README, the text the page shows. The settings file lives in a temp state
 	// home and the Settings page lists the scripted projects, never this machine's.
 	s := &Server{Projects: b.list, Build: b.build, Rows: b.rows, Agent: b.detail, Task: b.detail, Call: b.call,
 		Kit: filepath.Join("..", ".."), Term: b.term, StreamPoll: 250 * time.Millisecond, Env: b.env, Listed: b.listed,
-		ClickFocus: true}
+		ClickFocus: true, Reach: b.reachOf}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/e2e/reach", b.reachAPI)
+	mux.HandleFunc("/api/reach", func(w http.ResponseWriter, r *http.Request) {
+		b.mu.Lock()
+		broken := b.reach == "broken"
+		b.mu.Unlock()
+		if broken {
+			fail(w, http.StatusInternalServerError, "scripted failure")
+			return
+		}
+		s.Handler().ServeHTTP(w, r)
+	})
 	mux.HandleFunc("/e2e/settings", b.settingsAPI)
 	mux.HandleFunc("/e2e/new", b.newAPI)
 	mux.HandleFunc("/e2e/writes", b.writesAPI)
@@ -254,6 +269,67 @@ func (b *e2eBackend) settingsAPI(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "GET or PUT", http.StatusMethodNotAllowed)
 	}
+}
+
+// e2eReach are the recorded answers of tailscale status --json and tailscale serve status --json, by name.
+var e2eReach = map[string]struct{ status, serve string }{
+	"no-rule":    {rvRunning, `{}`},
+	"serve":      {rvRunning, rvServeRoot},
+	"funnel":     {rvRunning, rvFunnelRoot},
+	"other-port": {rvRunning, `{"TCP":{"443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8788"}}}}}`},
+	// three ways in: the internet's on 8443, the tailnet's on 443, and one that runs in a terminal's foreground
+	"several": {rvRunning, `{"TCP":{"443":{"HTTPS":true},"8443":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:6267"}}},` +
+		`"mac.tailnet-abc.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:6267"}}}},"AllowFunnel":{"mac.tailnet-abc.ts.net:8443":true},` +
+		`"Foreground":{"sess-1":{"TCP":{"10000":{"HTTPS":true}},"Web":{"mac.tailnet-abc.ts.net:10000":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:6267"}}}}}}}`},
+	"stopped":        {rvStopped, rvServeRoot},
+	"stopped-funnel": {rvStopped, rvFunnelRoot},
+	"stopped-bare":   {rvStopped, `{}`},
+	"starting":       {`{"BackendState":"Starting"}`, `{}`},
+	"signed-out":     {`{"BackendState":"NeedsLogin"}`, `{}`},
+	"approval":       {`{"BackendState":"NeedsMachineAuth"}`, `{}`},
+	"could-not-ask":  {"", ""},
+}
+
+// reachOf is Server.Reach: the named recorded answer as obor web words it for its default port.
+func (b *e2eBackend) reachOf(ctx context.Context, _ int) Reach {
+	b.mu.Lock()
+	rec := e2eReach[b.reach]
+	missing := b.reach == "not-installed"
+	b.mu.Unlock()
+	if missing {
+		return notInstalled(errors.New("no tailscale CLI: neither tailscale on PATH nor " + tailscaleApp))
+	}
+	r, _ := tailscaleReach(ctx, DefaultPort, tailscaleBin{path: "tailscale", word: "tailscale"},
+		func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if rec.status == "" {
+				return nil, errors.New("timed out")
+			}
+			if args[0] == "serve" {
+				return []byte(rec.serve), nil
+			}
+			return []byte(rec.status), nil
+		})
+	return r
+}
+
+// reachAPI is POST /e2e/reach {"state": name}: the recorded answer from now on (an e2eReach name, not-installed or
+// broken).
+func (b *e2eBackend) reachAPI(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if _, ok := e2eReach[body.State]; !ok && body.State != "not-installed" && body.State != "broken" {
+		http.Error(w, "no recorded answer "+strconv.Quote(body.State), http.StatusBadRequest)
+		return
+	}
+	b.mu.Lock()
+	b.reach = body.State
+	b.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // viewOf is the project's view at its current step as serve answers it: serve up, the lead at the step's status and

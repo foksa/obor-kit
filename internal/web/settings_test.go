@@ -141,8 +141,8 @@ func TestSettingsGETNoFile(t *testing.T) {
 		if st.Muted || st.MuteUntil != 0 || st.MuteUntilText != "" {
 			t.Errorf("project %+v, want not muted", st)
 		}
-		if st.Kinds[osnotify.KindIdle] || !st.Kinds[osnotify.KindDialog] || len(st.Kinds) != 6 {
-			t.Errorf("project %+v, want the default effective kinds over all six", st)
+		if st.Kinds[osnotify.KindIdle] || !st.Kinds[osnotify.KindDialog] || len(st.Kinds) != len(osnotify.Kinds()) {
+			t.Errorf("project %+v, want the default effective kinds over every kind", st)
 		}
 	}
 	if ans.Projects[2].Name != "old" || !ans.Projects[2].Stopped || ans.Projects[0].Stopped {

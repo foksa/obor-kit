@@ -776,7 +776,7 @@ export type EndCode = "" | "no_agent" | "no_project" | "not_identified" | "unrea
 // The machine settings (~/.obor/settings.json, internal/settings): the file's sparse shape, as GET /api/settings sends
 // it and POST /api/settings/save takes it whole. A key left out is the default (SettingsAnswer.defaults).
 // NoteKind is a kind of owner note (osnotify.Kind; lib/settings.ts KINDS lists them in Go's order).
-export type NoteKind = "needs_you" | "dialog" | "lead_asks" | "idle" | "restart_failed" | "terminal_gone";
+export type NoteKind = "needs_you" | "dialog" | "lead_asks" | "idle" | "restart_failed" | "terminal_gone" | "internet_open";
 export type NoteKinds = Partial<Record<NoteKind, boolean>>;
 
 export interface Settings {
@@ -884,6 +884,36 @@ export interface NotifyInfo {
   authorization?: string;
   authorization_updated?: number;
   authorization_age?: number;
+}
+
+// ReachState is whether other devices can open this obor web (web.ReachState).
+export type ReachState =
+  "funnel" | "serve" | "other-port" | "no-rule" | "stopped" | "starting" | "signed-out" | "not-installed" | "could-not-ask";
+
+// ReachAddress is one Tailscale rule that leads to obor web: its address with no closing slash, and the command that
+// turns it off ("": the rule runs in a terminal's foreground and has none).
+export interface ReachAddress {
+  address: string;
+  kind: "serve" | "funnel";
+  off: string;
+}
+
+// Reach is GET /api/reach: the state in Go's words (title, reason), the rules that lead to obor web, the commands, and
+// what follows them. warning and off_note come exactly while a way in is open; on_note where the on command is offered.
+// addresses are the rules, open or not.
+export interface Reach {
+  state: ReachState;
+  title: string;
+  reason: string;
+  warning?: string;
+  off_note?: string;
+  on_note?: string;
+  local?: string; // the address this machine itself opens obor web at
+  name?: string;
+  addresses: ReachAddress[];
+  on: string;
+  other_port?: number;
+  other_address?: string;
 }
 
 // SettingsTestAnswer is POST /api/settings/test's answer: the backend that took the fixed note, and the note.

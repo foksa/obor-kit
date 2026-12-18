@@ -10,7 +10,7 @@ import type {
 } from "../client/types";
 
 // KINDS is every note kind, in Go's order (osnotify.Kinds; internal/web's types test compares the two).
-export const KINDS = ["needs_you", "dialog", "lead_asks", "idle", "restart_failed", "terminal_gone"] as const satisfies readonly NoteKind[];
+export const KINDS = ["needs_you", "dialog", "lead_asks", "idle", "restart_failed", "terminal_gone", "internet_open"] as const satisfies readonly NoteKind[];
 
 // KIND_TEXT is each kind's row: its name, what raises it, its short name in a project's summary, and its note's title
 // for project p.
@@ -51,7 +51,16 @@ export const KIND_TEXT: Record<NoteKind, { name: string; what: string; short: st
     short: "terminal gone",
     title: () => "obor: no terminal",
   },
+  internet_open: {
+    name: "obor web is open to the internet",
+    what: "a Tailscale Funnel rule forwards to obor web · one note, gone with the rule · shows in quiet hours too",
+    short: "open to the internet",
+    title: () => "obor: open to the internet",
+  },
 };
+
+// PROJECT_KINDS are the kinds a project can set for itself: the internet note is the machine's, of no project.
+export const PROJECT_KINDS: readonly NoteKind[] = KINDS.filter((k) => k !== "internet_open");
 
 // DELAYED are the kinds that wait the delay before their note goes.
 export const DELAYED: readonly NoteKind[] = ["dialog", "lead_asks"];
@@ -155,7 +164,7 @@ export function muteText(p: SettingsProjectState): string {
 
 // kindsDiffer is what of a project's effective kinds differs from the machine's switches ([] when none does).
 export function kindsDiffer(p: SettingsProjectState, s: Settings, d: Settings): NoteKind[] {
-  return KINDS.filter((k) => p.kinds[k] !== undefined && p.kinds[k] !== machineKind(s, d, k));
+  return PROJECT_KINDS.filter((k) => p.kinds[k] !== undefined && p.kinds[k] !== machineKind(s, d, k));
 }
 
 // kindsText is a project row's Kinds cell.
@@ -220,7 +229,7 @@ export function headCard(a: SettingsAnswer): Head {
   if (a.quiet?.now && a.quiet.end_text) {
     const end = a.quiet.end_text;
     return { tone: "wait", icon: "moon", title: `Quiet hours · until ${end}`,
-      text: `Notes wait until ${end}; then one note per project for what fell due and is still open. A failed restart shows at once.` };
+      text: `Notes wait until ${end}; then one note per project for what fell due and is still open. A failed restart, and obor web open to the internet, show at once.` };
   }
   return notifyCard(a.notify);
 }

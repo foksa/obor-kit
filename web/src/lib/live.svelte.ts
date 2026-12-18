@@ -6,7 +6,7 @@ import { follow, takeCursor } from "../client/poll";
 import { api } from "./client";
 import { watchCursor } from "./feed.svelte";
 
-const REFRESH_MS = 5000; // the shown page is read again this often
+const REFRESH_MS = 5000; // the shown page is read again this often, unless its Live names its own interval
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -40,7 +40,7 @@ export class Live<T> {
   // own is this Live's part of the top bar's mark.
   own: Own = "";
 
-  constructor(private load: (signal: AbortSignal) => Promise<T>, private project = "") {}
+  constructor(private load: (signal: AbortSignal) => Promise<T>, private project = "", private every = REFRESH_MS) {}
 
   // read reads the page now; true once its answer is the one shown (or a newer one is).
   async read(): Promise<boolean> {
@@ -97,7 +97,7 @@ export class Live<T> {
 
   private async refresh(ctl: AbortController) {
     while (!ctl.signal.aborted) {
-      await sleep(REFRESH_MS);
+      await sleep(this.every);
       if (ctl.signal.aborted) return;
       try { await this.read(); } catch { /* marked stale */ }
     }

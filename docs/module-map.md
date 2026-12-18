@@ -44,7 +44,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   known keys apply, any other failure (bad JSON, another version, a value mistyped or out of range) is an error.
   `Decide(s, project, kind, now, leadRuns)`: a kind off (the project's explicit value, else the machine's, else
   its default — off for `idle` and `lead_asks`), a muted project, or a `needs_you` while the lead runs with
-  `lead_handles_needs` on (the default) drops a note, quiet hours hold it (except `restart_failed`);
+  `lead_handles_needs` on (the default) drops a note, quiet hours hold it (except `restart_failed` and `internet_open`);
   `QuietAt(s, now)` gives the local quiet
   period's start and end (DST gap and fold defined there); `Eligible` is the decision without the
   quiet-hours step (`Decide` and the quiet hours' morning summary both call it), `KindOn` and `Muted` its effective
@@ -105,7 +105,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   alone).
   `TargetKind.Route` is a target's route letter, read by the spool and by the click opener.
   `Note.Kind` is the closed set of note kinds the settings file keys on (`KindNeedsYou`, `KindDialog`,
-  `KindLeadAsks`, `KindIdle`, `KindRestartFailed`, `KindTerminalGone`); the spool and platform backends ignore it.
+  `KindLeadAsks`, `KindIdle`, `KindRestartFailed`, `KindTerminalGone`, `KindInternetOpen`); the spool and platform backends ignore it.
   `Alert`: a macOS alert, for `obor web open --alert`. `ReadPresence` (`presence.go`): the Mac's front app, lock and
   input idle time (`lsappinfo`, `ioreg`, full paths, no environment; none off macOS), and `Presence.Looking`, the
   owner-at-the-Mac half of serve's "is the owner looking at this pane" (cmd/obor's `lookerOf` adds the terminal's
@@ -548,4 +548,6 @@ every subcommand `cmd/obor` dispatches is listed in `help.Commands` (`internal/h
   save are requests on the project's app socket (`wire`), where serve writes; the release ends a hold
   obor web keeps in memory, and the settings save writes the machine settings file itself under its
   lock and revision check while the test note submits through the desktop backend (`Server.Desktop`,
-  wired in `cmd/obor/web.go`) and writes nothing.
+  wired in `cmd/obor/web.go`) and writes nothing. `GET /api/reach` (`reach.go`) says in words whether other devices can
+  open it through a Tailscale rule; `internet.go` (`WatchInternet`) reads the same answers, asks itself after 5 minutes
+  without one, and keeps the one desktop note of a Funnel rule that opens obor web to the internet.
