@@ -109,6 +109,62 @@ test("an edit stays through a refresh and a closed row; a file changed meanwhile
   expect(await file(request, "form")).toMatchObject({ address: "https://calendar.example/theirs", prefix: "mine: " });
 });
 
+test("a plugin's form is locked while it saves, another's is not, and a failed request unlocks it with the edits", async ({ page, request }) => {
+  await plugins(request, "pair");
+  await open(page, "form");
+  await row(page, "second").getByRole("button", { name: "Open, second" }).click();
+  const form = row(page, "form");
+  const second = row(page, "second");
+  const controls = [
+    form.getByLabel("Calendar address"), form.getByLabel("Minutes between checks"), form.getByRole("switch", { name: "Include stopped projects" }),
+    form.getByRole("combobox", { name: "Colour of an entry" }), form.getByRole("button", { name: "Replace Bot token…" }),
+    form.getByRole("button", { name: "Keep Private key" }), form.getByRole("button", { name: "Discard" }), form.getByRole("button", { name: "Save and restart" }),
+  ];
+  let held!: (go: boolean) => void; // false: the request fails, true: it goes on to obor web
+  let sent = 0;
+  await page.route("**/api/plugins/save", (r) => {
+    sent++;
+    void new Promise<boolean>((done) => (held = done)).then((go) => (go ? r.continue() : r.abort()));
+  });
+  await form.getByLabel("Calendar address").fill("https://calendar.example/two");
+  await form.getByLabel("Minutes between checks").fill("7");
+  await form.getByRole("switch", { name: "Include stopped projects" }).click();
+  await form.getByRole("button", { name: "Clear Private key" }).click();
+  await second.getByLabel("Chat id").fill("43");
+  for (const c of controls) await expect(c, "precondition: usable before the save").toBeEnabled();
+  await form.getByRole("button", { name: "Save and restart" }).click();
+  await expect.poll(() => sent, { message: "the save was sent and is held" }).toBe(1);
+  for (const c of controls) await expect(c).toBeDisabled();
+  await expect(form.getByText("Saving…")).toBeVisible();
+  await expect(second.getByLabel("Chat id"), "another plugin's form").toBeEnabled();
+  await expect(second.getByLabel("Chat id")).toHaveValue("43");
+  await expect(form.getByRole("switch", { name: "form" }), "the plugin's on/off switch").toBeEnabled();
+  await expect(form.getByRole("radio", { name: "Log" })).toBeEnabled();
+
+  await second.getByLabel("Chat id").focus();
+  held(false); // the request fails: nothing is known, and the edits are as they were
+  await expect(form.getByText("Saving…")).toHaveCount(0);
+  for (const c of controls) await expect(c).toBeEnabled();
+  await expect(form.getByLabel("Calendar address")).toHaveValue("https://calendar.example/two");
+  await expect(second.getByLabel("Chat id"), "the focus the person put elsewhere stays").toBeFocused();
+  await expect(form.getByLabel("Minutes between checks")).toHaveValue("7");
+  await expect(form.getByRole("switch", { name: "Include stopped projects" })).toHaveAttribute("aria-checked", "false");
+  await expect(form).toContainText("Cleared when you save");
+  await expect(form).toContainText("Maybe not saved");
+  expect((await file(request, "form")).minutes, "nothing was saved").toBeUndefined();
+
+  await form.getByLabel("Minutes between checks").press("Enter");
+  await expect.poll(() => sent).toBe(2);
+  for (const c of controls) await expect(c).toBeDisabled();
+  held(true);
+  await expect(form.getByText("Saving…")).toHaveCount(0);
+  await expect(form.getByText(/^Saved /)).toBeVisible();
+  await expect(form.getByLabel("Minutes between checks"), "the focus returns to where it was").toBeFocused();
+  for (const c of controls.slice(0, 4)) await expect(c, "enabled after the answer").toBeEnabled();
+  await expect(form.getByLabel("Minutes between checks")).toHaveValue("7");
+  await expect(form.getByRole("switch", { name: "Include stopped projects" })).toHaveAttribute("aria-checked", "false");
+});
+
 test("a secret is replaced, cancelled and cleared, and no stored one reaches the page", async ({ page, request }) => {
   await plugins(request, "form");
   const bodies: Promise<string>[] = [];

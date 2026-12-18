@@ -55,18 +55,6 @@ describe("the plugin store", () => {
     expect(JSON.stringify([form.edits, form.errors, store.live.data]), "a typed secret is gone").not.toContain("typed");
   });
 
-  test("an edit made while the save runs stays, on the saved revision", async () => {
-    let done!: (a: PluginsAnswer) => void;
-    const { store, p, form, edit } = await started({ pluginsSave: () => new Promise((r) => (done = r)) });
-    edit("a", "two");
-    const saving = store.save(p());
-    edit("b", "later");
-    done(withA("two", "r2"));
-    await saving;
-    expect(form.edits).toEqual({ b: "later" });
-    expect(form.changedElsewhere(p())).toBe(false);
-  });
-
   test("a read that began before a write shows the write's answer", async () => {
     const { store, reads, p, edit } = await started({ pluginsSave: async () => withA("two", "r2") });
     let late!: (a: PluginsAnswer) => void;

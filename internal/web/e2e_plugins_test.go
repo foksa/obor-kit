@@ -63,12 +63,15 @@ func e2ePluginSets(now time.Time) map[string][]e2ePlugin {
 	}
 	needs := one(linked("needs-settings"), plugins.PluginState{State: plugins.StateNeedsSettings, Reason: plugins.NeedsSettingsReason([]string{"Chat id"})})
 	needs.settings = ""
+	form := e2ePlugin{entry: git("form"), state: running, version: "1.2.0", description: "Every kind of setting",
+		rest:     e2eRun + `,"needs":{"programs":["bun"],"network":["api.example.com"],"obor":["events --all"]},"colour":"red",` + e2eFormSettings,
+		settings: `{"token":"stored-token-never-shown","key":"stored-key-never-shown","address":"https://calendar.example/one"}`,
+		log:      "obor: started pid 8123\nfollowing 6 projects\nsend failed: 401, token stored-token-never-shown\n"}
 	return map[string][]e2ePlugin{
 		"none": nil,
-		"form": {{entry: git("form"), state: running, version: "1.2.0", description: "Every kind of setting",
-			rest:     e2eRun + `,"needs":{"programs":["bun"],"network":["api.example.com"],"obor":["events --all"]},"colour":"red",` + e2eFormSettings,
-			settings: `{"token":"stored-token-never-shown","key":"stored-key-never-shown","address":"https://calendar.example/one"}`,
-			log:      "obor: started pid 8123\nfollowing 6 projects\nsend failed: 401, token stored-token-never-shown\n"}},
+		"form": {form},
+		// pair is the form beside another plugin's form, which a save of the first leaves alone.
+		"pair": {form, one(git("second"), running)},
 		"states": {
 			one(git("running"), running),
 			one(linked("restarting"), plugins.PluginState{State: plugins.StateRestarting, LastExit: exit, NextStart: now.Add(50 * time.Minute)}),

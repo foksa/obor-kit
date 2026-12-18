@@ -22,12 +22,17 @@
   const edit = (s: PluginSetting, v: Edit) => f.edit(p, s, v);
 
   let form: HTMLFormElement | undefined = $state();
+  // A save locks the form (the fieldset), and a disabled control loses the focus: it goes back to where it was, unless the
+  // person has put it somewhere else meanwhile (another plugin's form is usable during a save).
   async function save(e: SubmitEvent) {
     e.preventDefault();
+    const was = document.activeElement instanceof HTMLElement && form?.contains(document.activeElement) ? document.activeElement : null;
     const refused = await store.save(p);
-    if (!refused) return;
     await tick();
-    form?.querySelector<HTMLElement>(`[data-key="${CSS.escape(refused)}"] .control :is(input, button)`)?.focus();
+    const now = document.activeElement;
+    if (now && now !== document.body && !form?.contains(now)) return;
+    if (refused) form?.querySelector<HTMLElement>(`[data-key="${CSS.escape(refused)}"] .control :is(input, button)`)?.focus();
+    else (was?.isConnected ? was : was?.id ? form?.querySelector<HTMLElement>(`#${CSS.escape(was.id)}`) : null)?.focus();
   }
 </script>
 
@@ -39,6 +44,7 @@
   <p class="muted">This plugin has no settings.</p>
 {:else}
   <form bind:this={form} onsubmit={save} novalidate autocomplete="off">
+    <fieldset disabled={f.saving}>
     <p class="small muted">Names and descriptions below are the plugin author’s words, not obor’s.</p>
     {#if elsewhere}
       <div class="banner wait" role="status"><p><strong>These settings changed since you opened them</strong>, in a terminal or another tab. Your edits are kept and not saved. The other fields show the values as they are now.</p></div>
@@ -81,14 +87,16 @@
       <span class="said small" aria-live="polite" data-kind={f.saving ? "" : f.result?.kind}>
         {f.saving ? "Saving…" : f.result ? f.result.text : n ? changesText(n) : idleText(p)}
       </span>
-      {#if n}<button class="btn discard" type="button" disabled={f.saving} onclick={() => f.discard()}>Discard</button>{/if}
-      <button class="btn primary" type="submit" disabled={!n || f.saving}>{elsewhere ? "Save mine" : saveLabel(p)}</button>
+      {#if n}<button class="btn discard" type="button" onclick={() => f.discard()}>Discard</button>{/if}
+      <button class="btn primary" type="submit" disabled={!n}>{elsewhere ? "Save mine" : saveLabel(p)}</button>
     </div>
+    </fieldset>
   </form>
 {/if}
 
 <style>
-  form { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  form { min-width: 0; }
+  fieldset { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
   p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
   .bad, .error { color: var(--bad); }
   .banner strong { color: var(--c); }

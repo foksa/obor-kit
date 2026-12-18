@@ -146,8 +146,7 @@ export class PluginStore {
     f.result = null;
     try {
       const a = await this.write(() => this.api.pluginsSave({ name: p.name, base: p.rev, ...saveOf(p.settings, sent) }));
-      // an edit made while the save ran is not in it
-      f.edits = Object.fromEntries(Object.entries(f.edits).filter(([key, v]) => !(key in sent) || v !== sent[key]));
+      f.edits = {}; // the form was locked while the save ran: all of them were sent
       f.base = rowOf(a, p.name)?.rev ?? "";
       f.result = { kind: "saved", text: savedText(p, clockText(this.now())) };
       f.round++;
