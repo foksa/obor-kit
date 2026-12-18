@@ -7,25 +7,18 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-18 evening. **v0.63.2 is shipped and installed; v0.64.0 is being prepared** (plugins: a minor release).
-- **In flight: the fix plan before v0.64.0.** `ob-advisor` verifies the three deep dives and writes
-  `docs/research/v0.64.0-fix-plan.md`; the line `ob-advisor finished` comes to you. No task is running. The reports:
-  `docs/reviews/DD-v0.64.0-{gemini,astra,opus}.md` (gitignored; keep until the fixes are merged), their brief
-  `.obor/drafts/DD-v0.64.0-brief.md`. All three say: hold for a small fix wave. Joined, not yet verified: a secret whose type
-  becomes `string` is shown; `plugin set` follows a renamed manifest into another plugin's settings; the phone's link
-  gets a 403 when Tailscale starts after obor web; the first `add` checks the wrong PATH and says obor web does not run;
-  `cannot start` is never retried and tells nobody; the notifier README's `web_url` example is a dead link; a Python
-  plugin changes its own checkout; a crash between a plugin's start and its record; `&`/`<` in a secret printed as JSON;
-  the guard and letter case; two obor webs and the internet note; `plugin list` shows stale states.
+State, 2026-12-18 evening. **v0.64.0 (the plugin system) is built and held; v0.63.2 is what is installed.** No task and no review
+is open.
+- **The hold:** `make release V=0.64.0` is done (full check, upgrade check, release tooling tests green; the Linux checks passed on
+  the merged code). Until the owner has run `make ship`, merge only docs, and not `docs/releases/v0.64.0.md`,
+  `docs/UPGRADE-v0.64.md`, `skills/` or `templates/`. Dispatch nothing that can merge.
 - **Next steps, in order:**
-  1. Read the plan, commit it, take its owner decisions to the owner (AskUserQuestion), then dispatch the wave: one task per
-     group of files, `Fixes:` only for an RV; hard tasks get a review on merge, request one for the rest.
-  2. `obor restart ob-advisor --stop`. Delete the DD files once their fixes are merged.
-  3. Smoke (`--model terra`, a line in `docs/smoke.md`), release notes `docs/releases/v0.64.0.md` and
-     `docs/UPGRADE-v0.64.md`, a closing review, `make release V=0.64.0`. obor.app's source is unchanged so far (check; else the
-     owner signs).
-  4. The owner: the iPad Home Screen check (Fleet, Terminal, Full screen: the toolbar sharp), `make ship`, then the restart
-     test below. Tell the sony lead nothing is needed; ship tells every lead.
+  1. The owner: the iPad Home Screen check (Fleet, Terminal, Full screen: the toolbar sharp), then `! make ship` (notarizing can take
+     2 h; obor.app needs no new signature). Ship tells every project's lead; the sony lead needs nothing more.
+  2. The owner's restart test, the exact steps: `docs/research/v0.64.0-fix-plan.md` section 4.
+  3. After it, the trial defaults of 12-18 the plugin system rests on (`docs/decisions.md`), each to keep or drop.
+- **The fix wave** (T-2297..T-2311, RV-437..RV-441 closed): the plan is `docs/research/v0.64.0-fix-plan.md`, what it leaves is under
+  "Later candidates" and in `docs/accepted.md`.
 - **The owner's restart test:** in a plain terminal tab (not `!`: a command in the lead's session carries the lead's role and
   is refused) `obor plugin add ~/.obor/kit/mods/needs-you-telegram`, its settings, restart the Mac, open no terminal, an agent
   waits → a Telegram message whose link opens obor web. Also: herdr's projects are back with no herdr window; the herdr
@@ -94,8 +87,8 @@ with the owner; nothing is removed until he says so.
   - `fullCommit` (`cmd/obor/plugin_source.go`) copies `validCommit` (`internal/plugins/list.go`): one exported helper (V53);
   - a click target for a plugin's note (V48); a line for plugins in `obor status`;
   - the notifier's feed and sends in two loops (`docs/accepted.md`, RV-377).
-- (v0.64.0 deep dives) `docs/accepted.md` needs the milestone sweep: gemini named lines as fixed or gone that the plan did not check
-  (RV-123, RV-426 #3, RV-428), and a list of cheap ones.
+- (v0.64.0 deep dives) `docs/accepted.md` needs the milestone sweep: lines said to be fixed, gone or cheap, by file, are in
+  `docs/research/accepted-sweep-v0.64.md`. After the ship: check them, then one small wave.
 - (RV-415 design concern) serve's status gives an agent's blocked wait as an age; every client converts it with its own
   clock. An absolute observation time at the status boundary would remove that; take it with the next status/view change.
 - (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,
