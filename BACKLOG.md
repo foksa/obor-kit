@@ -39,6 +39,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   read a file under ~/Documents (macOS may tie the panes' permissions to obor: inferred, not tested). Moving a herdr project to hc or Rex needs no study (owner):
   stop it, then `obor lead` in the other terminal. The phone notifier is down since the 12-17 restart,
   and Tailscale was stopped by it (the owner turns it on). T-2287: obor web reads the `tailscale serve` rule's state.
+- **After the owner has opened obor web from the phone through the `tailscale serve` rule:** delete `obor web --listen` on a
+  Tailscale address (README, `ListenAddr`, the card's state from T-2290): the rule is the one way in (decisions 12-18).
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
   candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
