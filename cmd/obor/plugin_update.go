@@ -85,7 +85,7 @@ func updatePlugin(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts) int {
 	refuse := func(why string) int {
 		return io.fail("plugin %s: %s; it stays at %s", e.Name, plugins.Clean(strings.TrimPrefix(why, "obor: ")), shortCommit(e.Commit))
 	}
-	info, err := classifyPluginSource(e.Source, io.env)
+	info, err := classifyRecordedPluginSource(e.Source, io.env)
 	if err == nil && !info.git {
 		err = fmt.Errorf("its source %q is not a git repository", e.Source)
 	}

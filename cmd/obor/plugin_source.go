@@ -30,8 +30,19 @@ var scpRe = regexp.MustCompile(`^[^/@:\s]+@[^/:\s]+:.+$`)
 
 // classifyPluginSource tells a linked directory from a git source and refuses other protocols. The source's form
 // decides: any path is a linked directory, also when it is a git repository; a URL (https, ssh, file://) or
-// owner/repo is a git source.
+// owner/repo is a git source. An https URL with credentials in it is refused, and owner/repo is refused when a
+// path of that name exists.
 func classifyPluginSource(source string, env project.Env) (pluginSource, error) {
+	return classifyPluginSourceIn(source, env, true)
+}
+
+// classifyRecordedPluginSource classifies a source the plugin list recorded: a shorthand stays a git source whatever
+// path of that name the current directory holds.
+func classifyRecordedPluginSource(source string, env project.Env) (pluginSource, error) {
+	return classifyPluginSourceIn(source, env, false)
+}
+
+func classifyPluginSourceIn(source string, env project.Env, checkShorthandPath bool) (pluginSource, error) {
 	if source == "" {
 		return pluginSource{}, errors.New("obor: a source is required")
 	}
@@ -50,7 +61,12 @@ func classifyPluginSource(source string, env project.Env) (pluginSource, error) 
 	}
 	lower := strings.ToLower(s)
 	switch {
-	case strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "ssh://"):
+	case strings.HasPrefix(lower, "https://"):
+		if sourceHasUserInfo(s[len("https://"):]) {
+			return pluginSource{}, errors.New("obor: an https source with credentials in the URL is refused: the source is stored and shown; use ssh:// or git's own credentials")
+		}
+		return pluginSource{git: true, record: s, clone: s}, nil
+	case strings.HasPrefix(lower, "ssh://"):
 		return pluginSource{git: true, record: s, clone: s}, nil
 	case strings.HasPrefix(lower, "file://"):
 		return pluginSource{git: true, record: s, clone: s}, nil
@@ -61,19 +77,36 @@ func classifyPluginSource(source string, env project.Env) (pluginSource, error) 
 	case schemeRe.MatchString(s):
 		return pluginSource{}, fmt.Errorf("obor: unsupported protocol in %q: use https, ssh or a local path", plugins.Clean(source))
 	}
-	if shorthandRe.MatchString(s) && !strings.HasPrefix(s, ".") && !strings.HasPrefix(s, "~") && !strings.HasPrefix(s, "/") && strings.Count(s, "/") == 1 {
+	shorthand := shorthandRe.MatchString(s) && !strings.HasPrefix(s, ".") && !strings.HasPrefix(s, "~") && !strings.HasPrefix(s, "/") && strings.Count(s, "/") == 1
+	if shorthand && !checkShorthandPath {
 		return pluginSource{git: true, record: s, clone: "https://github.com/" + s}, nil
 	}
 	abs, err := filepath.Abs(s)
 	if err != nil {
 		return pluginSource{}, fmt.Errorf("obor: source %q: %v", plugins.Clean(source), err)
 	}
-	if _, statErr := os.Stat(abs); statErr == nil {
+	if shorthand {
+		if _, statErr := os.Stat(abs); statErr == nil {
+			return pluginSource{}, fmt.Errorf("obor: source %q is ambiguous: that path exists; use ./%s for the linked directory or https://github.com/%s for the repository", plugins.Clean(s), s, s)
+		}
+		return pluginSource{git: true, record: s, clone: "https://github.com/" + s}, nil
+	}
+	_, statErr := os.Stat(abs)
+	if statErr == nil {
 		return pluginSource{record: abs}, nil
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return pluginSource{}, fmt.Errorf("obor: source %q: %v", plugins.Clean(source), statErr)
 	}
 	return pluginSource{}, fmt.Errorf("obor: source %q: no such directory or repository", plugins.Clean(source))
+}
+
+// sourceHasUserInfo reports whether an https URL's authority carries credentials (user:token@ or token@host).
+func sourceHasUserInfo(rest string) bool {
+	authority, _, _ := strings.Cut(rest, "/")
+	if i := strings.IndexAny(authority, "?#"); i >= 0 {
+		authority = authority[:i]
+	}
+	return strings.Contains(authority, "@")
 }
 
 // validRefArg accepts a tag, branch or commit name suitable to hand to git as one argument.

@@ -830,8 +830,10 @@ func (b *pluginLockedBuffer) String() string {
 	return b.b.String()
 }
 
-// TestPluginClassifySources checks the source classification rules without touching git or the network: the form
-// alone decides, before any stat; owner/repo is git even when that directory exists, while ./owner/repo is linked.
+// TestPluginClassifySources checks the source classification rules without touching git or the network: a URL with
+// credentials in it is refused without repeating them, owner/repo is refused when that path exists, a shorthand whose
+// first part is a regular file stays a git source, a recorded shorthand stays a git source whatever the directory
+// holds, and ./owner/repo is linked.
 func TestPluginClassifySources(t *testing.T) {
 	base := t.TempDir()
 	plain := filepath.Join(base, "plain")
@@ -846,32 +848,57 @@ func TestPluginClassifySources(t *testing.T) {
 	if err := os.MkdirAll(ownerRepo, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(base, "obor"), []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(base)
 	env := pluginTestEnv("HOME=" + base)
 	for _, c := range []struct {
-		source string
-		git    bool
-		record string
-		err    bool
+		source   string
+		git      bool
+		record   string
+		err      bool
+		want     []string // all must appear in the error
+		notIn    []string // none may appear in the error
+		recorded bool     // classify as a recorded source (plugin update)
 	}{
-		{"https://example.com/o/r", true, "https://example.com/o/r", false},
-		{"ssh://git@example.com/o/r", true, "ssh://git@example.com/o/r", false},
-		{"git@example.com:o/r", true, "git@example.com:o/r", false},
-		{"o/r", true, "o/r", false},
-		{"owner/repo", true, "owner/repo", false},
-		{"file://" + gitDir, true, "file://" + gitDir, false},
-		{"./owner/repo", false, ownerRepo, false},
-		{plain, false, plain, false},
-		{gitDir, false, gitDir, false},
-		{"http://example.com/o/r", false, "", true},
-		{"git://example.com/o/r", false, "", true},
-		{"ext::sh -c true", false, "", true},
-		{filepath.Join(base, "missing"), false, "", true},
+		{"https://example.com/o/r", true, "https://example.com/o/r", false, nil, nil, false},
+		{"https://alice:s3cr3t@example.com/o/r", false, "", true, []string{"ssh://", "git's own credentials"}, []string{"alice", "s3cr3t"}, false},
+		{"https://s3cr3t@example.com/o/r", false, "", true, []string{"ssh://", "git's own credentials"}, []string{"s3cr3t"}, false},
+		{"ssh://git@example.com/o/r", true, "ssh://git@example.com/o/r", false, nil, nil, false},
+		{"git@example.com:o/r", true, "git@example.com:o/r", false, nil, nil, false},
+		{"o/r", true, "o/r", false, nil, nil, false},
+		{"owner/repo", false, "", true, []string{"./owner/repo", "https://github.com/owner/repo"}, nil, false},
+		{"owner/repo", true, "owner/repo", false, nil, nil, true},
+		{"obor/plugin", true, "obor/plugin", false, nil, nil, false},
+		{"file://" + gitDir, true, "file://" + gitDir, false, nil, nil, false},
+		{"./owner/repo", false, ownerRepo, false, nil, nil, false},
+		{plain, false, plain, false, nil, nil, false},
+		{gitDir, false, gitDir, false, nil, nil, false},
+		{"http://example.com/o/r", false, "", true, nil, nil, false},
+		{"git://example.com/o/r", false, "", true, nil, nil, false},
+		{"ext::sh -c true", false, "", true, nil, nil, false},
+		{filepath.Join(base, "missing"), false, "", true, nil, nil, false},
 	} {
-		got, err := classifyPluginSource(c.source, env)
+		classify := classifyPluginSource
+		if c.recorded {
+			classify = classifyRecordedPluginSource
+		}
+		got, err := classify(c.source, env)
 		if c.err {
 			if err == nil {
 				t.Errorf("classify(%q) succeeded: %+v", c.source, got)
+				continue
+			}
+			for _, w := range c.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("classify(%q) error %q does not name %q", c.source, err.Error(), w)
+				}
+			}
+			for _, bad := range c.notIn {
+				if strings.Contains(err.Error(), bad) {
+					t.Errorf("classify(%q) error %q repeats %q", c.source, err.Error(), bad)
+				}
 			}
 			continue
 		}
