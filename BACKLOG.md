@@ -28,6 +28,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **In flight:** nothing.
 - **Watch:** the reader test's cost (RV-430 needed 21 readers); if a docs task still costs that much, propose it as
   reviewer-only.
+- **After the 12-18 nightly ends** (started 12:09, late): read its race and check_linux results, then spec (1) the
+  nightly runs while the terminal is gone: `advance` (`internal/app/loop.go`) returns before `a.nightly` when not
+  connected, so herdr down from the 12-17 15:21 restart to 12-18 12:08 skipped the 02:00 run; (2) if check_linux is red
+  on `TestInboxRegistrationIsBounded` again (1.7 s against its 1 s bound), slow guest or real delay on Linux. Owner asked:
+  one note when the terminal stays gone after a restart (serve logs it and tells nobody).
 - **Next steps:** (1) the owner tries v0.63's worker notes and withdrawal; herdr projects get "looking" only after
   their lead's next `obor lead`. (2) The owner wanted "more features" (12-16): ask what next; candidates in "Later
   candidates" (phone image paste, `obor doctor`, the Docs page shape is the owner's). (3) Settings trial (v0.60) still
