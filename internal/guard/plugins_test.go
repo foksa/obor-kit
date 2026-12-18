@@ -13,7 +13,7 @@ import (
 const (
 	pluginVerbWhy  = "is the owner's: a plugin is code that runs as the owner"
 	pluginWriteWhy = "holds obor's plugins"
-	pluginReadWhy  = "a plugin's settings file"
+	pluginReadWhy  = "is or holds a plugin's file"
 	pluginLogWhy   = "a plugin's log file: no obor agent (the lead included) reads it as a file; run obor plugin logs <name>"
 )
 
@@ -87,14 +87,15 @@ func pluginHome(t *testing.T, f *fx) (home string, env []string) {
 	t.Helper()
 	home = t.TempDir()
 	dir := filepath.Join(home, ".obor", "plugins", "demo")
-	for _, d := range []string{filepath.Join(dir, "data"), filepath.Join(home, "other")} {
+	for _, d := range []string{filepath.Join(dir, "data"), filepath.Join(dir, "src", "abc123"), filepath.Join(home, "other")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, p := range []string{filepath.Join(home, ".obor", "plugins.json"), filepath.Join(dir, plugins.SettingsFile),
 		filepath.Join(dir, plugins.EffectiveSettingsFile), filepath.Join(dir, plugins.LogFile), filepath.Join(dir, plugins.LogPrevFile),
-		filepath.Join(dir, "data", "log")} {
+		filepath.Join(dir, ".obor-tmp-1"), filepath.Join(dir, "data", "log"), filepath.Join(dir, "data", "state.json"),
+		filepath.Join(dir, "src", "abc123", "main.ts")} {
 		if err := os.WriteFile(p, []byte("{}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -122,6 +123,8 @@ func TestPluginWritesDeniedToEveryRole(t *testing.T) {
 	for _, p := range []string{
 		home + "/.obor/plugins.json",
 		"~/.obor/plugins.json",
+		"~/.obor/Plugins.json",
+		"~/.obor/Plugins/demo/settings.json",
 		"~/.obor/x/../plugins.json",
 		L + "/list-link",
 		L + "/dir-link/../plugins.json", // the system leaves the link's target
@@ -190,8 +193,9 @@ func TestPluginWriteRedirectedStateHome(t *testing.T) {
 	}, "OBOR_STATE_HOME="+alt)
 }
 
-// A read of a plugin's settings file or its effective copy is denied to every role by the Read and Grep tools and by
-// any shell word that names it, in each spelling; the owner's session reads it.
+// A read of any file directly in a plugin's directory is denied to every role by the Read and Grep tools and by any
+// shell word that names it, in each spelling, without regard to case under the state home; the owner's session reads
+// it.
 func TestPluginSettingsReadsDeniedToEveryRole(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -202,7 +206,10 @@ func TestPluginSettingsReadsDeniedToEveryRole(t *testing.T) {
 		home + "/.obor/plugins/demo/settings.json",
 		"~/.obor/plugins/demo/settings.json",
 		"~/.obor/plugins/demo/settings.effective.json",
+		"~/.obor/plugins/demo/Settings.json",
+		"~/.obor/plugins/demo/.obor-tmp-1",
 		"~/.obor/plugins/demo/data/../settings.json",
+		"~/.obor/Plugins/x/settings.json",
 		L + "/settings-link",
 		L + "/dir-link/demo/settings.json",
 		L + "/data-link/../settings.json", // the system leaves the link's target
@@ -218,8 +225,11 @@ func TestPluginSettingsReadsDeniedToEveryRole(t *testing.T) {
 		"jq .bot_token ${HOME}/.obor/plugins/demo/settings.json",
 		"cp ~/.obor/plugins/demo/settings.json /tmp/notes.txt",
 		"cat ~/.obor/plugins/*/settings.json",
-		"cat ~/.obor/plugins/demo/*",
 		"cd ~/.obor/plugins/demo && cat settings.json",
+		"cd ~/.obor/plugins/demo && cat Settings.json",
+		"cd ~/.obor/plugins/demo && cat .obor-tmp-1",
+		"cd ~/.obor/plugins/demo && cat s*",
+		"cd ~/.obor/plugins/demo && cat .obor-tmp*",
 		"F=~/.obor/plugins/demo/settings.json; head $F",
 		"sh -c 'cat ~/.obor/plugins/demo/settings.json'",
 		"sudo -u me cat ~/.obor/plugins/demo/settings.json",
@@ -269,6 +279,7 @@ func TestPluginLogReadsDeniedToEveryRole(t *testing.T) {
 	}
 	for _, cmd := range []string{
 		"cat ~/.obor/plugins/*/log*",
+		"cat ~/.obor/plugins/demo/*",
 		"cd ~/.obor/plugins/demo && tail -f log",
 		"grep token ~/.obor/plugins/demo/log.?",
 		"cp ~/.obor/plugins/demo/log /tmp/notes.txt",
@@ -281,8 +292,8 @@ func TestPluginLogReadsDeniedToEveryRole(t *testing.T) {
 	check(t, f.Project, cases, env...)
 }
 
-// What is no settings or log file stays readable: the list, the state, a plugin's code and data, a listing of the
-// directory, and a settings.json or a log elsewhere.
+// What is no file directly in a plugin's directory stays readable: the list, the state, a plugin's code and data, a
+// listing of the directory, and a settings.json or a log elsewhere.
 func TestPluginOtherReadsAllowed(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -292,6 +303,8 @@ func TestPluginOtherReadsAllowed(t *testing.T) {
 		edit("worker", L, "Read", "~/.obor/plugins/demo/settings.json", pluginReadWhy), // precondition: the rule is on
 		edit("worker", L, "Read", "~/.obor/plugins.json", ""),
 		edit("worker", L, "Read", "~/.obor/plugins/demo/data/log", ""),
+		edit("worker", L, "Read", "~/.obor/plugins/demo/data/state.json", ""),
+		edit("worker", L, "Read", "~/.obor/plugins/demo/src/abc123/main.ts", ""),
 		edit("worker", L, "Read", "log", ""),
 		edit("worker", L, "Read", "~/.obor/settings.json", ""),
 		edit("worker", L, "Read", "settings.json", ""),
@@ -304,5 +317,9 @@ func TestPluginOtherReadsAllowed(t *testing.T) {
 		bash("lead", P, "rg token ~/.obor/plugins/demo/data", ""),
 		bash("lead", P, "cat settings.json", ""),
 		bash("lead", P, "grep -r settings.json .", ""),
+		bash("lead", P, "cd ~/.obor/plugins/demo && grep token src/abc123/main.ts", ""),
+		bash("lead", P, "cd ~/.obor/plugins/demo && ls src | head -n 5", ""),
+		bash("lead", P, "ls ~/.obor/plugins/*/src", ""),
+		bash("lead", P, "grep -r token ~/.obor/plugins/*/data", ""),
 	}, env...)
 }

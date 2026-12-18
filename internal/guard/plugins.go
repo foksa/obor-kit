@@ -11,8 +11,9 @@ import (
 
 // obor's plugins are the owner's: a plugin is code that runs as the owner, outside every lane and review. These rows
 // deny every agent with a role, the lead included, the obor plugin verbs that write, a write to the plugin list or the
-// plugins' directory, and a read of a plugin's settings files (they hold the owner's secrets) and of its log files (obor
-// plugin logs shows them). It is the accident guard of the package comment: an interpreter or a script file is not seen.
+// plugins' directory, and a read of any file directly in a plugin's directory (its settings and its log hold the
+// owner's secrets; obor plugin logs shows the log). It is the accident guard of the package comment: an interpreter or
+// a script file is not seen.
 
 // pluginAsk is what an agent does instead.
 const pluginAsk = "give the owner the command to run in a plain terminal tab (obor plugin list and obor plugin logs are yours to run)"
@@ -69,12 +70,12 @@ func (g *guard) checkPluginWrite(arg, dir string) {
 	}
 }
 
-// checkPluginRead denies a read of arg (relative to dir) when it is a plugin's settings file, the owner's or the
-// effective copy a start writes, or one of its log files. tree: the reader walks a directory, so one that holds such
-// files counts too.
+// checkPluginRead denies a read of arg (relative to dir) when it is a file directly in a plugin's directory; src/ and
+// data/ below it stay readable. A plugin's log (and the one moved aside) keeps its own refusal. tree: the reader walks
+// a directory, so one that holds such files counts too.
 func (g *guard) checkPluginRead(arg, dir string, tree bool) {
 	_, plugs := g.pluginPaths()
-	if len(arg) > maxPath || !slices.ContainsFunc(plugs, exists) {
+	if len(arg) > maxPath || !slices.ContainsFunc(plugs, exists) || !isPathWord(arg, dir) {
 		return
 	}
 	for _, p := range g.spellings(arg, dir) {
@@ -83,18 +84,38 @@ func (g *guard) checkPluginRead(arg, dir string, tree bool) {
 			if !ok {
 				continue
 			}
-			file := len(below) == 2 &&
-				(matches(below[1], plugins.SettingsFile) || matches(below[1], plugins.EffectiveSettingsFile))
-			if file || tree && (above || len(below) < 2) && !isFile(p) {
-				deny(p + " is or holds a plugin's settings file: it has the owner's secrets, so no obor agent (the lead " +
-					"included) reads it; " + pluginAsk)
-			}
 			if len(below) == 2 && (matches(below[1], plugins.LogFile) || matches(below[1], plugins.LogPrevFile)) {
 				deny(p + " is a plugin's log file: no obor agent (the lead included) reads it as a file; run " +
 					"obor plugin logs <name>, which is yours to run")
 			}
+			direct := len(below) == 2 && !isDir(p) &&
+				!strings.EqualFold(below[1], "src") && !strings.EqualFold(below[1], "data")
+			if direct || tree && (above || len(below) < 2) && !isFile(p) {
+				deny(p + " is or holds a plugin's file: a plugin's settings and its files are the owner's, so no obor " +
+					"agent (the lead included) reads it; " + pluginAsk)
+			}
 		}
 	}
+}
+
+// isPathWord is whether a word of a command is a path: an absolute path, a ~ path, a word with a slash or . / .., or a
+// bare word that names a known plugin file or an entry of dir (a shell pattern included). A search word or a number in
+// a plugin's directory is not a path.
+func isPathWord(arg, dir string) bool {
+	if arg == "." || arg == ".." || strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, "~") ||
+		strings.Contains(arg, "/") {
+		return true
+	}
+	for _, name := range []string{plugins.SettingsFile, plugins.EffectiveSettingsFile, plugins.LogFile, plugins.LogPrevFile} {
+		if matches(arg, name) {
+			return true
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return matches(arg, e.Name()) })
 }
 
 // pluginReads checks every word of the command W, run in dir, as a file it reads: which commands read a file is an open
@@ -187,8 +208,8 @@ func under(p, dir string) (below []string, above, ok bool) {
 	return ps[len(ds):], false, true
 }
 
-// matches is whether the path component pattern names name, as the shell expands it: a leading dot is matched only by a
-// dot.
+// matches is whether the path component pattern names name, as the shell expands it, on a case-insensitive volume: a
+// leading dot is matched only by a dot, and letters compare without case.
 func matches(pattern, name string) bool {
 	if pattern == name {
 		return true
@@ -196,13 +217,18 @@ func matches(pattern, name string) bool {
 	if strings.HasPrefix(name, ".") && !strings.HasPrefix(pattern, ".") {
 		return false
 	}
-	m, err := filepath.Match(pattern, name)
+	m, err := filepath.Match(strings.ToLower(pattern), strings.ToLower(name))
 	return err == nil && m
 }
 
 func exists(p string) bool {
 	_, err := os.Lstat(p)
 	return err == nil
+}
+
+func isDir(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
 }
 
 func isFile(p string) bool {

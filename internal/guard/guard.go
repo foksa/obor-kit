@@ -11,7 +11,7 @@
 // its destination too); a write to the machine settings file (~/.obor/settings.json, under the
 // hook environment's state home, a final symlink resolved) is denied for every role except the lead
 // — the role-less owner in the main checkout is exempt —, one to the plugin list or under the plugins' directory and a
-// read of a plugin's settings and log files (Read, Grep, a shell word naming one) for every role, the lead included
+// read of a file directly in a plugin's directory (Read, Grep, a shell word naming one) for every role, the lead included
 // (plugins.go), and an editor tool of a worker against its lane's boundary: no other worktree of this repo
 // (the main checkout included), no other obor project, no final symlink out of the lane. A GitReadOnly role (reviewer,
 // deep_dive, every custom role) runs git reads only (gitRead); the reviewer and the deep dive also check out a commit
