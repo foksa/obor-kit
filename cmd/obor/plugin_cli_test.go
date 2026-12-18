@@ -39,6 +39,17 @@ func pluginStateHome(t *testing.T) (string, project.Env) {
 	return home, pluginTestEnv("OBOR_STATE_HOME=" + home)
 }
 
+// setPluginList makes entries the whole plugin list through the list's update.
+func setPluginList(t *testing.T, env project.Env, entries ...plugins.Entry) {
+	t.Helper()
+	if _, err := plugins.UpdateList(env, func(l *plugins.List) error {
+		l.Plugins = entries
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // echoOff is a terminal whose echo can be switched off.
 func echoOff() (restore func(), ok bool) { return func() {}, true }
 
@@ -75,11 +86,7 @@ func TestPluginOwnerOnly(t *testing.T) {
 	home, env := pluginStateHome(t)
 	dir := filepath.Join(home, "src")
 	writePluginManifest(t, dir, demoManifest)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	if err := os.MkdirAll(filepath.Join(home, "plugins", "demo"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -180,10 +187,13 @@ func TestPluginAddLinkedNoAndYes(t *testing.T) {
 		t.Fatalf("add --yes: exit %d, %q", rc, out.String())
 	}
 	screen := out.String()
-	for _, want := range []string{"demo 1.0.0", "linked", "runs      sh run.sh", "says it needs", "programs  sh", "network   example.org", "obor      events --all", "(reads every project's events: tasks, agents' questions, pane text)", "asks for  bot_token (secret), chat_id", "needs settings:", "obor does not sandbox plugins"} {
+	for _, want := range []string{"demo 1.0.0", "linked directory", "no fixed version: what is in this directory at each start runs, after an obor update too", "runs      sh run.sh", "says it needs", "programs  sh", "network   example.org", "obor      events --all", "(reads every project's events: tasks, agents' questions, pane text)", "asks for  bot_token (secret), chat_id", "needs settings:", "obor does not sandbox plugins"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("add screen lacks %q:\n%s", want, screen)
 		}
+	}
+	if fixed, source := strings.Index(screen, "no fixed version:"), strings.Index(screen, "source    "); fixed < source {
+		t.Errorf("add screen lacks the no-fixed-version line under the linked source:\n%s", screen)
 	}
 	l, err := plugins.LoadList(env)
 	if err != nil || len(l.Plugins) != 1 {
@@ -281,6 +291,9 @@ func TestPluginAddLinkedProjectWarning(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(proj, ".obor", "config.json"), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := project.Register(proj, env); err != nil {
+		t.Fatal(err)
+	}
 	pluginDir := filepath.Join(proj, "mods", "demo")
 	writePluginManifest(t, pluginDir, demoManifest)
 	link := filepath.Join(home, "outside-link")
@@ -293,6 +306,58 @@ func TestPluginAddLinkedProjectWarning(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "inside an obor project's checkout") || !strings.Contains(out.String(), proj) {
 		t.Errorf("add screen lacks the project checkout warning for the resolved path: %q", out.String())
+	}
+
+	t.Run("not a listed project", func(t *testing.T) {
+		home, env := pluginStateHome(t)
+		proj := filepath.Join(home, "tree")
+		if err := os.MkdirAll(filepath.Join(proj, ".obor"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(proj, ".obor", "config.json"), []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(proj, "mods", "demo")
+		writePluginManifest(t, dir, demoManifest)
+		if got := plugins.ProjectCheckout(dir); got != proj {
+			t.Fatalf("precondition: ProjectCheckout = %q, want %q", got, proj)
+		}
+		if len(project.Listed(env)) != 0 {
+			t.Fatalf("precondition: the machine lists projects: %+v", project.Listed(env))
+		}
+		var out bytes.Buffer
+		if rc := pluginRun([]string{"add", dir, "--yes"}, &pluginIO{env: env, out: &out}); rc != 0 {
+			t.Fatalf("add: exit %d, %q", rc, out.String())
+		}
+		if strings.Contains(out.String(), "inside an obor project's checkout") {
+			t.Errorf("add screen warns about a tree that is no listed project: %q", out.String())
+		}
+	})
+}
+
+// TestPluginAddRefusalBeforeQuestion checks a plugin that cannot start says so on the add screen before "Add it?",
+// and answering no adds nothing.
+func TestPluginAddRefusalBeforeQuestion(t *testing.T) {
+	t.Parallel()
+	home, env := pluginStateHome(t)
+	dir := filepath.Join(home, "src")
+	writePluginManifest(t, dir, `{"api":1,"name":"demo","version":"1.0.0","description":"A test plugin","run":{"command":["no-such-program"]}}`)
+	var out bytes.Buffer
+	rc := pluginRun([]string{"add", dir}, &pluginIO{env: env, in: strings.NewReader("n\n"), out: &out, tty: true})
+	if rc != 1 || !strings.Contains(out.String(), "not added") {
+		t.Fatalf("add answered no: exit %d, %q", rc, out.String())
+	}
+	text := out.String()
+	refusal, question := strings.Index(text, "cannot start: no-such-program is not on this terminal's PATH"), strings.Index(text, "Add it? [y/N]")
+	if refusal < 0 || question < 0 || refusal > question {
+		t.Errorf("add screen lacks the refusal before the question (%d, %d): %q", refusal, question, text)
+	}
+	listPath, err := plugins.ListPath(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(listPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("add answered no wrote the list (%v)", err)
 	}
 }
 
@@ -414,11 +479,7 @@ func TestPluginListStatesAndWeb(t *testing.T) {
 	home, env := pluginStateHome(t)
 	dir := filepath.Join(home, "src")
 	writePluginManifest(t, dir, demoManifest)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	now := time.Date(2026, 12, 18, 9, 30, 0, 0, time.Local)
 	since := time.Date(2026, 12, 18, 8, 2, 0, 0, time.Local)
 	exit := &plugins.Exit{Code: 1, At: now.Add(-time.Second)}
@@ -427,7 +488,6 @@ func TestPluginListStatesAndWeb(t *testing.T) {
 		{State: plugins.StateRunning, Since: since},
 		{State: plugins.StateRestarting, LastExit: exit, NextStart: next},
 		{State: plugins.StateStopping},
-		{State: plugins.StateDisabled},
 		{State: plugins.StateNeedsSettings, Reason: "Chat id is not set"},
 		{State: plugins.StateCannotStart, Reason: plugins.MissingProgramReason("bun", plugins.WebPath)},
 		{State: plugins.StateFailing, LastExit: exit, NextStart: now.Add(60 * time.Second), Restarts: 7},
@@ -481,11 +541,7 @@ func TestPluginListStatesAndWeb(t *testing.T) {
 		if err := os.RemoveAll(dir); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-			{Name: "demo", Source: dir, Linked: true, Enabled: true},
-		}}); err != nil {
-			t.Fatal(err)
-		}
+		setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 		var out bytes.Buffer
 		if rc := pluginRun([]string{"list"}, &pluginIO{env: env, out: &out}); rc != 0 {
 			t.Fatalf("list: exit %d, %q", rc, out.String())
@@ -499,17 +555,53 @@ func TestPluginListStatesAndWeb(t *testing.T) {
 	})
 }
 
+// TestPluginListAfterDisable checks list shows a disabled plugin as stopping while a recorded process still runs,
+// and as disabled when none was recorded.
+func TestPluginListAfterDisable(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		state *plugins.State
+		want  string
+	}{
+		{"recorded running", &plugins.State{Plugins: map[string]plugins.PluginState{"demo": {
+			State: plugins.StateRunning, PID: 42, Since: time.Date(2026, 12, 18, 8, 2, 0, 0, time.Local),
+		}}}, "state   stopping"},
+		{"no state recorded", nil, "state   disabled"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			home, env := pluginStateHome(t)
+			dir := filepath.Join(home, "src")
+			writePluginManifest(t, dir, demoManifest)
+			setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
+			if c.state != nil {
+				if _, err := plugins.SaveState(env, plugins.AbsentRev, *c.state); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			if rc := pluginRun([]string{"disable", "demo"}, &pluginIO{env: env, out: &out}); rc != 0 {
+				t.Fatalf("disable: exit %d, %q", rc, out.String())
+			}
+			out.Reset()
+			if rc := pluginRun([]string{"list"}, &pluginIO{env: env, out: &out}); rc != 0 || !strings.Contains(out.String(), c.want) {
+				t.Errorf("list after disable: exit %d, %q; want %q", rc, out.String(), c.want)
+			}
+			if c.state != nil && strings.Contains(out.String(), "state   running") {
+				t.Errorf("list after disable still shows running: %q", out.String())
+			}
+		})
+	}
+}
+
 // TestPluginRemoveKeepData checks remove with and without --keep-data and an unknown name.
 func TestPluginRemoveKeepData(t *testing.T) {
 	t.Parallel()
 	home, env := pluginStateHome(t)
 	dir := filepath.Join(home, "src")
 	writePluginManifest(t, dir, demoManifest)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	pluginDir := filepath.Join(home, "plugins", "demo")
 	for _, rel := range []string{"settings.json", "src/abc/x", "log", "data/keep"} {
 		p := filepath.Join(pluginDir, filepath.FromSlash(rel))
@@ -536,15 +628,7 @@ func TestPluginRemoveKeepData(t *testing.T) {
 		t.Errorf("list after remove = %+v, %v", l, err)
 	}
 	// Put a new entry back and remove it without --keep-data.
-	_, rev, err := plugins.ReadList(env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plugins.SaveList(env, rev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	out.Reset()
 	if rc := pluginRun([]string{"remove", "demo"}, &pluginIO{env: env, out: &out}); rc != 0 {
 		t.Fatalf("remove: exit %d, %q", rc, out.String())
@@ -564,20 +648,16 @@ func TestPluginEnableDisableRestart(t *testing.T) {
 	home, env := pluginStateHome(t)
 	dir := filepath.Join(home, "src")
 	writePluginManifest(t, dir, demoManifest)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	for _, c := range []struct {
 		args    []string
 		enabled bool
 		restart int
 	}{
 		{[]string{"disable", "demo"}, false, 0},
-		{[]string{"enable", "demo"}, true, 0},
-		{[]string{"restart", "demo"}, true, 1},
-		{[]string{"disable", "demo"}, false, 1},
+		{[]string{"enable", "demo"}, true, 1},
+		{[]string{"restart", "demo"}, true, 2},
+		{[]string{"disable", "demo"}, false, 2},
 	} {
 		var out bytes.Buffer
 		if rc := pluginRun(c.args, &pluginIO{env: env, out: &out}); rc != 0 {
@@ -601,11 +681,7 @@ func TestPluginSetSettings(t *testing.T) {
 	home, env := pluginStateHome(t)
 	dir := filepath.Join(home, "src")
 	writePluginManifest(t, dir, demoManifest)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	mustRun := func(in string, args ...string) (int, string) {
 		t.Helper()
 		var out bytes.Buffer
@@ -620,6 +696,9 @@ func TestPluginSetSettings(t *testing.T) {
 	b, _ := os.ReadFile(settingsPath)
 	if !strings.Contains(string(b), `"chat_id": "abc"`) {
 		t.Errorf("settings file = %s, want chat_id", b)
+	}
+	if l, err := plugins.LoadList(env); err != nil || l.Plugins[0].Restarts != 0 {
+		t.Errorf("a changed settings file requested a restart: %+v, %v", l, err)
 	}
 	// A secret on argv is refused and never appears in output or the file.
 	secret := "super-secret-token"
@@ -658,6 +737,99 @@ func TestPluginSetSettings(t *testing.T) {
 	if rc, text := mustRun("", "nope", "x"); rc != 1 || !strings.Contains(text, "has no setting") {
 		t.Errorf("unknown key: exit %d, %q", rc, text)
 	}
+	// Saving the same bytes requests a restart; the file's revision did not change.
+	if rc, text := mustRun("", "chat_id", "abc"); rc != 0 {
+		t.Fatalf("set unchanged chat_id: exit %d, %q", rc, text)
+	}
+	if l, err := plugins.LoadList(env); err != nil || l.Plugins[0].Restarts != 1 {
+		t.Errorf("saving the same file requested %d restarts (%v), want 1", l.Plugins[0].Restarts, err)
+	}
+}
+
+// TestPluginSetRefusesOtherPluginsManifest checks set follows EntryManifest: a manifest that names another plugin is
+// refused and that plugin's settings file is unchanged byte for byte.
+func TestPluginSetRefusesOtherPluginsManifest(t *testing.T) {
+	t.Parallel()
+	home, env := pluginStateHome(t)
+	dir := filepath.Join(home, "src")
+	writePluginManifest(t, dir, strings.Replace(demoManifest, `"name": "demo"`, `"name": "other"`, 1))
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
+	otherSettings := filepath.Join(home, "plugins", "other", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(otherSettings), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte(`{"chat_id":"keep","bot_token":"tok"}`)
+	if err := os.WriteFile(otherSettings, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if rc := pluginRun([]string{"set", "demo", "chat_id", "hacked"}, &pluginIO{env: env, out: &out}); rc != 1 ||
+		!strings.Contains(out.String(), "names the plugin other") {
+		t.Fatalf("set with another plugin's manifest: exit %d, %q; want refusal naming the manifest's plugin", rc, out.String())
+	}
+	if now, err := os.ReadFile(otherSettings); err != nil || !bytes.Equal(now, original) {
+		t.Errorf("the other plugin's settings file = %q, %v; want it unchanged %q", now, err, original)
+	}
+}
+
+// TestPluginSetDropsStoredKeysItDoesNotTake checks a save starts from the accepted values and names the stored keys
+// it left out: an unknown key and a value of a wrong type.
+func TestPluginSetDropsStoredKeysItDoesNotTake(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, stored, dropped string
+	}{
+		{"unknown key", `{"chat_id":"abc","bot_token":"tok","old_key":"x"}`, "old_key"},
+		{"refused value", `{"chat_id":"abc","bot_token":"tok","push_after_min":"not-a-number"}`, "push_after_min"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			home, env := pluginStateHome(t)
+			dir := filepath.Join(home, "src")
+			writePluginManifest(t, dir, demoManifest)
+			setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
+			settingsPath := mustSettingsPath(t, env, "demo")
+			pluginWriteFile(t, settingsPath, c.stored)
+			var out bytes.Buffer
+			if rc := pluginRun([]string{"set", "demo", "chat_id", "new"}, &pluginIO{env: env, out: &out}); rc != 0 {
+				t.Fatalf("set: exit %d, %q", rc, out.String())
+			}
+			if !strings.Contains(out.String(), c.dropped) || !strings.Contains(out.String(), "removed") {
+				t.Errorf("set output does not name the removed key %q: %q", c.dropped, out.String())
+			}
+			b, err := os.ReadFile(settingsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(b), `"chat_id": "new"`) || !strings.Contains(string(b), `"bot_token": "tok"`) ||
+				strings.Contains(string(b), `"`+c.dropped+`"`) {
+				t.Errorf("settings after save = %s; want chat_id new, bot_token kept and %q gone", b, c.dropped)
+			}
+		})
+	}
+	t.Run("refused value repaired", func(t *testing.T) {
+		t.Parallel()
+		home, env := pluginStateHome(t)
+		dir := filepath.Join(home, "src")
+		writePluginManifest(t, dir, demoManifest)
+		setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
+		settingsPath := mustSettingsPath(t, env, "demo")
+		pluginWriteFile(t, settingsPath, `{"chat_id":"abc","bot_token":"tok","push_after_min":"not-a-number"}`)
+		var out bytes.Buffer
+		if rc := pluginRun([]string{"set", "demo", "push_after_min", "5"}, &pluginIO{env: env, out: &out}); rc != 0 {
+			t.Fatalf("set: exit %d, %q", rc, out.String())
+		}
+		if strings.Contains(out.String(), "were removed") || !strings.Contains(out.String(), "OK plugin demo: push_after_min set") {
+			t.Errorf("set output = %q; want the OK line and no were-removed line", out.String())
+		}
+		b, err := os.ReadFile(settingsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), `"push_after_min": 5`) {
+			t.Errorf("settings after repairing the refused value = %s; want push_after_min 5", b)
+		}
+	})
 }
 
 // TestPluginSetNoKey verifies the no-key prompt/read path separately.
@@ -671,11 +843,7 @@ func TestPluginSetNoKey(t *testing.T) {
 	    {"key":"count","title":"Count","type":"number"},
 	    {"key":"on","title":"On","type":"boolean"}
 	  ]}`)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	var out bytes.Buffer
 	io := &pluginIO{env: env, in: strings.NewReader("tok-123\n7\ntrue\n"), out: &out}
 	if rc := pluginRun([]string{"set", "demo"}, io); rc != 0 {
@@ -708,11 +876,7 @@ func TestPluginLogs(t *testing.T) {
 	home, env := pluginStateHome(t)
 	dir := filepath.Join(home, "src")
 	writePluginManifest(t, dir, demoManifest)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	logPath, _ := plugins.LogPath(env, "demo")
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		t.Fatal(err)
@@ -768,11 +932,7 @@ func TestPluginLogsAcrossARotation(t *testing.T) {
 		home, env := pluginStateHome(t)
 		dir := filepath.Join(home, "src")
 		writePluginManifest(t, dir, demoManifest)
-		if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-			{Name: "demo", Source: dir, Linked: true, Enabled: true},
-		}}); err != nil {
-			t.Fatal(err)
-		}
+		setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 		logPath, _ := plugins.LogPath(env, "demo")
 		prevPath, _ := plugins.LogPrevPath(env, "demo")
 		pluginWriteFile(t, logPath, "\x1b[31msent\x1b[0m ok\nnext\n")
@@ -929,11 +1089,7 @@ func TestPluginUpdateLinkedAndUsage(t *testing.T) {
 	home, env := pluginStateHome(t)
 	dir := filepath.Join(home, "src")
 	writePluginManifest(t, dir, demoManifest)
-	if _, err := plugins.SaveList(env, plugins.AbsentRev, plugins.List{Plugins: []plugins.Entry{
-		{Name: "demo", Source: dir, Linked: true, Enabled: true},
-	}}); err != nil {
-		t.Fatal(err)
-	}
+	setPluginList(t, env, plugins.Entry{Name: "demo", Source: dir, Linked: true, Enabled: true})
 	follows := "OK plugin demo follows its directory " + dir
 	for _, c := range []struct {
 		args []string

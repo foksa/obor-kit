@@ -109,6 +109,40 @@ func TestPluginAddGitLifecycle(t *testing.T) {
 	}
 }
 
+// TestPluginAddGitReplacesLeftoverCode checks an add whose commit's src directory was left behind succeeds: the add
+// moves the leftover aside and places the fresh checkout.
+func TestPluginAddGitReplacesLeftoverCode(t *testing.T) {
+	base := testkit.Dir(t)
+	repo := filepath.Join(base, "repo")
+	pluginInitRepo(t, repo)
+	pluginWrite(t, filepath.Join(repo, "obor-plugin.json"), pluginManifestJSON("demo", "1.0.0")+"\n", 0o644)
+	pluginWrite(t, filepath.Join(repo, "run.sh"), "#!/bin/sh\nexit 0\n", 0o755)
+	commit := pluginGitCommit(t, repo, "first")
+	home, env := pluginStateHome(t)
+	leftover, err := plugins.CodeDir(env, "demo", commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pluginWrite(t, filepath.Join(leftover, "leftover.txt"), "old\n", 0o644)
+	if _, err := os.Stat(leftover); err != nil {
+		t.Fatalf("precondition: the leftover code directory: %v", err)
+	}
+	rc, stdout, stderr := run(t, base, []string{"OBOR_STATE_HOME=" + home}, "plugin", "add", pluginFileURL(repo), "--yes")
+	if rc != 0 {
+		t.Fatalf("add after a leftover src/<commit>: exit %d, %q, %q", rc, stdout, stderr)
+	}
+	l, err := plugins.LoadList(env)
+	if err != nil || len(l.Plugins) != 1 || l.Plugins[0].Name != "demo" || l.Plugins[0].Commit != commit {
+		t.Fatalf("list after add = %+v, %v", l, err)
+	}
+	if _, err := os.Stat(filepath.Join(leftover, "leftover.txt")); !os.IsNotExist(err) {
+		t.Errorf("the leftover code survived the add (%v)", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(leftover, "obor-plugin.json")); err != nil || !bytes.Contains(b, []byte(`"1.0.0"`)) {
+		t.Errorf("placed checkout manifest = %q, %v", b, err)
+	}
+}
+
 // TestPluginAddGitRefPathAndEveryRef checks --ref tag, branch and commit, and a plugin in a --path subdirectory.
 func TestPluginAddGitRefPathAndEveryRef(t *testing.T) {
 	base := testkit.Dir(t)

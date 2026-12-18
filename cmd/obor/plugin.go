@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -383,7 +384,8 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	}
 	screen := pluginAddScreen{
 		manifest: m, warnings: warnings, info: info,
-		projectCheckout: plugins.ProjectCheckout(info.record),
+		startRefusal:    plugins.StartRefusal(startPath, recorded, m.Name, info.record, m),
+		projectCheckout: listedProjectCheckout(io.env, info.record),
 	}
 	screen.write(io.out)
 	io.sayPathChecked(recorded)
@@ -407,7 +409,6 @@ func pluginAddLinked(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 		return io.failErr(err)
 	}
 	fmt.Fprintf(io.out, "OK plugin %s added (linked directory %s)\n", m.Name, info.record)
-	reportCannotStart(io, startPath, recorded, m, info.record)
 	return askMissingSettings(io, m)
 }
 
@@ -441,6 +442,7 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	screen := pluginAddScreen{
 		manifest: m, warnings: warnings, info: info, commit: commit, ref: opts.ref,
 		path: path, meta: meta,
+		startRefusal: plugins.StartRefusal(startPath, recorded, m.Name, f.root, m),
 	}
 	screen.write(io.out)
 	io.sayPathChecked(recorded)
@@ -458,37 +460,41 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	if _, err := os.Lstat(codeDir); err == nil {
-		return io.fail("plugin code already exists at %s", codeDir)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return io.failErr(err)
-	}
-	parent := filepath.Dir(codeDir)
-	if err := mkdirPrivate(project.StateHome(io.env), parent); err != nil {
-		return io.fail("obor plugin add: cannot prepare %s: %v", parent, err)
-	}
-	if err := os.Rename(f.repo, codeDir); err != nil {
-		return io.fail("obor plugin add: cannot place the checkout at %s: %v", codeDir, err)
-	}
+	placed := false
 	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
 		if err := addable(*l, m.Name); err != nil {
 			return err
 		}
+		if err := placeCode(io, f.repo, codeDir); err != nil {
+			return err
+		}
+		placed = true
 		l.Plugins = append(l.Plugins, plugins.Entry{
 			Name: m.Name, Source: info.record, Ref: opts.ref, Path: path, Commit: commit, Enabled: true,
 		})
 		return nil
 	}); err != nil {
-		_ = os.RemoveAll(codeDir)
+		if placed {
+			dropUnlisted(io, m.Name, codeDir)
+		}
 		return io.failErr(err)
 	}
 	fmt.Fprintf(io.out, "OK plugin %s added (%s at %s)\n", m.Name, info.record, shortCommit(commit))
-	root := codeDir
-	if path != "" {
-		root = filepath.Join(codeDir, filepath.FromSlash(path))
-	}
-	reportCannotStart(io, startPath, recorded, m, root)
 	return askMissingSettings(io, m)
+}
+
+// listedProjectCheckout is ProjectCheckout's root when it is a project of the machine's list, else "".
+func listedProjectCheckout(env project.Env, path string) string {
+	root := plugins.ProjectCheckout(path)
+	if root == "" {
+		return ""
+	}
+	for _, p := range project.Listed(env) {
+		if p.Root == root || project.Physical(p.Root) == root {
+			return root
+		}
+	}
+	return ""
 }
 
 // sayPathChecked prints the notice that no PATH is recorded yet and the programs were checked on this terminal's
@@ -496,14 +502,6 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 func (io *pluginIO) sayPathChecked(recorded bool) {
 	if line := plugins.TerminalPathNotice(recorded); line != "" {
 		fmt.Fprintln(io.out, line)
-	}
-}
-
-// reportCannotStart prints the state cannot start and why when the plugin m just added from dir cannot start on the
-// PATH plugin programs are checked on.
-func reportCannotStart(io *pluginIO, path string, recorded bool, m plugins.Manifest, dir string) {
-	if why := plugins.StartRefusal(path, recorded, m.Name, dir, m); why != "" {
-		fmt.Fprintf(io.out, "cannot start: %s\n", why)
 	}
 }
 
@@ -519,40 +517,48 @@ func addable(l plugins.List, name string) error {
 	return fmt.Errorf("plugin %q is already in the list", name)
 }
 
-// changeable is name's entry in l. Every verb that changes a plugin gets it here: one that is being removed is refused.
-func changeable(l *plugins.List, name string) (*plugins.Entry, error) {
-	i := l.Index(name)
-	if i < 0 {
-		return nil, fmt.Errorf("no plugin named %q", name)
-	}
-	if l.Plugins[i].Removing {
-		return nil, beingRemoved(name)
-	}
-	return &l.Plugins[i], nil
-}
-
 func beingRemoved(name string) error {
 	return fmt.Errorf("plugin %q is being removed (to finish it: obor plugin remove %s)", name, name)
 }
 
-// requestRestart makes the supervisor restart e.
-func requestRestart(e *plugins.Entry) error {
-	if e.Restarts == math.MaxInt {
-		return fmt.Errorf("plugin %q: restart count is at its limit", e.Name)
+// removedSettings are the stored keys the save left out: every unknown key, and a refused key the saved values do
+// not have.
+func removedSettings(st plugins.Stored, values plugins.Values) []string {
+	out := append([]string(nil), st.Unknown...)
+	for key := range st.Refused {
+		if _, kept := values[key]; !kept {
+			out = append(out, key)
+		}
 	}
-	e.Restarts++
-	return nil
+	sort.Strings(out)
+	return out
 }
 
-// restartListed is the list update that restarts name.
-func restartListed(name string) func(*plugins.List) error {
-	return func(l *plugins.List) error {
-		e, err := changeable(l, name)
-		if err != nil {
-			return err
-		}
-		return requestRestart(e)
+// sayRemovedSettings prints the stored keys a save left out.
+func (io *pluginIO) sayRemovedSettings(dropped []string) {
+	if len(dropped) > 0 {
+		fmt.Fprintf(io.out, "settings the plugin does not take were removed: %s\n", cleanJoin(dropped))
 	}
+}
+
+// restartIfUnchanged has the supervisor restart an enabled plugin after a settings save whose file's
+// revision did not change: a changed file restarts the plugin by itself.
+func restartIfUnchanged(io *pluginIO, name, base, rev string) error {
+	if rev != base {
+		return nil
+	}
+	l, err := plugins.LoadList(io.env)
+	if err != nil {
+		return err
+	}
+	e, err := l.Lookup(name)
+	if err != nil {
+		return err
+	}
+	if !e.Enabled {
+		return nil
+	}
+	return plugins.RequestRestart(io.env, name)
 }
 
 // askMissingSettings asks for an added or updated plugin's missing required settings at a terminal; without one (for
@@ -567,21 +573,23 @@ func askMissingSettings(io *pluginIO, m plugins.Manifest) int {
 		reportMissingSettings(io, m, values)
 		return 0
 	}
-	values, _, err := plugins.ReadSettings(io.env, m)
+	stored, err := plugins.ReadStored(io.env, m)
 	if err != nil {
 		return io.failErr(err)
 	}
-	reportMissingSettings(io, m, values)
+	reportMissingSettings(io, m, stored.Values)
 	return 0
 }
 
 // askRequiredSettings prompts for each missing required setting in manifest order through the same setting prompt
-// as `obor plugin set` (a secret with no echo), saves the non-empty answers and bumps the list's restart counter.
+// as `obor plugin set` (a secret with no echo), saves the non-empty answers and requests a restart when the file did
+// not change.
 func askRequiredSettings(io *pluginIO, m plugins.Manifest) (plugins.Values, error) {
-	values, base, err := plugins.ReadSettings(io.env, m)
+	stored, err := plugins.ReadStored(io.env, m)
 	if err != nil {
 		return nil, err
 	}
+	values := stored.Values
 	changed := false
 	for _, key := range plugins.MissingRequired(m, values) {
 		s, ok := settingByKey(m, key)
@@ -608,10 +616,12 @@ func askRequiredSettings(io *pluginIO, m plugins.Manifest) (plugins.Values, erro
 	if !changed {
 		return values, nil
 	}
-	if _, err := plugins.SaveSettings(io.env, m, base, values); err != nil {
+	rev, err := plugins.SaveSettings(io.env, m, stored.Rev, values)
+	if err != nil {
 		return values, err
 	}
-	if _, err := plugins.UpdateList(io.env, restartListed(m.Name)); err != nil {
+	io.sayRemovedSettings(removedSettings(stored, values))
+	if err := restartIfUnchanged(io, m.Name, stored.Rev, rev); err != nil {
 		return values, fmt.Errorf("settings saved, but could not request a restart: %s", plugins.Clean(strings.TrimPrefix(err.Error(), "obor: ")))
 	}
 	return values, nil
@@ -676,6 +686,7 @@ type pluginAddScreen struct {
 	ref             string
 	path            string
 	meta            gitMeta
+	startRefusal    string
 	projectCheckout string
 }
 
@@ -715,6 +726,7 @@ func (s pluginAddScreen) write(w stdiio.Writer) {
 		fmt.Fprintln(w, commitLine)
 	} else {
 		fmt.Fprintf(w, "  source    %s   linked directory\n", plugins.Clean(s.info.record))
+		fmt.Fprintln(w, "  no fixed version: what is in this directory at each start runs, after an obor update too")
 	}
 	fmt.Fprintf(w, "  runs      %s          at login, for as long as obor web runs\n", m.Run.CommandLine())
 	if len(m.Needs.Programs) > 0 || len(m.Needs.Network) > 0 || len(m.Needs.Obor) > 0 {
@@ -752,6 +764,9 @@ func (s pluginAddScreen) write(w stdiio.Writer) {
 	}
 	if s.projectCheckout != "" {
 		fmt.Fprintf(w, "warning: that directory is inside an obor project's checkout (%s): its agents can change the code that runs\n", plugins.Clean(s.projectCheckout))
+	}
+	if s.startRefusal != "" {
+		fmt.Fprintf(w, "cannot start: %s\n", s.startRefusal)
 	}
 	fmt.Fprintln(w, noSandboxLine)
 }
@@ -816,26 +831,7 @@ func pluginList(io *pluginIO) int {
 			}
 			fmt.Fprintln(io.out, commitLine)
 		}
-		pst, ok := st.Plugins[e.Name]
-		if !ok {
-			if e.Enabled {
-				pst = plugins.PluginState{State: plugins.StateRestarting}
-			} else {
-				pst = plugins.PluginState{State: plugins.StateDisabled}
-			}
-		}
-		if mErr != nil && !ok {
-			reason := plugins.ManifestLoadReason(mErr)
-			if root, rerr := plugins.EntryRoot(io.env, e); rerr == nil {
-				if _, serr := os.Stat(root); errors.Is(serr, os.ErrNotExist) {
-					reason = plugins.NoDirectoryReason()
-				}
-			}
-			pst = plugins.PluginState{State: plugins.StateCannotStart, Reason: reason}
-		}
-		if e.Removing {
-			pst = plugins.PluginState{State: plugins.StateStopping}
-		}
+		pst := st.Shown(io.env, e, mErr)
 		state, reason := pst.Describe(now)
 		if state == "" {
 			state = pst.State
@@ -915,14 +911,7 @@ func pluginSetEnabled(io *pluginIO, args []string, enabled bool) int {
 	if !plugins.ValidName(name) {
 		return io.fail("no plugin named %q", plugins.Clean(name))
 	}
-	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		e, err := changeable(l, name)
-		if err != nil {
-			return err
-		}
-		e.Enabled = enabled
-		return nil
-	}); err != nil {
+	if err := plugins.SetEnabled(io.env, name, enabled); err != nil {
 		return io.failErr(err)
 	}
 	fmt.Fprintf(io.out, "OK plugin %s %s\n", name, word)
@@ -938,16 +927,7 @@ func pluginRestart(io *pluginIO, args []string) int {
 	if !plugins.ValidName(name) {
 		return io.fail("no plugin named %q", plugins.Clean(name))
 	}
-	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		e, err := changeable(l, name)
-		if err != nil {
-			return err
-		}
-		if !e.Enabled {
-			return fmt.Errorf("plugin %q is disabled: enable it first", name)
-		}
-		return requestRestart(e)
-	}); err != nil {
+	if err := plugins.RequestRestart(io.env, name); err != nil {
 		return io.failErr(err)
 	}
 	fmt.Fprintf(io.out, "OK plugin %s restart requested\n", name)
@@ -967,22 +947,19 @@ func pluginSet(io *pluginIO, args []string) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	entry, err := changeable(&l, name)
+	entry, err := l.Lookup(name)
 	if err != nil {
 		return io.failErr(err)
 	}
-	root, err := plugins.EntryRoot(io.env, *entry)
+	m, _, err := plugins.EntryManifest(io.env, *entry, version.Version)
 	if err != nil {
 		return io.failErr(err)
 	}
-	m, _, err := plugins.LoadManifest(plugins.ManifestPath(root), version.Version)
+	stored, err := plugins.ReadStored(io.env, m)
 	if err != nil {
 		return io.failErr(err)
 	}
-	values, base, err := plugins.ReadSettings(io.env, m)
-	if err != nil {
-		return io.failErr(err)
-	}
+	values := stored.Values
 	deleted := map[string]bool{}
 	if len(args) == 1 {
 		if len(m.Settings) == 0 {
@@ -1035,10 +1012,11 @@ func pluginSet(io *pluginIO, args []string) int {
 	if err := plugins.ValidateSettings(m, values); err != nil {
 		return io.fail("%v", err)
 	}
-	if _, err := plugins.SaveSettings(io.env, m, base, values); err != nil {
+	rev, err := plugins.SaveSettings(io.env, m, stored.Rev, values)
+	if err != nil {
 		return io.failErr(err)
 	}
-	if _, err := plugins.UpdateList(io.env, restartListed(name)); err != nil {
+	if err := restartIfUnchanged(io, name, stored.Rev, rev); err != nil {
 		return io.fail("settings saved, but could not request a restart: %s", plugins.Clean(strings.TrimPrefix(err.Error(), "obor: ")))
 	}
 	if len(args) == 3 || len(args) == 2 {
@@ -1051,6 +1029,7 @@ func pluginSet(io *pluginIO, args []string) int {
 	} else {
 		fmt.Fprintf(io.out, "OK plugin %s: settings saved\n", name)
 	}
+	io.sayRemovedSettings(removedSettings(stored, values))
 	return 0
 }
 

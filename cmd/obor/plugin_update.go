@@ -196,7 +196,7 @@ func switchPlugin(io *pluginIO, e plugins.Entry, f fetchedPlugin) error {
 	}
 	placed := false
 	if _, err := plugins.UpdateList(io.env, func(l *plugins.List) error {
-		c, err := changeable(l, e.Name)
+		c, err := l.Lookup(e.Name)
 		if err != nil {
 			return err
 		}
@@ -205,7 +205,7 @@ func switchPlugin(io *pluginIO, e plugins.Entry, f fetchedPlugin) error {
 		}
 		if f.commit != c.Commit {
 			c.Commit = f.commit
-		} else if err := requestRestart(c); err != nil {
+		} else if err := c.RequestRestart(); err != nil {
 			return err
 		}
 		if err := placeCode(io, f.repo, codeDir); err != nil {
