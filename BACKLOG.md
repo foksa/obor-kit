@@ -89,6 +89,10 @@ with the owner; nothing is removed until he says so.
   - the notifier's feed and sends in two loops (`docs/accepted.md`, RV-377).
 - (v0.64.0 deep dives) `docs/accepted.md` needs the milestone sweep: lines said to be fixed, gone or cheap, by file, are in
   `docs/research/accepted-sweep-v0.64.md`. After the ship: check them, then one small wave.
+- **(12-19) The nightly's budget line fails until `cmd/obor`'s plugin tests start less git.** `cmd/obor` git_procs 1290 > 645.
+  Measured per test: 666 of 1284 calls are the new `TestPlugin*` tests, the rest is 618 (v0.63.2: 605), so it is the tests, not obor.
+  Most are in `TestPluginUpdate*` (about 400), then `TestPluginAddGit*`. After the ship, one task: share one prepared source
+  repository between those tests, or move cases to `internal/plugins`; the cap stays (only an owner line raises it).
 - (RV-415 design concern) serve's status gives an agent's blocked wait as an age; every client converts it with its own
   clock. An absolute observation time at the status boundary would remove that; take it with the next status/view change.
 - (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,
