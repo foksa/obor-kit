@@ -7,16 +7,14 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-18 evening. **v0.64.0 (the plugin system) is built and held; v0.63.2 is what is installed.** No task and no review
-is open.
-- **The hold:** `make release V=0.64.0` is done (full check, upgrade check, release tooling tests green; the Linux checks passed on
-  the merged code). Until the owner has run `make ship`, merge only docs, and not `docs/releases/v0.64.0.md`,
-  `docs/UPGRADE-v0.64.md`, `skills/` or `templates/`. Dispatch nothing that can merge.
+State, 2026-12-19 morning. **v0.64.0 (the plugin system) is shipped**: signed, published, installed; main and the tag are pushed;
+every project's serve and obor web were restarted by the install. No task and no review is open, and the release hold is over.
 - **Next steps, in order:**
-  1. The owner: the iPad Home Screen check (Fleet, Terminal, Full screen: the toolbar sharp), then `! make ship` (notarizing can take
-     2 h; obor.app needs no new signature). Ship tells every project's lead; the sony lead needs nothing more.
-  2. The owner's restart test, the exact steps: `docs/research/v0.64.0-fix-plan.md` section 4.
-  3. After it, the trial defaults of 12-18 the plugin system rests on (`docs/decisions.md`), each to keep or drop.
+  1. The owner's restart test, the exact steps: `docs/research/v0.64.0-fix-plan.md` section 4 (there is no `web_url` setting any
+     more). It restarts the Mac, so dispatch nothing until the owner says it is done. Ask how it went, and whether the iPad
+     check (Fleet, Terminal, Full screen: the toolbar sharp) was done: the owner has not said.
+  2. The trial defaults of 12-18 the plugin system rests on (`docs/decisions.md`), each to keep or drop.
+  3. The small wave under "Later candidates": the plugin tests' git processes (12-19), the `docs/accepted.md` sweep.
 - **The fix wave** (T-2297..T-2311, RV-437..RV-441 closed): the plan is `docs/research/v0.64.0-fix-plan.md`, what it leaves is under
   "Later candidates" and in `docs/accepted.md`.
 - **The owner's restart test:** in a plain terminal tab (not `!`: a command in the lead's session carries the lead's role and
