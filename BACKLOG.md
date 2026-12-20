@@ -14,7 +14,8 @@ every project's serve and obor web were restarted by the install. No task and no
      more). It restarts the Mac, so dispatch nothing until the owner says it is done. Ask how it went, and whether the iPad
      check (Fleet, Terminal, Full screen: the toolbar sharp) was done: the owner has not said.
   2. The trial defaults of 12-18 the plugin system rests on (`docs/decisions.md`), each to keep or drop.
-  3. The small wave under "Later candidates": the plugin tests' git processes (12-19), the `docs/accepted.md` sweep.
+  3. The small wave under "Later candidates": opencode 2.6.6 first (12-20), then the plugin tests' git processes (12-19) and the
+     `docs/accepted.md` sweep.
 - **The fix wave** (T-2297..T-2311, RV-437..RV-441 closed): the plan is `docs/research/v0.64.0-fix-plan.md`, what it leaves is under
   "Later candidates" and in `docs/accepted.md`.
 - **The owner's restart test:** in a plain terminal tab (not `!`: a command in the lead's session carries the lead's role and
@@ -87,6 +88,20 @@ with the owner; nothing is removed until he says so.
   - the notifier's feed and sends in two loops (`docs/accepted.md`, RV-377).
 - (v0.64.0 deep dives) `docs/accepted.md` needs the milestone sweep: lines said to be fixed, gone or cheap, by file, are in
   `docs/research/accepted-sweep-v0.64.md`. After the ship: check them, then one small wave.
+- **(12-20) opencode 2.6.6 (was 2.2.0): one task, before the next wave relies on it.** `make conformance KIND=opencode TIER=live TURN=1
+  CONF_OPENCODE_MODEL=opencode-go/deepseek-v4.1-flash`: 19 pass, 3 fail, 14 warn, the same 3 in three runs. Start, stop, interrupt,
+  owner prompts, the permission dialog, hooks and `job_next` work. What to change:
+  - Replies and tool results are now rows of `session_part` (columns `session_id`, `message_id`, `type`, `data`); `session_message` keeps the
+    user's text. Seen with a read-only watcher during a run: the `job_next` result and the skill's description are there, so OC-L6 and
+    OC-L9 fail on the reader (`opencodeParts`, `tests/conformance/live_opencode.go`), not on opencode. `opencodeBytes`
+    (`kinds/opencode/kind/sessions.go`) sums `session_message` and `part` only, so a new session's size is too small.
+  - H-L14's two plain starts: the short first turn seems to end before herdr reports `working`, so the probe's premise fails; obor's own
+    first-prompt start returned ok. Give the probe a longer first turn and see whether it passes.
+  - 13 tools without a row (denied to obor's agents as unguarded): `generate_image`, `generate_video`, `classify`,
+    `opencode_list_mcp_events`, `automation_{create,update,list,pause,resume,delete}`, `opencode_session_{create,prompt,interrupt}`.
+  - A live row that a call inside `execute` (Code Mode) reaches the guard. Read in 2.6.6's binary, not run: inner calls trigger
+    `execute.before` with `codemode: true`. Its durable and background scripts are new: check that a resumed one is judged too.
+  pi 1.10.0: 17 pass, 0 fail (the first start writes `lastChangelogVersion` to `~/.pi/agent/settings.json`, so PI-L6 fails once per update).
 - **(12-19) The nightly's budget line fails until `cmd/obor`'s plugin tests start less git.** `cmd/obor` git_procs 1290 > 645.
   Measured per test: 666 of 1284 calls are the new `TestPlugin*` tests, the rest is 618 (v0.63.2: 605), so it is the tests, not obor.
   Most are in `TestPluginUpdate*` (about 400), then `TestPluginAddGit*`. After the ship, one task: share one prepared source
