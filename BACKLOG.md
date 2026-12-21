@@ -102,6 +102,9 @@ with the owner; nothing is removed until he says so.
   - A live row that a call inside `execute` (Code Mode) reaches the guard. Read in 2.6.6's binary, not run: inner calls trigger
     `execute.before` with `codemode: true`. Its durable and background scripts are new: check that a resumed one is judged too.
   pi 1.10.0: 17 pass, 0 fail (the first start writes `lastChangelogVersion` to `~/.pi/agent/settings.json`, so PI-L6 fails once per update).
+- (12-21) Flake, once, Linux nightly at 65996d6 (only docs since a green one): `TestStoppedCodexResumeIntoDialog`
+  (`internal/app/stopped_ext_test.go:407`) read the dialog's screen 2 times, want 1. Probably a second check before the counted window
+  closes, not a double check in serve. A second failure → a task: find the read and make the window exact.
 - **(12-19) The nightly's budget line fails until `cmd/obor`'s plugin tests start less git.** `cmd/obor` git_procs 1290 > 645.
   Measured per test: 666 of 1284 calls are the new `TestPlugin*` tests, the rest is 618 (v0.63.2: 605), so it is the tests, not obor.
   Most are in `TestPluginUpdate*` (about 400), then `TestPluginAddGit*`. After the ship, one task: share one prepared source
