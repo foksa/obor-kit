@@ -72,6 +72,11 @@ func pluginUpdateArgs(args []string) (opts pluginUpdateOpts, ok bool) {
 	return opts, !all || opts.name == ""
 }
 
+// refuseUpdate is update's refusal of a plugin, which stays at its installed commit.
+func refuseUpdate(io *pluginIO, e plugins.Entry, why string) int {
+	return io.fail("plugin %s: %s; it stays at %s", e.Name, plugins.Clean(strings.TrimPrefix(why, "obor: ")), shortCommit(e.Commit))
+}
+
 // updatePlugin updates one plugin. Until the list names the new commit, the old one is what runs.
 func updatePlugin(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts) int {
 	if e.Removing {
@@ -82,83 +87,139 @@ func updatePlugin(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts) int {
 			e.Name, plugins.Clean(e.Source), e.Name)
 		return 0
 	}
-	refuse := func(why string) int {
-		return io.fail("plugin %s: %s; it stays at %s", e.Name, plugins.Clean(strings.TrimPrefix(why, "obor: ")), shortCommit(e.Commit))
-	}
 	info, err := classifyRecordedPluginSource(e.Source, io.env)
 	if err == nil && !info.git {
 		err = fmt.Errorf("its source %q is not a git repository", e.Source)
 	}
 	if err != nil {
-		return refuse(err.Error())
+		return refuseUpdate(io, e, err.Error())
 	}
 	f, done, err := fetchPlugin(io, "update", info, e.Ref, e.Path)
 	defer done()
 	if err != nil {
-		return refuse(err.Error())
+		return refuseUpdate(io, e, err.Error())
 	}
 	codeDir, err := plugins.CodeDir(io.env, e.Name, e.Commit)
 	if err != nil {
-		return refuse(err.Error())
+		return refuseUpdate(io, e, err.Error())
 	}
-	changed, err := checkoutChanges(io.ctx, codeDir, e.Commit)
+	changed, err := updateChanges(io.ctx, codeDir, e.Commit, f)
 	intact := err == nil && changed == 0
 	if f.commit == e.Commit {
-		switch {
-		case intact:
-			fmt.Fprintf(io.out, "OK plugin %s is up to date (%s at %s)\n", e.Name, refText(e.Ref), shortCommit(e.Commit))
-			return 0
-		case opts.dryRun:
-			fmt.Fprintf(io.out, "plugin %s: its files are not those of %s; an update puts them back\n", e.Name, shortCommit(e.Commit))
-			return 0
-		}
-		if err := switchPlugin(io, e, f); err != nil {
-			return refuse(err.Error())
-		}
-		fmt.Fprintf(io.out, "OK plugin %s: the files of %s are back\n", e.Name, shortCommit(e.Commit))
+		return updateUnchanged(io, e, opts, f, intact)
+	}
+	p, rc, stop := prepareUpdate(io, e, f, intact)
+	if stop {
+		return rc
+	}
+	p.meta = gitCommitInfo(io, f)
+	p.history, p.files = gitChanges(io, f, codeDir, e.Commit)
+	return finishUpdate(io, e, opts, f, p)
+}
+
+// updateUnchanged is update when the fetched commit is the installed one: nothing is compared or shown, and files
+// that differ from the commit are put back from the fetched copy.
+func updateUnchanged(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts, f fetchedPlugin, intact bool) int {
+	if intact {
+		fmt.Fprintf(io.out, "OK plugin %s is up to date (%s at %s)\n", e.Name, refText(e.Ref), shortCommit(e.Commit))
 		return 0
 	}
+	if opts.dryRun {
+		fmt.Fprintf(io.out, "plugin %s: its files are not those of %s; an update puts them back\n", e.Name, shortCommit(e.Commit))
+		return 0
+	}
+	if err := switchPlugin(io, e, f); err != nil {
+		return refuseUpdate(io, e, err.Error())
+	}
+	fmt.Fprintf(io.out, "OK plugin %s: the files of %s are back\n", e.Name, shortCommit(e.Commit))
+	return 0
+}
 
+// preparedUpdate is what an update shows and asks about the new commit, before its git metadata is read.
+type preparedUpdate struct {
+	manifest plugins.Manifest
+	warnings []string
+	old      plugins.Manifest // the zero Manifest when the installed one is not known
+	asks     []string
+	recorded bool // the PATH obor web recorded: StartRefusal checked it
+	meta     gitMeta
+	history  string
+	files    []string
+}
+
+// prepareUpdate checks the fetched commit's manifest and start on the PATH obor web recorded (or this terminal's
+// when none is), and compares it with the installed manifest when the checkout is intact. A refusal is printed and
+// returned with stop true.
+func prepareUpdate(io *pluginIO, e plugins.Entry, f fetchedPlugin, intact bool) (p preparedUpdate, rc int, stop bool) {
 	m, warnings, err := plugins.LoadManifest(plugins.ManifestPath(f.root), version.Version)
 	if err != nil {
 		// without the staging directory's path, which is gone by the time it is read
-		return refuse(strings.ReplaceAll(err.Error(), f.root+string(filepath.Separator), ""))
+		return p, refuseUpdate(io, e, strings.ReplaceAll(err.Error(), f.root+string(filepath.Separator), "")), true
 	}
 	path, recorded, err := plugins.StartPath(io.env)
 	if err != nil {
-		return refuse(err.Error())
+		return p, refuseUpdate(io, e, err.Error()), true
 	}
 	if why := plugins.StartRefusal(path, recorded, e.Name, f.root, m); why != "" {
-		return refuse(shortCommit(f.commit) + " cannot start: " + why)
+		return p, refuseUpdate(io, e, shortCommit(f.commit)+" cannot start: "+why), true
 	}
-	screen := pluginUpdateScreen{entry: e, manifest: m, warnings: warnings, commit: f.commit,
-		meta: gitCommitInfo(io, f.repo, f.tmplDir, f.commit)}
+	p = preparedUpdate{manifest: m, warnings: warnings, recorded: recorded}
 	// Only an unchanged checkout tells what the owner approved. Without one, everything counts as new.
-	var old plugins.Manifest
 	if intact {
-		if old, _, err = loadEntryManifest(io, e); err != nil {
-			old = plugins.Manifest{}
+		if old, _, err := loadEntryManifest(io, e); err == nil {
+			p.old = old
 		}
 	}
-	screen.old = old
-	screen.asks = asksForMore(old, m)
-	screen.history, screen.files = gitChanges(io, f, codeDir, e.Commit)
+	p.asks = asksForMore(p.old, m)
+	return p, 0, false
+}
+
+// updateConfirmation says what an update does before running the new code: proceed without asking, ask the owner,
+// or refuse because there is no terminal or the update asks for more than --yes covers.
+type updateConfirmation int
+
+const (
+	updateProceed updateConfirmation = iota
+	updateAsk
+	updateRefuseMore
+	updateRefuseNoTerminal
+)
+
+// updateConfirm decides whether an update asks, proceeds, or refuses. --yes covers an update whose needs, command and
+// settings did not change; a change asks whatever the flag, and without a terminal it is refused.
+func updateConfirm(opts pluginUpdateOpts, asks []string, tty bool) updateConfirmation {
+	if len(asks) > 0 && !tty {
+		return updateRefuseMore
+	}
+	if len(asks) > 0 || !opts.yes {
+		if !tty {
+			return updateRefuseNoTerminal
+		}
+		return updateAsk
+	}
+	return updateProceed
+}
+
+// finishUpdate shows the new version, asks when it must, switches the checkout and settings, and asks for missing
+// required settings.
+func finishUpdate(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts, f fetchedPlugin, p preparedUpdate) int {
+	screen := pluginUpdateScreen{entry: e, manifest: p.manifest, warnings: p.warnings, commit: f.commit,
+		meta: p.meta, old: p.old, asks: p.asks, history: p.history, files: p.files}
 	screen.write(io.out)
-	io.sayPathChecked(recorded)
+	io.sayPathChecked(p.recorded)
 	if opts.dryRun {
 		fmt.Fprintln(io.out, "dry run: nothing changed")
 		return 0
 	}
-	if !opts.yes || len(screen.asks) > 0 {
-		if !io.tty {
-			if len(screen.asks) > 0 {
-				return refuse("it asks for more, which --yes does not cover: run obor plugin update " + e.Name + " in a plain terminal tab")
-			}
-			return refuse("no terminal on stdin to ask; run it in a plain terminal tab or pass --yes")
-		}
+	switch updateConfirm(opts, p.asks, io.tty) {
+	case updateRefuseMore:
+		return refuseUpdate(io, e, "it asks for more, which --yes does not cover: run obor plugin update "+e.Name+" in a plain terminal tab")
+	case updateRefuseNoTerminal:
+		return refuseUpdate(io, e, "no terminal on stdin to ask; run it in a plain terminal tab or pass --yes")
+	case updateAsk:
 		answer, err := askYes(io, "Update it?")
 		if err != nil {
-			return refuse(err.Error())
+			return refuseUpdate(io, e, err.Error())
 		}
 		if !answer {
 			fmt.Fprintln(io.out, "not updated")
@@ -166,17 +227,17 @@ func updatePlugin(io *pluginIO, e plugins.Entry, opts pluginUpdateOpts) int {
 		}
 	}
 	if err := switchPlugin(io, e, f); err != nil {
-		return refuse(err.Error())
+		return refuseUpdate(io, e, err.Error())
 	}
 	fmt.Fprintf(io.out, "OK plugin %s updated (%s → %s)\n", e.Name, shortCommit(e.Commit), shortCommit(f.commit))
-	dropped, err := plugins.DropStaleSettings(io.env, m)
+	dropped, err := plugins.DropStaleSettings(io.env, p.manifest)
 	if err != nil {
 		return io.failErr(err)
 	}
 	if len(dropped) > 0 {
 		fmt.Fprintf(io.out, "settings the new version does not take were removed: %s\n", cleanJoin(dropped))
 	}
-	return askMissingSettings(io, m)
+	return askMissingSettings(io, p.manifest)
 }
 
 func refText(ref string) string {

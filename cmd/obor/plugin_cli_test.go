@@ -63,6 +63,12 @@ func writePluginManifest(t *testing.T, dir, manifest string) {
 	}
 }
 
+func pluginFileURL(path string) string { return "file://" + filepath.ToSlash(path) }
+
+func pluginManifestJSON(name, version string) string {
+	return `{"api":1,"name":"` + name + `","version":"` + version + `","description":"A test plugin","run":{"command":["sh","run.sh"]}}`
+}
+
 const demoManifest = `{
   "api": 1,
   "name": "demo",
@@ -361,19 +367,73 @@ func TestPluginAddRefusalBeforeQuestion(t *testing.T) {
 	}
 }
 
-// TestPluginAddRawSourceRefusals checks protocol refusals and missing sources do not write the list.
+// TestPluginAddRawSourceRefusals checks protocol refusals and missing sources do not write the list or run a
+// source's command.
 func TestPluginAddRawSourceRefusals(t *testing.T) {
 	t.Parallel()
 	home, env := pluginStateHome(t)
-	for _, source := range []string{"http://example.com/repo", "git://example.com/repo", "ext::sh -c true", "/no/such/plugin/dir"} {
+	marker := filepath.Join(home, "ext-ran")
+	for _, source := range []string{"http://example.com/repo", "git://example.com/repo", "ext::sh -c 'touch " + marker + "'", "/no/such/plugin/dir"} {
 		var out bytes.Buffer
 		rc := pluginRun([]string{"add", source, "--yes"}, &pluginIO{env: env, out: &out})
 		if rc != 1 || !strings.HasPrefix(out.String(), "FAIL ") {
 			t.Errorf("add %q: exit %d, %q; want FAIL", source, rc, out.String())
 		}
 	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Error("an unsupported protocol ran its command")
+	}
 	if _, err := os.Stat(filepath.Join(home, "plugins.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Error("a refused add wrote plugins.json")
+	}
+}
+
+// TestPluginAddBadArguments checks add refuses a bad --ref or --path, --ref or --path on a linked directory, and
+// no terminal without --yes before it fetches anything; none leaves plugin state behind.
+func TestPluginAddBadArguments(t *testing.T) {
+	t.Parallel()
+	home, env := pluginStateHome(t)
+	dir := filepath.Join(home, "src")
+	writePluginManifest(t, dir, demoManifest)
+	for _, c := range []struct {
+		name string
+		args []string
+		want []string
+		tty  bool
+	}{
+		{"path traversal", []string{"add", "file:///no/such/repo", "--path", "../outside", "--yes"},
+			[]string{"relative path inside the checkout"}, false},
+		{"absolute path", []string{"add", "file:///no/such/repo", "--path", "/abs", "--yes"},
+			[]string{"relative path inside the checkout"}, false},
+		{"path with dot dot inside", []string{"add", "file:///no/such/repo", "--path", "a/../../outside", "--yes"},
+			[]string{"relative path inside the checkout"}, false},
+		{"bad ref", []string{"add", "file:///no/such/repo", "--ref", "-x", "--yes"},
+			[]string{`--ref "-x" is not a valid ref`}, false},
+		{"linked with ref", []string{"add", dir, "--ref", "main", "--yes"},
+			[]string{"a path is a linked directory; --ref needs a git source", "file://" + filepath.ToSlash(dir)}, false},
+		{"linked with path", []string{"add", dir, "--path", "sub", "--yes"},
+			[]string{"a path is a linked directory; --path needs a git source", "file://" + filepath.ToSlash(dir)}, false},
+		{"no terminal without --yes", []string{"add", "file:///no/such/repo"},
+			[]string{"no terminal on stdin to ask", "plain terminal tab", "--yes"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var out bytes.Buffer
+			rc := pluginRun(c.args, &pluginIO{env: env, out: &out, tty: c.tty})
+			if rc != 1 || !strings.HasPrefix(out.String(), "FAIL ") {
+				t.Fatalf("%v: exit %d, %q; want FAIL", c.args, rc, out.String())
+			}
+			for _, want := range c.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("%v: output %q lacks %q", c.args, out.String(), want)
+				}
+			}
+		})
+	}
+	if _, err := os.Stat(filepath.Join(home, "plugins.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a refused add wrote plugins.json")
+	}
+	if left, _ := filepath.Glob(filepath.Join(home, ".plugin-*")); len(left) != 0 {
+		t.Errorf("a refused add left staging directories: %v", left)
 	}
 }
 

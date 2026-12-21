@@ -434,7 +434,7 @@ func pluginAddGit(io *pluginIO, opts pluginAddOpts, info pluginSource) int {
 	if err != nil {
 		return io.failErr(err)
 	}
-	meta := gitCommitInfo(io, f.repo, f.tmplDir, commit)
+	meta := gitCommitInfo(io, f)
 	path := opts.path
 	if path != "" {
 		path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(path)))

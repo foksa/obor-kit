@@ -206,6 +206,19 @@ func checkoutChanges(ctx context.Context, dir, commit string) (int, error) {
 	return plugins.CompareCheckout(ctx, dir, tree)
 }
 
+// updateChanges counts the files of the installed checkout at dir that are not as oldCommit has them. When the
+// fetched commit is oldCommit, the entries fetched once for this update stand for the old checkout's ls-tree; the
+// checkout itself must still have its .git, as before.
+func updateChanges(ctx context.Context, dir, oldCommit string, f fetchedPlugin) (int, error) {
+	if f.commit != oldCommit {
+		return checkoutChanges(ctx, dir, oldCommit)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
+		return 0, err
+	}
+	return plugins.CompareCheckout(ctx, dir, f.tree)
+}
+
 // commitDates is the date of a checkout's commit (zero: it cannot be read). A commit does not change, so each is read
 // once.
 func commitDates() func(ctx context.Context, dir, commit string) time.Time {
@@ -268,6 +281,7 @@ type fetchedPlugin struct {
 	tmplDir   string // the empty template directory
 	root      string // the plugin's root in the checkout
 	commit    string
+	tree      []plugins.TreeEntry // the commit's entries, read once for the tree check and the screen
 }
 
 // fetchPlugin fetches ref of info into a fresh staging directory and checks it out; path is the plugin's root in it.
@@ -299,7 +313,7 @@ func fetchPlugin(io *pluginIO, verb string, info pluginSource, ref, path string)
 	if f.repo, f.tmplDir, err = gitCloneSource(io, info, f.workspace); err != nil {
 		return f, done, err
 	}
-	if f.commit, err = gitResolveAndCheckout(io, f.repo, f.tmplDir, ref, path); err != nil {
+	if f.commit, f.tree, err = gitResolveAndCheckout(io, f.repo, f.tmplDir, ref, path); err != nil {
 		return f, done, err
 	}
 	f.root, err = resolveCheckoutPluginRoot(f.repo, path)
@@ -334,8 +348,8 @@ func gitCloneSource(io *pluginIO, info pluginSource, workspace string) (repo, tm
 
 // gitResolveAndCheckout resolves ref (the remote's default HEAD when empty) to a full commit, refuses a symlink
 // or submodule under the plugin root from the commit's tree, checks it out detached with core.symlinks=false and
-// returns the full commit.
-func gitResolveAndCheckout(io *pluginIO, repo, tmplDir, ref, rootPath string) (string, error) {
+// returns the full commit and its tree entries.
+func gitResolveAndCheckout(io *pluginIO, repo, tmplDir, ref, rootPath string) (string, []plugins.TreeEntry, error) {
 	var candidates []string
 	if ref == "" {
 		candidates = []string{"HEAD^{commit}"}
@@ -363,21 +377,25 @@ func gitResolveAndCheckout(io *pluginIO, repo, tmplDir, ref, rootPath string) (s
 	}
 	if commit == "" {
 		if ref == "" {
-			return "", errors.New("obor: the repository has no commit at its default branch")
+			return "", nil, errors.New("obor: the repository has no commit at its default branch")
 		}
-		return "", fmt.Errorf("obor: cannot resolve ref %q in the repository", plugins.Clean(ref))
+		return "", nil, fmt.Errorf("obor: cannot resolve ref %q in the repository", plugins.Clean(ref))
 	}
-	if err := checkCommitTree(io, repo, tmplDir, commit, rootPath); err != nil {
-		return "", err
+	tree, err := readCommitTree(io, repo, tmplDir, commit)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := checkCommitTree(tree, rootPath); err != nil {
+		return "", nil, err
 	}
 	if _, err := pluginGit(io, repo, tmplDir, "checkout", "--detach", "--quiet", commit); err != nil {
-		return "", fmt.Errorf("obor: cannot check out %s: %s", shortCommit(commit), plugins.Clean(err.Error()))
+		return "", nil, fmt.Errorf("obor: cannot check out %s: %s", shortCommit(commit), plugins.Clean(err.Error()))
 	}
 	head, err := pluginGit(io, repo, tmplDir, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil || strings.TrimSpace(head) != commit {
-		return "", fmt.Errorf("obor: the checkout is not commit %s", commit)
+		return "", nil, fmt.Errorf("obor: the checkout is not commit %s", commit)
 	}
-	return commit, nil
+	return commit, tree, nil
 }
 
 func fullCommit(s string) bool {
@@ -417,18 +435,23 @@ func resolveCheckoutPluginRoot(repo, sub string) (string, error) {
 	return candidate, nil
 }
 
-// checkCommitTree refuses a symlink (mode 120000) or submodule (mode 160000) under rootPath, or on the way to
-// it, then requires rootPath (when non-empty) to be a tree entry (mode 040000) in the commit, before anything
-// is checked out. A symlink elsewhere in the repository is allowed.
-func checkCommitTree(io *pluginIO, repo, tmplDir, commit, rootPath string) error {
+// readCommitTree reads a commit's tree entries, including its subtrees, with one git ls-tree.
+func readCommitTree(io *pluginIO, repo, tmplDir, commit string) ([]plugins.TreeEntry, error) {
 	out, err := pluginGit(io, repo, tmplDir, "ls-tree", "-r", "-t", "-z", "--full-tree", commit)
 	if err != nil {
-		return fmt.Errorf("obor: cannot read the commit's tree: %s", plugins.Clean(err.Error()))
+		return nil, fmt.Errorf("obor: cannot read the commit's tree: %s", plugins.Clean(err.Error()))
 	}
 	entries, err := parseTree(out)
 	if err != nil {
-		return fmt.Errorf("obor: cannot read the commit's tree: %v", err)
+		return nil, fmt.Errorf("obor: cannot read the commit's tree: %v", err)
 	}
+	return entries, nil
+}
+
+// checkCommitTree refuses a symlink (mode 120000) or submodule (mode 160000) under rootPath, or on the way to
+// it, then requires rootPath (when non-empty) to be a tree entry (mode 040000) in the commit, before anything
+// is checked out. A symlink elsewhere in the repository is allowed.
+func checkCommitTree(entries []plugins.TreeEntry, rootPath string) error {
 	for _, e := range entries {
 		if e.Mode != plugins.ModeSymlink && e.Mode != plugins.ModeModule {
 			continue
@@ -469,19 +492,17 @@ func pathWithin(root, p string) bool {
 }
 
 // gitCommitInfo reads the commit's date, subject and file count for the add screen; an unreadable piece is blank.
-func gitCommitInfo(io *pluginIO, repo, tmplDir, commit string) gitMeta {
+// One git show gives the date and subject, and the fetched commit's tree entries give the file count.
+func gitCommitInfo(io *pluginIO, f fetchedPlugin) gitMeta {
 	var meta gitMeta
-	if out, err := pluginGit(io, repo, tmplDir, "show", "-s", "--format=%cs", commit); err == nil {
-		meta.date = plugins.Clean(strings.TrimSpace(out))
+	if out, err := pluginGit(io, f.repo, f.tmplDir, "show", "-s", "--format=%cs%x00%s", f.commit); err == nil {
+		date, subject, _ := strings.Cut(out, "\x00")
+		meta.date = plugins.Clean(strings.TrimSpace(date))
+		meta.subject = plugins.Clean(strings.TrimRight(subject, "\r\n"))
 	}
-	if out, err := pluginGit(io, repo, tmplDir, "show", "-s", "--format=%s", commit); err == nil {
-		meta.subject = plugins.Clean(strings.TrimRight(out, "\r\n"))
-	}
-	if out, err := pluginGit(io, repo, tmplDir, "ls-tree", "-r", "--name-only", "-z", commit); err == nil {
-		for _, name := range strings.Split(out, "\x00") {
-			if name != "" {
-				meta.files++
-			}
+	for _, e := range f.tree {
+		if e.Mode != plugins.ModeTree {
+			meta.files++
 		}
 	}
 	return meta
