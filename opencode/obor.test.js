@@ -93,12 +93,88 @@ test("toolEvents: opencode's browser family is one denied row, its why naming th
 });
 
 test("hasRow: every own tool obor decides is a row; a name the table lacks is not", () => {
-  for (const tool of ["opencode_session_rename", "opencode_session_move", "opencode_worktree_create", "opencode_worktree_remove", "opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource", "browser_tabs_list", "browser_click"]) {
+  for (const tool of [
+    "opencode_session_rename", "opencode_session_move", "opencode_worktree_create", "opencode_worktree_remove",
+    "opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource",
+    "opencode_list_mcp_events", "opencode_session_create", "opencode_session_prompt", "opencode_session_interrupt",
+    "automation_create", "automation_update", "automation_list", "automation_pause", "automation_resume",
+    "automation_delete", "generate_image", "generate_video", "browser_tabs_list", "browser_click",
+  ]) {
     assert.equal(hasRow(tool), true, tool);
   }
   assert.equal(hasRow("opencode_session_delete"), false);
   assert.equal(hasRow("browser"), false, "the prefix row covers browser_<tool>, not a bare namespace");
 });
+
+// The 13 tools opencode 2.6.6 adds (docs/research/opencode-tool-names.md): each has a deliberate row, one case per id
+// with its decision and, for a deny, its own why. generate_image and generate_video write a file (the guard's Write
+// event for args.path, "" when it is omitted); classify and opencode_list_mcp_events only return content to the model;
+// the session and automation tools that start, prompt, interrupt or schedule work are denied.
+const version266Rows = [
+  ["generate_image", "writes the image file", {}, [ev("Write", { file_path: "" })]],
+  ["generate_video", "writes the video file at its path", { path: "clip.mp4" }, [ev("Write", { file_path: cwd + "/clip.mp4" })]],
+  ["classify", "only asks a decision model", { input: "x", questions: [] }, []],
+  ["opencode_list_mcp_events", "only lists an MCP server's events", { server: "docs" }, []],
+  [
+    "opencode_session_create",
+    "denies starting a session",
+    { title: "x" },
+    [unguarded("opencode_session_create", cwd, "starts another session; obor starts and drives its own agents")],
+  ],
+  [
+    "opencode_session_prompt",
+    "denies prompting a session",
+    { sessionID: "s2", text: "x" },
+    [unguarded("opencode_session_prompt", cwd, "prompts another session; obor starts and drives its own agents")],
+  ],
+  [
+    "opencode_session_interrupt",
+    "denies interrupting a session",
+    { sessionID: "s2" },
+    [unguarded("opencode_session_interrupt", cwd, "interrupts a session and its work; obor starts and drives its own agents")],
+  ],
+  [
+    "automation_create",
+    "denies creating an automation",
+    { name: "x" },
+    [unguarded("automation_create", cwd, "creates a scheduled run that would fire outside obor serve; obor starts and drives its own agents")],
+  ],
+  [
+    "automation_update",
+    "denies updating an automation",
+    { id: "aut_1" },
+    [unguarded("automation_update", cwd, "changes a scheduled run that would fire outside obor serve; obor starts and drives its own agents")],
+  ],
+  [
+    "automation_list",
+    "denies listing automations",
+    {},
+    [unguarded("automation_list", cwd, "lists scheduled runs that fire outside obor serve; obor starts and drives its own agents")],
+  ],
+  [
+    "automation_pause",
+    "denies pausing an automation",
+    { id: "aut_1" },
+    [unguarded("automation_pause", cwd, "pauses a scheduled run that would fire outside obor serve; obor starts and drives its own agents")],
+  ],
+  [
+    "automation_resume",
+    "denies resuming an automation",
+    { id: "aut_1" },
+    [unguarded("automation_resume", cwd, "resumes a scheduled run that fires outside obor serve; obor starts and drives its own agents")],
+  ],
+  [
+    "automation_delete",
+    "denies deleting an automation",
+    { id: "aut_1" },
+    [unguarded("automation_delete", cwd, "deletes a scheduled run that fires outside obor serve; obor starts and drives its own agents")],
+  ],
+];
+for (const [tool, decision, args, want] of version266Rows) {
+  test(`toolEvents: ${tool} ${decision}`, async () => {
+    assert.deepEqual(await toolEvents(tool, args, cwd, "s1", isMCPServer), want);
+  });
+}
 
 test("toolEvents: opencode's own worktree tools are the git writes they run", async () => {
   const bash = (command) => [ev("Bash", { command })];

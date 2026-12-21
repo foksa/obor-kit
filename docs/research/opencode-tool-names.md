@@ -171,6 +171,34 @@ Stated as what the facts allow, not as the design:
 - A name the host does not know needs no deny to stay unrunnable (turns D and I), but it is what a table miss would name.
   A tool the host does run and the plugin does not map (`webfetch`, `websearch`, `skill`, `question`) does.
 
+## OpenCode 2.6.6: 13 tools (2026-12-21)
+
+Read in the installed OpenCode v2.6.6 binary (`~/.opencode/bin/opencode`): the bundled tool definitions in
+`OpenCodeTools.Plugin`, `AutomationTools.Plugin`, `ClassifyTool.Plugin`, `ImageGenerateTool.Plugin`,
+`VideoGenerateTool.Plugin`, `CrossSessionTools.Plugin` and `SessionInterruptTool.Plugin`. Namespaced tools reach the
+hook by their `<namespace>_<name>` id through `execute`; `generate_image`, `generate_video` and `classify` are bare
+names with no namespace. The row is the decision in `opencode/obor.js` for the tool id.
+
+| id | definition (input and effect) | row |
+|---|---|---|
+| `generate_image` | `{prompt, images?, aspect?, resolution?, model?, path?}`: starts a background job that generates or edits an image, writes it to `path` (relative to the session directory or absolute; no path: the session's temp folder), writes further images as `-1`, `-2` next to it, and notifies the session when done | `OPENCODE_MAP`: the guard's `Write` event for `path` (`""` when omitted) |
+| `generate_video` | `{prompt, start?, end?, references?, duration?, aspect?, resolution?, sound?, model?, path?}`: starts a background job that generates a video, writes it to `path` (no path: the session's temp folder), writes further videos as `-1`, `-2` next to it, and notifies the session when done | `OPENCODE_MAP`: the guard's `Write` event for `path` (`""` when omitted) |
+| `classify` | `{input, questions, model?}`: asks a decision model predicate, choice and score questions about the input and returns the answers with probabilities; no file or process | `PASS`: no event |
+| `opencode_list_mcp_events` | `{server}`: lists the push events a connected MCP server sends (name, description, arguments schema, payload schema) | `OPENCODE_PASS`: no event |
+| `automation_create` | `{name, trigger, action, expires?, timeout?, state?, sessionID?, directory?}`: creates an automation that runs a prompt, code or shell action at a time, every interval, on a cron or on an MCP event | `OPENCODE_DENY`: "creates a scheduled run that would fire outside obor serve; obor starts and drives its own agents" |
+| `automation_update` | `{id, name?, trigger?, action?, expires?, timeout?, state?}`: updates an automation in place; a new trigger or expiry reactivates a done automation, a paused one stays paused | `OPENCODE_DENY`: "changes a scheduled run that would fire outside obor serve; obor starts and drives its own agents" |
+| `automation_list` | `{}`: lists this project's automations, oldest first, with their trigger, status, next run and last output | `OPENCODE_DENY`: "lists scheduled runs that fire outside obor serve; obor starts and drives its own agents" |
+| `automation_pause` | `{id}`: pauses an automation until it is resumed | `OPENCODE_DENY`: "pauses a scheduled run that would fire outside obor serve; obor starts and drives its own agents" |
+| `automation_resume` | `{id}`: resumes a paused automation; a missed `at` runs once, repeating timers resume at their next slot, an event watch requests replay from its saved cursor | `OPENCODE_DENY`: "resumes a scheduled run that fires outside obor serve; obor starts and drives its own agents" |
+| `automation_delete` | `{id}`: deletes an automation | `OPENCODE_DENY`: "deletes a scheduled run that fires outside obor serve; obor starts and drives its own agents" |
+| `opencode_session_create` | `{title?, directory?, agent?, model?, prompt?}`: creates an independent session in an existing directory with the caller's permissions, optionally sends it the initial prompt | `OPENCODE_DENY`: "starts another session; obor starts and drives its own agents" |
+| `opencode_session_prompt` | `{sessionID, text, queue?}`: sends a prompt to another session immediately (`steer`) or queued until its current work ends | `OPENCODE_DENY`: "prompts another session; obor starts and drives its own agents" |
+| `opencode_session_interrupt` | `{sessionID}`: interrupts a session, cancels its background commands and subagents, and recurses into its children; refuses to interrupt itself or an ancestor | `OPENCODE_DENY`: "interrupts a session and its work; obor starts and drives its own agents" |
+
+`opencode_list_mcp_events` and `classify` only return content to the model; `generate_image` and `generate_video`
+write a file where the guard's write rule sees it; the session and automation tools start, prompt, interrupt or
+schedule work that obor itself starts and drives.
+
 ## Which namespaces are MCP servers: `ctx.mcp.list()`
 
 2026-11-23, the installed OpenCode v2.2.0 binary (`~/.opencode/bin/opencode`: its bundled plugin API construction, the
