@@ -102,6 +102,9 @@ with the owner; nothing is removed until he says so.
   - A live row that a call inside `execute` (Code Mode) reaches the guard. Read in 2.6.6's binary, not run: inner calls trigger
     `execute.before` with `codemode: true`. Its durable and background scripts are new: check that a resumed one is judged too.
   pi 1.10.0: 17 pass, 0 fail (the first start writes `lastChangelogVersion` to `~/.pi/agent/settings.json`, so PI-L6 fails once per update).
+- (RV-442 design concern) opencode's media jobs run in the background and may write several files the host names (a changed
+  extension, a `-1` name), while the guard checks the one `path` asked for before the job starts. If it matters: check every
+  real destination, or refuse what cannot be known.
 - (12-21) Flake, once, Linux nightly at 65996d6 (only docs since a green one): `TestStoppedCodexResumeIntoDialog`
   (`internal/app/stopped_ext_test.go:407`) read the dialog's screen 2 times, want 1. Probably a second check before the counted window
   closes, not a double check in serve. A second failure → a task: find the read and make the window exact.
