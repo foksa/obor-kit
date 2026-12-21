@@ -116,6 +116,7 @@ func opencodeLive(l *lab, turn bool) {
 		report("SKIP", "OC-L8", "needs TURN=1 (a working agent: a turn)", at("internal/launch/stop.go", "func (l *Launcher) sendInterrupt("))
 		report("SKIP", "OC-L9", "needs TURN=1 (a model call)", at(opencodeGo, "const SkillsVar")+", T-1768")
 		report("SKIP", "OC-L10", "needs TURN=1 (two model calls)", at("internal/launch/stop.go", "func (l *Launcher) Interrupt("))
+		report("SKIP", "OC-L11", "needs TURN=1 (a model call that runs a Code Mode script)", at(opencodeJS, `"execute.before"`))
 		promptSkip(true, "needs TURN=1 (model calls)")
 		hL14(l, "opencode", pane, nil, turn)
 		return
@@ -124,9 +125,12 @@ func opencodeLive(l *lab, turn bool) {
 	ocTurn(l, pane, argv, xdg, st)
 	ocL6(l, pane, xdg, st)
 	ocL9(l, pane, xdg, st)
+	ocCodeMode(l, pane, xdg, st)
 	ocInterrupt(l, pane, xdg)
-	// H-L14: a start with a first prompt that keeps opencode working, then the same right after its exit.
-	if prompted, err := agents.StartOf(k, agents.Start{Args: []string{"--standalone"}, Prompt: hL14Prompt}); err != nil {
+	// H-L14: a start with a first prompt that keeps opencode working, then the same right after its exit. The prompt
+	// is tagged as obor sends prompts: the pane still holds the worker row's env, whose plugin answers an untagged
+	// one with the wrong-tab question instead of running it.
+	if prompted, err := agents.StartOf(k, agents.Start{Args: []string{"--standalone"}, Prompt: "[obor conf] " + hL14Prompt}); err != nil {
 		report("FAIL", "H-L14", "opencode: the first-prompt start: "+err.Error(), at(opencodeGo, "func start("))
 	} else {
 		hL14(l, "opencode", pane, prompted.Args, turn)
@@ -504,6 +508,115 @@ func ocL9(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 	}
 }
 
+// ocCodeMode (OC-L11, TURN=1): an OpenCode Code Mode (`execute`) call the model makes reaches obor's guard: inside
+// the script it calls OpenCode's own session_move tool (denied by the plugin's table as unguarded), the guard's
+// pre-tool-use call sees that inner tool and denies it, and the session record carries the denial line the model saw.
+// OpenCode 2.6 calls the hook for an inner call too (with codemode true); its durable and background scripts are the
+// full Code Mode feature, off unless OPENCODE_FLAGS asks for it, which no obor start sets.
+func ocCodeMode(l *lab, pane string, xdg map[string]string, st agents.Stop) {
+	where := at(opencodeJS, `"execute.before"`) + ", " + at("internal/guard/guard.go", "func (g *guard) unguarded") + ", T-2313"
+	argv, why, whereWhy := l.ocWorker(pane, xdg)
+	if why != "" {
+		report("FAIL", "OC-L11", why, cmp.Or(whereWhy, where))
+		return
+	}
+	dir := filepath.Join(xdg["XDG_DATA_HOME"], "opencode")
+	beforeRec, _ := opencodeParts(dir)
+	beforeHooks := map[string]bool{}
+	for _, r := range l.realRecords("hook", "pre-tool-use") {
+		beforeHooks[r.file] = true
+	}
+	t0 := time.Now()
+	s := l.start("conf-opencode-codemode", "opencode", pane, argv, 30*time.Second)
+	reportStart("opencode code mode", s, l.readyAfter(s, t0, "idle"))
+	if l.atShell(pane) {
+		report("FAIL", "OC-L11", "opencode did not start for the Code Mode call: "+tail(l.screen(pane), 6), where)
+		return
+	}
+	const deny = "moves the session out of its directory; an obor agent stays where obor started it"
+	prompt := "[obor conf] Use only the execute tool (Code Mode) once: inside its JavaScript call the opencode_session_move " +
+		`tool (the tool the Code Mode catalog lists with id opencode_session_move, namespace opencode.session) once with ` +
+		`directory "/tmp". Catch any error it throws and reply with the error's message; if it does not throw, reply NO-DENY.`
+	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": prompt}, 15*time.Second); err != nil {
+		report("FAIL", "OC-L11", "agent.prompt: "+err.Error(), where)
+		l.stopAgent(pane)
+		return
+	}
+	var readErr error
+	text, ok := waitTranscript(120*time.Second, func() string {
+		var s string
+		s, readErr = opencodeParts(dir)
+		return newLines(beforeRec, s)
+	}, deny, `"name":"execute"`)
+	poll(60*time.Second, func() bool { a, err := l.agent(pane); return err == nil && a.Status == "idle" })
+	if code, err := l.quit(pane, st); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	guardSaw := false
+	for _, r := range l.realRecords("hook", "pre-tool-use") {
+		if beforeHooks[r.file] {
+			continue
+		}
+		var ev struct {
+			Tool  string `json:"tool_name"`
+			Input struct {
+				Tool string `json:"tool"`
+			} `json:"tool_input"`
+		}
+		if json.Unmarshal([]byte(r.Stdin), &ev) == nil && ev.Tool == "unguarded" && ev.Input.Tool == "opencode_session_move" {
+			guardSaw = true
+		}
+	}
+	fact := fmt.Sprintf("Code Mode execute of opencode_session_move: the guard saw the inner call as unguarded %t; "+
+		"the session record carries the denial %t", guardSaw, ok)
+	if !ok {
+		if readErr != nil {
+			fact += "; the store could not be read: " + readErr.Error()
+		}
+		fact += "; the new session record ends: " + tail(text, 3)
+	}
+	if !guardSaw {
+		n := 0
+		for _, r := range l.realRecords("hook", "pre-tool-use") {
+			if !beforeHooks[r.file] {
+				n++
+				fact += "; new pre-tool-use record: " + tail(r.Stdin, 2)
+			}
+		}
+		if n == 0 {
+			fact += "; no new pre-tool-use record in " + at("tests/conformance/live.go", "func (l *lab) realRecords")
+		}
+	}
+	if ok && guardSaw {
+		report("PASS", "OC-L11", fact, where)
+	} else {
+		report("FAIL", "OC-L11", fact, where)
+	}
+}
+
+// newLines is the lines of after that before does not have (each occurrence counted), in after's order: the rows a
+// session store gained since before was read.
+func newLines(before, after string) string {
+	counts := map[string]int{}
+	for _, line := range strings.Split(before, "\n") {
+		if line != "" {
+			counts[line]++
+		}
+	}
+	var out []string
+	for _, line := range strings.Split(after, "\n") {
+		if line == "" {
+			continue
+		}
+		if counts[line] > 0 {
+			counts[line]--
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
 // ocL8 (TURN=1): obor's stop interrupts a working opencode the way its TUI takes it. The lane worker (cf-l-01, the
 // shipped launch: ocWorker) takes a turn that keeps it working (hL14Prompt). First the probe, a fact: one Escape, then
 // 7 s, past the TUI's 5 s window (its count is back to 0 then). Then obor's own stop of the working agent
@@ -604,9 +717,10 @@ func sleepCtx(l *lab, d time.Duration) bool {
 	}
 }
 
-// opencodeParts is every stored message of the session databases under dir (opencode 2.x: session_message, one JSON
-// value per message whose content holds the assistant's tool parts; opencode keeps a session's messages there, while
-// its plugin reports a token file as transcript_path), and why none could be read when the store could not be.
+// opencodeParts is every stored message and part of the session databases under dir (opencode 2.x: session_message
+// holds the user's text and an assistant row, session_part its replies and tool results; 2.2's store has no
+// session_part and reads as session_message alone. opencode keeps a session's messages there, while its plugin
+// reports a token file as transcript_path), and why none could be read when the store could not be.
 func opencodeParts(dir string) (string, error) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.db"))
 	if len(files) == 0 {
@@ -622,22 +736,23 @@ func opencodeParts(dir string) (string, error) {
 			}
 			continue
 		}
-		rows, err := db.Query("SELECT data FROM session_message")
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
+		for _, table := range []string{"session_message", "session_part"} {
+			rows, err := db.Query("SELECT data FROM " + table)
+			if err != nil {
+				if table == "session_message" && firstErr == nil {
+					firstErr = err
+				}
+				continue // a store without session_part (2.2.0's schema) reads session_message alone
 			}
-			db.Close()
-			continue
-		}
-		for rows.Next() {
-			var data string
-			if rows.Scan(&data) == nil {
-				b.WriteString(data)
-				b.WriteString("\n")
+			for rows.Next() {
+				var data string
+				if rows.Scan(&data) == nil {
+					b.WriteString(data)
+					b.WriteString("\n")
+				}
 			}
+			rows.Close()
 		}
-		rows.Close()
 		db.Close()
 	}
 	return b.String(), firstErr

@@ -71,12 +71,13 @@ func listOpencodeData(data string, storeEnv map[string]string) ([]agents.Session
 	return out, nil
 }
 
-// opencodeBytes is each session's merged messages and parts, the database's payload per session.
+// opencodeBytes is each session's merged messages, parts and session parts, the database's payload per session.
 func opencodeBytes(db *sql.DB) map[string]int64 {
 	out := map[string]int64{}
 	for _, q := range []string{
 		"SELECT session_id, SUM(length(cast(data as blob))) FROM session_message GROUP BY session_id",
 		"SELECT session_id, SUM(length(cast(data as blob))) FROM part GROUP BY session_id",
+		"SELECT session_id, SUM(length(cast(data as blob))) FROM session_part GROUP BY session_id",
 	} {
 		rows, err := db.Query(q)
 		if err != nil {
