@@ -284,16 +284,25 @@ function unguarded(tool, cwd, sessionID, why = `obor has no rule for OpenCode to
   return preToolUse("unguarded", { tool, why }, cwd, sessionID);
 }
 
+// mediaEvents maps opencode's media tools (generate_image, generate_video): an explicit path is the guard's Write event
+// for the file the tool saves (relative to the session directory or absolute). With no path (missing or empty) the tool
+// would save it in the session's temp folder, outside the worktree, so the plugin denies it with its own why naming the
+// tool's argument path (the guard's empty-file_path refusal names file_path, which the model cannot map back to path);
+// the temp folder stays never allowed.
+function mediaEvents(tool, example, args, ev, cwd) {
+  if (!args.path) throw new Error(`${tool} needs a path in the worktree: pass path, for example path: "${example}"`);
+  return [ev("Write", { file_path: resolveFile(cwd, args.path) })];
+}
+
 // OPENCODE_MAP are opencode's own tools obor checks as an event: the guard's shell event for the git command a worktree
 // tool runs (worktree_create adds a worktree; worktree_remove removes one, --force discarding its modified and untracked
 // files; the target is path, or the argument the tool calls it — name for a create, directory for a remove, opencode
-// 2.2), and the guard's write event for the file an image or video tool saves (path, relative to the session
-// directory or absolute; no path saves in the session's temp folder, so the guard sees a write naming no file).
+// 2.2), and mediaEvents' mapping for the file an image or video tool saves.
 const OPENCODE_MAP = new Map([
   ["opencode_worktree_create", (args, ev) => [ev("Bash", { command: `git worktree add ${shellQuote(args.path ?? args.name ?? "")}` })]],
   ["opencode_worktree_remove", (args, ev) => [ev("Bash", { command: `git worktree ${args.force ? "remove --force" : "remove"} ${shellQuote(args.path ?? args.directory ?? "")}` })]],
-  ["generate_image", (args, ev, cwd) => [ev("Write", { file_path: resolveFile(cwd, args.path) })]],
-  ["generate_video", (args, ev, cwd) => [ev("Write", { file_path: resolveFile(cwd, args.path) })]],
+  ["generate_image", (args, ev, cwd) => mediaEvents("generate_image", "diagram.png", args, ev, cwd)],
+  ["generate_video", (args, ev, cwd) => mediaEvents("generate_video", "clip.mp4", args, ev, cwd)],
 ]);
 
 // hasRow reports whether obor's table has a row for one of opencode's own tools: a PASS row, a DENY row (the browser

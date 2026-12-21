@@ -70,6 +70,9 @@ const moveDenied = "moves the session out of its directory; an obor agent stays 
 // browserDenied is the browser family's one why (BROWSER_WHY): every browser_* tool acts in the desktop app's browser
 // or Review pane, outside the worktree, which the guard cannot check.
 const browserDenied = "acts in the desktop app's in-app browser and Review pane, outside the worktree and beyond what the guard can check";
+// mediaDenied is the plugin's refusal for generate_image and generate_video with no path: opencode would save the file
+// in the session's temp folder, outside the worktree, and the refusal names the tool's own argument, path.
+const mediaDenied = (tool, example) => `${tool} needs a path in the worktree: pass path, for example path: "${example}"`;
 
 test("toolEvents: execute, the tools that name files, the tools with no guard rule and an MCP server's tool need no event", async () => {
   for (const tool of ["execute", "glob", "list", "skill", "question", "webfetch", "websearch", "subagent", "opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource", "opencode_session_rename", "obor_job_next", "probe-b_echo"]) {
@@ -107,12 +110,10 @@ test("hasRow: every own tool obor decides is a row; a name the table lacks is no
 });
 
 // The 13 tools opencode 2.6.6 adds (docs/research/opencode-tool-names.md): each has a deliberate row, one case per id
-// with its decision and, for a deny, its own why. generate_image and generate_video write a file (the guard's Write
-// event for args.path, "" when it is omitted); classify and opencode_list_mcp_events only return content to the model;
-// the session and automation tools that start, prompt, interrupt or schedule work are denied.
+// with its decision and, for a deny, its own why. classify and opencode_list_mcp_events only return content to the
+// model; the session and automation tools that start, prompt, interrupt or schedule work are denied. generate_image
+// and generate_video are in the media test below (no path: the plugin's refusal naming path; a path: the Write event).
 const version266Rows = [
-  ["generate_image", "writes the image file", {}, [ev("Write", { file_path: "" })]],
-  ["generate_video", "writes the video file at its path", { path: "clip.mp4" }, [ev("Write", { file_path: cwd + "/clip.mp4" })]],
   ["classify", "only asks a decision model", { input: "x", questions: [] }, []],
   ["opencode_list_mcp_events", "only lists an MCP server's events", { server: "docs" }, []],
   [
@@ -175,6 +176,15 @@ for (const [tool, decision, args, want] of version266Rows) {
     assert.deepEqual(await toolEvents(tool, args, cwd, "s1", isMCPServer), want);
   });
 }
+
+test("toolEvents: generate_image and generate_video refuse with no path, an explicit path maps to the Write event", async () => {
+  for (const [tool, file] of [["generate_image", "diagram.png"], ["generate_video", "clip.mp4"]]) {
+    for (const args of [{}, { path: "" }, { prompt: "a cat" }]) {
+      await assert.rejects(toolEvents(tool, args, cwd, "s1", isMCPServer), { message: mediaDenied(tool, file) }, `${tool} ${JSON.stringify(args)}`);
+    }
+    assert.deepEqual(await toolEvents(tool, { path: file }, cwd, "s1", isMCPServer), [ev("Write", { file_path: cwd + "/" + file })]);
+  }
+});
 
 test("toolEvents: opencode's own worktree tools are the git writes they run", async () => {
   const bash = (command) => [ev("Bash", { command })];
