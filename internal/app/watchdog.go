@@ -373,8 +373,8 @@ type blockedKey struct {
 // facts share the one read of an observation (a.screens, keyed by blockedKey and cleared at each check), so a new
 // wait on the same pane reads its own screen even between checks.
 func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, since int64) (dialog, question string) {
-	if w, ok := a.hookWaitAt(pane.ID); ok && w.text != "" {
-		return w.dialog, w.text
+	if w, ok := a.hookWaitAt(pane.ID); ok && w.Text != "" {
+		return w.Dialog, w.Text
 	}
 	key := blockedKey{pane: pane.ID, since: since, status: pane.Status, agent: pane.Agent, note: pane.Note}
 	a.screensMu.Lock()

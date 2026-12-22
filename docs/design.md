@@ -850,12 +850,17 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   `merge.check` on the moved merge instead, as a lane test runs it (the lane env, one retest of a red's failing tests):
   a moved candidate never lands with nothing run.
 - **Hook waits** (`internal/app/hookwait.go`): an agent's own hook reports its wait on the owner, and serve keeps one open
-  wait per agent in memory. `obor hook wait` reads `{cwd, session_id, event, id, type, text}` on stdin and posts the `wait`
-  request `{agent, session, event, id, type, text}` (with `background: true` for Codex's background question):
+  wait per agent. The event log owns it (next point). `obor hook wait` reads `{cwd, session_id, event, id, type, text}` on
+  stdin and posts the `wait` request `{agent, session, event, id, type, text}` (with `background: true` for Codex's background question):
   `event` is `start`, `end` or `turn`, `session` the one that asks (a subagent's own), `type` `question` or `permission`, `text` the question, or a permission's tool and command. It prints
   nothing and exits 0 whatever happens; its one attempt ends after 500 ms. A post that fails leaves no record: the
   terminal's own `blocked` and the kind's dialog rule on the screen stand.
-  - A start opens the agent's wait in place of an open one. Serve refuses a start whose agent's pane it cannot tell.
+  - Serve records each change as it happens, whatever the pane's status: a start as fact `hook.wait{agent, pane, session,
+    id, dialog, text, background}`, an end of any cause as `hook.wait.ended{agent, session, id}` (task key `msg`). The open
+    waits are the fold of these facts alone, live and after a restart. A change the log refuses is an error to the hook,
+    and the wait stays as it was.
+  - A start opens the agent's wait in place of an open one, with no end fact for that one. Serve refuses a start whose
+    agent's pane it cannot tell.
   - An end with an id closes the wait of that id. An end with none closes its session's wait. Codex's async question ends
     by the prompt that carries the ask's id: its hook posts the end with that id.
   - A turn event of the session the wait names closes it: the Stop, StopFailure, UserPromptSubmit and SessionStart hooks
@@ -883,10 +888,13 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   - While a wait is open, the pane its terminal reads `idle` or `done` is `blocked`; `working` stays `working`, and the
     wait stays open. The one exception is Codex's background question (`request_user_input_async`: it waits while the
     agent works on): its open wait shows the pane `blocked` while the terminal reads `working`, until its end.
-  - A restarted serve opens again the wait of each open `agent.waiting` with `source: hook`. That one also closes when
-    its pane reads `working`: its end may have come while no serve ran. A background question's stays open until its end
-    or a turn event.
-  - The record is a status and a note: obor builds no form from it, answers nothing through it and never checks it
+  - A restarted serve has the wait each agent had last: the newest start, or none after its end. A wait from before the
+    restart also closes when its pane reads `working`: its end may have come while no serve ran. A background question's
+    stays open until its end or a turn event.
+  - The agent's `agent.waiting` fact (Watchdogs, below) follows its hook wait: when the wait opens, is replaced or ends
+    while the pane stays `blocked`, serve records the fact again under the same `since`, with the hook's source, id,
+    session and text, or without them after an end. The toast and the Telegram push stay timed from the first one.
+  - The wait is a status and a note: obor builds no form from it, answers nothing through it and never checks it
     against the screen.
 - **Watchdogs:** a stalled or blocked worker and a pane that exits are serve's facts (`needs-you`), recorded and
   notified by the merge loop (`docs/state-model.md` "Timers"). A blocked agent's needs-you and the owner's toast are
@@ -895,8 +903,9 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   question, hc and Rex, shows it in the parenthesis as it shows any note), at any other the pane's note and its
   screen's last lines.
   Every agent the observation finds blocked (lead, workers, role agents) also gets one fact `agent.waiting{agent,
-  task, pane, dialog, note, since}` per wait (task key `msg`; with an open hook wait also `source: hook`, the ask's `id` and
-  its `session`) and `agent.waiting.ended` when the wait ends: the feed's record of a
+  task, pane, dialog, note, since}` per wait (task key `msg`; with an open hook wait also `source: hook`, the ask's `id`,
+  its `session` and `hook_wait`, the seq of its `hook.wait` fact; recorded again when that wait changes) and
+  `agent.waiting.ended` when the wait ends: the feed's record of a
   wait on the owner's input, for consumers such as the Telegram plugin (`mods/needs-you-telegram`, which pushes a wait still
   open after `push_after_min` minutes); status, the web and the lead's lines ignore them.
 - **Dispatch:** refuses a lane with uncommitted leftovers (`dirty-free` → FAIL unless `--force`).

@@ -387,8 +387,9 @@ type VerdictResult struct {
 // task of its lane's worker ("" for any other agent), its pane, the dialog it waits at, the moment its blocked
 // observation began (Since, RFC 3339: the wait's key with Agent) and the hook's text, else the pane's note or its
 // screen's first line ("": none known). Source is WaitingByHook when the agent's own hook reported the wait, with the
-// ask's ID ("": the kind gives none), the Session that asks and Background (a question the agent works on beside): a
-// restarted serve opens its record again from them. An ended fact carries Agent and Since alone.
+// ask's ID ("": the kind gives none), the Session that asks and HookWait, the seq of the hook.wait fact they are from. A
+// hook wait opened, replaced or ended while the pane stays blocked records the fact again under the same Since: the
+// newest one of an (Agent, Since) holds. An ended fact carries Agent and Since alone.
 type Waiting struct {
 	Agent   string `json:"agent"`
 	Task    string `json:"task,omitempty"`
@@ -400,11 +401,25 @@ type Waiting struct {
 	ID      string `json:"id,omitempty"`
 	Session string `json:"session,omitempty"`
 
-	Background bool `json:"background,omitempty"`
+	HookWait int64 `json:"hook_wait,omitempty"`
 }
 
 // WaitingByHook is a Waiting's Source when the agent's own hook reported the wait.
 const WaitingByHook = "hook"
+
+// HookWait is a hook.wait or hook.wait.ended fact's data (task MsgTask): the agent whose hook reported the wait, the pane
+// it ran in then, the session that asks (a subagent's own, not its parent's), the ask's ID ("": the kind gives none), its
+// dialog type (question or permission), its text on one line ("": none given) and Background, a question the agent works
+// on beside. An ended fact carries Agent, Session and ID alone.
+type HookWait struct {
+	Agent      string `json:"agent"`
+	Pane       string `json:"pane,omitempty"`
+	Session    string `json:"session"`
+	ID         string `json:"id,omitempty"`
+	Dialog     string `json:"dialog,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Background bool   `json:"background,omitempty"`
+}
 
 // NeedsNoted is fact needs.noted's data: the needs-you fact's seq (Needs), the occurrence of its dialog whose note
 // this is (0 the first; each return of its pane to the dialog is the next) and the note's outcome (Noted*).

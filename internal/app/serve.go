@@ -219,6 +219,7 @@ func (a *App) run(ctx context.Context, wg *sync.WaitGroup, st *port.Stream, tick
 			a.recheckDialogs(ctx)
 		case <-a.dialogs:
 			a.recheckDialogs(ctx)
+			a.wake() // the pane's status may stay: its agent.waiting fact follows the hook wait (ownerWaitingRule)
 		}
 	}
 }

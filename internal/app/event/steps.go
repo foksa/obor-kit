@@ -75,6 +75,14 @@ const StepAgentWaiting = "agent.waiting"
 // its blocked dialog, or the pane went.
 const StepAgentWaitingEnded = "agent.waiting.ended"
 
+// StepHookWait is the fact of a wait on the owner that an agent's own hook reported (task MsgTask; data: HookWait): the
+// agent's open one from here, in place of an open one before it.
+const StepHookWait = "hook.wait"
+
+// StepHookWaitEnded is the fact that ends an agent's open hook wait (task MsgTask; data: HookWait, Agent, Session and ID
+// alone): its hook reported the end or a turn event, or its pane ended it.
+const StepHookWaitEnded = "hook.wait.ended"
+
 // StepNeedsNoted is the fact of the outcome of a needs-you's delayed dialog note, one per occurrence (task MsgTask;
 // data: NeedsNoted): no line, no needs-you; replay reads it to know which occurrence's note was consumed and whether
 // one was shown.

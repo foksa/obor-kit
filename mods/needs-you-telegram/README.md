@@ -60,6 +60,8 @@ token.
   The title is project, agent and (for a lane's worker) its task; then the dialog kind and the pane's note or
   first line when the fact carries it (cut to 300 characters on one line). A task links the task's page in obor
   web; no task links the project's page. A needs-you fact sends nothing: the lead's to answer, not the phone's.
+- A second `agent.waiting` fact with the same agent and `since` (the agent's ask was replaced or ended) updates the text
+  of a wait not pushed yet; the push stays timed from the first fact.
 - Its `agent.waiting.ended` fact before the push drops it unsent; after the push it edits the message to
   `✅ answered · …`. A wait the owner cannot see coming ends the same way, in the one handling.
 - It logs one line per send (`<project>: waiting <agent> sent as <id>`), per edit

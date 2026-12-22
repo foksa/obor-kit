@@ -199,7 +199,6 @@ type proj struct {
 	// recorded"), or it is the project's config, a read of the lanes or the terminal, or a claim held while a step runs. A fold
 	// may reset a live entry its record ends (resume and clear a task's retries, answered its stall timer, a dispatch
 	// or a wait its refused dispatch line).
-	hookWaits  map[string]hookWait  // by agent, the open wait its hook reported (hookwait.go); load seeds it from the log
 	lanes      []port.Lane          // as last read
 	scan       laneScan             // the lane table as last scanned: the watchdogs' cached observation (lanescan.go)
 	tasks      map[string]*watch    // the open tasks (a lane holds it, not in the merge loop), by task
@@ -357,6 +356,8 @@ type folded struct {
 	versions map[string]versionAt
 	// waits: the agents' open owner waits (waiting facts not yet ended), by agent (blocked.go).
 	waits map[string]event.Waiting
+	// hookWaits: the open waits the agents' hooks reported (hook.wait facts not yet ended), by agent (hookwait.go).
+	hookWaits map[string]hookWait
 	// noted: the dialog notes' recorded outcomes (needs.noted facts), by needs-you fact seq (needs.go).
 	noted map[int64]notedNeeds
 	// blockedNoted: the blocked agents' recorded note outcomes not ended (blocked.noted facts), by agent (blocked.go).
@@ -367,7 +368,7 @@ type folded struct {
 func newFolded() folded {
 	return folded{active: map[string][]event.Record{}, woke: map[string]time.Time{}, interrupted: map[string]interruptWait{}, calls: map[string]string{},
 		refusals: map[string]string{}, loop: map[string]*mtask{}, starts: map[string]time.Time{}, delivered: map[string]idleEnd{}, watches: map[string]*mergeWatch{}, did: map[event.Of]time.Time{},
-		briefEnds: map[string]idleEnd{}, versions: map[string]versionAt{}, waits: map[string]event.Waiting{}, noted: map[int64]notedNeeds{}, blockedNoted: map[string]event.BlockedNoted{}, lr: laneRows{rows: map[string]store.LaneRow{}, submitted: map[string]int64{}}}
+		briefEnds: map[string]idleEnd{}, versions: map[string]versionAt{}, waits: map[string]event.Waiting{}, hookWaits: map[string]hookWait{}, noted: map[int64]notedNeeds{}, blockedNoted: map[string]event.BlockedNoted{}, lr: laneRows{rows: map[string]store.LaneRow{}, submitted: map[string]int64{}}}
 }
 
 // watch is what the watchdogs know of one open task beyond its facts. A new task, a replay and a new lane start one

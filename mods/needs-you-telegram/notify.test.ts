@@ -235,6 +235,23 @@ describe("agent.waiting", () => {
     expect(sent).toHaveLength(1);
   });
 
+  test("a second fact of a wait updates its pending text, not its time; after the push it changes nothing", async () => {
+    await handleLine(waitRec(11, { dialog: "question", note: "First?" }), deps);
+    nowMs = T0 + 3 * MIN;
+    await handleLine(waitRec(12, { dialog: "question", note: "Second?" }), deps);
+    expect(sent).toHaveLength(0);
+    nowMs = T0 + 5 * MIN;
+    await sweepWaits(deps, "alpha");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Second?");
+    expect(sent[0]).not.toContain("First?");
+    await handleLine(waitRec(13, { dialog: "question", note: "Third?" }), deps);
+    nowMs = T0 + 20 * MIN;
+    await sweepWaits(deps, "alpha");
+    expect(sent).toHaveLength(1);
+    expect(state.waits("alpha")[key].sent?.id).toBe(900);
+  });
+
   test("an edit Telegram no longer has is logged and the wait is gone", async () => {
     editResult = false;
     await handleLine(waitRec(11), deps);

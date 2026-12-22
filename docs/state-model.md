@@ -331,12 +331,15 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   needs-you{blocked} has its own note (rule `needs.note`). A wait younger than `wait_delay` is skipped before the first
   agent is picked, so each agent's note counts from its own wait.
   The same observation writes, for every blocked agent (the worker skip and the trust skip are the toast's only), one
-  fact `agent.waiting{agent, task, pane, dialog, note, since, source, id, session}` per wait (task key `msg`; the last three
-  with an open hook wait alone, which a restarted serve opens again from them) and `agent.waiting.ended{agent, since}`
+  fact `agent.waiting{agent, task, pane, dialog, note, since, source, id, session, hook_wait}` per wait (task key `msg`; the
+  last four with an open hook wait alone) and `agent.waiting.ended{agent, since}`
   once the status leaves blocked or the pane goes. Rule `owner.waiting` writes both and needs a connected terminal
   (`needsTerminal`, docs/design.md "Change rules" 1). At a restart's first connected pass, an open `agent.waiting` whose
-  pane is still blocked at its agent is the same wait: it stays open under its own `since`, with no second fact. Any other
+  pane is still blocked at its agent is the same wait: it stays open under its own `since`, with no second fact. A hook wait
+  opened, replaced or ended while the pane stays blocked (its seq is not the open fact's `hook_wait`) records the fact again under that `since`. Any other
   open one gets its end, and a blocked agent with no open wait gets its `agent.waiting`.
+- An agent's open hook wait is the fold of its facts `hook.wait` and `hook.wait.ended` (task key `msg`; `hookwait.go`,
+  docs/design.md "Machine load", Hook waits): each recorded as it happens, whatever the pane's status.
 
 ## Transitions
 

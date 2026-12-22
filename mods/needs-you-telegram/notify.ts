@@ -145,8 +145,10 @@ export async function handleLine(line: string, d: NotifyDeps, opts: { catchUp?: 
     } else {
       const since = strOf(data, "since");
       const key = waitKey(agent, since);
-      if (!d.state.waits(name)[key]) {
-        const ts = Date.parse(r.ts ?? "") || Date.parse(since) || d.now();
+      const held = d.state.waits(name)[key];
+      if (!held?.sent) {
+        // A second fact of a pending wait (its ask was replaced or ended) updates its text; the push stays timed from the first.
+        const ts = held?.ts ?? (Date.parse(r.ts ?? "") || Date.parse(since) || d.now());
         d.state.addWait(
           name,
           key,

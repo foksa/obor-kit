@@ -236,7 +236,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `answer.go` | the owner's answer at an agent's dialog (`obor answer`): keys from a closed set, and a question's text (alone only to a kind whose question takes it without a key: `wire.BareText`), behind the port's one read of a blocked pane; the text rule, fact `owner.answer`, and the refusal codes | `App.answerCall` |
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
-| `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait, and one `agent.waiting`/`agent.waiting.ended` fact pair per wait | `blockedRule` |
+| `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait, and one `agent.waiting`/`agent.waiting.ended` fact pair per wait, `agent.waiting` again when the agent's hook wait changes | `blockedRule` |
 | `brief.go` | the brief lifecycle: a brief recorded, the work serve sees on it, the finished brief's line, a held brief's idle line, its line in `obor status` | `App.recordBrief` |
 | `callclaim.go` | a call in flight: one request per call id runs the call, a repeat with the same id waits for and answers with its reply or refusal | `App.joinCall` |
 | `cfg.go` | where the core reads the project's config: `Loop.Cfg` for a pass and the verbs that take a Loop, `proj.cfgNow` at the other entries | `proj.cfgNow` |
@@ -252,7 +252,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `fetch.go` | jobs by fetch: the wake, the first fetch's delivered fact, the job a call names | `App.jobNext` |
 | `follow.go` | serve follows a new obor binary and takes the self-restart path, preferring an idle moment | `App.followTicks` |
 | `gitprune.go` | `obor prune`: branches and worktrees of ended tasks | `App.pruneCall` |
-| `hookwait.go` | the open waits on the owner that the agents' hooks report: the record per agent, what opens and closes it, its seed at load, and its text as the wait's note | `App.waitCall` |
+| `hookwait.go` | the open waits on the owner that the agents' hooks report: the facts `hook.wait` and `hook.wait.ended`, their fold (one open wait per agent), what opens and closes it, and its text as the wait's note | `App.waitCall` |
 | `idle.go` | the idle rules and `obor idle` | `proj.foldIdle` |
 | `inbox.go` | an agent session's inbox registration (its hooks' inbox request), recorded for the session when the stored record is missing or differs, a prompt or stop keeping another live session's record | `App.inboxCall` |
 | `interrupt.go` | the owner's or the web's interrupt: the kind's keys to an agent's pane through the launcher, fact `interrupted`, and the refusal codes | `App.interruptCall` |

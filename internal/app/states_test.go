@@ -372,6 +372,7 @@ var nonKernelSteps = map[string]bool{
 	event.StepDispatched: true, event.StepWaiting: true, event.StepDropping: true,
 	// An agent wait's facts (task msg)
 	event.StepAgentWaiting: true, event.StepAgentWaitingEnded: true,
+	event.StepHookWait: true, event.StepHookWaitEnded: true,
 	// A dialog note's outcome (task msg)
 	event.StepNeedsNoted: true, event.StepBlockedNoted: true, event.StepBlockedNotedEnded: true,
 	// The project's facts: a watch, a prune, a setup edit, a pause, a tool's version

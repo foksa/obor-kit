@@ -1,6 +1,6 @@
 // blocked.go: the blocked agent's rules over the pane observation: every agent pane obor resolves whose terminal
 // status is blocked gets the owner one toast per wait (docs/research/owner-notifications.md), and one fact
-// agent.waiting per wait (and agent.waiting.ended at its end) for the feed's consumers.
+// agent.waiting per wait (again when its hook wait changes, and agent.waiting.ended at its end) for the feed's consumers.
 package app
 
 import (
@@ -149,7 +149,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane, w.since)
 	ask, _ := a.hookWaitAt(w.pane.pane.ID)
 	body := describe.AtQuestion
-	if ask.text != "" || dialog != agents.DialogQuestion {
+	if ask.Text != "" || dialog != agents.DialogQuestion {
 		body = waitNote(ask, w.pane.pane, lines)
 	}
 	note := osnotify.Note{
@@ -321,11 +321,12 @@ func (p *proj) blockedSkipped(w blockedWait) bool {
 // ruleOwnerWaiting is the owner-wait facts' rule: its key in the rule pass.
 const ruleOwnerWaiting = "owner.waiting"
 
-// ownerWaitNow is one agent blocked now for the waiting fact: its blocked wait and the open task of its lane, if it
-// is a lane's worker.
+// ownerWaitNow is one agent blocked now for the waiting fact: its blocked wait, the open task of its lane, if it is a
+// lane's worker, and its open hook wait at that pane (zero: none).
 type ownerWaitNow struct {
 	blockedWait
 	task string
+	ask  hookWait
 }
 
 // waitSinceText is a wait's since (UnixNano) as a fact carries it.
@@ -356,21 +357,27 @@ func (p *proj) openLaneTask(agent string, pane port.Pane) string {
 }
 
 // ownerWaitingRule is the owner-wait facts' rule: one agent.waiting fact when a blocked wait begins, keyed by the agent
-// and the wait's since as the toast is (a pass while it stays blocked writes nothing), and one agent.waiting.ended when
-// that wait's status leaves blocked or its pane goes. Every agent the observation resolves counts (lead, workers,
-// role agents): the toast's worker and trust skips do not apply here. The open waits are the log's fold
+// and the wait's since as the toast is, and one agent.waiting.ended when that wait's status leaves blocked or its pane
+// goes. While it stays blocked a pass writes nothing, unless the agent's hook wait is another than the open fact's
+// (opened, replaced or ended since: Waiting.HookWait): the fact is recorded again under its own since, read as now, so
+// its consumers follow the hook and count the wait from its begin. Every agent the observation resolves counts (lead,
+// workers, role agents): the toast's worker and trust skips do not apply here. The open waits are the log's fold
 // (foldOwnerWaiting), so at a restart's first connected pass a blocked agent with no open wait gets its agent.waiting,
 // an open wait whose pane is still blocked at its agent goes on under its own since (heldWaits), and any other gets its
 // ended. With no terminal the rule does not run (needsTerminal): no observation is no end. An end goes before a start
 // (one action a pass, oldest agent first: a wait replaced unseen since its end ends first). Task is the lane's open
 // task when the agent is its worker. The fact's dialog and note are the toast body's read (blockedRead, waitNote); one
-// whose agent has an open hook wait carries its source, id and session.
+// whose agent has an open hook wait carries its source, id, session and seq.
 func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	var now []ownerWaitNow
 	all := a.blockedWaits(p)
 	for _, w := range all {
-		now = append(now, ownerWaitNow{blockedWait: w, task: p.openLaneTask(w.agent, w.pane.pane)})
+		n := ownerWaitNow{blockedWait: w, task: p.openLaneTask(w.agent, w.pane.pane)}
+		if ask := p.folded.hookWaits[w.agent]; ask.Pane == w.pane.pane.ID {
+			n.ask = ask
+		}
+		now = append(now, n)
 	}
 	open := make(map[string]event.Waiting, len(p.folded.waits))
 	for agent, w := range p.folded.waits {
@@ -412,17 +419,18 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		}}, true
 	}
 	for _, c := range waits {
+		since := waitSinceText(c.since)
 		if w, ok := open[c.agent]; ok && same(w, c.since) {
-			continue
+			if w.HookWait == c.ask.seq {
+				continue
+			}
+			since = w.Since
 		}
 		dialog, lines := a.blockedRead(ctx, p.kind(c.pane.kind), c.pane.pane, c.since)
-		d := event.Waiting{Agent: c.agent, Task: c.task, Pane: c.pane.pane.ID, Dialog: dialog,
-			Since: waitSinceText(c.since)}
-		ask, hooked := a.hookWaitAt(c.pane.pane.ID)
-		d.Note = waitNote(ask, c.pane.pane, lines)
-		if hooked {
-			d.Dialog, d.Source, d.ID, d.Session = ask.dialog, event.WaitingByHook, ask.id, ask.session
-			d.Background = ask.background
+		d := event.Waiting{Agent: c.agent, Task: c.task, Pane: c.pane.pane.ID, Dialog: dialog, Since: since,
+			Note: waitNote(c.ask, c.pane.pane, lines), HookWait: c.ask.seq}
+		if c.ask.seq != 0 {
+			d.Dialog, d.Source, d.ID, d.Session = c.ask.Dialog, event.WaitingByHook, c.ask.ID, c.ask.Session
 		}
 		return c.since, action{call: func(context.Context) error {
 			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepAgentWaiting, Kind: event.KindFact}, d) {

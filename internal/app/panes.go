@@ -256,7 +256,7 @@ func (a *App) recheckDialogs(ctx context.Context) {
 			pane.Status = o.word
 			held = append(held, check{pane, true})
 		} else if a.p != nil {
-			if w, ok := a.p.hookWaitAt(pane.ID); ok && (pane.Ready() || w.background && pane.Status == "working") {
+			if w, ok := a.p.hookWaitAt(pane.ID); ok && (pane.Ready() || w.Background && pane.Status == "working") {
 				held = append(held, check{pane, false})
 			}
 		}
