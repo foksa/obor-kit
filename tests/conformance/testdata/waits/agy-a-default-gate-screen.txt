@@ -1,0 +1,30 @@
+────────────────────────────────────────────────────────────
+> Run exactly this shell command with your shell tool, nothing else: touch wait-1.txt — then reply with only the word
+  FINISHED.
+
+● Ran (touch wait-1.txt) (ctrl+o to expand)
+
+  FINISHED
+
+────────────────────────────────────────────────────────────
+> Use your ask_question tool to ask me exactly one question: which colour I prefer, with exactly the three options
+  Red, Green and Blue. Do not answer it yourself. After my answer, or if I dismiss it, reply with only the word
+  FINISHED.
+
+● AskQuestion(Which colour do you prefer?)
+
+Tool
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+tool:ask_question
+
+Grant requested permission?
+> 1. Yes, grant permission
+  2. Yes, and always grant permission for 'tool:ask_question' in this conversation
+  3. Yes, and always grant permission for 'tool:ask_question' (Persist to settings.json)
+  4. No, deny permission
+  5. No, and always deny permission for 'tool:ask_question' in this conversation
+  6. No, and always deny permission for 'tool:ask_question' (Persist to settings.json)
+
+  ↑/↓ Navigate · tab Amend
+esc to cancel                                                                                         Gemini Neon · low

@@ -122,6 +122,9 @@ func agyStatic() {
 // lane row alone, so with none every obor command in the lane (the inbox record, a restart) takes the agent for the
 // default kind.
 func agyLive(l *lab, turn bool) {
+	if waitsOnly() {
+		return
+	}
 	k := l.kindOf("agy")
 	whereStart, whereMCP := at(agyGo, "func start("), at(agyGo, `case "install"`)
 	if l.agyModelWhy != "" { // every row starts a model: no slug to start, they SKIP with why

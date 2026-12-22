@@ -1,0 +1,23 @@
+{"at":1797927214858,"src":"event","name":"session.created","data":{"id":"evt_29cd01f07001EVQ3DzKKYFoJ7J","created":1797927214855,"type":"session.created","durable":{"aggregateID":"ses_d632fe0ffffekly68ZbPvzF8Bx","seq":0,"version":1},"location":{"directory":"/private/tmp/obc-opencode-612463803/waits/w/opencode-1"},"data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx","projectID":"8022d8fcaa8cf61e006b053b000d82f59bfbd524","location":{"directory":"/private/tmp/obc-opencode-612463803/waits/w/opencode-1"},"subpath":"","slug":"jolly-pixel","agent":"build","model":{"id":"deepseek-v4.1-flash","providerID":"opencode-go","variant":"high"},"version":"2.6.6"}}}
+{"at":1797927214875,"src":"event","name":"session.inbox.enqueued","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927214886,"src":"event","name":"session.execution.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927214888,"src":"event","name":"session.instructions.updated","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927214888,"src":"event","name":"session.inbox.delivered","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927215398,"src":"event","name":"session.renamed","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927216464,"src":"event","name":"session.step.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927216464,"src":"event","name":"session.reasoning.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927220878,"src":"event","name":"session.tool.input.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927221424,"src":"event","name":"session.reasoning.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927221425,"src":"event","name":"session.tool.input.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927221425,"src":"event","name":"session.tool.called","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927221425,"src":"hook","name":"execute.before","data":{"tool":"question","id":"call_79ad067a1ddc4cd78a3d0e48","sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx","input":{"questions":[{"question":"Which colour do you prefer?","header":"Preferred colour","options":[{"label":"Red","description":"Red"},{"label":"Green","description":"Green"},{"label":"Blue","description":"Blue"}]}]}}}
+{"at":1797927221426,"src":"event","name":"form.created","data":{"id":"evt_29cd038b2002qwc27pEffHeQpI","created":1797927221426,"type":"form.created","location":{"directory":"/private/tmp/obc-opencode-612463803/waits/w/opencode-1"},"data":{"form":{"id":"frm_29cd038b20014B7luigMiFMvYN","sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx","title":"Questions","metadata":{"kind":"question","tool":{"messageID":"msg_29cd01f2f001eDUhVhP7SP0UML","id":"call_79ad067a1ddc4cd78a3d0e48"}},"fields":[{"key":"q0","title":"Preferred colour","description":"Which colour do you prefer?","type":"string","options":[{"value":"Red","label":"Red","description":"Red"},{"value":"Green","label":"Green","description":"Green"},{"value":"Blue","label":"Blue","description":"Blue"}],"custom":true}]}}}}
+{"at":1797927224678,"src":"hook","name":"execute.after","data":{"tool":"question","id":"call_79ad067a1ddc4cd78a3d0e48","sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx","status":"completed"}}
+{"at":1797927224680,"src":"event","name":"form.replied","data":{"id":"evt_29cd04566001aL5napiODx7P9G","created":1797927224678,"type":"form.replied","location":{"directory":"/private/tmp/obc-opencode-612463803/waits/w/opencode-1"},"data":{"id":"frm_29cd038b20014B7luigMiFMvYN","sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx","answer":{"q0":"Green"}}}}
+{"at":1797927224680,"src":"event","name":"session.tool.success","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927224698,"src":"event","name":"session.step.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927226044,"src":"event","name":"session.step.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927226045,"src":"event","name":"session.text.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927226045,"src":"event","name":"session.text.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927226062,"src":"event","name":"session.step.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927226062,"src":"event","name":"session.execution.succeeded","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}

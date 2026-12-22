@@ -1,0 +1,7 @@
+first frame at 1797927233583, key at 1797927236712, frame gone at 1797927236783 (epoch ms; 0: never)
+-6401 ms idle/no dialog
+-5800 ms working/no dialog
++0 ms blocked/dialog
++3200 ms blocked/no dialog
++3399 ms idle/no dialog
++4399 ms working/no dialog

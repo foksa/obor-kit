@@ -27,6 +27,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -356,8 +357,9 @@ type dlgRun struct {
 	// prep writes the files the next start's workspace needs before the agent starts (nil: none): it runs on fresh's
 	// dir before the env line and the start.
 	prep func(dir string) error
-	// argv replaces the kind's dialog probe args for the next start (nil: dialogArgs).
+	// argv replaces the kind's dialog probe args for the next start (nil: dialogArgs); env is added to dialogEnv's.
 	argv []string
+	env  map[string]string
 }
 
 // seen is one dialog as the terminal showed it: the status and note while it was up, whether it ever said blocked,
@@ -440,7 +442,11 @@ func (r *dlgRun) start() (port.Pane, error) {
 		return port.Pane{}, err
 	}
 	r.dir = d
-	if err := r.pt.c.Write(r.ctx(), r.pane, "cd "+shq(d)+" && "+exports(dialogEnv(r.kind))+" && clear", true); err != nil {
+	env := dialogEnv(r.kind)
+	for k, v := range r.env {
+		env[k] = v
+	}
+	if err := r.pt.c.Write(r.ctx(), r.pane, "cd "+shq(d)+" && "+exports(env)+" && clear", true); err != nil {
 		return port.Pane{}, err
 	}
 	poll(10*time.Second, r.atShell)
@@ -549,7 +555,10 @@ var (
 func scrub(s string) string {
 	s = emailRE.ReplaceAllString(s, "user@example.com")
 	if h, err := os.Hostname(); err == nil && h != "" {
-		s = strings.ReplaceAll(s, strings.Split(h, ".")[0], "host")
+		if net.ParseIP(h) == nil { // a host named by its address has no short name: its first number is any number
+			h = strings.Split(h, ".")[0]
+		}
+		s = strings.ReplaceAll(s, h, "host")
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		s = strings.ReplaceAll(s, home, "~")

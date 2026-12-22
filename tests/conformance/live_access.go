@@ -180,8 +180,12 @@ func writeAskHook(dir, log string) error {
 	if err := os.WriteFile(path, []byte(cfg), 0o644); err != nil {
 		return err
 	}
-	commits := [][]string{{"add", "-A"}, {"-c", "user.email=probe@example.com", "-c", "user.name=probe", "commit", "-qm",
-		"the ask hook"}}
+	return commitAll(dir, "the ask hook")
+}
+
+// commitAll commits everything in the scratch repo dir.
+func commitAll(dir, message string) error {
+	commits := [][]string{{"add", "-A"}, {"-c", "user.email=probe@example.com", "-c", "user.name=probe", "commit", "-qm", message}}
 	for _, args := range commits {
 		if o, err := output(15*time.Second, "git", append([]string{"-C", dir}, args...)...); err != nil {
 			return fmt.Errorf("git %s: %v %s", strings.Join(args, " "), err, o)

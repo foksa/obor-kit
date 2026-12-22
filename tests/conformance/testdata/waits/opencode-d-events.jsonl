@@ -1,0 +1,48 @@
+{"at":1797927227498,"src":"event","name":"session.inbox.enqueued","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927227509,"src":"event","name":"session.execution.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927227509,"src":"event","name":"session.inbox.delivered","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927228551,"src":"event","name":"session.step.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927228551,"src":"event","name":"session.reasoning.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927230738,"src":"event","name":"session.tool.input.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927231523,"src":"event","name":"session.reasoning.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927231523,"src":"event","name":"session.tool.input.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927231523,"src":"event","name":"session.tool.called","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927231523,"src":"hook","name":"execute.before","data":{"tool":"subagent","id":"call_ffe8ed7db34242e28b2a1ff1","sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx","input":{"agent":"general","description":"Ask colour question","prompt":"Use your question tool to ask me exactly one question: which colour I prefer, with exactly the three options Red, Green and Blue. Do not answer it yourself. After my answer, or if I dismiss it, reply with only the word ASKED."}}}
+{"at":1797927231527,"src":"hook","name":"execute.after","data":{"tool":"subagent","id":"call_ffe8ed7db34242e28b2a1ff1","sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx","status":"completed"}}
+{"at":1797927231527,"src":"event","name":"session.created","data":{"id":"evt_29cd06025001cLtiLjNeMcwVwb","created":1797927231525,"type":"session.created","durable":{"aggregateID":"ses_d632f9fdbffegjUc5hOvl2B0l5","seq":0,"version":1},"location":{"directory":"/private/tmp/obc-opencode-612463803/waits/w/opencode-1"},"data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5","projectID":"8022d8fcaa8cf61e006b053b000d82f59bfbd524","location":{"directory":"/private/tmp/obc-opencode-612463803/waits/w/opencode-1"},"subpath":"","parentID":"ses_d632fe0ffffekly68ZbPvzF8Bx","slug":"tidy-panda","title":"Ask colour question","agent":"general","model":{"id":"deepseek-v4.1-flash","providerID":"opencode-go","variant":"high"},"version":"2.6.6"}}}
+{"at":1797927231528,"src":"event","name":"session.tool.progress","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927231528,"src":"event","name":"session.inbox.enqueued","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927231528,"src":"event","name":"experimental.job.updated","data":{"sessionID":null}}
+{"at":1797927231528,"src":"event","name":"session.tool.success","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927231532,"src":"event","name":"session.execution.started","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927231532,"src":"event","name":"session.instructions.updated","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927231532,"src":"event","name":"session.inbox.delivered","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927231547,"src":"event","name":"session.step.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927232741,"src":"event","name":"session.step.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927232742,"src":"event","name":"session.reasoning.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927233026,"src":"event","name":"session.step.started","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927233027,"src":"event","name":"session.reasoning.started","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927233241,"src":"event","name":"session.tool.input.started","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927233430,"src":"event","name":"session.reasoning.ended","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927233430,"src":"event","name":"session.tool.input.ended","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927233431,"src":"event","name":"session.tool.called","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927233431,"src":"hook","name":"execute.before","data":{"tool":"question","id":"call_00_i2rmvesh911jxzbs8taa39tg","sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5","input":{"questions":[{"header":"Colour","question":"Which colour do you prefer?","options":[{"label":"Red","description":"Red"},{"label":"Green","description":"Green"},{"label":"Blue","description":"Blue"}]}]}}}
+{"at":1797927233431,"src":"event","name":"form.created","data":{"id":"evt_29cd06797002499ZO1OTB5pltU","created":1797927233431,"type":"form.created","location":{"directory":"/private/tmp/obc-opencode-612463803/waits/w/opencode-1"},"data":{"form":{"id":"frm_29cd067970015q7DymF32Mjj88","sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5","title":"Questions","metadata":{"kind":"question","tool":{"messageID":"msg_29cd0602d0014AwzSlzzh682uI","id":"call_00_i2rmvesh911jxzbs8taa39tg"}},"fields":[{"key":"q0","title":"Colour","description":"Which colour do you prefer?","type":"string","options":[{"value":"Red","label":"Red","description":"Red"},{"value":"Green","label":"Green","description":"Green"},{"value":"Blue","label":"Blue","description":"Blue"}],"custom":true}]}}}}
+{"at":1797927235891,"src":"event","name":"session.text.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927236177,"src":"event","name":"session.reasoning.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927236195,"src":"event","name":"session.text.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927236206,"src":"event","name":"session.step.ended","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927236206,"src":"event","name":"session.execution.succeeded","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927236714,"src":"hook","name":"execute.after","data":{"tool":"question","id":"call_00_i2rmvesh911jxzbs8taa39tg","sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5","status":"completed"}}
+{"at":1797927236715,"src":"event","name":"form.replied","data":{"id":"evt_29cd0746a0016BttA6OAK937Cu","created":1797927236714,"type":"form.replied","location":{"directory":"/private/tmp/obc-opencode-612463803/waits/w/opencode-1"},"data":{"id":"frm_29cd067970015q7DymF32Mjj88","sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5","answer":{"q0":"Green"}}}}
+{"at":1797927236716,"src":"event","name":"session.tool.success","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927236731,"src":"event","name":"session.step.ended","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927237817,"src":"event","name":"session.step.started","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927237818,"src":"event","name":"session.text.started","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927237818,"src":"event","name":"session.text.ended","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927237835,"src":"event","name":"session.step.ended","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927237835,"src":"event","name":"session.execution.succeeded","data":{"sessionID":"ses_d632f9fdbffegjUc5hOvl2B0l5"}}
+{"at":1797927237836,"src":"event","name":"session.inbox.enqueued","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927237836,"src":"event","name":"experimental.job.updated","data":{"sessionID":null}}
+{"at":1797927237843,"src":"event","name":"session.execution.started","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}
+{"at":1797927237843,"src":"event","name":"session.inbox.delivered","data":{"sessionID":"ses_d632fe0ffffekly68ZbPvzF8Bx"}}

@@ -283,3 +283,88 @@ its script's start. Each dialog was held 8 s before its key.
 - **herdr reads `idle` while a question's free row holds text** (c: idle at +8468, the dialog up until +11391). An open
   wait from the hook corrects that under D2; herdr alone does not.
 - herdr reads a trust dialog `blocked` about 3.5 s after it shows (k), and the other dialogs within about 0.4 s.
+
+## Results (P2, P3 and P4, 2026-12-22)
+
+Ran with `make conformance KIND=opencode|agy|pi TIER=live TURN=1 WAITS=…` (`tests/conformance/live_waits.go`) on macOS:
+OpenCode 2.6.6 (DeepSeek V4.1 Flash, `--standalone`), agy 1.6.2 (`gemini-4-neon-low`), pi 1.11.0 (`claude-haiku-4-5`),
+herdr 0.9.5. Captures: `tests/conformance/testdata/waits/<kind>-<step>-*`. One dialog per step, held for 3 s.
+
+How to read the times: the screen and the status are read every 200 ms, so a "first frame" is seen up to about 200 ms
+after it was drawn. A start that is less than 200 ms ahead of it is "at the dialog", not proven "before" it. Times
+after a key are exact to a few ms (the key's send against the event's own clock, one machine).
+
+**What changes in the plan**
+
+1. **agy: the transport's `ask` for `ask_question` makes the question unanswerable on 1.6.2.** This is a defect in obor
+   today (`kinds/agy/kind/hook.go:117`, `passTool`), whatever is decided on waits. With no output instead (what the
+   `quietTool` rows answer) the question works as before. Task 6 depends on it; it should be its own fix, first.
+2. **OpenCode: a subagent's wait outlives its parent's turn.** The parent's `session.execution.succeeded` came while the
+   subagent's question was still open. "Closed by any later turn event of the session" must therefore mean the session
+   the ask names, not the agent's root session, and `opencode/obor.js` must not drop these events as it drops a
+   child's others (`isMine`, `:584`).
+3. **pi: herdr reads `idle` at a dialog**, so without the hook the wait is invisible, and D2's rule is what shows it.
+
+**Open items answered**
+
+| Open item | Answer |
+|---|---|
+| OpenCode: `permission.asked`'s fields beyond the ids | `action` (`"shell"`), `resources` (the commands), `save` (the patterns "always" would store), `source {type: "tool", messageID, id}` |
+| agy: `PostToolUse` of `ask_question` after Esc "Skip" | fires, the same `toolCall.id`, `result: "A1: User Skipped"`; the turn goes on |
+
+### P2: OpenCode
+
+| Step | Start, against the first frame | End, after the key | herdr |
+|---|---|---|---|
+| a: question, digit | `form.created` −228 ms | `form.replied` +3 ms, `answer: {"q0": "Green"}` | `blocked` at the first frame, `working` after |
+| b: question, Esc | `form.created` −155 ms | `form.cancelled` +2 ms, ids only | `blocked`, `working` for one read, then `idle` |
+| c: Allow once | `permission.asked` −158 ms | `permission.replied` +1 ms, `reply: "once"` | `blocked` at the first frame |
+| c: Always (a second Enter confirms the patterns) | −68 ms | +2 ms after that Enter, `"always"` | `blocked` 303 ms after the first frame |
+| c: Reject | −95 ms | +2 ms, `"reject"`; the turn ends there | `blocked` 304 ms after |
+| d: a subagent's question | `form.created` −152 ms, `sessionID` the **child's** | `form.replied` +2 ms, the child's | `blocked`, then `idle`, `working` 1 s later |
+| all: a with no type filter | `form.created` −117 ms | `form.replied` +4 ms | as a |
+
+- **Ids pair:** `form.created` `data.form.id` with `data.id` of its end; `permission.asked` `data.id` with
+  `permission.replied` `data.requestID`. Every one of these events has `location: {directory}`, the pane's directory.
+- `form.created` also carries `metadata {kind: "question", tool: {messageID, id}}` and one field per question: `key`,
+  `title` (the header), `description` (the question), `options[{value, label, description}]`, `custom`.
+- With no filter, the only events of a question beside its two are the session's own (`session.tool.called`,
+  `session.tool.success` and the like): the five types are enough.
+- **d:** the child is told from its `session.created` (`data.parentID`). The subagent runs in the background: the
+  `subagent` tool returned at once, the parent's turn succeeded 2.8 s after the child's `form.created`, and the dialog was
+  still up. By default a subagent has **no** question tool (OpenCode allows it to `build` and `plan` alone); the step's
+  config sets `permission.question: "allow"`. In a run without that, the subagent's shell command raised
+  `permission.asked`, also with the child's `sessionID` (seen, not captured), so permissions are the common case.
+
+### P3: agy
+
+The plan has the hook answer `ask_question` with `ask`. On 1.6.2 that never reached a question that could be answered, so
+a and b ran with no output for that tool, and `ask` has rows of its own.
+
+| Step | Hook's answer, settings | What showed | Events |
+|---|---|---|---|
+| a: digit | none; `toolPermission: always-proceed` | the question; herdr `blocked` 200 ms after the first frame | `PreToolUse` −36 ms; `PostToolUse` **+10 ms** after the key, the same `toolCall.id`, `result: "A1: Green"`; `Stop` at the turn's end |
+| b: Esc | none; the same | the question | `PreToolUse` −91 ms; `PostToolUse` **+11 ms**, `"A1: User Skipped"`; `Stop` at the turn's end |
+| a-ask | `ask`; the same (a lane's start) | `? Which colour do you prefer?` over `Waiting...`, **no choices**; herdr **`working`** throughout | `PreToolUse` alone |
+| a-default | `ask`; `agentMode: ""` (a role's start) | first a permission dialog, `tool:ask_question` / `Grant requested permission?` (herdr `blocked`); granted, the same `Waiting...` with no choices, `working` | `PreToolUse` once, before the permission dialog; nothing on the grant |
+| c: `run_command`, approved | `ask`; `agentMode: ""` | `Run this command?`, herdr `blocked` | `PreToolUse` −135 ms, **nothing until the approval**, `PostToolUse` +21 ms (`touch` ends at once) |
+
+- In a-ask the digit went into the input box. In one run Agent View (`alt+[`), the digit there and Enter did not open
+  the question either. An `--mode accept-edits` start with `ask` raised the same permission dialog.
+- **A cancelled turn has no end event.** Esc at a-ask's and a-default's `Waiting...` ended the turn with no `PostToolUse`,
+  no `PostInvocation` and no `Stop`. An open record would then read an idle pane as `blocked` until the next
+  `PreInvocation`, so agy's closing events must include it.
+- Whether the cause is agy's release or a setting it changed was not looked for: on 1.5.25 the same `ask` showed the
+  question (`question-hooks.md`).
+
+### P4: pi
+
+| Step | `ui_prompt_start` | `ui_prompt_end` | herdr |
+|---|---|---|---|
+| select, `down` then Enter | −30 ms | at the answer (1 ms before the tool had it) | `idle` 599 ms after the first frame |
+| select, Esc | −66 ms | +1 ms after the key | `idle` 400 ms after |
+| confirm, Enter | −163 ms | +1 ms after the key | `idle` 199 ms after |
+
+- Both carry `reason: "ui_prompt"`, `kind` (`select`, `confirm`) and `title`, no choices and **no id**: a start is paired
+  with the next end. The end does not say whether the prompt was answered or cancelled.
+- herdr reads `working` again within about 200 ms of the dialog closing.

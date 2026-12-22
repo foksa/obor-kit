@@ -1,0 +1,30 @@
+
+ Call your wait_select tool once, then reply with only the word FINISHED, whatever it answers.
+
+
+ The user wants me to call the wait_select tool once, and then reply with only the word "FINISHED" regardless of what
+ it answers.
+
+ Let me call the wait_select tool.
+
+
+ wait_select
+
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+ Which colour do you prefer?
+
+ → Red
+   Green
+   Blue
+
+ ↑↓ navigate  enter select  escape/ctrl+c cancel
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/tmp/obc-pi-94148243/waits/w/pi-1 (main)
+↑2.3k ↓84 $0.003 1.2%/200k (auto)                                                 (anthropic) claude-haiku-4-5 • medium

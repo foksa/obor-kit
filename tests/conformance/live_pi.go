@@ -86,6 +86,9 @@ const (
 )
 
 func piLive(l *lab, turn bool) {
+	if waitsOnly() {
+		return
+	}
 	where := at("pi/obor.js", "export function create") + ", " + at("kinds/pi/kind/kind.go", "func start(") + ", pi-probes P1–P9"
 	home, err := os.UserHomeDir()
 	if err != nil {

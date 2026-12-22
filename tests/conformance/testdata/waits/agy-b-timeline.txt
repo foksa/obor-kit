@@ -1,0 +1,8 @@
+gate's frame at 0, its key at 0; first frame at 1797928876100, key at 1797928879239, frame gone at 1797928879300 (epoch ms; 0: never)
+-8201 ms idle/no dialog
+-7599 ms working/no dialog
++0 ms working/dialog
++199 ms blocked/dialog
++3200 ms blocked/no dialog
++3399 ms working/no dialog
++5800 ms idle/no dialog

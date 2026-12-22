@@ -1,0 +1,4 @@
+{"at":1797926684970,"src":"tool","name":"open","data":{"tool":"wait_select","id":"toolu_012pk24uv1MgmqmHYm749erR"}}
+{"at":1797926684971,"src":"event","name":"ui_prompt_start","data":{"type":"ui_prompt_start","reason":"ui_prompt","kind":"select","title":"Which colour do you prefer?"}}
+{"at":1797926688145,"src":"event","name":"ui_prompt_end","data":{"type":"ui_prompt_end","reason":"ui_prompt","kind":"select","title":"Which colour do you prefer?"}}
+{"at":1797926688145,"src":"tool","name":"answered","data":{"tool":"wait_select","id":"toolu_012pk24uv1MgmqmHYm749erR","answer":null}}

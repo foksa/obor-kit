@@ -1,0 +1,20 @@
+user@host agy-1 % agy --model gemini-4-neon-low --settings /private/var/folders/w3/xdqfwbtx3l5
+c7h990s0pr3_m0000gn/T/obc-agy-1218935640/waits/box/lane.json
+
+      ▄▀▀▄        Antigravity CLI 1.6.2
+     ▀▀▀▀▀▀       user@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini Neon (Low)
+   ▄▀▀    ▀▀▄     /tmp/obc-agy-1218935640/waits/w/agy-1
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Use your ask_question tool to ask me exactly one question: which colour I prefer, with exactly the three options
+  Red, Green and Blue. Do not answer it yourself. After my answer, or if I dismiss it, reply with only the word
+  FINISHED.
+
+? Which colour do you prefer?
+⣟ Waiting...
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                                   auto · Gemini Neon · low · ⚑ 1 needs you · alt+[ agents

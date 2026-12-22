@@ -1,0 +1,4 @@
+{"at":1797926676403,"src":"tool","name":"open","data":{"tool":"wait_select","id":"toolu_01LfbRXGrS8HrmXGkR3cSaif"}}
+{"at":1797926676404,"src":"event","name":"ui_prompt_start","data":{"type":"ui_prompt_start","reason":"ui_prompt","kind":"select","title":"Which colour do you prefer?"}}
+{"at":1797926679725,"src":"event","name":"ui_prompt_end","data":{"type":"ui_prompt_end","reason":"ui_prompt","kind":"select","title":"Which colour do you prefer?"}}
+{"at":1797926679726,"src":"tool","name":"answered","data":{"tool":"wait_select","id":"toolu_01LfbRXGrS8HrmXGkR3cSaif","answer":"Green"}}

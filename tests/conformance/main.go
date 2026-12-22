@@ -28,6 +28,9 @@
 // cheapest Anthropic model, and its two resume rows (PI-L8, PI-L9) one each, so `TIER=live KIND=pi` always makes those
 // three calls (TURN=1 adds the inbox row's turn); claude's CC-L10 (a worker's start, one job_next turn and its tool
 // list) is one turn on the kind's starter model, so `TIER=live KIND=claude` makes that one call.
+//
+// WAITS=1 with KIND=opencode, agy or pi and TURN=1 runs the WAIT-<kind> rows alone: the kind's own events for a wait on
+// the owner (live_waits.go).
 package main
 
 import (

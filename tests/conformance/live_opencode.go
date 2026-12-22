@@ -38,6 +38,9 @@ const (
 // quit. With TURN=1 a role agent in the main checkout takes one turn (OC-L2, OC-L5), the lane worker calls obor's
 // tool (OC-L6), and obor's stop interrupts a working worker without force (OC-L8).
 func opencodeLive(l *lab, turn bool) {
+	if waitsOnly() {
+		return
+	}
 	k := l.kindOf("opencode")
 	xdg := map[string]string{}
 	for _, d := range []string{"CONFIG", "DATA", "STATE", "CACHE"} {
