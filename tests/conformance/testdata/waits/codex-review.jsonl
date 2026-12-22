@@ -1,0 +1,16 @@
+{"ms":-1410,"status":"idle"}
+{"ms":-1209,"status":"unknown"}
+{"ms":0,"frame":"hooks-review"}
+{"ms":2523,"status":"idle"}
+{"ms":4703,"key":"2"}
+{"ms":5704,"key":"enter"}
+{"ms":5848,"frame":"none"}
+{"ms":5848,"status":"working"}
+{"ms":6558,"status":"idle"}
+{"ms":6863,"event":"SessionStart","data":{"session_id":"01a29cf1-af58-7601-8477-25dd5ed99a8f","transcript_path":"/private/tmp/obc-codex-2148766950/codex-home/sessions/2026/12/22/rollout-2026-12-22T09-50-14-01a29cf1-af58-7601-8477-25dd5ed99a8f.jsonl","cwd":"/private/tmp/obc-codex-2148766950/w/codex-4","hook_event_name":"SessionStart","model":"gpt-6-luna","permission_mode":"default","source":"startup"}}
+{"ms":6875,"event":"UserPromptSubmit","data":{"session_id":"01a29cf1-af58-7601-8477-25dd5ed99a8f","turn_id":"01a29cf1-b39f-7ec3-9c98-66ed7da333a1","transcript_path":"/private/tmp/obc-codex-2148766950/codex-home/sessions/2026/12/22/rollout-2026-12-22T09-50-14-01a29cf1-af58-7601-8477-25dd5ed99a8f.jsonl","cwd":"/private/tmp/obc-codex-2148766950/w/codex-4","hook_event_name":"UserPromptSubmit","model":"gpt-6-luna","permission_mode":"default","prompt":"Reply with exactly OK"}}
+{"ms":6890,"event":"PreModelRequest","data":{"kind":"sampling","request_id":"0403a5e9-0cae-4724-b4b1-2b14746961ef","attempt_number":1,"session_id":"01a29cf1-af58-7601-8477-25dd5ed99a8f","thread_id":"01a29cf1-af58-7601-8477-25dd5ed99a8f","turn_id":"01a29cf1-b39f-7ec3-9c98-66ed7da333a1","cwd":"/private/tmp/obc-codex-2148766950/w/codex-4","transcript_path":"/private/tmp/obc-codex-2148766950/codex-home/sessions/2026/12/22/rollout-2026-12-22T09-50-14-01a29cf1-af58-7601-8477-25dd5ed99a8f.jsonl","model":"gpt-6-luna","hook_event_name":"PreModelRequest"}}
+{"ms":7162,"status":"working"}
+{"ms":8206,"event":"PostModelRequest","data":{"kind":"sampling","request_id":"0403a5e9-0cae-4724-b4b1-2b14746961ef","attempt_number":1,"session_id":"01a29cf1-af58-7601-8477-25dd5ed99a8f","thread_id":"01a29cf1-af58-7601-8477-25dd5ed99a8f","turn_id":"01a29cf1-b39f-7ec3-9c98-66ed7da333a1","cwd":"/private/tmp/obc-codex-2148766950/w/codex-4","transcript_path":"/private/tmp/obc-codex-2148766950/codex-home/sessions/2026/12/22/rollout-2026-12-22T09-50-14-01a29cf1-af58-7601-8477-25dd5ed99a8f.jsonl","model":"gpt-6-luna","hook_event_name":"PostModelRequest","status":"completed","error":null,"token_usage":{"input_tokens":12781,"cached_input_tokens":9984,"cache_write_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0,"total_tokens":12786},"response_id":"resp_0af7765c1d7b1df1016b2a39c7e86087d2b704f19591314949"}}
+{"ms":8218,"event":"Stop","data":{"session_id":"01a29cf1-af58-7601-8477-25dd5ed99a8f","turn_id":"01a29cf1-b39f-7ec3-9c98-66ed7da333a1","transcript_path":"/private/tmp/obc-codex-2148766950/codex-home/sessions/2026/12/22/rollout-2026-12-22T09-50-14-01a29cf1-af58-7601-8477-25dd5ed99a8f.jsonl","cwd":"/private/tmp/obc-codex-2148766950/w/codex-4","hook_event_name":"Stop","model":"gpt-6-luna","permission_mode":"default","stop_hook_active":false,"last_assistant_message":"OK"}}
+{"ms":8678,"status":"idle"}

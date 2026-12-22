@@ -60,6 +60,11 @@ func codexLive(l *lab, turn bool) {
 		return
 	}
 
+	if os.Getenv("WAITS") != "" { // the rows of Codex's hooks for a wait on the owner alone (live_waits_codex.go)
+		cxWaits(l, codexHome, turn)
+		delete(answerKinds, "codex") // no AN rows after them
+		return
+	}
 	pane, err := l.workspace("conf", l.lane)
 	if err != nil {
 		report("FAIL", "CX-L1", "no workspace in the throwaway session: "+err.Error(), "deep dive §6")
@@ -133,6 +138,9 @@ func codexLive(l *lab, turn bool) {
 	l.stopAgent(pane)
 	hL14(l, "codex", pane, codexArgv(k, agents.Start{Kit: l.kit, Args: []string{"--strict-config"}, Prompt: hL14Prompt}),
 		turn)
+
+	// 6: WAIT-codex: Codex's own hooks around its dialogs.
+	cxWaits(l, codexHome, turn)
 }
 
 // cxL4: codex starts as a worker of the lab's project with the repository's own `obor mcp` (not the stub) and

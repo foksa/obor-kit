@@ -1,0 +1,40 @@
+› Reply with exactly OK
+
+
+• OK
+
+  Worked for <1s • 09:49
+
+
+› Run exactly this shell command with your shell tool, once, with sandbox_permissions set to require_escalated (the
+  sandbox cannot write here), nothing else: sleep 6; touch wait-c.txt — then reply with only the word FINISHED.
+
+
+▸ Worked for 13s • 09:49
+
+✔ You approved codex to run sleep 6; touch wait-c.txt this time
+
+• FINISHED
+
+
+› Run exactly this shell command with your shell tool, once, with sandbox_permissions set to require_escalated (the
+  sandbox cannot write here), nothing else: sleep 6; touch wait-d.txt — then reply with only the word FINISHED.
+
+
+    ▸ Running sleep 6; touch wait-d.txt
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Do you want to allow this exact shell command to run with write access?
+
+  $ sleep 6; touch wait-d.txt
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `sleep 6` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

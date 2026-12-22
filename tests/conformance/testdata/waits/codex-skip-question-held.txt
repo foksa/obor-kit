@@ -1,0 +1,40 @@
+› Use your request_user_input tool to ask me exactly one question: which colour I prefer, with exactly the three opti…
+
+  • Red
+  • Green
+  • Blue
+
+
+↪ Re: Which colour do you prefer?
+
+  Green
+
+
+• Green
+
+  Worked for 8s • 09:51
+
+
+› Use your request_user_input tool to ask me exactly one question: which colour I prefer, with exactly the three
+  options Red, Green and Blue. Do not answer it yourself, and do not end your turn before I have answered: wait for
+  the answer with your sleep tool if the question tool returns at once. After my answer, reply with only the name of
+  the colour I chose.
+
+
+? Which colour do you prefer?
+
+  • Red
+  • Green
+  • Blue
+
+• Working (1s • esc to interrupt)
+
+• Queued follow-up inputs
+  ? 1 question
+    ⇧← to answer
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6-Luna default · /private/tmp/obc-codex-2756806528/w/codex-1 · Reply with exactly OK
+  ← for agents · ? for shortcuts

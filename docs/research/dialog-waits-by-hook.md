@@ -368,3 +368,95 @@ a and b ran with no output for that tool, and `ask` has rows of its own.
 - Both carry `reason: "ui_prompt"`, `kind` (`select`, `confirm`) and `title`, no choices and **no id**: a start is paired
   with the next end. The end does not say whether the prompt was answered or cancelled.
 - herdr reads `working` again within about 200 ms of the dialog closing.
+
+## Results (P5 Codex, 2026-12-22)
+
+codex-cli 0.177.1 on herdr, each start obor's own argv (`--no-daemon`, obor's MCP server) with `-a on-request -s
+read-only`, in fresh trusted dirs on a scratch `CODEX_HOME`. Rows `WAIT-codex-<step>`
+(`tests/conformance/live_waits_codex.go`), captures `tests/conformance/testdata/waits/codex-*`. Times are ms from the
+first dialog frame, read every 200 ms. Marks as above; **listed** = `codex app-server`'s `hooks/list`, no turn run.
+
+**Answer.** Codex's hooks report the start of every dialog tried and the end of every one but a skipped question. A start
+can register and trust them by itself, with `-c` options: no file of the user's, no bypass flag, no review.
+
+### What makes Codex run a hook
+
+| Route | What happens |
+|---|---|
+| `-c hooks.<Event>=[…]` alone | The start stops at `Hooks need review`: `1. Review hooks` / `2. Trust all and continue` / `3. Continue without trusting (hooks won't run)`. herdr reads the pane `unknown`, then `idle`, never `blocked`. "Trust all" writes one `[hooks.state."<key>"] trusted_hash` per hook to the user's `config.toml`; the hooks run in that same session (**live**, `review`). |
+| the same with `-c hooks.state={"<key>"={trusted_hash="<hash>"},…}` | No dialog, the hooks run, `config.toml` gains no `trusted_hash` (**live**, `entry`). |
+| the same with `--dangerously-bypass-hook-trust` | The same (**live**, `bypass`). It covers every enabled hook of the start, the user's and the project's unreviewed ones too (**docs**). |
+| `<project>/.codex/hooks.json` | Untrusted until its hash is trusted, keyed by the file's path, so once per lane dir; not listed at all in an untrusted project (**listed**). |
+
+- The key of a command-line hook is `/<session-flags>/config.toml:<event>:<group>:<handler>`, the event in snake case, the
+  indexes from 0. The hash is `sha256:` and the SHA-256 of the group as compact JSON with sorted keys:
+  `{"event_name","hooks":[{"async","command","timeout","type"}],"matcher"}`, defaults written out, no `matcher` key when
+  the group has none (`cxHookHash`). None of it is documented: the row `entry` fails when it changes.
+- `Interrupt` and `SessionEnd` timeouts are clamped to 3 s and the hash is of the clamped value (**listed**).
+- `-c hooks…` and `-c hooks.state` add to the user's own: herdr's trusted `SessionStart` hook stays trusted (**listed**).
+  `[features] hooks = false` in the user's config turns all of them off; `--enable hooks` turns them on (**listed**).
+- **A lane's start needs** the `-c hooks.<Event>` options and one `-c hooks.state` with their computed hashes. The bypass
+  flag is the fallback if the hash changes.
+- `SessionStart` runs with the first turn, not at the start.
+
+### Which question tool Codex has
+
+- It differs by model. `gpt-6-luna` had `request_user_input_async` in default mode and in Plan mode; `gpt-5.6-luna` had
+  `request_user_input` in Plan mode (**live**), which Codex offers in no other mode by default (**binary**).
+- The likely sign is the model's `experimental_supported_tools` (`codex debug models`): `gpt-6.2-sol` lists
+  `request_user_input_async`, `gpt-6.1-terra` and `gpt-6-luna` list `send_user_message_async`, `gpt-5.6-luna` lists
+  nothing. Not run: terra and sol. So all of obor's starter models probably ask the async way.
+- **`request_user_input_async` does not hold the turn.** The tool returns `{"accepted":true}` at once, the question waits
+  behind shift+left, and the model works on or sleeps (`clocksleep`, asked for 12 h).
+
+### Per step
+
+| Step | Start | End |
+|---|---|---|
+| `a` async question, `2` | `PreToolUse` `request_user_input_async`, -71 ms; its `PostToolUse` at -59 ms: **not the end** | `UserPromptSubmit`, 21 ms after the key, 3.5 s when a model request was in flight (it waits for that request's end; the dialog had left), same `turn_id`; its `prompt` is `<send_user_message_question_reply>` around `[{answer, question, questionItemId}]`, and `questionItemId` holds the `tool_use_id` |
+| `skip` async question, `⌃]` | as `a` | **none**: the question leaves, no event of it in the next 60 s, the model sleeps on, status `working` |
+| `b` async question, Esc | as `a` | Esc in the open question only puts it back behind shift+left: no event, still `blocked`. A second Esc, at the main prompt, ends the turn and the question: `Interrupt`, 12 ms after it |
+| `plan-a` `request_user_input`, `2` | `PreToolUse`, -183 ms | `PostToolUse` of the same `tool_use_id`, 11 ms after the key; `tool_response` `{"answers":{"<id>":{"answers":["Green"]}}}` |
+| `plan-b` `request_user_input`, Esc | `PreToolUse`, -16 ms | `Interrupt`, 14 ms after the key; no `PostToolUse` |
+| `c` command, `1` | `PreToolUse` `Bash` -179 ms, `PermissionRequest` -165 ms | none at the approval; `PostToolUse` when the command ends; status `working` 409 ms after the key |
+| `d` command, `3` (No) | as `c` | `Interrupt`, 12 ms after the key: a refusal ends the turn; no `PostToolUse` |
+| `e` command, Esc | as `c` | `Interrupt`, 12 ms after the key |
+
+- **A turn that ends takes its unanswered async question with it:** `Stop`, then the held question leaves the screen and
+  the pane reads `idle` (**live**, `codex-unanswered.jsonl`: 0.6 s after the question showed). `gpt-6-luna` did this at 4 of
+  12 prompts that did not tell it to wait; the rows' prompt tells it to.
+- Fields: each event in the table has `session_id`, `transcript_path`, `cwd`, `model`, `permission_mode`, `turn_id`.
+  `PreToolUse` adds `tool_name`, `tool_use_id`, `tool_input`: the async tool's is `questions[{title, options[string]}]`, the
+  blocking one's `questions[{header, id, question, options[{label, description}]}]`. `PermissionRequest` has `tool_name` and
+  `tool_input{command, description}` (the model's reason) and **no `tool_use_id`**. `permission_mode` reads `default` in
+  Plan mode too. `Interrupt` has no reason field.
+- The matcher `request_user_input_async|request_user_input` ran for both question tools and for no command (**live**).
+  `PreModelRequest` and `PostModelRequest` run around every model call and mark nothing about a dialog.
+- **Pane status:** herdr reads `blocked` within 0.5 s of every dialog above, the held question and Plan mode's form
+  included, and leaves it within 0.5 s of the answer. The kind's screen rule (`kinds/codex/kind/dialog.go`) reads neither
+  the held question nor Plan mode's form.
+
+### Could a hook answer (recorded only)
+
+- `PermissionRequest`: allow or deny (**docs**). **The dialog is not drawn until the hook returns**: a hook that slept 10 s
+  had it on screen within 0.2 s of its return, not before (**live**, `slow`). So an answer by hook
+  keeps the dialog off the terminal, and a slow wait hook delays it.
+- A question: no documented output answers it. `PreToolUse` can deny the call or rewrite its questions (**docs**).
+
+### What it means for the plan
+
+- **Questions:** start `PreToolUse`, matcher `request_user_input_async|request_user_input`. End, async: the
+  `UserPromptSubmit` that carries the `tool_use_id`. End, blocking: its `PostToolUse`. Both: `Interrupt`, `Stop`. One rule
+  for both tools ("the end event is `PostToolUse`") closes an async wait before its question shows.
+- **An async wait is open while the agent works.** By D2 `working` is never overridden, so where the terminal reads
+  `working` at a held question (hc and Rex did on 0.172.0, `console-probes-dialogs.md`) the hook's record does not make the
+  pane `blocked`. That needs a decision before Codex's task; herdr is not affected.
+- **A dropped question shows as no wait.** After such a `Stop` the record closes rightly and the pane is `idle`, with the
+  question only in the transcript. A line in obor's role texts (wait for the answer, or ask through the report) is the
+  remedy, not a hook.
+- **A skipped question leaves its record open** until the turn's end. While the model sleeps the pane reads `working`, so
+  nothing shows it as waiting.
+- **Permissions:** `PermissionRequest` starts, `working` or `PostToolUse` ends an approval, `Interrupt` ends a refusal.
+  obor's seed args carry `-a never` (`internal/config/models.go`): such an agent has no permission dialog.
+- **Trust dialogs** (the folder's, the hooks') stay with the screen rule: no hook runs before them. The hooks' review
+  reads `idle` on herdr, so a start with a wrong hash looks ready while it waits.
