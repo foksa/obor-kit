@@ -14,7 +14,7 @@ every project's serve and obor web were restarted by the install. No task and no
      more). It restarts the Mac, so dispatch nothing until the owner says it is done. Ask how it went. The iPad check of v0.64.0
      passed (owner 12-21: "it looks ok on ipad").
   2. The trial defaults of 12-18 the plugin system rests on (`docs/decisions.md`), each to keep or drop.
-  3. The small wave under "Later candidates": the `docs/accepted.md` sweep (opencode 2.6.6, pi 1.11.0 and the git budget are done).
+  3. Nothing queued: opencode 2.6.6, pi 1.11.0, the git budget and the `docs/accepted.md` sweep are done (12-22).
 - **The fix wave** (T-2297..T-2311, RV-437..RV-441 closed): the plan is `docs/research/v0.64.0-fix-plan.md`, what it leaves is under
   "Later candidates" and in `docs/accepted.md`.
 - **The owner's restart test:** in a plain terminal tab (not `!`: a command in the lead's session carries the lead's role and
@@ -85,8 +85,8 @@ with the owner; nothing is removed until he says so.
   - `fullCommit` (`cmd/obor/plugin_source.go`) copies `validCommit` (`internal/plugins/list.go`): one exported helper (V53);
   - a click target for a plugin's note (V48); a line for plugins in `obor status`;
   - the notifier's feed and sends in two loops (`docs/accepted.md`, RV-377).
-- (v0.64.0 deep dives) `docs/accepted.md` needs the milestone sweep: lines said to be fixed, gone or cheap, by file, are in
-  `docs/research/accepted-sweep-v0.64.md`. After the ship: check them, then one small wave.
+- (12-22) `docs/accepted.md`'s sweep is done: the lines found fixed or gone are deleted. The list's cheap fixes in
+  `docs/research/accepted-sweep-v0.64.md` stay candidates; none is taken now, as each adds code for an unlikely case.
 - **(12-20) opencode 2.6.6 (was 2.2.0): one task, before the next wave relies on it.** `make conformance KIND=opencode TIER=live TURN=1
   CONF_OPENCODE_MODEL=opencode-go/deepseek-v4.1-flash`: 19 pass, 3 fail, 14 warn, the same 3 in three runs. Start, stop, interrupt,
   owner prompts, the permission dialog, hooks and `job_next` work. What to change:
