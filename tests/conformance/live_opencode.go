@@ -246,13 +246,41 @@ func (l *lab) serverLabels() []string {
 func (l *lab) opencodeStart(pane string, argv []string, mode string) bool {
 	t0 := time.Now()
 	s := l.start("conf-opencode", "opencode", pane, argv, 30*time.Second)
-	ready := l.readyAfter(s, t0, "idle")
+	ready := l.ocReadyAfter(s, t0, pane)
 	reportStart("opencode "+mode, s, ready)
 	if l.atShell(pane) {
 		report("FAIL", "OC-L1", mode+": opencode did not start: "+tail(l.screen(pane), 6), at(opencodeGo, "func start("))
 		return false
 	}
 	return true
+}
+
+// ocReadyAfter is readyAfter for an opencode started in pane, and then its TUI taking a prompt (ocTakesPrompt), up to
+// 30 s more: how long after t0, 0 when either did not come. herdr's idle (interactive_ready too) comes about 3.7 s after
+// the start whatever opencode has drawn, and a slower start loses what is typed then: before the first draw the text is
+// gone, and until the agents and models are loaded Enter does nothing and the text stays in the input box.
+func (l *lab) ocReadyAfter(s started, t0 time.Time, pane string) time.Duration {
+	if l.readyAfter(s, t0, "idle") == 0 || !l.ocTakesPrompt(pane) {
+		return 0
+	}
+	return time.Since(t0)
+}
+
+// ocTakesPrompt waits up to 30 s for opencode's input box in pane to name the model a prompt would run on.
+func (l *lab) ocTakesPrompt(pane string) bool {
+	return poll(30*time.Second, func() bool { return ocModelLoaded(l.visible(pane)) })
+}
+
+// ocModelLoaded: opencode's input box on screen names its agent and a model it has loaded ("┃  Build auto · Kimi K3.1
+// Pro Fast OpenCode Go"; a model not loaded yet reads "(unavailable)").
+func ocModelLoaded(screen string) bool {
+	for _, line := range strings.Split(screen, "\n") {
+		box, ok := strings.CutPrefix(strings.TrimSpace(line), "┃")
+		if ok && strings.Contains(box, " · ") && !strings.Contains(box, "(unavailable)") {
+			return true
+		}
+	}
+	return false
 }
 
 // ocL1: under --standalone the obor server of the start's config is the TUI's grandchild, sees the pane env, runs in the lane.
@@ -293,7 +321,8 @@ func ocL1(l *lab, pane string, mcp []record) {
 }
 
 // ocTurn (TURN=1): a role agent (OBOR_ROLE=researcher) in the main checkout, OBOR_OPENCODE_MODEL from
-// CONF_OPENCODE_MODEL, one turn: what obor.js's hooks see (OC-L2), the execution events reaching it (OC-L5).
+// CONF_OPENCODE_MODEL, one turn: what obor.js's hooks see (OC-L2), the execution events reaching it and the model the
+// turn ran on (OC-L5).
 func ocTurn(l *lab, pane string, argv []string, xdg map[string]string, st agents.Stop) {
 	where2, where5 := "F1.3, P5, opencode/obor.js", at(opencodeGo, "const ModelVar")+", opencode/obor.js"
 	model := os.Getenv("CONF_OPENCODE_MODEL")
@@ -309,6 +338,8 @@ func ocTurn(l *lab, pane string, argv []string, xdg map[string]string, st agents
 		report("SKIP", "OC-L5", "opencode did not start for the turn", where5)
 		return
 	}
+	dir := filepath.Join(xdg["XDG_DATA_HOME"], "opencode")
+	beforeRec, _ := opencodeParts(dir)
 	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": "Reply with exactly OK"}, 15*time.Second); err != nil {
 		report("FAIL", "OC-L5", "agent.prompt: "+err.Error(), where5)
 	}
@@ -330,11 +361,58 @@ func ocTurn(l *lab, pane string, argv []string, xdg map[string]string, st agents
 		report("FAIL", "OC-L5", "no stop hook (session.execution.succeeded) in 120s; hooks run: "+orNone(strings.Join(slices.Compact(seen), " ")), where5)
 	} else {
 		report("PASS", "OC-L5", "session.execution.* reach obor.js (hooks "+strings.Join(slices.Compact(seen), " ")+")", where5)
-		report("SKIP", "OC-L5", "the model switch ("+ocModelVar+") is not read back: the turn's answer does not name the model it ran on", where5)
+		ocModelRow(dir, beforeRec, model, where5)
 	}
 	if _, err := l.quit(pane, st); err != nil {
 		l.stopAgent(pane)
 	}
+}
+
+// ocModelRow is OC-L5's model switch: the assistant messages the session database under dir gained since before all name
+// model (provider/model[#variant]), the start's OBOR_OPENCODE_MODEL. A record that names no model is a note, not a check.
+func ocModelRow(dir, before, model, where string) {
+	want, _, _ := strings.Cut(model, "#")
+	var ran []string
+	var readErr error
+	poll(10*time.Second, func() bool {
+		var rec string
+		rec, readErr = opencodeParts(dir)
+		ran = ocTurnModels(newLines(before, rec))
+		return len(ran) > 0
+	})
+	fact := "the model switch (" + ocModelVar + "=" + model + "): the session record's assistant messages name "
+	switch {
+	case len(ran) == 0:
+		fact = "OC-L5 " + fact + "no model"
+		if readErr != nil {
+			fact += "; the store could not be read: " + readErr.Error()
+		}
+		out.note(fact)
+	case slices.Equal(ran, []string{want}):
+		report("PASS", "OC-L5", fact+want, where)
+	default:
+		report("FAIL", "OC-L5", fact+strings.Join(ran, ", ")+", want "+want+" alone", where)
+	}
+}
+
+// ocTurnModels is the provider/model of every assistant message in rec (opencodeParts' lines), each once, sorted. An
+// assistant message is the row that carries both its agent and its model (a model-switched row has no agent).
+func ocTurnModels(rec string) []string {
+	var models []string
+	for _, line := range strings.Split(rec, "\n") {
+		var m struct {
+			Agent string `json:"agent"`
+			Model struct {
+				Provider string `json:"providerID"`
+				ID       string `json:"id"`
+			} `json:"model"`
+		}
+		if json.Unmarshal([]byte(line), &m) == nil && m.Agent != "" && m.Model.ID != "" {
+			models = append(models, m.Model.Provider+"/"+m.Model.ID)
+		}
+	}
+	slices.Sort(models)
+	return slices.Compact(models)
 }
 
 // opencodeAuth copies the user's opencode credentials into the scratch XDG_DATA_HOME's store (a turn needs one; none to
@@ -384,9 +462,9 @@ func (l *lab) opencodeAuth(xdg map[string]string) {
 // ocWaitRow is WAIT-opencode: one question in the shipped worker start (ocWorker: the real kit with its own obor and
 // plugin, the lab's opencode model) answered by its digit (2, Green). The plugin must report the start and the end
 // through `obor hook wait` to serve: the stub serve records the wait requests the real obor's wait hook posts (the
-// start is a question with the field's text, the end its form's id), so the row asserts both reached serve. A model
-// that opens no question dialog (its turn ends with no dialog on screen) is SKIP, never WARN or PASS: the nightly
-// records nothing and runs the tier again.
+// start is a question with the field's text, the end its form's id), so the row asserts both reached serve. A prompt
+// that never arrived (the plugin's prompt hook did not run) is FAIL. A model that got the prompt and opened no question
+// dialog is SKIP, never WARN or PASS: the nightly records nothing and runs the tier again.
 func ocWaitRow(l *lab, pane string, xdg map[string]string) {
 	where := at("opencode/obor.js", "form.created") + ", T-2332"
 	const id = "WAIT-opencode"
@@ -442,7 +520,7 @@ func ocWaitRow(l *lab, pane string, xdg map[string]string) {
 	}
 	t0 := time.Now()
 	s := l.start("conf-opencode-wait", "opencode", pane, argv, 30*time.Second)
-	ready := l.readyAfter(s, t0, "idle")
+	ready := l.ocReadyAfter(s, t0, pane)
 	reportStart("opencode wait", s, ready)
 	if s.err != nil || ready == 0 || l.atShell(pane) {
 		done("FAIL", fmt.Sprintf("opencode did not come up idle for the question: %s; screen: %s", answer(s), tail(l.visible(pane), 6)))
@@ -451,6 +529,19 @@ func ocWaitRow(l *lab, pane string, xdg map[string]string) {
 	prompt := "[obor conf] " + askColour("question", "FINISHED")
 	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": prompt}, 15*time.Second); err != nil {
 		done("FAIL", "agent.prompt: "+err.Error())
+		return
+	}
+	if !poll(30*time.Second, func() bool { return len(newHooks("user-prompt-submit")) > 0 }) {
+		screen, status := l.visible(pane), ""
+		if a, err := l.agent(pane); err == nil {
+			status = a.Status
+		}
+		box := "not on screen"
+		if strings.Contains(screen, "[obor conf]") {
+			box = "on screen, not submitted"
+		}
+		done("FAIL", fmt.Sprintf("the prompt never arrived: no user-prompt-submit hook in 30 s; its text is %s; status %s; screen: %s",
+			box, orNone(status), tail(screen, 8)))
 		return
 	}
 	dialog, ended := false, false
@@ -470,9 +561,11 @@ func ocWaitRow(l *lab, pane string, xdg map[string]string) {
 		if a, err := l.agent(pane); err == nil {
 			status = a.Status
 		}
-		why := "the model opened no question dialog"
+		why := "the prompt arrived (user-prompt-submit), but the model opened no question dialog"
 		if ended {
 			why += " (its turn ended)"
+		} else {
+			why += " in 150 s (its turn did not end)"
 		}
 		done("SKIP", fmt.Sprintf("%s; status %s; screen: %s", why, orNone(status), tail(l.visible(pane), 8)))
 		return
@@ -577,7 +670,7 @@ func ocL6(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 	}
 	t0 := time.Now()
 	s := l.start("conf-opencode-mcp", "opencode", pane, argv, 30*time.Second)
-	reportStart("opencode real mcp", s, l.readyAfter(s, t0, "idle"))
+	reportStart("opencode real mcp", s, l.ocReadyAfter(s, t0, pane))
 	if l.atShell(pane) {
 		report("FAIL", "OC-L6", "opencode did not start for the real server: "+tail(l.screen(pane), 6), where)
 		return
@@ -625,7 +718,7 @@ func ocL9(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 	}
 	t0 := time.Now()
 	s := l.start("conf-opencode-skill", "opencode", pane, argv, 30*time.Second)
-	reportStart("opencode skill", s, l.readyAfter(s, t0, "idle"))
+	reportStart("opencode skill", s, l.ocReadyAfter(s, t0, pane))
 	if l.atShell(pane) {
 		report("FAIL", "OC-L9", "opencode did not start: "+tail(l.screen(pane), 6), where)
 		return
@@ -671,7 +764,7 @@ func ocCodeMode(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 	}
 	t0 := time.Now()
 	s := l.start("conf-opencode-codemode", "opencode", pane, argv, 30*time.Second)
-	reportStart("opencode code mode", s, l.readyAfter(s, t0, "idle"))
+	reportStart("opencode code mode", s, l.ocReadyAfter(s, t0, pane))
 	if l.atShell(pane) {
 		report("FAIL", "OC-L11", "opencode did not start for the Code Mode call: "+tail(l.screen(pane), 6), where)
 		return
@@ -782,8 +875,8 @@ func ocL8(l *lab, pane string, xdg map[string]string) {
 	})
 	// herdr answers at once (launch_pending): the agent is up once herdr reads it idle
 	status := func() string { a, _ := l.agent(pane); return a.Status }
-	if err != nil || !poll(45*time.Second, func() bool { return status() == "idle" }) {
-		report("FAIL", "OC-L8", fmt.Sprintf("opencode did not come up idle in 45 s (%s, status %s): %s", orOK(err),
+	if err != nil || !poll(45*time.Second, func() bool { return status() == "idle" }) || !l.ocTakesPrompt(pane) {
+		report("FAIL", "OC-L8", fmt.Sprintf("opencode did not come up idle and taking a prompt (%s, status %s): %s", orOK(err),
 			orNone(status()), tail(l.screen(pane), 4)), where)
 		halt(l, "opencode", pane)
 		return
@@ -839,7 +932,7 @@ func ocInterrupt(l *lab, pane string, xdg map[string]string) {
 	}
 	t0 := time.Now()
 	s := l.start("conf-opencode-interrupt", "opencode", pane, argv, 30*time.Second)
-	if s.err != nil || l.readyAfter(s, t0, "idle") == 0 || l.atShell(pane) {
+	if s.err != nil || l.ocReadyAfter(s, t0, pane) == 0 || l.atShell(pane) {
 		report("FAIL", "OC-L10", "opencode did not come up for the interrupt: "+answer(s)+"; "+tail(l.screen(pane), 6), where)
 		l.stopAgent(pane)
 		return
