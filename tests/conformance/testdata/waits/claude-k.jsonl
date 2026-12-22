@@ -1,0 +1,8 @@
+{"ms":-401,"status":"idle"}
+{"ms":-200,"status":"unknown"}
+{"ms":0,"frame":"unread"}
+{"ms":3531,"status":"blocked"}
+{"ms":5202,"key":"down"}
+{"ms":5503,"key":"enter"}
+{"ms":5545,"frame":"none"}
+{"ms":5562,"event":"SessionStart","data":{"session_id":"85f19429-6178-4c8a-82f8-c80fd57295b2","transcript_path":"~/.claude/projects/-private-tmp-obc-claude-waits-3873374062-w-claude-7/85f19429-6178-4c8a-82f8-c80fd57295b2.jsonl","cwd":"/private/tmp/obc-claude-waits-3873374062/w/claude-7","scratchpad_dir":"/private/tmp/claude-501/s/840908270509/scratchpad","hook_event_name":"SessionStart","source":"startup","model":"claude-haiku-5-5"}}

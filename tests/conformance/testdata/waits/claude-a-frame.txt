@@ -1,0 +1,40 @@
+
+ ▐▛███▛█   Claude Code v2.1.355
+▝▜██████▀  Haiku 5.5 with medium effort · Claude Max
+ ▝▝   ▝▝   /private/tmp/obc-claude-waits-3873374062/w/claude-1 · /rc
+
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
+
+❯ Use your AskUserQuestion tool to ask me exactly one question: which colour I prefer, with exactly the three options
+  Red, Green and Blue. Do not answer it yourself. After my answer, reply with only the name of the colour I chose.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Colour
+
+  Which colour do you prefer?
+  ❯ 1. Red
+       Choose red
+    2. Green
+       Choose green
+    3. Blue
+       Choose blue
+    4. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

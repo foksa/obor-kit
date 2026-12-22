@@ -70,7 +70,11 @@ func live(kinds []string, turn bool) {
 			skipAll(kind, kind+" is not installed")
 			continue
 		}
-		l, err := newLab(kind, herdrBin)
+		name := kind
+		if os.Getenv("WAITS") != "" { // its own session: a second run on obor-conf-<kind> deletes the first one's
+			name = kind + "-waits"
+		}
+		l, err := newLab(name, herdrBin)
 		if err != nil {
 			report("FAIL", "live", kind+": the throwaway session could not be set up: "+err.Error(), "tests/conformance/live.go")
 			if l != nil {
@@ -82,7 +86,7 @@ func live(kinds []string, turn bool) {
 			continue
 		}
 		liveKinds[kind](l, turn)
-		if answerKinds[kind] {
+		if answerKinds[kind] && os.Getenv("WAITS") == "" {
 			answerRows(l, kind, turn)
 		}
 		l.close()

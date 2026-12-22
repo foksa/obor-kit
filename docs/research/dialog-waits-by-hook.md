@@ -223,3 +223,63 @@ Tasks 4, 5, 6 and 9 are independent once 3 is merged.
 - **Claude's permission end has no event.** Between an approval and the tool's end nothing fires; the plan leans on
   the terminal's `working` there. If P1e shows herdr does not read `working` promptly after an approval, task 8 needs
   `PostToolUse` for every tool (a process per tool call), which is a cost to decide, not to assume.
+
+## Results (P1 Claude, 2026-12-22)
+
+Claude Code 2.1.355 (Haiku 5.5), herdr 0.9.5, macOS. `make conformance KIND=claude TIER=live TURN=1 WAITS=1`: 14
+rows pass in 6 min 14 s. Rows: `tests/conformance/live_waits_claude.go`; timelines (`claude-<step>.jsonl`) and the three
+dialogs' screens (`claude-{a,e,k}-frame.txt`): `tests/conformance/testdata/waits/`.
+
+Times are milliseconds from the first screen read that shows the dialog. The screen is read every 200 ms, so a dialog may
+have been drawn up to about 200 ms before its 0: a hook at -100 is not proved to run before the drawing. A hook's time is
+its script's start. Each dialog was held 8 s before its key.
+
+| Step | What fired, in order | End and status |
+|---|---|---|
+| a: question, `2` | `PreToolUse` -126, `PermissionRequest` -106 (both `AskUserQuestion`), `Notification` +5897 | key +8204, `PostToolUse` +8222 (the same `tool_use_id`), `Stop` +9601. Status: working, blocked at +201, working at +8578, idle |
+| b: question, Esc | the same start | key +8338, `Interrupt` +8368; no `PostToolUse`, `PostToolUseFailure`, `PermissionDenied` or `Stop`. Status: blocked to idle |
+| c: "Chat about this" | the same start | 2.1.355 draws no such row. `5`, its digit before, is typed into the free row (`❯ 4. 5`) and fires nothing; Esc then gives `Interrupt` and leaves the `5` in the prompt box |
+| d: typed `Purple`, Enter | the same start | `PostToolUse` 19 ms after the text; the answer is `Purple` |
+| e: `sleep 20; touch probe.txt`, Yes | `PermissionRequest` -56 (`Bash`), `Notification` +5944 | key +8085, status working at +8364, `PostToolUse` +28142; no event between the key and `PostToolUse` |
+| f: the same, No (`4`) | the same start | `Interrupt` 13 ms after the key; no `Stop`; the command did not run |
+| g: the same, Esc | the same start | `Interrupt` 28 ms after the key; the same as f |
+| h: `--permission-mode auto` | question: as a. Command: `PostToolUse` and `Stop` alone | the question shows its dialog; the command runs with no dialog, no `PermissionRequest` and no `PermissionDenied` (nothing was denied) |
+| i: `PermissionRequest` sleeps 20 s | the dialog is on screen while the hook runs | `1` at +8202 closes it (gone at +8369) and the command starts; the hook returns at +19956 with no effect |
+| i: it returns `allow` at 10 s | the same | the hook returns at +9893, the dialog is gone at +10080 and the command runs, no key sent |
+| j: the hooks from a plugin | question as a, command as e | the same events as from `--settings` |
+| k: untrusted dir | nothing in the 5 s the trust dialog was held | `SessionStart` 59 ms after the Enter that accepts it (registered for this step alone: none of the plan's events can fire at a start) |
+
+**Fields.** Every event has `session_id`, `transcript_path`, `cwd` and `prompt_id` (`SessionStart` has no `prompt_id`).
+
+- `PreToolUse` (question): `tool_use_id`, `tool_input.questions[{question, header, options[{label, description}],
+  multiSelect}]`.
+- `PermissionRequest`: `tool_name`, `tool_input` (a question's whole `questions`; a command's `command` and
+  `description`), `permission_suggestions` for `Bash` and none for a question. No `tool_use_id`.
+- `PostToolUse` (question): `tool_use_id`, `tool_response: {questions, answers: {"<question text>": "<label or typed
+  text>"}, annotations}`.
+- `Interrupt`: `source: "user"`, `reason: "permission_denied"`, `via: "terminal"`. No tool and no id: it ends the
+  session's wait, whichever it is.
+- `Notification`: `notification_type: "permission_prompt"`, `message: "Claude needs your permission"`, for a question too.
+
+**The plan's open items.**
+
+| Item | Answer |
+|---|---|
+| `tool_response` shape of a question's `PostToolUse` | answered: above (a, d) |
+| "Chat about this" | answered: 2.1.355 has no such row (c) |
+| whether `PermissionRequest` also fires for `AskUserQuestion` | answered: yes, about 20 ms after `PreToolUse`, with the questions and no `tool_use_id`; in auto mode too (a, h) |
+| whether the dialog shows while a `PermissionRequest` hook runs | answered: yes, and it takes a key; the first answer, key or hook, wins (i) |
+| the end of a refused permission (the table says no event is documented) | answered: `Interrupt`, for No as for Esc (f, g) |
+| P1e's concern: whether herdr reads `working` promptly after an approval | answered: within 0.4 s of the key (e, i, j) |
+| `ExitPlanMode`: `PreToolUse` or `PermissionRequest` | **open**: P1 has no step that opens a plan approval |
+| `PermissionDenied` | **open**: auto mode allowed the command, so it never fired (h) |
+
+**Not asked, seen on the way.**
+
+- **obor's screen rule reads none of 2.1.355's dialogs.** `kinds/claude/kind/dialog.go`'s `Dialog` gives no type for the
+  question, the permission or the trust dialog in any step (the timelines' `"frame":"unread"`). Their hint rows are lower
+  case and worded anew (`↑/↓ to navigate · enter to select · esc to cancel`, `tab to amend · … · esc to cancel`, `enter
+  to confirm · esc to cancel`), the free row is `4. Type something else`, and the trust dialog's choices have no digits.
+- **herdr reads `idle` while a question's free row holds text** (c: idle at +8468, the dialog up until +11391). An open
+  wait from the hook corrects that under D2; herdr alone does not.
+- herdr reads a trust dialog `blocked` about 3.5 s after it shows (k), and the other dialogs within about 0.4 s.

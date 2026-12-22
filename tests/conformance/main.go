@@ -11,7 +11,8 @@
 // shell, no agent started, live_fit.go;
 // NEWLINE=1 with a TERMINAL: the newline row NL-L1, the bytes each key a new line could be reaches a byte reader on the
 // shell with, no agent started, live_newline.go; SERVER=1 with KIND=herdr: obor's start of a herdr server alone,
-// live_server.go). Each check prints one line,
+// live_server.go; WAITS=1 with KIND=claude and TURN=1: the WAIT-claude rows alone, Claude's hooks around a wait on the
+// owner, on a session of their own, live_waits_claude.go). Each check prints one line,
 // `PASS|FAIL|SKIP|WARN <id> <fact> (<driver file:line>, CAP §x)`, and the last line sums them (CAP:
 // docs/research/agent-cli-and-herdr-capabilities.md, the tools' facts).
 // The exit status is 1 when any check FAILs. A tool that is not installed, or a check that cannot run (no auth, no

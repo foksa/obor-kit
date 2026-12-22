@@ -55,6 +55,10 @@ func (l *lab) hookCmd(name string) map[string]any {
 // trust dialog), with TURN=1 one turn through the inbox (CC-L4, CC-L6) and a resume (CC-L1); then a start without the
 // strict flag as the control for the hidden manifest server.
 func claudeLive(l *lab, turn bool) {
+	if os.Getenv("WAITS") != "" { // the rows of Claude's hooks for a wait on the owner alone (live_waits_claude.go)
+		claudeWaits(l, turn)
+		return
+	}
 	k := kindOf("claude")
 	pane, err := l.workspace("conf", l.root)
 	if err != nil {
@@ -155,6 +159,7 @@ func claudeLive(l *lab, turn bool) {
 	ccL10(l, pane)
 	ccL11(l, pane, turn)
 	ccOwnerPrompt(l, turn)
+	claudeWaits(l, turn)
 	out.note("claude: ~/.claude.json keeps a trust entry for " + link + " (" + l.lane + "); Claude's trust dialog writes it (known leftover, deep dive §6)")
 }
 
