@@ -68,11 +68,12 @@ func (p *LaneTable) States() []port.Lane {
 // there: no git read, whatever the worktree holds; Reason says so) or the lane dir is no worktree of its own, else the
 // one free rule
 // (port.FreeState: free, dirty-free, working, unknown) over the store's row of the lane (its task, whether that task
-// landed: serve's projection; the head its submission pinned), the lane's HEAD and its own uncommitted
-// changes (Paths: project.LaneDirt's, which leaves obor's own links out). Its git reads run in the lane dir (rev-parse,
-// status; headMerged's only for a landed row whose HEAD is not its recorded head); the one read of the main checkout is
-// the link set's, only when an untracked entry is a link; what serve does for its task is the task's phase. Unknown: git
-// or the store could not tell (Reason says why), never free.
+// landed: serve's projection; the head its submission pinned), the lane's HEAD (read from its git files, or git's
+// rev-parse when those do not resolve it) and its own uncommitted changes (Paths: project.LaneDirt's, which leaves
+// obor's own links out). Its git reads run in the lane dir (status; headMerged's only for a landed row whose HEAD is
+// not its recorded head); the one read of the main checkout is the link set's, only when an untracked entry is a link;
+// what serve does for its task is the task's phase. Unknown: git or the store could not tell (Reason says why), never
+// free.
 func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 	// The agent is derived from the lane (no row stores it).
 	s := port.Lane{Name: l.Name, Dir: l.Dir, State: port.LaneMissing, Agent: p.Cfg.AgentName("worker", l.Name)}
@@ -86,20 +87,33 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 	if !project.IsDir(l.Dir) {
 		return s
 	}
-	// --symbolic-full-name applies to the names after it: HEAD's sha first, then its ref.
-	out, err := p.git(l.Dir, "rev-parse", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD")
-	if err != nil {
-		return unknown(s, "git rev-parse: "+err.Error())
+	head, branch := "", ""
+	fromFiles := false
+	if repo, err := project.Find(l.Dir); err == nil {
+		if repo.Top != l.Dir && repo.Top != project.Physical(l.Dir) {
+			return s
+		}
+		if h, b, err := repo.Head(); err == nil {
+			head, branch, fromFiles = h, b, true
+		}
 	}
-	f := strings.Split(strings.TrimSpace(out), "\n")
-	if len(f) != 3 || (f[0] != l.Dir && f[0] != project.Physical(l.Dir)) {
-		return s
+	if !fromFiles {
+		// --symbolic-full-name applies to the names after it: HEAD's sha first, then its ref.
+		out, err := p.git(l.Dir, "rev-parse", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD")
+		if err != nil {
+			return unknown(s, "git rev-parse: "+err.Error())
+		}
+		f := strings.Split(strings.TrimSpace(out), "\n")
+		if len(f) != 3 || (f[0] != l.Dir && f[0] != project.Physical(l.Dir)) {
+			return s
+		}
+		head = f[1]
+		branch, _ = strings.CutPrefix(f[2], "refs/heads/")
+		if branch == f[2] {
+			branch = ""
+		}
 	}
-	head := f[1]
-	s.Branch, _ = strings.CutPrefix(f[2], "refs/heads/")
-	if s.Branch == f[2] {
-		s.Branch = ""
-	}
+	s.Branch = branch
 	s.Task = p.Cfg.TaskFromBranch(s.Branch)
 	paths, err := project.LaneDirt(p.Cfg, l.Dir, p.git)
 	if err != nil {
@@ -113,7 +127,7 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 		return unknown(s, "store: "+err.Error())
 	}
 	row := rows[l.Name]
-	s.State = port.FreeState(&row, head, s.Dirty(), func() bool { return p.headMerged(l.Dir) })
+	s.State = port.FreeState(&row, head, s.Dirty(), func() bool { return p.headMerged(l.Dir, head) })
 	if fin := p.finished(s.Task); fin != 0 {
 		age := max(p.Now-fin, 0)
 		s.DoneAge = &age
@@ -122,11 +136,11 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 	return s
 }
 
-// headMerged: the lane's HEAD is in the target branch's history (merge.target_branch), read in the lane dir (the
-// merge evidence of a landed row whose HEAD is not the head its submission recorded: a rewritten history, a hand merge
-// with no submission); git failing proves nothing.
-func (p *LaneTable) headMerged(dir string) bool {
-	_, err := p.git(dir, "merge-base", "--is-ancestor", "HEAD", "refs/heads/"+p.Cfg.MainBranch())
+// headMerged: head (the lane's HEAD read for this check) is in the target branch's history (merge.target_branch), read
+// in the lane dir (the merge evidence of a landed row whose HEAD is not the head its submission recorded: a rewritten
+// history, a hand merge with no submission); git failing proves nothing.
+func (p *LaneTable) headMerged(dir, head string) bool {
+	_, err := p.git(dir, "merge-base", "--is-ancestor", head, "refs/heads/"+p.Cfg.MainBranch())
 	return err == nil
 }
 

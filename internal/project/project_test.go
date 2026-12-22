@@ -125,6 +125,130 @@ func TestFindFallsBackToOneGitRevParse(t *testing.T) {
 	}
 }
 
+// A directory with no .git marker up to the filesystem root is not a repository: Find reads that from the files and
+// returns ErrNotGit without asking git.
+func TestFindWithoutGitMarkerDoesNotRunGit(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "plain")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	calls := filepath.Join(t.TempDir(), "git-calls")
+	stub := "#!/bin/sh\nprintf x >> \"$GIT_CALLS\"\nprintf '%s\\n%s\\n%s\\n' \"$GIT_TOP\" \"$STUB_GIT_DIR\" \"$GIT_COMMON\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("GIT_DIR", "")
+	t.Setenv("GIT_CALLS", calls)
+	t.Setenv("GIT_TOP", dir)
+	t.Setenv("STUB_GIT_DIR", filepath.Join(dir, ".git"))
+	t.Setenv("GIT_COMMON", filepath.Join(dir, ".git"))
+	r, err := Find(dir)
+	if r != nil || !errors.Is(err, ErrNotGit) {
+		t.Fatalf("Find on a plain dir = %+v, %v; want nil, ErrNotGit", r, err)
+	}
+	if _, err := os.Stat(calls); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Find ran git in a plain dir (calls file %s: %v)", calls, err)
+	}
+}
+
+// Repo.Head reads HEAD and its branch from the loose ref or packed-refs files, in the main checkout and in a linked
+// worktree; an unborn branch is an error for the caller to ask git about.
+func TestRepoHeadReadsGitFiles(t *testing.T) {
+	const (
+		shaA = "0123456789abcdef0123456789abcdef01234567"
+		shaB = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	)
+	for _, c := range []struct {
+		name       string
+		layout     func(t *testing.T, root string)
+		wantSHA    string
+		wantBranch string
+		wantErr    bool
+	}{
+		{
+			name: "main loose branch",
+			layout: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/task/T-1\n")
+				write(t, filepath.Join(root, ".git", "refs", "heads", "task", "T-1"), shaA+"\n")
+			},
+			wantSHA: shaA, wantBranch: "task/T-1",
+		},
+		{
+			name: "main packed branch",
+			layout: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+				write(t, filepath.Join(root, ".git", "packed-refs"),
+					"# pack-refs with: peeled fully-peeled sorted \n"+shaA+" refs/heads/main\n^"+shaB+"\n")
+			},
+			wantSHA: shaA, wantBranch: "main",
+		},
+		{
+			name: "detached HEAD",
+			layout: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, ".git", "HEAD"), shaA+"\n")
+			},
+			wantSHA: shaA,
+		},
+		{
+			name: "linked worktree loose branch",
+			layout: func(t *testing.T, root string) {
+				admin := filepath.Join(root, ".git", "worktrees", "L-01")
+				write(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+				write(t, filepath.Join(root, ".git", "refs", "heads", "main"), shaA+"\n")
+				write(t, filepath.Join(root, "wt", ".git"), "gitdir: "+admin+"\n")
+				write(t, filepath.Join(admin, "commondir"), "../..\n")
+				write(t, filepath.Join(admin, "HEAD"), "ref: refs/heads/task/T-2\n")
+				write(t, filepath.Join(root, ".git", "refs", "heads", "task", "T-2"), shaB+"\n")
+			},
+			wantSHA: shaB, wantBranch: "task/T-2",
+		},
+		{
+			name: "linked worktree packed branch",
+			layout: func(t *testing.T, root string) {
+				admin := filepath.Join(root, ".git", "worktrees", "L-01")
+				write(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+				write(t, filepath.Join(root, ".git", "packed-refs"), shaA+" refs/heads/main\n"+shaB+" refs/heads/task/T-2\n")
+				write(t, filepath.Join(root, "wt", ".git"), "gitdir: "+admin+"\n")
+				write(t, filepath.Join(admin, "commondir"), "../..\n")
+				write(t, filepath.Join(admin, "HEAD"), "ref: refs/heads/task/T-2\n")
+			},
+			wantSHA: shaB, wantBranch: "task/T-2",
+		},
+		{
+			name: "unborn branch",
+			layout: func(t *testing.T, root string) {
+				write(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+			},
+			wantErr: true,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "repo")
+			c.layout(t, root)
+			dir := root
+			if _, err := os.Stat(filepath.Join(root, "wt", ".git")); err == nil {
+				dir = filepath.Join(root, "wt")
+			}
+			repo, err := Find(dir)
+			if err != nil {
+				t.Fatalf("Find: %v", err)
+			}
+			sha, branch, err := repo.Head()
+			if c.wantErr {
+				if err == nil {
+					t.Fatalf("Head = %q, %q; want an error", sha, branch)
+				}
+				return
+			}
+			if err != nil || sha != c.wantSHA || branch != c.wantBranch {
+				t.Errorf("Head = %q, %q, %v; want %q, %q", sha, branch, err, c.wantSHA, c.wantBranch)
+			}
+		})
+	}
+}
+
 func TestLockTryHolderUnlock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "merge.flock")
 	lock := NewLock(path)

@@ -236,8 +236,8 @@ func TestLaneStates(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", l, got[l], w)
 		}
 	}
-	if len(dirs) != 2*len(want)+4 {
-		t.Errorf("the table ran %d git reads, want 2 per lane (rev-parse, status) and an ancestry read for each of "+
+	if len(dirs) != len(want)+4 {
+		t.Errorf("the table ran %d git reads, want 1 per lane (status) and an ancestry read for each of "+
 			"L-09, L-10, L-11, L-12 (landed, HEAD not the recorded head): %v", len(dirs), dirs)
 	}
 	for _, d := range dirs {

@@ -729,7 +729,7 @@ func (v *validator) trunk() {
 	}
 	exists := v.trunkExists
 	if exists == nil {
-		if gitCmd("-C", v.c.Root, "rev-parse", "--git-dir").Run() != nil {
+		if !isGitRepo(v.c.Root) {
 			return // no repository to look in (a bare config directory)
 		}
 		exists = func(branch string) bool {
@@ -740,6 +740,54 @@ func (v *validator) trunk() {
 		v.fail(".merge.target_branch", "refs/heads/"+name+" does not exist: set merge.target_branch: your trunk is not "+
 			name)
 	}
+}
+
+// isGitRepo reports whether root is a repository checkout from its files: .git (a linked worktree's or separate git
+// dir's gitdir file, or a git dir) or root itself a bare git dir, holding HEAD and objects.
+func isGitRepo(root string) bool {
+	gitDir := filepath.Join(root, ".git")
+	fi, err := os.Stat(gitDir)
+	if err == nil {
+		if !fi.IsDir() {
+			b, readErr := os.ReadFile(gitDir)
+			if readErr != nil {
+				return false
+			}
+			dir, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir:")
+			if !ok {
+				return false
+			}
+			dir = strings.TrimSpace(dir)
+			if dir == "" {
+				return false
+			}
+			if !filepath.IsAbs(dir) {
+				dir = filepath.Join(root, dir)
+			}
+			gitDir = dir
+			if fi, err = os.Stat(gitDir); err != nil || !fi.IsDir() {
+				return false
+			}
+		}
+	} else {
+		gitDir = root // a bare repository
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, "HEAD")); err != nil {
+		return false
+	}
+	common := gitDir
+	if b, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+		dir := strings.TrimSpace(string(b))
+		if dir == "" {
+			return false
+		}
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(gitDir, dir)
+		}
+		common = dir
+	}
+	fi, err = os.Stat(filepath.Join(common, "objects"))
+	return err == nil && fi.IsDir()
 }
 
 // gitCmd is a read-only git command: it carries obor's git environment, GIT_OPTIONAL_LOCKS=0 (project.GitEnv's rule: a

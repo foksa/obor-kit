@@ -54,6 +54,11 @@ func (f configFile) Commit(ctx context.Context, doc []byte, msg string) (string,
 		_ = project.WriteAtomic(path, old) // the file is as it was: nothing half done
 		return "", err
 	}
+	if repo, err := project.Find(f.root); err == nil {
+		if sha, _, err := repo.Head(); err == nil {
+			return sha, nil
+		}
+	}
 	sha, err := project.GitCtx(ctx, f.root, "rev-parse", "HEAD")
 	return strings.TrimSpace(sha), err
 }

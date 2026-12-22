@@ -44,10 +44,121 @@ type Repo struct {
 // Linked reports whether the directory is in a linked worktree (not the main checkout).
 func (r *Repo) Linked() bool { return r.GitDir != r.Common }
 
-// Find reads .git and commondir files where possible, then falls back to one git rev-parse.
+// Head reads r's HEAD from git's files: its commit sha and the branch it has checked out ("" detached or outside
+// refs/heads). An error when the files do not resolve HEAD; a caller may ask git then.
+func (r *Repo) Head() (sha, branch string, err error) {
+	line, err := readTrimmed(filepath.Join(r.GitDir, "HEAD"))
+	if err != nil {
+		return "", "", err
+	}
+	if rest, ok := strings.CutPrefix(line, "ref:"); ok {
+		ref := strings.TrimSpace(rest)
+		if ref == "" {
+			return "", "", errors.New("HEAD names no ref")
+		}
+		if b, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			branch = b
+		}
+		sha, err = r.resolveRef(ref)
+		return sha, branch, err
+	}
+	if !isCommitSHA(line) {
+		return "", "", fmt.Errorf("HEAD is no commit: %q", line)
+	}
+	return line, "", nil
+}
+
+// refDirs are the git directories a ref may live in: the common dir holds shared refs (branches, tags), a linked
+// worktree's git dir its own.
+func (r *Repo) refDirs() []string {
+	if r.Common == r.GitDir {
+		return []string{r.Common}
+	}
+	return []string{r.Common, r.GitDir}
+}
+
+// resolveRef resolves ref to its commit sha from the loose ref and packed-refs files, following symbolic refs.
+func (r *Repo) resolveRef(ref string) (string, error) {
+	for range 8 {
+		next := ""
+		for _, dir := range r.refDirs() {
+			b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(ref)))
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			line := strings.TrimSpace(string(b))
+			if rest, ok := strings.CutPrefix(line, "ref:"); ok {
+				next = strings.TrimSpace(rest)
+				if next == "" {
+					return "", fmt.Errorf("ref %s names no ref", ref)
+				}
+				break
+			}
+			if !isCommitSHA(line) {
+				return "", fmt.Errorf("ref %s holds %q", ref, line)
+			}
+			return line, nil
+		}
+		if next != "" {
+			ref = next
+			continue
+		}
+		for _, dir := range r.refDirs() {
+			b, err := os.ReadFile(filepath.Join(dir, "packed-refs"))
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			for _, line := range strings.Split(string(b), "\n") {
+				if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "^") {
+					continue
+				}
+				f := strings.Fields(line)
+				if len(f) == 2 && f[1] == ref && isCommitSHA(f[0]) {
+					return f[0], nil
+				}
+			}
+		}
+		return "", fmt.Errorf("ref %s does not resolve", ref)
+	}
+	return "", fmt.Errorf("ref %s is a symbolic ref loop", ref)
+}
+
+// readTrimmed is the file at path without surrounding whitespace.
+func readTrimmed(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// isCommitSHA reports whether s is a full git commit id (SHA-1 or SHA-256).
+func isCommitSHA(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// Find reads .git and commondir files where possible, then falls back to one git rev-parse when the marker is unreadable
+// or GIT_DIR names a repository. A directory with no .git marker up to the filesystem root and no GIT_DIR in the
+// environment is not a repository: Find returns ErrNotGit without running git.
 func Find(dir string) (*Repo, error) {
 	if r, err := findFromGitFiles(dir); err == nil {
 		return r, nil
+	} else if errors.Is(err, errNoGitMarker) && os.Getenv("GIT_DIR") == "" {
+		return nil, ErrNotGit
 	}
 	out, err := Git(dir, "rev-parse", "--show-toplevel", "--git-dir", "--git-common-dir")
 	if err != nil {
@@ -67,6 +178,9 @@ func Find(dir string) (*Repo, error) {
 	r.Root = filepath.Dir(r.Common)
 	return r, nil
 }
+
+// errNoGitMarker: no .git marker in dir or any parent directory.
+var errNoGitMarker = errors.New("no .git marker")
 
 func findFromGitFiles(dir string) (*Repo, error) {
 	abs, err := filepath.Abs(dir)
@@ -103,10 +217,12 @@ func findFromGitFiles(dir string) (*Repo, error) {
 				common = Physical(common)
 			}
 			return &Repo{Top: cur, GitDir: gitDir, Common: common, Root: filepath.Dir(common)}, nil
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return nil, ErrNotGit
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return nil, ErrNotGit
+			return nil, errNoGitMarker
 		}
 		cur = parent
 	}
