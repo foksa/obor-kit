@@ -7,10 +7,9 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-22 afternoon. **v0.64.0 is shipped and tested** (the restart test done, owner 12-22). **v0.65.0 is being prepared**:
-every review is closed (RV-442..RV-450); in flight T-2343 (release notes + `docs/UPGRADE-v0.65.md`, gemini) and T-2344 (Codex smoke,
-terra), with a watch: when both merge, `obor review start` for the release, close it, then `make release V=0.65.0`; then the owner's
-`! make ship` (only the owner runs it).
+State, 2026-12-22 afternoon. **v0.64.0 is shipped and tested. v0.65.0 is built and held** (`make release V=0.65.0` rc 0; RV-442..RV-451
+closed). Until the owner has run `make ship`: merge only docs, and not `docs/releases/v0.65.0.md`, `docs/UPGRADE-v0.65.md`,
+`skills/` or `templates/`; dispatch nothing that can merge.
 - **What v0.65.0 carries** (decisions 12-19..12-22 in `docs/decisions.md`): waits on the owner from the agent tools' own hooks for all
   five kinds (plan `docs/research/dialog-waits-by-hook.md` with probes P1-P5; serve's record T-2330/T-2338; Claude T-2331, OpenCode
   T-2332, agy T-2333, pi T-2334, Codex T-2336; the terminal's `working` always wins, no exception, T-2342); Codex's guard and lead
@@ -20,8 +19,8 @@ terra), with a watch: when both merge, `obor review start` for the release, clos
   agy 1.6.2 question T-2329, OpenCode 2.6.6 T-2313/T-2314/T-2316); cmd/obor's git budget back under its cap (557/645: T-2317,
   T-2319, T-2322, T-2323).
 - **Next steps, in order:**
-  1. The release above. Before the owner ships: `obor status`'s `untested:` line should be empty or explained (tonight's nightly runs
-     every changed tool's live tier, the new `WAIT-<kind>` rows included).
+  1. The owner's `! make ship` of v0.65.0. `obor status`'s `untested:` line lists every tool until tonight's nightly runs their live
+     tiers (the new `WAIT-<kind>` rows included); each task ran its kind's live tier as evidence before merging.
   2. After the ship: the screen rules of the hook kinds' questions and permissions go one release later (D3, plan task 10).
   3. The trial defaults to put to the owner after some use, each keep or drop: the plugin system's (12-18); fewer lines (T-2320,
      T-2321, 12-22); waits by hook D2, D3, D5, D6 and Codex's hook trust by hash (12-22).
