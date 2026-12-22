@@ -64,6 +64,10 @@ type Project struct {
 	Queue     Queue                 `json:"queue"`
 	Events    []Event               `json:"events"` // the newest worded records, newest first
 	Facts     []event.Record        `json:"-"`      // serve's facts in force (obor status --facts)
+	// Untested is the agent kinds whose version differs from their last green live conformance record
+	// (.obor/state/<kind>-live-version), by tool name: "claude 2.1.355 (was 2.1.352), pi 1.11.0 (was 1.10.0)";
+	// "" when every kind matches or no kit kind has a live-record file (obor status prints it as the untested line).
+	Untested string `json:"untested,omitempty"`
 	// Notes are the project's own lines above serve's: a config key this binary does not know, a stopped
 	// project (Notes builds them); then serve's line on a lane table older than its tick.
 	Notes []string `json:"notes,omitempty"`
@@ -273,6 +277,7 @@ func Build(in Input) Project {
 		v.Lanes = append(v.Lanes, l)
 	}
 	v.FullCheck = readFullCheck(p.Root, "last-full-check")
+	v.Untested = untested(p.Root, in.DB)
 	v.Queue = queue(&v, ps, p.Cfg.NightlyAt(), specs, dispatchedTasks(in.DB), in.Now)
 	v.Events = events(in.DB, in.Events, v.Serve)
 	return v

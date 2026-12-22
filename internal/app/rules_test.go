@@ -797,7 +797,6 @@ func TestRulesDeclareTheirNeed(t *testing.T) {
 		ruleSessionDelete:  needsTerminal,
 		ruleRoleDone:       needsTerminal,
 		ruleWorkerStart:    needsTerminal,
-		ruleVersion:        needsNoTerminal,
 		ruleNightly:        needsNoTerminal,
 	}
 	seen := map[string]bool{}

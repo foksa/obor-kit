@@ -307,6 +307,7 @@ export interface ProjectView {
   queue: Queue;
   events: Event[];
   notes?: string[];
+  untested?: string; // agent kinds whose version differs from their last green live conformance record
 }
 
 // LaneDot is one lane of /api/projects: enough for the fleet page's lane strip; its task's fields are Task's (a free

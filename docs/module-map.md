@@ -313,7 +313,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `trust.go` | a pane's trust prompt: the needs-you it raises and its answer | `trustHeld` |
 | `verbs.go` | `leadOrOwner`: the lead's and the owner's admission of a method, its one refusal line; `leadOr`: a custom role's grant by its `roles.<name>.verbs` | `leadOrOwner` |
 | `verdict.go` | a job's verdict call and its fold | `App.verdict` |
-| `versions.go` | the versions of the tools obor drives: the periodic read, fact `version`, the rule that lines the lead on a change | `App.versionTick` |
+| `versions.go` | the versions of the tools obor drives: the periodic read and fact `version` | `App.versionTick` |
 | `waiting.go` | a dispatch that waits for the tasks it names (`--after`) or for a lane: fold, pick, dispatch | `App.waitTask` |
 | `watchdog.go` | the watchdogs over panes and lanes | `App.check` |
 | `workerstart.go` | the worker start rule: a lane's worker started again while its job is outstanding | `workerStartRule` |

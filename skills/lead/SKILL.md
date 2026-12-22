@@ -143,8 +143,7 @@ terminal too.
   lane and branch, next attempt; serve stops the old worker, then starts the new model): no stop, drop and redispatch by hand (commands.md).
 - `obor pause [--for 3h] "<why>"` / `--clear` — refuse dispatches (quota, waiting on an answer).
 - Other project and watchdog needs-you lines (`disk`, `trust`, `lane:<LANE>`, `serve`, `rule`, `loop`, `msg` in
-  `obor status`, task `interrupted` / `agent` ambiguous) and `[obor]` tool-version lines: see `commands.md`,
-  "Other `[obor]` lines from serve".
+  `obor status`, task `interrupted` / `agent` ambiguous): see `commands.md`, "Other `[obor]` lines from serve".
 
 ## Reviews
 `obor review` with no argument shows the review state (the review card `obor status` shows); it starts nothing.

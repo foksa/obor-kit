@@ -443,10 +443,17 @@ op, agent_status, agent_note, free, column, since, background, dirty` (task-leve
 the machine's web agent's line under it, one line per
 lane, serve's tasks on no lane, needs-you with the commands that answer them, the full check, the pause.
 A skew line names each agent whose calls come from another obor release than serve's, until it starts a new session
-(serve has the caller's version from every request envelope; `wire.Status.Skew`). Agent CLI and terminal
-versions are a rule: serve reads each kind's `<program> --version` (first line) and herdr's snapshot
-version every ten minutes, records a change as fact `version`, and sends the lead one line per change ("watch its
-next start"); it holds or refuses nothing.
+(serve has the caller's version from every request envelope; `wire.Status.Skew`). Agent CLI and terminal versions are
+facts: serve reads each kind's `<program> --version` (first line) and herdr's snapshot version every ten minutes,
+records a change as fact `version{what, version, was}`, and sends the lead no line; it holds or refuses nothing.
+`obor status` prints one line while any agent kind's version differs from its last green live conformance record
+(`.obor/state/<kind>-live-version`): `untested: claude 2.1.355 (was 2.1.352), pi 1.11.0 (was 1.10.0)` (`view.Project.
+Untested` in `--json`); "was" is the version fact's, and herdr and hc have no live record and stay out. A project with
+no live-record file for any agent kind prints no untested line; once one exists, a kind with no record is listed. The
+nightly's `scripts/conformance-live` runs `make conformance TIER=live KIND=<kind> TURN=1` for each agent kind (claude, codex,
+opencode, agy, pi) whose `--version` differs from that record, records the version only on a green run (a passing row
+and no fail or skip), and passes `CONF_OPENCODE_MODEL` as the first opencode model id in the project's `.obor/config.
+json` `agents.models` (none: unset, its rows skip).
 
 ## obor web's write path
 `obor web` reads the read model like `obor status`. It has eleven write routes, one table (`writeRoutes` in
@@ -1084,10 +1091,11 @@ and tests have one split, not tiers.
   A worker's `go test ./<pkg>/...` is plain: it runs the unit tests of its package. A test that needs real git,
   a real socket or a built binary sits in a file with `//go:build integration`; every check that gates or measures
   (the lane test, the nightly, `vet`, `deadcode`, the budget) passes `-tags integration`. The live
-  conformance tier (`make conformance TIER=live`, one throwaway session per kind) is run by hand; the nightly runs
-  the static tier, the budget (`make check-budget`, tests/budget: the size ratchet on wall time, git processes
-  and slow tests) and one race-detector run (`make check-race`: the data race count, non-gating) from
-  `nightly.also_run`: nothing skips a test in a lane.
+  conformance tier (`make conformance TIER=live`, one throwaway session per kind) runs for each agent kind when its
+  version differs from its last green run (`make conformance-live`, `scripts/conformance-live`, in `nightly.also_run`),
+  and by hand; the nightly runs the static tier, the budget (`make check-budget`, tests/budget: the size ratchet on
+  wall time, git processes and slow tests) and one race-detector run (`make check-race`: the data race count,
+  non-gating) from `nightly.also_run`: nothing skips a test in a lane.
 - **The generic mechanism, and obor-kit's mapping.** A class's `run` names commands; a Go project narrows its test
   to the affected packages. obor-kit's `check_affected` is `make check-affected`, which runs the kit tool
   `tools/affected` (`go run ./tools/affected`) and then `go test`

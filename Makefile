@@ -11,7 +11,8 @@
 # `make check-linux-machine` → the tests needing a user manager or a session bus in a Container Machine on this Mac (scripts/check-linux),
 # `make check-linux-terminal TERMINAL=hc|rex` → the agent-free hc or rex tiers in a Container Machine on this Mac (scripts/check-linux),
 # `make check-race` → the nightly's non-gating race line (commands.race),
-# `make conformance-live` → the nightly's live agy and pi tiers when their versions changed (commands.conformance_live),
+# `make conformance-live` → the nightly's live tiers for claude, codex, opencode, agy and pi when their versions changed
+# (commands.conformance_live),
 # `make trim-go-cache` → every entry of the Go build cache (commands.trim_go_cache, nightly),
 # `make vulncheck` → the nightly's pinned govulncheck (commands.check_milestone),
 # `make deadcode` → its dead-code check, `make deps` → a warm module cache for an offline machine, `make upgrade-check`
@@ -76,12 +77,13 @@ test:
 conformance:
 	@KIND="$(KIND)" TIER="$(TIER)" TURN="$(TURN)" TERMINAL="$(TERMINAL)" $(GO) run -tags conformance ./tests/conformance
 
-# conformance-live (commands.conformance_live, the nightly's non-gating line): agy and pi update themselves, so each
-# one's live tier runs only when `<kind> --version` differs from the version its last green live run recorded
-# (.obor/state/<kind>-live-version; a run with no passing row — red, or every row skipped — records nothing, so it runs
-# again); scripts/conformance-live ends in one line named for that command ("conformance_live: agy <v> unchanged, live
-# tier skipped; pi <v> live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn"; "live tier not recorded" stands in for
-# a summary with no passing row), so the nightly shows it and not make's failed-recipe trailer.
+# conformance-live (commands.conformance_live, the nightly's non-gating line): claude, codex, opencode, agy and pi
+# update themselves, so each one's live tier runs only when `<kind> --version` differs from the version its last green
+# live run recorded (.obor/state/<kind>-live-version; a run with no passing row — red, or every row skipped — records
+# nothing, so it runs again); opencode's tier gets CONF_OPENCODE_MODEL from the main checkout's agents.models, first
+# opencode id. scripts/conformance-live ends in one line named for that command ("conformance_live: claude <v>
+# unchanged, live tier skipped; codex <v> live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn; ..."; "live tier not
+# recorded" stands in for a summary with no passing row), so the nightly shows it and not make's failed-recipe trailer.
 conformance-live:
 	@sh scripts/conformance-live
 

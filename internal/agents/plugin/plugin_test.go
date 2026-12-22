@@ -905,12 +905,11 @@ cat >"$REQ"; echo '{"version":1,"how":"the args name it","registered":true}'`)
 		`[ "$1" = install ] && { cat >/dev/null; echo '{"version":1,"mcp":{"where":"start"}}'; exit; }; sleep 5`: "kind stub: mcp-lane: no reply within 100ms",
 	} {
 		stub(t, reply(m), body)
-		restore := short(100 * time.Millisecond)
 		in, err := k.InstallErr("/kit", "", nil)
 		if err != nil {
-			restore()
 			t.Fatal(err)
 		}
+		restore := short(100 * time.Millisecond)
 		how, reg, static := in.MCP.Lane(nil, nil)
 		restore()
 		if !strings.Contains(how, want) || reg || static {

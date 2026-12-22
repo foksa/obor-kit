@@ -35,7 +35,9 @@ An empty pipeline shows `idle: <why>` once you acknowledged it, else `idle, not 
 A role agent's line ends with ` → obor restart <agent> --stop` once it has been done or idle for an hour with no open
 work, and serve sends you one line, `[obor] <agent> done <age>, no open work — obor restart <agent> --stop (the next
 obor brief starts it fresh)`: once per done stretch, a reminder, not a stop — you may still want a follow-up in that
-session.
+session. An `untested: <tool> <version> (was <old>), …` line names the agent CLIs whose version differs from their
+last green live conformance run; the nightly runs each kind's live tier when its version changes and records a green
+run.
 
 ## obor web
 `obor web` serves a page for every obor project on the machine at `http://127.0.0.1:6267/` (`--listen
@@ -460,8 +462,6 @@ lane: serve sends it no jobs, its watchdog does not watch it, and a merge watch 
 ## Other `[obor]` lines from serve
 - `[obor] <agent> finished <RV-n>: <reviews>/<file>.md — <result>` (or `(no Result line)`) — reviewer finished a review
   or verify brief (`review-brief.md` §2–4).
-- `[obor] <tool> changed version: <new> (was <old>). …` — an agent CLI or terminal obor drives updated: watch its next
-  start and stop, and suspect it first if an agent stalls.
 - Project and watchdog needs-you lines (`[obor] needs-you …`, also shown by `obor status`):
   - `disk: disk low: <N> GiB free on <root>` — holds gates and nightly while under 5 GiB free; free disk space (clears
     once above 5 GiB).

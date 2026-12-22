@@ -186,8 +186,8 @@ func statusSections(st view.Project, now time.Time) [][]string {
 		fullCheckSection(st, now)}
 }
 
-// serveSection is the project's notes, then serve's line with the open review's line, the running line and the
-// pending line under it.
+// serveSection is the project's notes, then serve's line with the open review's line, the running line, the
+// pending line and the untested line under it.
 func serveSection(st view.Project, now time.Time) []string {
 	var b strings.Builder
 	for _, n := range st.Notes { // the project's own lines first: an unknown config key, a stopped project
@@ -198,6 +198,7 @@ func serveSection(st view.Project, now time.Time) []string {
 	writeReviewOpen(&b, st.ReviewOpen, now)
 	writeRunning(&b, st, now)
 	writePending(&b, st, now)
+	writeUntested(&b, st.Untested)
 	return textLines(b.String())
 }
 
@@ -704,6 +705,15 @@ func writePending(w io.Writer, st view.Project, now time.Time) {
 		items = append(items, item)
 	}
 	fmt.Fprintln(w, "pending: "+strings.Join(items, " · "))
+}
+
+// writeUntested is the untested line: the agent kinds whose version differs from their last green live conformance
+// record, as view.Untested lists them (`untested: claude 2.1.355 (was 2.1.352), pi 1.11.0 (was 1.10.0)`); nothing
+// when every kind matches.
+func writeUntested(w io.Writer, untested string) {
+	if untested != "" {
+		fmt.Fprintln(w, "untested: "+untested)
+	}
 }
 
 // shortErr is a failed step's reason in the pending line: its first line, cut at pendingErrMax characters.

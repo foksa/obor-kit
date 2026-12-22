@@ -1588,6 +1588,30 @@ func TestStatusGolden(t *testing.T) {
 	}
 }
 
+// An untested line names the agent kinds whose version differs from their last green live record; its JSON carries
+// the same text, and no line prints when every kind matches.
+func TestStatusUntestedLine(t *testing.T) {
+	t.Parallel()
+	st := upProject()
+	st.Untested = "claude 2.1.355 (was 2.1.352), pi 1.11.0 (was 1.10.0)"
+	var b bytes.Buffer
+	writeStatus(&b, st, time.Now())
+	matchLine(t, b.String(), `^untested: claude 2\.1\.355 \(was 2\.1\.352\), pi 1\.11\.0 \(was 1\.10\.0\)$`, "untested")
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"untested":"claude 2.1.355 (was 2.1.352), pi 1.11.0 (was 1.10.0)"`) {
+		t.Errorf("JSON lacks the untested line: %s", raw)
+	}
+	st.Untested = ""
+	b.Reset()
+	writeStatus(&b, st, time.Now())
+	if strings.Contains(b.String(), "untested:") {
+		t.Errorf("with no untested kind the text has an untested line:\n%s", b.String())
+	}
+}
+
 // a model paused with and without --for is one line per model beside the project's pause, and a model serve does not
 // name (its pause cleared) has no line.
 func TestStatusListsModelPauses(t *testing.T) {

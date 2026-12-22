@@ -86,7 +86,6 @@ var rules = []rule{
 	{name: ruleSessionDelete, needs: needsTerminal, when: sessionDeleteRule}, // after the stops: a session whose agent they stopped goes
 	{name: ruleRoleDone, needs: needsTerminal, when: roleDoneRule},           // a role agent done with no open work for roleDoneAfter
 	{name: ruleWorkerStart, needs: needsTerminal, settle: workerStartSettle, when: workerStartRule},
-	{name: ruleVersion, needs: needsNoTerminal, when: versionRule},      // a tool obor drives changed version
 	{name: ruleNightly, needs: needsNoTerminal, when: nightlyGreenRule}, // a GREEN full check's changed non-gating failure
 }
 

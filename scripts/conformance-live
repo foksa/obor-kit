@@ -1,14 +1,16 @@
 #!/bin/sh
-# conformance-live: the nightly's live conformance tier for agy and pi (commands.conformance_live, nightly.also_run).
-# Each updates itself, so "a live tier at each upgrade" is no event anyone sees: for each kind this runs
-# `make conformance TIER=live KIND=<kind> TURN=1` (one model call, so the session hooks, MCP and inbox checks run) only
-# when `<kind> --version` differs from the version its last green live run recorded (.obor/state/<kind>-live-version),
-# and records the version only when that run has a passing row and no fail or skip, so a red tier or an all-skip one
-# (herdr missing) runs again at the next nightly. The tier's WARN lines (each tool the kind offers that the
-# transport's table has no row for) are its classify-me list: they are listed and counted, and neither block the record
-# nor gate the nightly. The summary line is the command's name and then each kind's outcome ("conformance_live: agy
-# <v> unchanged, live tier skipped; pi <v> live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn"), which is the line
-# the nightly shows (make appends its failed-recipe trailer after it). POSIX sh.
+# conformance-live: the nightly's live conformance tier for claude, codex, opencode, agy and pi
+# (commands.conformance_live, nightly.also_run). Each updates itself, so "a live tier at each upgrade" is no event
+# anyone sees: for each kind this runs `make conformance TIER=live KIND=<kind> TURN=1` (one model call, so the session
+# hooks, MCP and inbox checks run) only when `<kind> --version` differs from the version its last green live run
+# recorded (.obor/state/<kind>-live-version), and records the version only when that run has a passing row and no fail
+# or skip, so a red tier or an all-skip one (herdr missing) runs again at the next nightly. opencode's TURN=1 rows need
+# CONF_OPENCODE_MODEL: the first opencode model id in the main checkout's .obor/config.json agents.models, else the
+# tier runs without it and its rows skip. The tier's WARN lines (each tool the kind offers that the transport's table
+# has no row for) are its classify-me list: they are listed and counted, and neither block the record nor gate the
+# nightly. The summary line is the command's name and then each kind's outcome ("conformance_live: claude <v>
+# unchanged, live tier skipped; codex <v> live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn; ..."), which is the
+# line the nightly shows (make appends its failed-recipe trailer after it). POSIX sh.
 set -eu
 
 # The records are the project's, not a worktree's: obor nightly runs this in its own worktree, and a lane typed into by
@@ -18,7 +20,15 @@ root=$(git rev-parse --git-common-dir 2>/dev/null) || {
   exit 1
 }
 case $root in /*) ;; *) root=$(pwd)/$root ;; esac
-state=$(dirname "$root")/.obor/state
+main=$(dirname "$root")
+state=$main/.obor/state
+
+# opencode_model is the first opencode model id in the main checkout's agents.models ("" when there is none).
+opencode_model=
+cfg=$main/.obor/config.json
+if [ -f "$cfg" ] && command -v jq > /dev/null 2>&1; then
+  opencode_model=$(jq -r '[((.agents.models // {}) | to_entries[] | .value | select(.kind == "opencode") | .id // empty | select(. != ""))][0] // empty' "$cfg" 2>/dev/null) || opencode_model=
+fi
 
 rc=0
 line=
@@ -38,8 +48,8 @@ live() {
     return 0
   fi
 
-  # The version is the first dotted number in the first line of `<kind> --version` ("1.7.0", "agy 1.5.14 (build 7)");
-  # a line with no number is the version as it is, so a format change re-runs the tier once rather than skipping it.
+  # The version is the first dotted number in the first line of `<kind> --version` ("1.7.0", "agy 1.5.14 (build 7)"); a
+  # line with no number is the version as it is, so a format change re-runs the tier once rather than skipping it.
   first=$("$kind" --version 2>/dev/null | head -n 1 | tr -d '\r') || first=
   version=$(printf '%s\n' "$first" | sed -n 's/^[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\(\.[0-9][0-9]*\)\{0,1\}\).*/\1/p')
   [ -n "$version" ] || version=$first
@@ -58,7 +68,15 @@ live() {
 
   mkdir -p "$state"
   run=0
-  log=$(make conformance TIER=live KIND="$kind" TURN=1 2>&1) || run=$?
+  if [ "$kind" = opencode ]; then
+    if [ -n "$opencode_model" ]; then
+      log=$(CONF_OPENCODE_MODEL="$opencode_model" make conformance TIER=live KIND="$kind" TURN=1 2>&1) || run=$?
+    else
+      log=$(env -u CONF_OPENCODE_MODEL make conformance TIER=live KIND="$kind" TURN=1 2>&1) || run=$?
+    fi
+  else
+    log=$(make conformance TIER=live KIND="$kind" TURN=1 2>&1) || run=$?
+  fi
   if [ -n "$log" ]; then printf '%s\n' "$log"; fi
   summary=$(printf '%s\n' "$log" | grep '^conformance: ' | tail -n 1) || summary=
   # The run's counts (`conformance: N pass, N fail, N skip, N warn`) decide the record: an all-skip run exits 0 with no
@@ -86,6 +104,9 @@ live() {
   fi
 }
 
+live claude
+live codex
+live opencode
 live agy
 live pi
 printf 'conformance_live: %s\n' "$line"

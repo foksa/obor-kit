@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"obor/internal/app/event"
 	"slices"
@@ -12,15 +11,13 @@ import (
 
 // The versions of the tools obor drives: the agent CLIs and the terminal update themselves, and a start or
 // a stop that worked yesterday may not today (a Codex self-upgrade broke unattended starts, docs/observations.md).
-// Every versionsEvery the pass reads each tool's version, records a change as fact version{what, version, was}, and
-// the rule version.changed sends the lead one line per change. It gates and refuses nothing. A tool that was not read
-// (not installed, no answer) has no version: nothing is recorded and nothing is compared.
+// Every versionsEvery the pass reads each tool's version and records a change as fact version{what, version, was};
+// it sends no lead line, gates and refuses nothing. obor status lists the agent kinds whose version differs from
+// their last green live conformance record. A tool that was not read (not installed, no answer) has no version:
+// nothing is recorded and nothing is compared.
 
 // versionsEvery is how often the tools' versions are read on a pass.
 const versionsEvery = 10 * time.Minute
-
-// ruleVersion is the version rule's name: its key in the rule pass.
-const ruleVersion = "version.changed"
 
 // versionAt is a tool's newest version fact as folded: its data and the record's seq.
 type versionAt struct {
@@ -78,31 +75,4 @@ func (p *proj) foldVersion(r event.Record) {
 		return
 	}
 	p.folded.versions[d.What] = versionAt{d, r.Seq}
-}
-
-// versionRule is the version rule (rule tier). Condition: a tool's newest version fact names a version
-// before it (a first sighting names none) and its line is not recorded. Action: one line to the lead; no call.
-// Keyed by the fact's seq, the oldest unlined change first: two changes are lined on two passes.
-func versionRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int64, action, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var next *versionAt
-	for _, v := range p.folded.versions {
-		if _, did := p.folded.did[event.Of{Kind: ruleVersion, Seq: v.seq}]; v.data.Was == "" || did {
-			continue
-		}
-		if next == nil || v.seq < next.seq {
-			next = &v
-		}
-	}
-	if next == nil {
-		return 0, action{}, false
-	}
-	return next.seq, action{line: versionLine(next.data)}, true
-}
-
-// versionLine is the lead's line for a tool's changed version.
-func versionLine(d event.Version) string {
-	return "[obor] " + fmt.Sprintf("%s changed version: %s (was %s). obor drives it and was not tested with this one: watch its "+
-		"next start and stop, and suspect it first if an agent stalls.", d.What, d.Version, d.Was)
 }
