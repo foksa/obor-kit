@@ -20,10 +20,11 @@ import (
 
 // A note's click through obor web open with the terminal step asking the project's serve (a fake serve call, which
 // answers the bundle id to raise or why not): notifications.click terminal on macOS has serve focus the target's pane,
-// raises the app serve names (`open -b`) and opens no page; an error serve answers, a raise that fails, no answer within
-// the wait and a project this machine does not know open today's page after one line that says why; click web, and
-// Linux, ask no serve, raise nothing and say nothing. The opener itself runs as on Linux (one probe, no launchd); the
-// step's goos is darwin unless a row says otherwise. In a bubble: the timeout row's wait is the fake clock's.
+// raises the app serve names (`open -b`) and opens no page; an error serve answers, serve naming no app, a raise that
+// fails, no answer within the wait and a project this machine does not know open today's page after one line that says
+// why; click web, and Linux, ask no serve, raise nothing and say nothing. The opener itself runs as on Linux (one probe,
+// no launchd); the step's goos is darwin unless a row says otherwise. In a bubble: the timeout row's wait is the fake
+// clock's.
 func TestClickFocus(t *testing.T) {
 	t.Parallel()
 	base := "http://" + web.DefaultListen + "/"
@@ -43,8 +44,8 @@ func TestClickFocus(t *testing.T) {
 	}{
 		{name: "an agent: serve focuses it, the app is raised, no page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
 			bundle: "dev.herdr.app", asked: "a pj-l-01", raised: "dev.herdr.app"},
-		{name: "serve names no app: nothing raised, no page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
-			asked: "a pj-l-01"},
+		{name: "serve names no app: nothing raised, the page", target: webTarget{set: true, kind: "a", project: "proj", id: "pj-l-01"},
+			asked: "a pj-l-01", url: base + "#/a/proj/pj-l-01", why: "no app is recorded for the terminal's panes"},
 		{name: "a project: the project's own target", target: webTarget{set: true, kind: "p", project: "proj"},
 			bundle: "com.superlogical.rex", asked: "p ", raised: "com.superlogical.rex"},
 		{name: "a task: the task's own target", target: webTarget{set: true, kind: "t", project: "proj", id: "T-7"},

@@ -10,6 +10,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -78,7 +79,8 @@ func (c clickFocus) focus(ctx context.Context, t webTarget) (done bool, why erro
 	}
 }
 
-// focusPane asks the serve of t's project to focus t's pane and raises the app it names.
+// focusPane asks the serve of t's project to focus t's pane and raises the app it names. No app named is an error:
+// a focused pane the click cannot raise shows nothing, so the page opens instead.
 func (c clickFocus) focusPane(ctx context.Context, t webTarget) error {
 	root, ok := c.root(t.project)
 	if !ok {
@@ -89,7 +91,7 @@ func (c clickFocus) focusPane(ctx context.Context, t webTarget) error {
 		return err
 	}
 	if bundle == "" {
-		return nil
+		return errors.New("no app is recorded for the terminal's panes")
 	}
 	return c.raise(ctx, bundle)
 }

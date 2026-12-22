@@ -1314,10 +1314,11 @@ macOS the note's terminal pane (the click, below).
   and reads no `PATH` or terminal variable; serve holds the project's terminal environment. Serve resolves the agent (an
   agent target's own name, the project's lead, a task's lane agent while the task holds a lane that has not landed),
   finds its pane by its label and asks the terminal's adapter to focus it (`port.PaneOps.Focus`: the terminal's own
-  API), and answers the bundle id of the app to raise; the click then runs `open -b <bundle id>`. Serve builds the
-  terminal for this step so that it starts no terminal server: Rex's client passes `--autostart=false` on every call of
-  the step, the pane list included. Any failure (no serve running for the project, the terminal not running, the pane
-  gone, Rex's Remote Control off) or no answer within 3 s (the bound of the call, serve's own work, and the click's wait,
+  API), and answers the bundle id of the app to raise (`""` when no app is recorded for the terminal's panes); the
+  click then runs `open -b <bundle id>`. Serve builds the terminal for this step so that it starts no terminal server:
+  Rex's client passes `--autostart=false` on every call of the step, the pane list included. Any failure (no serve
+  running for the project, the terminal not running, the pane gone, Rex's Remote Control off, no app recorded for the
+  terminal's panes) or no answer within 3 s (the bound of the call, serve's own work, and the click's wait,
   `settings.Load` aside) opens obor web's page as with `web`, after one log line naming why (never an alert). `web` opens
   the page at once and asks no serve; Linux ignores the key.
 - **Quiet hours:** every day; at their end one note per project lists what fell due inside them and is still open.
