@@ -30,7 +30,8 @@ var policyFlags = []struct {
 	{toml.Key{"approval_policy"}, "-a", "--ask-for-approval"},
 }
 
-// start: `resume <sid>`, then FixedArgs, then the type's args (without a policy flag the project's file sets,
+// start: `resume <sid>`, then FixedArgs, then the switch that keeps the shell from taking typed text (ttyKey false), then
+// the type's args (without a policy flag the project's file sets,
 // policyDropped; with an effort: their model_reasoning_effort replaced by -c model_reasoning_effort=<effort>), then a
 // custom role's args (role_args: without a policy flag the project's file sets or the type's args already set: Codex
 // refuses a repeated singleton, and the role's flag is the later word; their model_reasoning_effort is replaced by the
@@ -39,7 +40,7 @@ var policyFlags = []struct {
 // with the user's skills off, skillsOff; the rest of the user's config applies), then on an agent that runs no
 // subagents (no_subagents: the role's subagents switch off, `agents.roles.<role>.subagents`; unset, off for a
 // worker, the drive agent and the integrator, on for the rest) the switch that removes their tools
-// (subagentKey false), then obor's server and its wait hooks (with a kit; HookArgs), then the prompt (a resume carries
+// (subagentKey false), then obor's server and its hooks (with a kit; HookArgs), then the prompt (a resume carries
 // none). On a lane's start (strict_mcp: a worker, the owner's drive agent) the trim switches off the user's own MCP
 // servers the project does not declare first (serversOff). Codex takes no settings and no session name. Every key is
 // compared as its parsed parts (toml.Key: a quoted `"a.b"` is one part, `a.b` and `[a]` then `b` two), the project's and
@@ -47,7 +48,7 @@ var policyFlags = []struct {
 //
 // The project's committed .codex/config.toml in the start dir outranks obor's policy and the type's args: a top-level
 // sandbox_mode drops the args' -s/--sandbox, a top-level approval_policy their -a/--ask-for-approval (policyDropped),
-// from the type's args and a custom role's alike, and a trim or subagent key the file sets (in any form: dotted, in a
+// from the type's args and a custom role's alike, and a trim key, subagentKey or ttyKey the file sets (in any form: dotted, in a
 // [table], an entry of a table it assigns whole, or as [[skills.config]] tables) is left as the file sets it. A key the
 // type's args set (-c) is left as they set it too. A file that does not parse is read as setting nothing: obor's flags
 // then apply as if it were absent, no key is guessed, and config validate warns with the file and the parse error
@@ -67,6 +68,9 @@ func start(in request) map[string]any {
 		out = append(out, "resume", in.Resume)
 	}
 	out = append(out, FixedArgs...)
+	if !left(ttyKey) {
+		out = append(out, "-c", dottedKey(ttyKey)+"=false")
+	}
 	out = append(out, withEffort(slices.Concat(args, roleArgs), in.Effort)...)
 	for _, d := range in.WriteDirs { // a workspace-write sandbox writes the cwd only
 		out = append(out, "--add-dir", d)
@@ -110,6 +114,11 @@ var trimKeys = []toml.Key{{"features", "plugins"}, {"features", "apps"}, {"skill
 // set false: agents.enabled turns the multi-agent tools off (live on codex-cli 0.172.0: the collaboration namespace is
 // gone; features.multi_agent false, deprecated, and features.multi_agent_v2 false each left it in place).
 var subagentKey = toml.Key{"agents", "enabled"}
+
+// ttyKey is the switch that lets the shell tool open a terminal session, set false on every start: Codex runs no hook for
+// what the model types into one (write_stdin), so the guard would not see it (docs/research/codex-guard-by-hook.md "The
+// typed text"). A project that needs interactive programs sets it back, in its ConfigFile or agents.kinds.codex.args.
+var ttyKey = toml.Key{"features", "unified_exec_tty"}
 
 // skillsKey is Codex's per-skill switch list: [{name = "<skill>", enabled = false}, …].
 var skillsKey = toml.Key{"skills", "config"}

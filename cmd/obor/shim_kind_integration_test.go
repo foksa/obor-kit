@@ -408,6 +408,34 @@ func TestShimKindHookFallbackRealBinaryDenies(t *testing.T) {
 	}
 }
 
+// Codex's guard (`obor kind codex hook guard`) with no usable binary refuses by its exit code, the repair hint on stderr,
+// in a running project alone; Codex's other hook answers nothing. None fetches.
+func TestShimCodexGuardNoBinary(t *testing.T) {
+	t.Parallel()
+	k := newKindGitFixture(t)
+	k.Config()
+	event := `{"hook_event_name":"PreToolUse","cwd":"` + k.Root + `","tool_name":"Bash","tool_input":{"command":"ls"}}`
+	env := append([]string{"PATH=" + filepath.Join(k.Base, "bin") + string(os.PathListSeparator) + os.Getenv("PATH")}, noSelfHost...)
+	shim := filepath.Join(k.Root, "bin", "obor")
+	for _, c := range []struct {
+		name, dir string
+		args      []string
+		rc        int
+		stderr    string
+	}{
+		{"the guard in the project", k.Root, []string{"kind", "codex", "hook", "guard"}, 2, denyReason(k.Root) + "\n"},
+		{"the guard outside one", k.Base, []string{"kind", "codex", "hook", "guard"}, 0, ""},
+		{"the waits' hook in the project", k.Root, []string{"kind", "codex", "hook"}, 0, ""},
+	} {
+		if rc, stdout, stderr := k.shimStdin(t, c.dir, env, event, shim, c.args...); rc != c.rc || stdout != "" || stderr != c.stderr {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want %d, nothing, %q", c.name, rc, stdout, stderr, c.rc, c.stderr)
+		}
+	}
+	if k.fetched(t) {
+		t.Errorf("a hook fetched: curl %q", readFile(t, k.curlLog))
+	}
+}
+
 // The binary a kind's hook runs is the first that has `kind`, no kind binary beside it: the release alone runs it, a
 // dev build wins over the release, and it gets the whole call.
 func TestShimKindHookRunsBinary(t *testing.T) {

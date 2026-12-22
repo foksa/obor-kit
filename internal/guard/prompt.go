@@ -135,8 +135,8 @@ func typedByPerson(ev promptEvent) bool {
 }
 
 // typedPrompts: the kind of the lead's session sid (leadKind) tells a typed prompt from obor's lines in its hook
-// (agents.Caps.TypedPrompts: Claude, OpenCode and pi; agy's line turns carry the last typed prompt, Codex runs no
-// hook).
+// (agents.Caps.TypedPrompts: Claude, OpenCode and pi; agy's line turns carry the last typed prompt, and
+// Codex's kind claims no such telling).
 func typedPrompts(cfg *config.Config, agent, sid string) bool {
 	k, ok := cfg.Kind(leadKind(cfg, agent, sid))
 	return ok && k.Caps().TypedPrompts

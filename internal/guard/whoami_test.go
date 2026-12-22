@@ -29,8 +29,8 @@ func whoamiFor(t *testing.T, dir, role string) *Who {
 // A lead's Whoami names how its lines reach it (agents.LeadLines), from its kind's caps and its inbox record: a kind
 // with an inbox (Claude, OpenCode) whose record names a socket that is there, its inbox; with none recorded, its hooks
 // (both act on the answers), as for the test kind (no inbox, the answers); agy, whose record an obor command writes
-// and the kind sends with: its inbox while no send with it was refused, else its hooks; Codex: only obor status. A
-// worker's names none.
+// and the kind sends with: its inbox while no send with it was refused, else its hooks; Codex, with no inbox: its hooks.
+// A worker's names none.
 func TestWhoamiLeadLines(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -47,7 +47,7 @@ func TestWhoamiLeadLines(t *testing.T) {
 		{"agy, its last send refused", "gem", false, "refused", LinesHooks},
 		{"agy, no inbox recorded", "gem", false, "", LinesHooks},
 		{"hook-answers kind", "hooky", true, "", LinesHooks},
-		{"codex", "terra", true, "", LinesStatus},
+		{"codex", "terra", true, "", LinesHooks},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

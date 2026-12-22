@@ -45,6 +45,7 @@ what do they miss?
 
 - A tool of a namespace is named by the namespace and the tool with nothing between them (`clock` + `sleep`). An MCP tool
   keeps its separators.
+- `wait`, which waits for a running `exec` script, runs no hook (**live**, `wait`).
 - Not called: `image_gen__imagegen`, `followup_task`, `send_message`, `interrupt_agent`, `request_plugin_install`,
   `list_available_plugins_to_install`, `read_mcp_resource`, `list_mcp_resource_templates`. The full list that Codex
   declared is `codex-tools-declared.txt`.
@@ -101,8 +102,13 @@ All **live** (`shell`, `timeout`). After each refusal the turn went on and the m
 - The key is `onFailure`, with the values `continue` and `block`. Codex accepts `on_failure` without a warning and ignores
   it (**listed**).
 - The docs page does not name it. The trusted hash covers it: `"onFailure":"block"` is one more key of the handler's
-  object. The hash has no such key when the hook does not set it (**listed**; `cxGuardHash`, pinned by
-  `TestCXGuardHashIsCodexs`).
+  object. The hash has no such key when the hook does not set it (**listed**; `HookHash`, pinned by
+  `TestHookHashOnFailure`).
+
+### Two groups on one tool
+
+With a group on the question tools that gives no opinion and one on every tool that denies, both ran and the question was
+refused (**live**, `question-both`).
 
 ## The lead's lines
 
@@ -153,7 +159,6 @@ All **live** (`shell`, `timeout`). After each refusal the turn went on and the m
 ## Open
 
 - Whether Codex caps how often `Stop` can go on in one turn.
-- Two groups on one tool (obor's wait hook and the guard on a question tool): that a deny wins, and that both run.
 - Whether a prompt that `UserPromptSubmit` blocked stays in the session's history.
 - `updatedInput` (rewrite a call) and a deny by `PermissionRequest` are **docs** only.
 - `gpt-6.1-terra` and `gpt-6.2-sol` were not run. All the models `codex debug models` lists use code mode and the same

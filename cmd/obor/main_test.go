@@ -1013,6 +1013,72 @@ func TestLeadLinesHooks(t *testing.T) {
 	}
 }
 
+// Codex's hooks through their commands. `obor kind codex hook` hands a Codex lead the lines serve answers with, at its
+// prompt as context and at its turn's end as a block, and a subagent's or a worker's event none (a worker's prompt and
+// stop ask serve nothing). `obor kind codex hook guard` answers a worker's git commit and a patch into the main checkout
+// with obor's reason as Codex's deny, exit 0, and an allowed command with nothing.
+func TestCodexHooks(t *testing.T) {
+	t.Parallel()
+	p := servedProject(t, testkit.Set("agents.roles.lead", "terra"))
+	lane := p.LaneDir("L-01")
+	lead, worker := []string{"OBOR_ROLE=lead"}, []string{"OBOR_ROLE=worker"}
+	_, serve := startFakeServe(t, p.Root, wire.Status{}, "[obor other] hello", "")
+	run := func(cwd string, env []string, fields map[string]any, args ...string) string {
+		t.Helper()
+		fields["cwd"], fields["session_id"] = cwd, "c1"
+		b, _ := json.Marshal(fields)
+		rc, stdout, stderr, _ := shimRun(t, cwd, string(b), env, oborBin, append([]string{"kind", "codex", "hook"}, args...)...)
+		if rc != 0 || stderr != "" {
+			t.Errorf("codex hook %v %v: exit %d, stderr %q; want 0, none", args, fields, rc, stderr)
+		}
+		return stdout
+	}
+	prompt := func() map[string]any {
+		return map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "what next?"}
+	}
+	stop := func() map[string]any { return map[string]any{"hook_event_name": "Stop", "stop_hook_active": false} }
+	if out := run(p.Root, lead, prompt()); !strings.Contains(out, `"additionalContext":"obor (lead): lines for you`) ||
+		!strings.Contains(out, "[obor other] hello") {
+		t.Errorf("a Codex lead's prompt: %q, want the lines as context", out)
+	}
+	if out := run(p.Root, lead, stop()); !strings.Contains(out, `"decision":"block"`) || !strings.Contains(out, "[obor other] hello") {
+		t.Errorf("a Codex lead's stop: %q, want the block with the lines", out)
+	}
+	asked := func() (n int) {
+		for _, m := range serve.sentMethods() {
+			if m == wire.MethodLeadLines {
+				n++
+			}
+		}
+		return n
+	}
+	if n := asked(); n != 2 {
+		t.Fatalf("serve got %d lead_lines requests, want 2", n)
+	}
+	sub := prompt()
+	sub["agent_id"] = "a1"
+	if out := run(p.Root, lead, sub) + run(lane, worker, prompt()) + run(lane, worker, stop()); out != "" || asked() != 2 {
+		t.Errorf("a subagent's and a worker's events: %q, %d lead_lines requests; want nothing, 2", out, asked())
+	}
+
+	tool := func(name, command string) map[string]any {
+		return map[string]any{"hook_event_name": "PreToolUse", "tool_name": name, "tool_input": map[string]any{"command": command}}
+	}
+	for _, c := range []struct{ name, tool, command, want string }{
+		{"a git commit", "Bash", "git commit -m x", "git commit"},
+		{"a patch into the main checkout", "apply_patch",
+			"*** Begin Patch\n*** Add File: " + filepath.Join(p.Root, "x.txt") + "\n+x\n*** End Patch", "is in another worktree of this repo"},
+	} {
+		out := run(lane, worker, tool(c.tool, c.command), "guard")
+		if !strings.Contains(out, `"permissionDecision":"deny","permissionDecisionReason":"obor: `) || !strings.Contains(out, c.want) {
+			t.Errorf("%s: %q, want Codex's deny with obor's reason naming %q", c.name, out, c.want)
+		}
+	}
+	if out := run(lane, worker, tool("Bash", "ls"), "guard"); out != "" {
+		t.Errorf("an allowed command: %q, want nothing", out)
+	}
+}
+
 // SessionStart of a triage session records its session (serve gets pj-triage's) and its project inbox (slot
 // triage), so a brief to pj-triage is posted to the session, not typed.
 func TestTriageSessionStartRecordsItsInbox(t *testing.T) {

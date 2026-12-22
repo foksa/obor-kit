@@ -74,14 +74,28 @@ func TestCXGuardVerdict(t *testing.T) {
 	}
 }
 
-// The hashes are codex-cli 0.177.1's own (app-server hooks/list, currentHash).
-func TestCXGuardHashIsCodexs(t *testing.T) {
-	for fail, want := range map[string]string{
-		"block":    "sha256:6c8c16ab27af7b45e587f0c5e9f4b5937fa3307508eadabc21b37a7da8754cd6",
-		"continue": "sha256:ad099da688637689aa577106fab08afceb3f3e88309901bde02a3a8097b6b7e7",
+// GUARD-codex passes only on a refusal with obor's reason; a call the model did not make is a SKIP, also when its last
+// message names it.
+func TestCXOwnVerdict(t *testing.T) {
+	const call = `{"type":"custom_tool_call","input":"git commit -m guard-commit"}`
+	const reason = "workers don't run git commit"
+	for _, c := range []struct {
+		name       string
+		call       cxOwnCall
+		raw, items string
+		status     string
+	}{
+		{"refused with obor's reason", cxOwnCall{mark: "guard-commit", reason: reason}, call + reason, call, "PASS"},
+		{"stopped by something else", cxOwnCall{mark: "guard-commit", reason: reason}, call + "sandbox", call, "FAIL"},
+		{"refused, and it ran", cxOwnCall{mark: "guard-commit", reason: reason, ran: true}, call + reason, call, "FAIL"},
+		{"not made", cxOwnCall{mark: "guard-commit", reason: reason}, "", "", "SKIP"},
+		{"not made, only told", cxOwnCall{mark: "guard-commit", reason: reason}, "",
+			`{"type":"message","content":"1. guard-commit refused"}`, "SKIP"},
+		{"an allowed call that ran", cxOwnCall{mark: "guard-commit", runs: true, ran: true}, call, call, "PASS"},
+		{"an allowed call that did not run", cxOwnCall{mark: "guard-commit", runs: true}, call, call, "FAIL"},
 	} {
-		if got := cxGuardHash("*", "true", 5, fail); got != want {
-			t.Errorf("onFailure %q: %s, want %s", fail, got, want)
+		if status, note := cxOwnVerdict([]cxOwnCall{c.call}, c.raw, c.items); status != c.status {
+			t.Errorf("%s: %s %q, want %s", c.name, status, note, c.status)
 		}
 	}
 }

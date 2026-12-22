@@ -65,10 +65,13 @@ otherwise.
   and `/exit` it (or end it), then `obor restart <agent> --fresh`.
 - After a usage-limit reset Claude Code resumes the session by itself ("Your claude.ai usage limit has reset. Continue
   …", 2026-10-11); the wrong-tab guard lets that turn through, so an idle worker after a reset is a different problem.
-- Hooks only cover Claude Code panes; Codex/opencode lanes rely on their sandbox and the worker prompt, so the
-  integrator's diff review (placement against the module map) matters.
+- The guard is a backstop, not a sandbox, for every agent kind, so the integrator's diff review (placement against the
+  module map) matters.
 
 ## Codex CLI
+- Cannot run a program that needs a terminal: obor starts it with `features.unified_exec_tty=false`, because its hooks do
+  not see text typed into one. A project that needs one sets the key to true in its `.codex/config.toml`; the guard then
+  misses that text.
 - Can self-update on start and exit to the shell → confirm the input box before prompting.
 - Can't write git metadata in worktrees → never commits (fine: the integrator commits).
 - Can't `git checkout` inside a linked worktree (the parent's `.git/worktrees/<wt>/index.lock`) → a Codex reviewer or

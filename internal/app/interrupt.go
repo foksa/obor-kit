@@ -174,7 +174,7 @@ func reasonInterrupted(task string) string {
 }
 
 // turnHooked: the agents of kind report their turns by hook (a turn-start hook ends an interrupt wait, not their
-// working status). An unknown kind reports none, and so does one whose hooks report its waits alone (HooksWaits).
+// working status). An unknown kind reports none, and so does one whose hooks come with its start (HooksStart: Codex).
 func (p *proj) turnHooked(kind string) bool {
 	k := p.kind(kind)
 	if k == nil {

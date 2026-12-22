@@ -4,7 +4,7 @@
 // can make that must end in the guard's deny — an unknown tool, a renamed argument (the command or file key missing)
 // and an MCP call naming no server. Static: the real guard (internal/guard) in a temp project, a worker in a lane, no
 // CLI, no session. Each transport is driven as its CLI hands a call over: Claude's as its hooks do, OpenCode's through
-// its plugin's mapping, agy's through its hook transport; Codex runs no obor hook. A transport that cannot carry a call
+// its plugin's mapping, agy's and Codex's through their hook transports. A transport that cannot carry a call
 // says which and why in its row; one that carries none SKIPs with the reason.
 package main
 
@@ -20,10 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/guard"
 	"obor/internal/project"
 	"obor/kinds/agy/kind"
+	cxkind "obor/kinds/codex/kind"
 )
 
 // guardCall is one call every kind's transport must hand the guard, and a substring of the guard's deny line.
@@ -147,7 +147,7 @@ func guardTransports() {
 	}
 	for _, t := range []guardTransport{
 		claudeTransport(root, deny),
-		codexTransport(),
+		codexTransport(root, guardRun),
 		opencodeTransport(root, deny),
 		agyTransport(root, guardRun),
 	} {
@@ -207,18 +207,40 @@ func claudeTransport(root string, deny func(map[string]any) (hookAnswer, error))
 	}
 }
 
-// codexTransport is Codex: its hooks report a wait on the owner alone, so none of the calls reaches the guard; the row
-// SKIPs, and fails if the kind ever grows a hook transport this row must drive.
-func codexTransport() guardTransport {
-	where := at(codexGo, `"caps":`) + ", " + at("internal/agents/agents.go", "HooksWaits")
+// codexTransport is `obor kind codex hook guard`, the PreToolUse group of every Codex start: Guard maps a call by its
+// tool table to the guard's events and answers a deny as Codex reads one.
+func codexTransport(root string, guardRun func([]byte) (int, string, string)) guardTransport {
+	run := func(event []byte) ([]byte, int, error) {
+		code, reason, stderr := guardRun(event)
+		if code == 2 {
+			return []byte("obor: " + reason + "\n"), 2, nil
+		}
+		return []byte(stderr), code, nil
+	}
 	return guardTransport{
-		id: "GT-S2", name: "Codex's transport", where: where,
-		gap: "Codex's obor hooks report a wait on the owner alone (caps.hooks is waits): a Codex lane's rules are the start's config, its sandbox and the prompt, so none of these calls reaches the guard",
-		check: func() error {
-			if c := kindOf("codex").Caps().Hooks; c != agents.HooksWaits {
-				return fmt.Errorf("the Codex kind's obor hooks do more than report a wait (caps.hooks %v): drive its transport here", c)
+		id: "GT-S2", name: "Codex's hook transport", where: at(codexGuardGo, "func guardEvents(") + ", " + at(codexGuardGo, "func Guard("),
+		carries: []string{"unknown", "command", "file", "server"},
+		drive: func(key string) (hookAnswer, error) {
+			tool := map[string]string{"unknown": "mystery_tool", "command": "Bash", "file": "apply_patch", "server": "read_mcp_resource"}[key]
+			event, err := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "session_id": "conf", "cwd": root,
+				"tool_name": tool, "tool_input": map[string]any{}})
+			if err != nil {
+				return hookAnswer{}, err
 			}
-			return nil
+			out := cxkind.Guard(event, root, run, func(string) bool { return true })
+			if len(out) == 0 {
+				return hookAnswer{}, nil
+			}
+			var a struct {
+				Out struct {
+					Decision string `json:"permissionDecision"`
+					Reason   string `json:"permissionDecisionReason"`
+				} `json:"hookSpecificOutput"`
+			}
+			if err := json.Unmarshal(out, &a); err != nil || a.Out.Decision != "deny" {
+				return hookAnswer{}, fmt.Errorf("answer %q: no deny (%v)", out, err)
+			}
+			return hookAnswer{denied: true, reason: a.Out.Reason}, nil
 		},
 	}
 }

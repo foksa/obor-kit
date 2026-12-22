@@ -209,7 +209,7 @@ type manifest struct {
 
 var hookTransports = map[string]agents.HookTransport{"": agents.HooksNone, "none": agents.HooksNone,
 	"native": agents.HooksNative, "plugin": agents.HooksPlugin,
-	"waits": agents.HooksWaits}
+	"start": agents.HooksStart}
 
 // parse is describe's reply b as kind name's manifest; an error says what is wrong with it.
 func parse(name string, b []byte) (*manifest, error) {
@@ -226,7 +226,7 @@ func parse(name string, b []byte) (*manifest, error) {
 		return nil, fmt.Errorf("manifest status %q is none of terminal, hooks, transcript", m.Status)
 	}
 	if _, ok := hookTransports[m.Caps.Hooks]; !ok {
-		return nil, fmt.Errorf("manifest caps.hooks %q is none of none, native, plugin, waits", m.Caps.Hooks)
+		return nil, fmt.Errorf("manifest caps.hooks %q is none of none, native, plugin, start", m.Caps.Hooks)
 	}
 	if m.Caps.AfterInterrupt != "" &&
 		!slices.ContainsFunc(agents.AfterInterrupts, func(v agents.AfterInterrupt) bool { return string(v) == m.Caps.AfterInterrupt }) {

@@ -26,6 +26,9 @@ func main() {
 		os.Exit(1)
 	}
 	out := filepath.Join(filepath.Dir(exe), "..", "out")
+	if len(os.Args) > 1 && os.Args[1] == "kind" { // a Codex start's hooks: no opinion
+		return
+	}
 	if len(os.Args) > 2 && os.Args[1] == "hook" {
 		stdin, _ := io.ReadAll(io.LimitReader(os.Stdin, 1<<20))
 		if err := write(out, newRecord("hook", os.Args[2], string(stdin))); err != nil {

@@ -1304,14 +1304,14 @@ func TestRestartLabel(t *testing.T) {
 	}
 }
 
-// codexMCP is what Codex gets on every start's command line: obor's server, then its wait hooks (codexHooks); codexSeed is the fixture's agents.kinds.codex.args
+// codexMCP is what Codex gets on every start's command line: obor's server, then its hooks (codexHooks); codexSeed is the fixture's agents.kinds.codex.args
 // (the seed: sandbox, approvals, the update check and prompt history off); codexTrim is a trimmed start's three switches.
 var codexMCP = `-c mcp_servers.obor.command="/kit/bin/obor" -c mcp_servers.obor.args=["mcp"] ` +
 	`-c mcp_servers.obor.env_vars=["OBOR_ROLE","OBOR_LANE","OBOR_PANE","OBOR_STATE_HOME"] ` +
 	`-c mcp_servers.obor.env={OBOR_NO_SELF_HOST="1"} ` +
 	`-c mcp_servers.obor.default_tools_approval_mode="approve" ` + strings.Join(codexHooks, " ")
 
-// codexHooks are the options of obor's wait hooks on a Codex start from /kit (their words: the kind's TestStartHooks).
+// codexHooks are the options of obor's hooks on a Codex start from /kit (their words: the kind's TestStartHooks).
 var codexHooks = cxkind.HookArgs("/kit", func(toml.Key) bool { return false })
 
 const (
@@ -1757,7 +1757,7 @@ func TestRestartStopsTheRunningAgent(t *testing.T) {
 		contains(t, strings.Join(x.calls("Write"), "\n"), "Write pane=w1:p7 submit=true text=/quit", "Codex quits with /quit")
 		// the reviewer's Codex start writes the main checkout's reviews dir too (made for it).
 		reviews := filepath.Join(x.p.Root, "docs", "reviews")
-		eq(t, x.startCall(), "Start argv=[resume cx-9 --no-daemon -m gpt-6-luna "+codexSeed+" --add-dir "+reviews+" "+codexTrim+" "+codexMCP+"] kind=codex label=pj-rev pane=w1:p7", "codex resume <id>")
+		eq(t, x.startCall(), "Start argv=[resume cx-9 --no-daemon -c features.unified_exec_tty=false -m gpt-6-luna "+codexSeed+" --add-dir "+reviews+" "+codexTrim+" "+codexMCP+"] kind=codex label=pj-rev pane=w1:p7", "codex resume <id>")
 		if !x.p.Exists(reviews) {
 			t.Errorf("no %s made for the start", reviews)
 		}
@@ -3637,7 +3637,7 @@ func TestRestartRoleArgsCodexSingleton(t *testing.T) {
 		t.Fatal(out)
 	}
 	call := x.startCall()
-	contains(t, call, "argv=[--no-daemon -m gpt-6-luna -a never -c check_for_update_on_startup=false -c history.persistence=none -s read-only ",
+	contains(t, call, "argv=[--no-daemon -c features.unified_exec_tty=false -m gpt-6-luna -a never -c check_for_update_on_startup=false -c history.persistence=none -s read-only ",
 		"the role's -s read-only after the kind's args")
 	lacks(t, call, "workspace-write", "the kind's -s the role replaces")
 	if n := strings.Count(call, " -s "); n != 1 {

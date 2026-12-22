@@ -229,7 +229,7 @@ func (w *cxWaitProbe) hooks(trusted bool) ([]string, error) {
 			}
 			tables = append(tables, fmt.Sprintf(`{%shooks=[{type="command",command=%q,timeout=%d}]}`, matcher, cmd, timeout))
 			state = append(state, fmt.Sprintf(`%q={trusted_hash=%q}`, cxkind.HookKey(e, i),
-				cxkind.HookHash(e, g.matcher, cmd, timeout)))
+				cxkind.HookHash(e, g.matcher, cmd, timeout, "")))
 		}
 		args = append(args, "-c", "hooks."+e+"=["+strings.Join(tables, ",")+"]")
 	}

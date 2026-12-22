@@ -192,8 +192,8 @@ func TestPromptNoStateFileUsesTheLane(t *testing.T) {
 }
 
 // The lead's prompt hook reports the owner's typed prompt to serve (an owner-wait's end) by its kind: Claude, OpenCode
-// and pi tell a typed prompt from obor's lines; agy (a line's turn carries the last typed prompt) and Codex (no hooks)
-// never report. Of the captured payloads (testdata/prompt-*.json) the typed prompt and the untagged raw post (which
+// and pi tell a typed prompt from obor's lines; agy (a line's turn carries the last typed prompt) and Codex (no
+// typed_prompts) never report. Of the captured payloads (testdata/prompt-*.json) the typed prompt and the untagged raw post (which
 // cannot be told from typing) are reported; both of obor's lines (a job wake and serve's `[obor] ` idle line), a
 // subagent's hand-back and another session's message never.
 // An auto-continuation's origin is no person either.

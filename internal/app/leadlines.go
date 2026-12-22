@@ -72,8 +72,8 @@ const byHooks = "its hooks hand it its lines at its next prompt or turn end"
 // leadLinesCall answers the socket's lead_lines request (the lead's UserPromptSubmit or Stop hook): the lines queued
 // for the lead, one per row, recorded as delivered before the reply goes ("": nothing to hand, or the call ended
 // first). One post's worth: an open post's members (a crash cut its result: handed again, as a post is posted again),
-// else every line queued for the lead that no post is sending. Only while the lead takes its lines through its hooks
-// (hookHeld): any other lead is refused (its inbox is live, its lines posted there; or its hooks do not act on the
+// else the lines queued for the lead that no post is sending, as many as fit (fitHook). Only while the lead takes its
+// lines through its hooks (hookHeld): any other lead is refused (its inbox is live, its lines posted there; or its hooks do not act on the
 // answers, its lines waiting). The request names the instant its call ends (UntilMS): within leadLinesMargin of it
 // nothing is recorded as handed, and the lines stay queued for the next hook or the inbox. A repeated call id gets
 // the stored reply (a reply lost on the way is handed again; a restart forgets it). No ack: sent means handed to the
@@ -135,12 +135,12 @@ func (a *App) leadLinesCall(c wire.LeadLinesReq) (string, error) {
 // intent, its result sent, each other member's own result; its text, one line per row (each with leadPrefix,
 // leadLine; none to hand when there is nothing). untilMS is
 // the instant the hook's call ends (epoch milliseconds, 0: no deadline): within leadLinesMargin of it nothing is
-// recorded as handed, and qs stay queued for the next hook or the inbox.
+// recorded as handed, and qs stay queued for the next hook or the inbox. Lines past hookBytes stay queued the same way.
 func (a *App) handLines(p *proj, qs []outbox.Line, untilMS int64) (string, error) {
 	if len(qs) == 0 || a.callEnded(untilMS) {
 		return "", nil
 	}
-	head, lines, _ := a.leadPost(p, qs, lineKey) // a result kept unwritten is written: the lines go again
+	head, lines, _ := a.leadPost(p, qs[:fitHook(qs)], lineKey) // a result kept unwritten is written: the lines go again
 	if len(lines) == 0 {
 		return "", nil
 	}
@@ -159,6 +159,22 @@ func (a *App) handLines(p *proj, qs []outbox.Line, untilMS int64) (string, error
 	a.membersSent(ctx, p, lines, head)
 	a.wake() // the pass ends the 24 h needs-you of a line delivered here
 	return strings.Join(text, "\n"), nil
+}
+
+// hookBytes bounds the text of one hand-over: Codex cuts a hook's text above 2,500 tokens, which it counts as 4 bytes
+// each, and a line cut away would be recorded as delivered. The rest is for what the hook writes around the lines (its
+// opening sentence, the handoff reminder).
+const hookBytes = 8000
+
+// fitHook is how many of qs one hand-over takes, the oldest first: those within hookBytes, and always the first.
+func fitHook(qs []outbox.Line) int {
+	size := 0
+	for i, q := range qs {
+		if size += len(leadLine(q.Msg().Line)) + 1; size > hookBytes && i > 0 {
+			return i
+		}
+	}
+	return len(qs)
 }
 
 // leadLinesMargin is how long before its call's end a hook's ask stops handing lines: the delivery's log write and the

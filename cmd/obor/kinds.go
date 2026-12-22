@@ -15,6 +15,7 @@ import (
 	"obor/internal/agents"
 	"obor/internal/agents/plugin"
 	"obor/internal/config"
+	"obor/internal/guard"
 	"obor/internal/help"
 	"obor/internal/project"
 	"obor/internal/service"
@@ -57,8 +58,8 @@ func init() {
 }
 
 // kindCmd is `obor kind <name> [args…]`: kit kind name's binary (plugin.Main) in process with args. agy's hook
-// transport is answered by agyHook instead, Codex's by codexHook: one obor start per hook after the shim, no second
-// obor. An unknown name: exit 2.
+// transport is answered by agyHook instead, Codex's by codexHook and codexGuard: one obor start per hook after the
+// shim, no second obor. An unknown name: exit 2.
 func kindCmd(args []string) int {
 	if len(args) == 0 {
 		errf("%s", help.Usage("kind"))
@@ -72,8 +73,13 @@ func kindCmd(args []string) int {
 	if args[0] == agykind.Name && len(args) == 2 && args[1] == "hook" {
 		return agyHook(os.Stdin, os.Stdout, os.Stderr)
 	}
-	if args[0] == cxkind.Name && len(args) == 2 && args[1] == "hook" {
-		return codexHook(os.Stdin)
+	if args[0] == cxkind.Name && len(args) >= 2 && args[1] == "hook" {
+		switch {
+		case len(args) == 2:
+			return codexHook(os.Stdin, os.Stdout, os.Stderr)
+		case len(args) == 3 && args[2] == cxkind.GuardArg:
+			return codexGuard(os.Stdin, os.Stdout)
+		}
 	}
 	return plugin.Main(args[0], handle, args[1:], os.Stdin, os.Stdout, os.Stderr)
 }
@@ -177,14 +183,58 @@ func agyHook(stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // codexHook answers `obor kind codex hook` (the -c hooks of every Codex start run it): each wait the event on stdin gives
-// (cxkind.WaitEvents) goes to serve as obor hook wait's. It prints nothing and exits 0 whatever happens: Codex goes on as
-// with no hook.
-func codexHook(stdin io.Reader) int {
-	event, _ := io.ReadAll(stdin)
-	for _, w := range cxkind.WaitEvents(event) {
+// (cxkind.WaitEvents) goes to serve as obor hook wait's, then a lead's own UserPromptSubmit and Stop are answered as obor
+// hook user-prompt-submit and stop answer them, in the JSON Codex reads as Claude Code does: the lines waiting for the
+// lead. Every other event and role prints nothing. It exits 0 whatever happens: Codex goes on as with no hook.
+func codexHook(stdin io.Reader, stdout, stderr io.Writer) int {
+	input, _ := io.ReadAll(stdin)
+	for _, w := range cxkind.WaitEvents(input) {
 		if b, err := json.Marshal(w); err == nil {
 			waitHook(b, project.OSEnv, "")
 		}
+	}
+	var ev struct {
+		Name  string `json:"hook_event_name"`
+		Cwd   string `json:"cwd"`
+		Agent string `json:"agent_id"` // a subagent's event: the lines are the lead's own
+	}
+	if json.Unmarshal(input, &ev) != nil || ev.Agent != "" || !leadAt(ev.Cwd, project.OSEnv) {
+		return 0
+	}
+	switch ev.Name {
+	case "UserPromptSubmit":
+		guard.UserPromptSubmit(input, project.OSEnv, stdout, leadLines, nil)
+	case "Stop":
+		guard.Stop(input, project.OSEnv, stdout, stderr, leadLines)
+	}
+	return 0
+}
+
+// leadAt: the session with env in cwd is its project's lead (project.DetectRole).
+func leadAt(cwd string, env project.Env) bool {
+	repo, err := project.Find(cwd)
+	if err != nil {
+		return false
+	}
+	cfg, _, err := config.LoadHook(repo.Root)
+	return err == nil && project.DetectRole(repo, cfg, env).Role == "lead"
+}
+
+// codexGuard answers `obor kind codex hook guard`, the guard group of every Codex start: Codex's PreToolUse event on
+// stdin, a deny on stdout, nothing to allow (cxkind.Guard), obor's hook in process. An event it cannot read exits 1: the
+// group's onFailure refuses the call.
+func codexGuard(stdin io.Reader, stdout io.Writer) int {
+	input, err := io.ReadAll(stdin)
+	if err != nil {
+		return 1
+	}
+	dir, _ := os.Getwd()
+	run := func(event []byte) ([]byte, int, error) {
+		_, errOut, code, err := inProcessHook([]string{"pre-tool-use"}, event, cxkind.GuardTimeout)
+		return errOut, code, err
+	}
+	if _, err := stdout.Write(cxkind.Guard(input, dir, run, project.InProject)); err != nil {
+		return 1
 	}
 	return 0
 }

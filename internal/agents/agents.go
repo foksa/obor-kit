@@ -550,7 +550,7 @@ const (
 	HooksNone   HookTransport = iota // no hooks
 	HooksNative                      // the CLI's own hooks (the plugin's hooks/hooks.json)
 	HooksPlugin                      // obor's plugin for the CLI: it leaves a marker obor status checks
-	HooksWaits                       // the start's own args, for a wait on the owner alone: no guard, no turn, no lines
+	HooksStart                       // the start's own args: the guard, the waits on the owner and a lead's lines, no turn
 )
 
 // AfterInterrupt is what a kind leaves in its input line after an interrupt (Caps.AfterInterrupt): empty, the

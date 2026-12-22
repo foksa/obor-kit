@@ -78,11 +78,11 @@ func lane(t *testing.T, content string) string {
 	return dir
 }
 
-// fixed is the kind's fixed flags.
-var fixed = []string{"--no-daemon"}
+// fixed is what every start begins with: the kind's fixed flag and the shell's terminal sessions off.
+var fixed = []string{"--no-daemon", "-c", "features.unified_exec_tty=false"}
 
 // Codex's start argv (resume first, the fixed flag, the type's args, obor's five -c options with a kit, the prompt
-// last unless resumed; its wait hooks are TestStartHooks'), its self-update screen, /quit, the headless forms, the per-start registration, rollout
+// last unless resumed; its hooks are TestStartHooks'), its self-update screen, /quit, the headless forms, the per-start registration, rollout
 // transcripts under $CODEX_HOME or ~/.codex, typed delivery, -m for a model. The startup update check is the args':
 // the kind adds none.
 func TestKind(t *testing.T) {
@@ -157,7 +157,7 @@ func TestKind(t *testing.T) {
 	if rec := k.InboxRecord(func(string) string { return "x" }); rec != nil {
 		t.Errorf("InboxRecord = %s, want none", rec)
 	}
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksWaits, AfterInterrupt: agents.AfterInterruptEmpty,
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksStart, HookAnswers: true, AfterInterrupt: agents.AfterInterruptEmpty,
 		WhileWorking: agents.WhileWorkingSteers, Resume: true,
 		Transcript: true, Status: agents.StatusTranscript, Sessions: true, DialogCall: true,
 		Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true}, Question: agents.DialogFacts{Digits: true, Text: true}}}) {
@@ -535,6 +535,39 @@ func singleton(args []string, short, long string) int {
 		}
 	}
 	return n
+}
+
+// Every start keeps Codex's shell from opening a terminal session (what the model types into one runs no hook), a lead's
+// and one with no kit too, unless the project's file, the type's args or the role's set the key.
+func TestStartNoTTY(t *testing.T) {
+	k := codex(t)
+	const off, on = "features.unified_exec_tty=false", "features.unified_exec_tty=true"
+	set := []string{"-c", on}
+	for _, c := range []struct {
+		name      string
+		in        agents.Start
+		off, back int // how often each stands in the argv
+	}{
+		{"a plain start", agents.Start{}, 1, 0},
+		{"with a kit, trimmed, resumed", agents.Start{Kit: "/kit", TrimUser: true, Resume: "s1"}, 1, 0},
+		{"the project's file sets another feature", agents.Start{Dir: lane(t, "[features]\nweb_search = true\n")}, 1, 0},
+		{"the project's file sets it", agents.Start{Dir: lane(t, "[features]\nunified_exec_tty = true\n")}, 0, 0},
+		{"the type's args set it", agents.Start{Args: set}, 0, 1},
+		{"the role's args set it", agents.Start{RoleArgs: set}, 0, 1},
+	} {
+		got := start(t, k, c.in)
+		count := func(word string) (n int) {
+			for _, w := range got {
+				if w == word {
+					n++
+				}
+			}
+			return n
+		}
+		if count(off) != c.off || count(on) != c.back {
+			t.Errorf("%s: %q, want %q %d times and %q %d times", c.name, got, off, c.off, on, c.back)
+		}
+	}
 }
 
 // a trimmed start (every agent but a lead) turns off the user's plugins, the app connectors and the bundled skills,

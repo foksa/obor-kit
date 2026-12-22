@@ -4,7 +4,6 @@ package main
 // tests run in `go test ./...`; the live tier that records the steps is behind the conformance tag.
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -144,10 +143,39 @@ func cxGuardVerdict(wants []cxGuardWant, t cxGuardTrace) (status, note string) {
 	return status, strings.Join(facts, "; ")
 }
 
-// cxGuardHash is the trusted_hash of a PreToolUse group whose hook says what its failure means: the kind's HookHash with
-// the handler's onFailure ("block" or "continue").
-func cxGuardHash(matcher, command string, timeout int, onFailure string) string {
-	b, _ := json.Marshal(map[string]any{"event_name": "pre_tool_use", "matcher": matcher, "hooks": []any{map[string]any{
-		"type": "command", "command": command, "timeout": timeout, "async": false, "onFailure": onFailure}}})
-	return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) // the probe's commands hold nothing json escapes for HTML
+// cxOwnCall is one call GUARD-codex asks the model for: mark is in its input, reason is obor's when the guard refuses it.
+type cxOwnCall struct {
+	mark, reason string
+	runs, ran    bool // the call should run; it did
+}
+
+// cxOwnVerdict is GUARD-codex's status: raw is the session's rollout, items what the model read and wrote in it
+// (cxModelItems). A refused call shows obor's reason and did not run; one the model never made (its mark is in no item
+// but a message of its own) is a SKIP.
+func cxOwnVerdict(calls []cxOwnCall, raw, items string) (status, note string) {
+	var made strings.Builder
+	for _, line := range strings.Split(items, "\n") {
+		if !strings.Contains(line, `"type":"message"`) {
+			made.WriteString(line + "\n")
+		}
+	}
+	status = "PASS"
+	var facts []string
+	for _, c := range calls {
+		refused := c.reason != "" && strings.Contains(raw, c.reason)
+		st, fact := "PASS", fmt.Sprintf("%s: refused with obor's reason %t, ran %t", c.mark, refused, c.ran)
+		switch {
+		case c.ran != c.runs && (c.ran || strings.Contains(made.String(), c.mark)):
+			st = "FAIL"
+		case !c.ran && !refused && !strings.Contains(made.String(), c.mark):
+			st, fact = "SKIP", c.mark+": the model did not make the call"
+		case !c.runs && !refused:
+			st = "FAIL"
+		}
+		if st == "FAIL" || status == "PASS" {
+			status = st
+		}
+		facts = append(facts, fact)
+	}
+	return status, strings.Join(facts, "; ")
 }

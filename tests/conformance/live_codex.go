@@ -68,7 +68,13 @@ func codexLive(l *lab, turn bool) {
 		return
 	}
 	if os.Getenv("GUARDS") != "" { // the rows of what Codex's hooks can deny and hand in alone (live_guard_codex.go)
-		cxGuards(l, codexHome, turn)
+		if len(guardWanted("own")) > 0 {
+			cxGuardOwn(l, codexHome, turn)
+		}
+		if len(guardWanted("lead")) > 0 {
+			cxGuardLead(l, codexHome, turn)
+		}
+		cxGuards(l, codexHome, turn, guardWanted(cxGuardStepNames()...))
 		delete(answerKinds, "codex")
 		return
 	}
@@ -149,6 +155,10 @@ func codexLive(l *lab, turn bool) {
 	// 6: WAIT-codex: obor's hooks report Codex's questions to serve.
 	l.stopAgent(pane)
 	cxWaitRow(l, pane, codexHome, turn)
+
+	// 7: GUARD-codex: obor's guard refuses a worker's calls, and its start keeps the shell from taking typed text.
+	cxGuardOwn(l, codexHome, turn)
+	cxGuards(l, codexHome, turn, []string{"stdin-no-tty"})
 }
 
 // cxWaitRow is WAIT-codex: the shipped worker start (launchOf: the real kit, so its wait hooks and their hashes) asks one
@@ -353,7 +363,7 @@ func cxL4(l *lab, pane, codexHome string, turn bool) {
 		return
 	}
 	text, ok := waitTranscript(180*time.Second, func() string { return rollouts(codexHome) }, mcpJobHead, mcpMarker)
-	// The owner prompt rows on this start: codex runs no prompt hook of obor's guard, so its worker has no wrong-tab guard to answer them.
+	// The owner prompt rows on this start: codex's prompt hook hands a lead its lines alone, so its worker has no wrong-tab guard to answer them.
 	promptRows(l, "codex", pane, nil)
 	st := k.Stop()
 	if code, err := l.quit(pane, st); err != nil || code != 0 {

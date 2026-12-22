@@ -38,6 +38,7 @@ type group struct {
 	Hooks   []struct {
 		Type, Command string
 		Timeout       int
+		OnFailure     string `toml:"onFailure"`
 	}
 }
 
@@ -84,26 +85,47 @@ func TestHookHashesAreCodexs(t *testing.T) {
 		Key, EventName, Matcher, Command, CurrentHash string
 		TimeoutSec                                    int
 	}
-	if err := json.Unmarshal(b, &listed); err != nil || len(listed) != 6 {
-		t.Fatalf("precondition: %d listed hooks (%v), want 6", len(listed), err)
+	if err := json.Unmarshal(b, &listed); err != nil || len(listed) != 7 {
+		t.Fatalf("precondition: %d listed hooks (%v), want 7", len(listed), err)
 	}
 	_, options := splitHooks(start(t, codex(t), agents.Start{Kit: "/kit"}))
 	groups, trusted := registered(t, options)
-	if len(groups) != len(listed) || len(trusted) != len(listed) {
-		t.Fatalf("the start registers %d events and trusts %d hooks, want %d each", len(groups), len(trusted), len(listed))
+	n := 0
+	for _, g := range groups {
+		n += len(g)
 	}
+	if n != len(listed) || len(trusted) != len(listed) {
+		t.Fatalf("the start registers %d groups and trusts %d hooks, want %d each", n, len(trusted), len(listed))
+	}
+	seen := map[string]int{} // the listing gives an event's groups in their order
 	for _, l := range listed {
 		event := strings.ToUpper(l.EventName[:1]) + l.EventName[1:]
+		i := seen[event]
+		seen[event]++
 		g := groups[event]
-		if len(g) != 1 || len(g[0].Hooks) != 1 {
-			t.Errorf("%s: groups %+v, want one of one hook", event, g)
+		if len(g) <= i || len(g[i].Hooks) != 1 {
+			t.Errorf("%s: groups %+v, want its group %d with one hook", event, g, i)
 			continue
 		}
+		g = g[i:]
 		if h := g[0].Hooks[0]; g[0].Matcher != l.Matcher || h.Type != "command" || h.Command != l.Command || h.Timeout != l.TimeoutSec {
 			t.Errorf("%s: registered %+v, want Codex's %+v", event, g[0], l)
 		}
 		if l.CurrentHash == "" || trusted[l.Key] != l.CurrentHash {
 			t.Errorf("%s: trusted %s = %q, want Codex's %q", event, l.Key, trusted[l.Key], l.CurrentHash)
+		}
+	}
+}
+
+// The hashes of a handler that says what its failure means are codex-cli 0.177.1's own (app-server hooks/list,
+// currentHash); one that says nothing hashes no such key.
+func TestHookHashOnFailure(t *testing.T) {
+	for fail, want := range map[string]string{
+		"block":    "sha256:6c8c16ab27af7b45e587f0c5e9f4b5937fa3307508eadabc21b37a7da8754cd6",
+		"continue": "sha256:ad099da688637689aa577106fab08afceb3f3e88309901bde02a3a8097b6b7e7",
+	} {
+		if got := kind.HookHash("PreToolUse", "*", "true", 5, fail); got != want {
+			t.Errorf("onFailure %q: %s, want %s", fail, got, want)
 		}
 	}
 }
@@ -127,14 +149,26 @@ func TestStartHooks(t *testing.T) {
 	const own = `hooks.Stop=[{hooks=[{type="command",command="mine"}]}]`
 	_, got := splitHooks(start(t, k, agents.Start{Kit: "/kit", Args: []string{"-c", own}}))
 	groups, trusted := registered(t, got)
-	if s := groups["Stop"]; len(s) != 1 || s[0].Hooks[0].Command != "mine" || len(groups) != 6 || len(trusted) != 5 ||
+	if s := groups["Stop"]; len(s) != 1 || s[0].Hooks[0].Command != "mine" || len(groups) != 6 || len(trusted) != 6 ||
 		trusted[kind.HookKey("Stop", 0)] != "" {
-		t.Errorf("with a Stop hook of the args: groups %+v, trusted %v; want theirs, and obor's other five", groups, trusted)
+		t.Errorf("with a Stop hook of the args: groups %+v, trusted %v; want theirs, and obor's other six", groups, trusted)
 	}
 	_, got = splitHooks(start(t, k, agents.Start{Kit: "/a b/it's"}))
 	groups, _ = registered(t, got)
 	if c := groups["Stop"][0].Hooks[0].Command; c != `OBOR_NO_SELF_HOST=1 bash '/a b/it'\''s/bin/obor' kind codex hook || true` {
 		t.Errorf("the command of a kit path with a space and a quote: %s", c)
+	}
+	// The guard's group keeps its exit code and refuses the call when it fails; the wait group on the same tools does not.
+	pre := groups["PreToolUse"]
+	if len(pre) != 2 || len(pre[0].Hooks) != 1 || len(pre[1].Hooks) != 1 {
+		t.Fatalf("PreToolUse groups %+v, want the waits' and the guard's", pre)
+	}
+	if h := pre[1].Hooks[0]; pre[1].Matcher != "*" || h.OnFailure != "block" || h.Timeout <= int(kind.GuardTimeout.Seconds()) ||
+		h.Command != `OBOR_NO_SELF_HOST=1 bash '/a b/it'\''s/bin/obor' kind codex hook guard` {
+		t.Errorf("the guard's group %+v, want every tool, onFailure block and a timeout above the guard's own", pre[1])
+	}
+	if h := pre[0].Hooks[0]; h.OnFailure != "" || !strings.HasSuffix(h.Command, "|| true") {
+		t.Errorf("the waits' group %+v, want a failure to be no opinion", pre[0])
 	}
 	const bypass = "--dangerously-bypass-hook-trust"
 	if slices.Contains(argv, bypass) {

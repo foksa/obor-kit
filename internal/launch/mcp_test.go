@@ -86,7 +86,7 @@ func TestStartArgsTable(t *testing.T) {
 	const strict, cfg = "--strict-mcp-config", "--mcp-config"
 	// codexReg is a Codex start's argv before its prompt (the MCP registration and the wait hooks are on every start,
 	// prompted or not).
-	codexReg := append([]string{"--no-daemon", "-m", "luna",
+	codexReg := append([]string{"--no-daemon", "-c", "features.unified_exec_tty=false", "-m", "luna",
 		"-c", `mcp_servers.obor.command="/kit/bin/obor"`,
 		"-c", `mcp_servers.obor.args=["mcp"]`,
 		"-c", "mcp_servers.obor.env_vars=" + cxkind.EnvVarsTOML(),

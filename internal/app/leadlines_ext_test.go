@@ -193,6 +193,36 @@ func TestLeadLinesHandedAsOne(t *testing.T) {
 	})
 }
 
+// One hand-over is bounded, since Codex cuts a longer text and a line cut away would count as delivered: the oldest lines
+// that fit go, the rest stay queued for the next ask, and a line longer than the bound goes alone. The lead is Codex's.
+func TestLeadLinesHandedWithinTheBound(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := leadKindRig(t, "terra", "codex")
+		r.start()
+		var want []string
+		for i, size := range []int{3000, 3000, 3000, 9000} {
+			text := strings.Repeat(string(rune('a'+i)), size)
+			if _, err := r.line("s"+string(rune('1'+i)), &wire.SendReq{Text: text, From: "other"}); err != nil {
+				t.Fatal(err)
+			}
+			want = append(want, leadText(sentLine("other", text)))
+		}
+		if w := r.waiting(); len(w) != 4 || len(want[3]) < 9000 {
+			t.Fatalf("precondition: %d lines waiting, the last of %d bytes; want 4, the last whole", len(w), len(want[3]))
+		}
+		for i, post := range []string{want[0] + "\n" + want[1], want[2], want[3], ""} {
+			got, err := r.leadLines("h" + string(rune('1'+i)))
+			if err != nil || got != post {
+				t.Fatalf("ask %d: %d bytes, %v; want %d", i+1, len(got), err, len(post))
+			}
+		}
+		if res := r.lineResults(); len(res) != 4 || len(r.waiting()) != 0 {
+			t.Errorf("results %q, waiting %+v; want each line delivered once", res, r.waiting())
+		}
+	})
+}
+
 // A line to the hook lead waiting over 24 h is the project's needs-you, naming why it waits; handed to the hook,
 // the needs-you ends.
 func TestLeadLineHookDeliveryEndsItsNeedsYou(t *testing.T) {
@@ -277,13 +307,13 @@ func TestLeadLinesRefusedForAnInboxLead(t *testing.T) {
 	})
 }
 
-// A lead whose kind has no inbox and whose hooks do not act on the answers (Codex: none at all) keeps
+// A lead of a kind obor does not know (no inbox, no hooks that act on the answers) keeps
 // its lines waiting as a lead with no inbox record does: not held for the hooks, the send's reply and obor status
 // say so, the hook's ask is refused and hands nothing, nothing is recorded as delivered.
 func TestLeadLinesWaitWithoutHookAnswers(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
-		r := leadKindRig(t, "terra", "codex")
+		r := leadKindRig(t, "terra", "hermes")
 		r.start()
 		reply, err := r.line("s1", &wire.SendReq{Text: "hello", From: "other"})
 		if want := "SENT to pj-lead in proj (queued: no session recorded for pj-lead;"; err != nil || !strings.HasPrefix(reply, want) {

@@ -14,10 +14,13 @@ import (
 	"obor/internal/agents"
 )
 
-// Codex's hooks of obor's (docs/research/dialog-waits-by-hook.md, "Results (P5 Codex)"): each start registers waitHooks as
-// -c options, with the hash Codex trusts each by, so Codex asks nothing and the user's config.toml is not written. Each
-// runs `obor kind codex hook`, which posts the waits WaitEvents reads from the event. They report a wait on the owner
-// and nothing else: no guard, no lead's lines, no turn.
+// Codex's hooks of obor's (docs/research/dialog-waits-by-hook.md, "Results (P5 Codex)"; docs/research/codex-guard-by-hook.md):
+// each start registers startHooks as -c options, with the hash Codex trusts each by, so Codex asks nothing and the
+// user's config.toml is not written. Two commands run them (cmd/obor, codexHook):
+//   - `obor kind codex hook` posts the waits WaitEvents reads from the event, and answers a lead's UserPromptSubmit and
+//     Stop with the lines waiting for it;
+//   - `obor kind codex hook guard` answers each PreToolUse with obor's guard (Guard, guard.go).
+// They report no turn: a Codex agent's turns are read from its rollout (turn.go).
 
 // The question tools of Codex: asyncTool returns at once and its question waits while the agent works on (a background
 // question); blockingTool holds the turn until the answer.
@@ -26,48 +29,71 @@ const (
 	blockingTool = "request_user_input"
 )
 
-// waitHook is one hook group of a start: Codex's event, the matcher on its tool ("": none) and the timeout in seconds.
-type waitHook struct {
+// startHook is one hook group of a start: Codex's event, the matcher on its tool ("": none), the timeout in seconds, and
+// whether it is the guard's (GuardArg).
+type startHook struct {
 	event, matcher string
 	timeout        int
+	guard          bool
 }
 
-// waitHooks are the groups a start registers, one per event. Interrupt's timeout is Codex's cap for it: Codex hashes
-// the capped value.
-var waitHooks = []waitHook{
-	{"PreToolUse", asyncTool + "|" + blockingTool, 10},
-	{"PermissionRequest", "", 10},
-	{"PostToolUse", blockingTool, 10},
-	{"UserPromptSubmit", "", 10},
-	{"Interrupt", "", 3},
-	{"Stop", "", 10},
+// startHooks are the groups a start registers, an event's in their order. A question tool runs both PreToolUse groups:
+// Codex refuses the call when either denies it. Interrupt's timeout is Codex's cap for it: Codex hashes the capped value.
+var startHooks = []startHook{
+	{"PreToolUse", asyncTool + "|" + blockingTool, 10, false},
+	{"PreToolUse", "*", guardTimeoutSeconds, true},
+	{"PermissionRequest", "", 10, false},
+	{"PostToolUse", blockingTool, 10, false},
+	{"UserPromptSubmit", "", 10, false},
+	{"Interrupt", "", 3, false},
+	{"Stop", "", 10, false},
 }
 
-// hookCommand is the shell command of every group: the starting kit's obor. A failure is no opinion (`|| true`): Codex
-// blocks the tool call of a hook that exits 2.
-func hookCommand(kit string) string {
+// GuardArg is the argument after `hook` of the guard group's command.
+const GuardArg = "guard"
+
+// onFailureBlock is the guard group's onFailure: a hook that crashes, times out or answers what Codex cannot read refuses
+// the call. Codex's default lets it run.
+const onFailureBlock = "block"
+
+// hookCommand is the shell command of h's group: the starting kit's obor. A failure of a group that is not the guard's is
+// no opinion (`|| true`): Codex blocks the tool call of a hook that exits 2. The guard's keeps its exit code.
+func hookCommand(kit string, h startHook) string {
 	path := strings.ReplaceAll(filepath.Join(kit, "bin", "obor"), "'", `'\''`)
-	return agents.Pin + "=1 bash '" + path + "' kind " + Name + " hook || true"
+	command := agents.Pin + "=1 bash '" + path + "' kind " + Name + " hook"
+	if h.guard {
+		return command + " " + GuardArg
+	}
+	return command + " || true"
 }
 
-// HookArgs are the -c options that register waitHooks for a start from kit: one hooks.<Event> per event, then one
-// hooks.state with each group's hash. A key the args set (left) stays theirs.
+// HookArgs are the -c options that register startHooks for a start from kit: one hooks.<Event> per event with its
+// groups, then one hooks.state with each group's hash. A key the args set (left) stays theirs.
 func HookArgs(kit string, left func(toml.Key) bool) []string {
-	command := hookCommand(kit)
-	var out, state []string
-	for _, h := range waitHooks {
-		key := toml.Key{"hooks", h.event}
-		if left(key) {
+	var events, out, state []string
+	groups := map[string][]string{}
+	for _, h := range startHooks {
+		if left(toml.Key{"hooks", h.event}) {
 			continue
 		}
-		matcher := ""
+		if len(groups[h.event]) == 0 {
+			events = append(events, h.event)
+		}
+		command, matcher, onFailure, failure := hookCommand(kit, h), "", "", ""
 		if h.matcher != "" {
 			matcher = "matcher=" + tomlString(h.matcher) + ","
 		}
-		out = append(out, "-c", fmt.Sprintf(`%s=[{%shooks=[{type="command",command=%s,timeout=%d}]}]`, dottedKey(key),
-			matcher, tomlString(command), h.timeout))
-		state = append(state, fmt.Sprintf(`%s={trusted_hash="%s"}`, tomlString(HookKey(h.event, 0)),
-			HookHash(h.event, h.matcher, command, h.timeout)))
+		if h.guard {
+			onFailure = onFailureBlock
+			failure = ",onFailure=" + tomlString(onFailure)
+		}
+		state = append(state, fmt.Sprintf(`%s={trusted_hash="%s"}`, tomlString(HookKey(h.event, len(groups[h.event]))),
+			HookHash(h.event, h.matcher, command, h.timeout, onFailure)))
+		groups[h.event] = append(groups[h.event], fmt.Sprintf(`{%shooks=[{type="command",command=%s,timeout=%d%s}]}`,
+			matcher, tomlString(command), h.timeout, failure))
+	}
+	for _, e := range events {
+		out = append(out, "-c", dottedKey(toml.Key{"hooks", e})+"=["+strings.Join(groups[e], ",")+"]")
 	}
 	if key := (toml.Key{"hooks", "state"}); len(state) > 0 && !left(key) {
 		out = append(out, "-c", dottedKey(key)+"={"+strings.Join(state, ",")+"}")
@@ -100,10 +126,14 @@ func HookKey(event string, group int) string {
 
 // HookHash is the trusted_hash Codex computes for a hook group of one command (codex-cli 0.177.1, undocumented): the
 // SHA-256 of the group as compact JSON with sorted keys, every default written out (async), no matcher key when it has
-// none. A hash Codex does not compute itself makes the start stop at "Hooks need review" (Dialog).
-func HookHash(event, matcher, command string, timeout int) string {
-	group := map[string]any{"event_name": snake(event), "hooks": []any{map[string]any{"type": "command",
-		"command": command, "timeout": timeout, "async": false}}}
+// none, and the handler's onFailure ("block", "continue") only when it sets one (""). A hash Codex does not compute
+// itself makes the start stop at "Hooks need review" (Dialog).
+func HookHash(event, matcher, command string, timeout int, onFailure string) string {
+	handler := map[string]any{"type": "command", "command": command, "timeout": timeout, "async": false}
+	if onFailure != "" {
+		handler["onFailure"] = onFailure
+	}
+	group := map[string]any{"event_name": snake(event), "hooks": []any{handler}}
 	if matcher != "" {
 		group["matcher"] = matcher
 	}

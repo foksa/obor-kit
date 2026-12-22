@@ -10,6 +10,16 @@
     "trustStatus": "trusted"
   },
   {
+    "key": "/<session-flags>/config.toml:pre_tool_use:1:0",
+    "eventName": "preToolUse",
+    "matcher": "*",
+    "command": "OBOR_NO_SELF_HOST=1 bash '/kit/bin/obor' kind codex hook guard",
+    "timeoutSec": 30,
+    "source": "sessionFlags",
+    "currentHash": "sha256:1e03d9c7046863f47a8e42c633a549e64cba7b34fef55f7e8fd15545cf9de526",
+    "trustStatus": "trusted"
+  },
+  {
     "key": "/<session-flags>/config.toml:permission_request:0:0",
     "eventName": "permissionRequest",
     "matcher": null,
