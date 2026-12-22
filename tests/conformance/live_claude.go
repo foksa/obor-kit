@@ -159,6 +159,7 @@ func claudeLive(l *lab, turn bool) {
 	ccL10(l, pane)
 	ccL11(l, pane, turn)
 	ccOwnerPrompt(l, turn)
+	claudeWaitRow(l, pane, turn)
 	claudeWaits(l, turn)
 	out.note("claude: ~/.claude.json keeps a trust entry for " + link + " (" + l.lane + "); Claude's trust dialog writes it (known leftover, deep dive §6)")
 }
@@ -827,6 +828,133 @@ func ccL11(l *lab, pane string, turn bool) {
 	} else {
 		report("FAIL", "CC-L11", fact, where)
 	}
+}
+
+// claudeWaitPlugin writes a plugin dir holding the kit's own hooks/hooks.json (its wait hooks) and a bin/obor that
+// runs the repository's obor (realKit's wrapper: it records each hook's stdin and runs the built binary), and returns
+// its path: the wait row starts Claude with it so the shipped hooks reach the built `obor hook wait`.
+func claudeWaitPlugin(l *lab, real string) (string, error) {
+	dir := filepath.Join(l.root, "wait-plugin")
+	hooks, err := os.ReadFile(filepath.Join("hooks", "hooks.json"))
+	if err != nil {
+		return "", err
+	}
+	manifest := `{"name":"obor-wait","version":"0.0.1","description":"obor conformance: the kit's wait hooks"}` + "\n"
+	wrapper := "#!/bin/bash\nexec " + shq(filepath.Join(real, "bin", "obor")) + ` "$@"` + "\n"
+	for path, body := range map[string]string{
+		filepath.Join(dir, ".claude-plugin", "plugin.json"): manifest,
+		filepath.Join(dir, "hooks", "hooks.json"):           string(hooks),
+		filepath.Join(dir, "bin", "obor"):                   wrapper,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", err
+		}
+		mode := os.FileMode(0o644)
+		if filepath.Base(path) == "obor" {
+			mode = 0o755
+		}
+		if err := os.WriteFile(path, []byte(body), mode); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
+}
+
+// WAIT-claude: the kit's hooks/hooks.json reports one question to serve through `obor hook wait`: a start from
+// PermissionRequest (type question, the question's text) and an end from PostToolUse on AskUserQuestion. The prompt
+// asks one question in the lane's worker session, which the row answers by its digit (2, Green). A model that opens
+// no dialog SKIPs the row (never WARN or PASS): scripts/conformance-live records a tool's version only with no fail or
+// skip.
+func claudeWaitRow(l *lab, pane string, turn bool) {
+	where := at("hooks/hooks.json", `"PermissionRequest"`) + ", " + at("internal/guard/stopfailure.go", "func Wait(")
+	if !turn {
+		report("SKIP", "WAIT-claude", "needs TURN=1 (a model call)", where)
+		return
+	}
+	real, err := l.realKit()
+	if err != nil {
+		report("FAIL", "WAIT-claude", "the repository's own obor is not built: "+err.Error(), where)
+		return
+	}
+	if err := l.startStubServe(); err != nil {
+		report("FAIL", "WAIT-claude", err.Error(), where)
+		return
+	}
+	plugin, err := claudeWaitPlugin(l, real)
+	if err != nil {
+		report("FAIL", "WAIT-claude", "the wait plugin: "+err.Error(), where)
+		return
+	}
+	k := kindOf("claude")
+	sid := uuid()
+	argv := argvOf(k, agents.Start{Args: []string{"--model", "haiku", "--permission-mode", "auto", "--plugin-dir", plugin},
+		Session: sid, StrictMCP: true})
+	t0 := time.Now()
+	s := l.start("conf-claude-wait", "claude", pane, argv, 30*time.Second)
+	if l.readyAfter(s, t0, "idle") == 0 {
+		report("FAIL", "WAIT-claude", "claude did not come up: "+answer(s)+"; "+tail(l.visible(pane), 6), where)
+		l.stopAgent(pane)
+		return
+	}
+	defer func() {
+		if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+			l.stopAgent(pane)
+		}
+	}()
+	from := len(l.app.waitReqs())
+	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": "[obor conf] " + waitAsk}, 15*time.Second); err != nil {
+		report("FAIL", "WAIT-claude", "agent.prompt: "+err.Error(), where)
+		return
+	}
+	var start wire.WaitReq
+	found := poll(120*time.Second, func() bool {
+		for _, w := range l.app.waitReqs()[from:] {
+			if w.Event == wire.WaitStart && w.Session == sid {
+				start = w
+				return true
+			}
+		}
+		return false
+	})
+	if !found {
+		dialog := waitFrame(l.visible(pane)) != ""
+		fact := fmt.Sprintf("no wait start reached serve in 120 s; dialog on screen: %t; screen: %s", dialog, tail(l.visible(pane), 6))
+		if dialog {
+			report("FAIL", "WAIT-claude", fact, where)
+		} else {
+			report("SKIP", "WAIT-claude", "the model opened no dialog: "+fact, where)
+		}
+		return
+	}
+	if start.Agent != "cf-l-01" || start.Role != "worker" || start.Type != "question" || !strings.Contains(start.Text, "colour") {
+		report("FAIL", "WAIT-claude", fmt.Sprintf("the hook's wait start %+v: want cf-l-01's question with its text", start), where)
+		return
+	}
+	if !poll(30*time.Second, func() bool { return waitFrame(l.visible(pane)) != "" }) {
+		report("FAIL", "WAIT-claude", "the wait start reached serve but no dialog showed: "+tail(l.visible(pane), 6), where)
+		return
+	}
+	if err := l.keys(pane, "2"); err != nil {
+		report("FAIL", "WAIT-claude", "the answer key: "+err.Error(), where)
+		return
+	}
+	var end wire.WaitReq
+	ended := poll(90*time.Second, func() bool {
+		for _, w := range l.app.waitReqs()[from:] {
+			if w.Event == wire.WaitEnd && w.Session == sid {
+				end = w
+				return true
+			}
+		}
+		return false
+	})
+	if !ended {
+		report("FAIL", "WAIT-claude", fmt.Sprintf("serve got the question start %+v but no end in 90 s after key 2; waits: %+v; screen: %s",
+			start, l.app.waitReqs()[from:], tail(l.visible(pane), 6)), where)
+		return
+	}
+	report("PASS", "WAIT-claude", fmt.Sprintf("serve got the wait start and end through obor hook wait from the kit's hooks.json: start %s type %s text %q, end %s id %q, for cf-l-01's session %s",
+		start.Event, start.Type, start.Text, end.Event, end.ID, sid), where)
 }
 
 // flagValue is flag's value in argv ("" when argv names no flag or no value after it).

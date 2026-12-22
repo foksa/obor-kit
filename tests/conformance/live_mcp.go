@@ -332,16 +332,6 @@ func (s *stubServe) queueLeadLine(text string) {
 	s.lead = text
 }
 
-// asked is every method the stub serve was asked, in order.
-func (s *stubServe) asked() []string {
-	if s == nil {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]string(nil), s.methods...)
-}
-
 // waitReqs is the wait requests the stub serve got, in order.
 func (s *stubServe) waitReqs() []wire.WaitReq {
 	if s == nil {
@@ -350,6 +340,16 @@ func (s *stubServe) waitReqs() []wire.WaitReq {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]wire.WaitReq(nil), s.waits...)
+}
+
+// asked is every method the stub serve was asked, in order.
+func (s *stubServe) asked() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.methods...)
 }
 
 // waitTranscript waits up to d for read's text to carry every needle, returning the last text read: the kind's session

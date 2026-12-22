@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"obor/internal/help"
 	"obor/internal/project"
 	"obor/internal/version"
+	clkind "obor/kinds/claude/kind"
 )
 
 // out is the one stdout writer: buffered, flushed by exit; a closed pipe (`obor status | head`) exits 0 quietly.
@@ -349,10 +351,25 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // waitHook tells the project's serve of a wait on the owner (wire.MethodWait; guard.Wait): obor hook wait's own event
 // (event ""), or, last in each turn hook, that the session had a turn event (wire.WaitTurn), which ends a wait still
-// open. One dial, never retried, 500 ms at most (wire.Register). It prints nothing and has no verdict: no project, no
-// agent name, no session or no socket (serve is down), a refusal or a serve that does not answer in time is no record,
-// and the terminal's own status and the screen rule stand.
+// open. A Claude Code hook event is mapped by the kind to obor hook wait's input first; one that is no wait posts
+// nothing. One dial, never retried, 500 ms at most (wire.Register). It prints nothing and has no verdict: no project,
+// no agent name, no session or no socket (serve is down), a refusal or a serve that does not answer in time is no
+// record, and the terminal's own status and the screen rule stand.
 func waitHook(input []byte, env project.Env, event string) {
+	var raw struct {
+		HookEventName string `json:"hook_event_name"`
+	}
+	if json.Unmarshal(input, &raw) == nil && raw.HookEventName != "" {
+		w, ok := clkind.WaitEvent(input)
+		if !ok {
+			return
+		}
+		b, err := json.Marshal(w)
+		if err != nil {
+			return
+		}
+		input = b
+	}
 	w, ok := guard.Wait(input, env)
 	if !ok {
 		return

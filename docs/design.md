@@ -667,6 +667,10 @@ allows silently.
    of its brief's finished line; a worker's needs-you, carried in the `stopped` fact itself). A worker's stop
    ends on its next turn: its `UserPromptSubmit` and `Stop` hooks send serve one `turn` request (serve down:
    nothing, the stop ends on a later turn).
+6. **Wait hooks** (`hooks/hooks.json`: `PermissionRequest` with no matcher, `PostToolUse` matching
+   `AskUserQuestion|ExitPlanMode`, `Interrupt`, `Elicitation` and `ElicitationResult`, each running `obor hook wait`;
+   the turn hooks post `event: turn` last): the agent's wait on the owner, reported to serve as a status and a note
+   ("Machine load", Hook waits).
 
 ## Service managers (launchd on macOS, systemd on Linux)
 Two user jobs per host (`internal/service`): on macOS, two LaunchAgents in `~/Library/LaunchAgents` (`RunAtLoad` +
@@ -855,6 +859,12 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
     by the prompt that carries the ask's id: its hook posts the end with that id.
   - A turn event of the session the wait names closes it: the Stop, StopFailure, UserPromptSubmit and SessionStart hooks
     each post `event: turn` last. A subagent's wait outlives its parent's turn.
+  - Claude Code's hooks report its waits: `PermissionRequest` starts a `question` for `AskUserQuestion` with its
+    questions as text, any other tool (including `ExitPlanMode`) a `permission` with the tool and its command;
+    `PostToolUse` on `AskUserQuestion` or `ExitPlanMode`, and `Interrupt`, end the session's wait with no id;
+    `Elicitation` starts a `question` with its message and `ElicitationResult` ends it (its `elicitation_id` as the id
+    when it carries one). `kinds/claude/kind.WaitEvent` maps each hook event to `obor hook wait`'s input. An approved
+    permission has no hook event: the pane reading `working` keeps its wait from turning it `blocked`.
   - The wait closes when its pane closes, leaves the terminal's snapshot or runs no agent.
   - While a wait is open, the pane its terminal reads `idle` or `done` is `blocked`; `working` stays `working`, and the
     wait stays open.

@@ -727,6 +727,13 @@ func TestWaitHook(t *testing.T) {
 		w.Session != "s1" || w.ID != "q1" || w.Type != "question" || w.Text != "Which colour?" {
 		t.Errorf("serve got %+v, want the event as it came, from pj-l-01", w)
 	}
+	// A Claude Code hook event (PermissionRequest for AskUserQuestion) is mapped by the kind to the wait input.
+	hook("wait", lane, worker, map[string]any{"session_id": "s1", "hook_event_name": "PermissionRequest",
+		"tool_name": "AskUserQuestion", "tool_input": map[string]any{"questions": []any{map[string]any{"question": "Which colour?"}}}})
+	if waits := serve.sentWaits(); len(waits) != 2 || waits[1].Agent != "pj-l-01" || waits[1].Event != wire.WaitStart ||
+		waits[1].Session != "s1" || waits[1].ID != "" || waits[1].Type != "question" || waits[1].Text != "Which colour?" {
+		t.Errorf("serve got %+v, want the PermissionRequest mapped to a question start", waits)
+	}
 	hook("stop", lane, worker, map[string]any{}) // no session: nothing to name
 	lead := []string{"OBOR_ROLE=lead"}
 	for _, c := range []struct {
@@ -744,8 +751,8 @@ func TestWaitHook(t *testing.T) {
 			t.Errorf("%s of %s posted %+v, want its session's one turn event", c.hook, c.agent, got)
 		}
 	}
-	if n := len(serve.sentWaits()); n != 7 {
-		t.Errorf("%d wait requests, want 7: none from the stop with no session", n)
+	if n := len(serve.sentWaits()); n != 8 {
+		t.Errorf("%d wait requests, want 8: none from the stop with no session", n)
 	}
 	serve.stop()
 

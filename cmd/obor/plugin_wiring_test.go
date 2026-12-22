@@ -199,6 +199,11 @@ func TestHooksJSONWiring(t *testing.T) {
 		timeout              int
 	}{
 		{"PreToolUse", "pre-tool-use", "Bash|Edit|Write|NotebookEdit|Read|Grep", 10},
+		{"PermissionRequest", "wait", "", 10},
+		{"PostToolUse", "wait", "AskUserQuestion|ExitPlanMode", 10},
+		{"Interrupt", "wait", "", 10},
+		{"Elicitation", "wait", "", 10},
+		{"ElicitationResult", "wait", "", 10},
 		{"SessionStart", "session-start", "", 10},
 		{"Stop", "stop", "", 15},
 		{"StopFailure", "stop-failure", "", 15},
@@ -209,7 +214,7 @@ func TestHooksJSONWiring(t *testing.T) {
 		rows[w.event]++
 	}
 	if len(h.Hooks) != len(rows) {
-		t.Errorf("hooks.json has %d events, want exactly the five: %v", len(h.Hooks), h.Hooks)
+		t.Errorf("hooks.json has %d events, want exactly the %d the table names: %v", len(h.Hooks), len(rows), h.Hooks)
 	}
 	at := map[string]int{} // event → the entry the next row of it checks
 	for _, w := range want {
@@ -473,7 +478,8 @@ func TestHooksPinNoSelfHost(t *testing.T) {
 	readJSON(t, filepath.Join(checkoutRoot(t), "hooks/hooks.json"), &h)
 	event, _ := json.Marshal(map[string]any{"hook_event_name": "x", "tool_name": "Read", "cwd": k.lane, "prompt": "hi",
 		"tool_input": map[string]any{"file_path": "x"}})
-	for _, name := range []string{"SessionStart", "Stop", "StopFailure", "UserPromptSubmit", "PreToolUse"} {
+	for _, name := range []string{"SessionStart", "Stop", "StopFailure", "UserPromptSubmit", "PreToolUse", "PermissionRequest",
+		"PostToolUse", "Interrupt", "Elicitation", "ElicitationResult"} {
 		if len(h.Hooks[name]) == 0 || len(h.Hooks[name][0].Hooks) == 0 {
 			t.Errorf("%s: no hook in hooks.json", name)
 			continue
