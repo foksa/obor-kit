@@ -174,10 +174,14 @@ func reasonInterrupted(task string) string {
 }
 
 // turnHooked: the agents of kind report their turns by hook (a turn-start hook ends an interrupt wait, not their
-// working status). An unknown kind reports none.
+// working status). An unknown kind reports none, and so does one whose hooks report its waits alone (HooksWaits).
 func (p *proj) turnHooked(kind string) bool {
 	k := p.kind(kind)
-	return k != nil && k.Caps().Hooks != agents.HooksNone
+	if k == nil {
+		return false
+	}
+	h := k.Caps().Hooks
+	return h == agents.HooksNative || h == agents.HooksPlugin
 }
 
 // foldInterrupt folds an interrupt fact: its call's stored reply, so a retried call id answers the original line

@@ -209,7 +209,9 @@ by the extension's session-start hook), and the hooks through the extension `pi/
 (`obor-kind-codex`), linked the same way: package `kinds/codex/kind` is the manifest, `start` (`start.go`: `resume
 <sid>`, its fixed flag `--no-daemon`, the args' `-s`/`-a` dropped where a project's `.codex/config.toml` sets
 `sandbox_mode`/`approval_policy`, the effort, the trim and subagent `-c` keys that file leaves to obor, the user's MCP
-servers off on a lane's start, obor's MCP server as `-c` options; the TOML parser for those files), `install` (`where: start`), `install-check` (the
+servers off on a lane's start, obor's MCP server and wait hooks as `-c` options; the TOML parser for those files), the
+wait hooks (`hook.go`: the groups, the hash Codex trusts each by, `WaitEvents`, which `obor kind codex hook` runs),
+`install` (`where: start`), `install-check` (the
 quarantined package files obor read: a setup warning and a start's refusal), `turn` (`last`, `session` and `context`
 from the rollout, a usage limit's reset; `turn.go`), `project-warnings` and `efforts` (each model's efforts from
 `codex debug models`, with `--bundled` as the retry; `efforts.go`); its lines are typed. `kinds/claude`

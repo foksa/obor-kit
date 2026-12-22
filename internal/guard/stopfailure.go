@@ -92,16 +92,18 @@ func Turn(input []byte, env project.Env) (s Stopped, ok bool) {
 }
 
 // Waited is what a hook tells serve of its session's wait on the owner: the project, the agent and its role, the session
-// and, from obor hook wait, the event (start or end), the ask's id, the dialog's type and its text.
+// and, from obor hook wait, the event (start or end), the ask's id, the dialog's type, its text and whether it is a
+// background question.
 type Waited struct {
 	Root, Agent, Role string
 	Session           string
 	Event             string
 	ID, Type, Text    string
+	Background        bool
 }
 
 // Wait is the hook event in input as a Waited: cwd and session_id as every hook's event has them, and obor hook wait's
-// own event, id, type and text. ok false outside an obor project, on an unreadable event, with no session or no agent
+// own event, id, type, text and background. ok false outside an obor project, on an unreadable event, with no session or no agent
 // name (project.SelfAgent). Any role's, the lead's too.
 func Wait(input []byte, env project.Env) (Waited, bool) {
 	var ev struct {
@@ -111,6 +113,8 @@ func Wait(input []byte, env project.Env) (Waited, bool) {
 		ID        string `json:"id"`
 		Type      string `json:"type"`
 		Text      string `json:"text"`
+
+		Background bool `json:"background"`
 	}
 	if json.Unmarshal(input, &ev) != nil || ev.SessionID == "" {
 		return Waited{}, false
@@ -124,7 +128,7 @@ func Wait(input []byte, env project.Env) (Waited, bool) {
 	}
 	role := project.DetectRole(repo, cfg, env)
 	w := Waited{Root: cfg.Root, Agent: project.SelfAgent(cfg, role), Role: role.Role, Session: ev.SessionID,
-		Event: ev.Event, ID: ev.ID, Type: ev.Type, Text: ev.Text}
+		Event: ev.Event, ID: ev.ID, Type: ev.Type, Text: ev.Text, Background: ev.Background}
 	return w, w.Agent != ""
 }
 

@@ -142,8 +142,8 @@ var goldenRequests = []requestLine{
 	{&SeenReq{Envelope: env},
 		`{"method":"seen","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":""}}`, []droppedKey{dropTask}},
 	// wait is a method this release's serve answers: as where's, its row is the union's line with its own fields.
-	{&WaitReq{Envelope: env, Event: WaitStart, Session: "s1", ID: "q1", Type: "question", Text: "Which?"},
-		`{"method":"wait","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","event":"start","session":"s1","id":"q1","type":"question","text":"Which?"}}`, []droppedKey{dropTask}},
+	{&WaitReq{Envelope: env, Event: WaitStart, Session: "s1", ID: "q1", Type: "question", Text: "Which?", Background: true},
+		`{"method":"wait","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","event":"start","session":"s1","id":"q1","type":"question","text":"Which?","background":true}}`, []droppedKey{dropTask}},
 }
 
 // callerRequests is the same oracle for the requests a real caller builds with the fields it sets: the MCP

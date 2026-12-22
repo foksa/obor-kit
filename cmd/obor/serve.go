@@ -126,7 +126,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	term = serveTerminal(cfg, term)
 	notify := notifyChain(desk, cfg.TerminalKind(), term.Panes)
 	var a *app.App // the merge loop's launchers and the terminal's guard ask it, in process: set before serve runs
-	term.Control = port.WithWaits(term.Control, func(pane string) bool { return a.WaitOpen(pane) })
+	term.Control = port.WithWaits(term.Control, func(pane string) port.HookWait { return a.WaitAt(pane) })
 	a = app.New(app.Options{Root: root, Out: flushWriter{}, Refresh: port.Refreshed,
 		Loop:  mergeLoop(env, term, end, kinds, func() serveApp { return a }),
 		Kinds: kinds.now, Inboxed: inboxed(root), Exit: stop, Binary: serveBinary(binaryWatch(env)), Tick: serveTick, Follow: serveTick,

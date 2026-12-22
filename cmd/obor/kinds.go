@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -56,8 +57,8 @@ func init() {
 }
 
 // kindCmd is `obor kind <name> [args…]`: kit kind name's binary (plugin.Main) in process with args. agy's hook
-// transport is answered by agyHook instead: one obor start per tool call after the shim, no second obor. An unknown
-// name: exit 2.
+// transport is answered by agyHook instead, Codex's by codexHook: one obor start per hook after the shim, no second
+// obor. An unknown name: exit 2.
 func kindCmd(args []string) int {
 	if len(args) == 0 {
 		errf("%s", help.Usage("kind"))
@@ -70,6 +71,9 @@ func kindCmd(args []string) int {
 	}
 	if args[0] == agykind.Name && len(args) == 2 && args[1] == "hook" {
 		return agyHook(os.Stdin, os.Stdout, os.Stderr)
+	}
+	if args[0] == cxkind.Name && len(args) == 2 && args[1] == "hook" {
+		return codexHook(os.Stdin)
 	}
 	return plugin.Main(args[0], handle, args[1:], os.Stdin, os.Stdout, os.Stderr)
 }
@@ -170,6 +174,19 @@ func agyHook(stdin io.Reader, stdout, stderr io.Writer) int {
 		return inProcessHook([]string{name}, event, agykind.HookTimeout)
 	}
 	return agykind.RunHook(stdin, stdout, stderr, run, project.InProject)
+}
+
+// codexHook answers `obor kind codex hook` (the -c hooks of every Codex start run it): each wait the event on stdin gives
+// (cxkind.WaitEvents) goes to serve as obor hook wait's. It prints nothing and exits 0 whatever happens: Codex goes on as
+// with no hook.
+func codexHook(stdin io.Reader) int {
+	event, _ := io.ReadAll(stdin)
+	for _, w := range cxkind.WaitEvents(event) {
+		if b, err := json.Marshal(w); err == nil {
+			waitHook(b, project.OSEnv, "")
+		}
+	}
+	return 0
 }
 
 // inProcessHook is `obor hook args…` with event on stdin: its stdout, its stderr and its exit code; err when it did

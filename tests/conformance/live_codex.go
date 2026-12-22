@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/app/port"
+	"obor/internal/app/wire"
 	"obor/internal/config"
 )
 
@@ -138,6 +140,159 @@ func codexLive(l *lab, turn bool) {
 	l.stopAgent(pane)
 	hL14(l, "codex", pane, codexArgv(k, agents.Start{Kit: l.kit, Args: []string{"--strict-config"}, Prompt: hL14Prompt}),
 		turn)
+
+	// 6: WAIT-codex: obor's hooks report Codex's questions to serve.
+	l.stopAgent(pane)
+	cxWaitRow(l, pane, codexHome, turn)
+}
+
+// cxWaitRow is WAIT-codex: the shipped worker start (launchOf: the real kit, so its wait hooks and their hashes) asks one
+// background question (request_user_input_async) and, on a model that has only the blocking tool and in Plan mode, one
+// blocking question; the row answers each by its digit (2, Green), and serve (the lab's stub) gets each one's start and
+// end from the hooks. A start whose hooks Codex does not trust is a FAIL naming it. A model that opens no dialog SKIPs
+// the row, never WARN or PASS (scripts/conformance-live records a version only with no fail or skip).
+func cxWaitRow(l *lab, pane, codexHome string, turn bool) {
+	const id = "WAIT-codex"
+	where := at("kinds/codex/kind/hook.go", "func HookArgs(") + ", " + at("kinds/codex/kind/hook.go", "func WaitEvents(")
+	if !turn {
+		report("SKIP", id, "needs TURN=1 (model calls)", where)
+		return
+	}
+	real, err := l.realKit()
+	if err != nil {
+		report("FAIL", id, "the repository's own obor is not built: "+err.Error(), where)
+		return
+	}
+	if err := l.startStubServe(); err != nil {
+		report("FAIL", id, err.Error(), where)
+		return
+	}
+	start, err := l.launchOf("codex", "luna", real, nil, func(k string) string {
+		if k == "CODEX_HOME" {
+			return codexHome
+		}
+		return os.Getenv(k)
+	})
+	if err != nil {
+		report("FAIL", id, "the launch of luna cannot be built: "+err.Error(), where)
+		return
+	}
+	model := slices.Index(start.argv, "-m") + 1
+	if model == 0 || model == len(start.argv) {
+		report("FAIL", id, fmt.Sprintf("the launch names no model: %q", start.argv), where)
+		return
+	}
+	blocking := slices.Clone(start.argv)
+	blocking[model] = cxBlockingModel
+	status, facts := "PASS", []string{}
+	for _, q := range []struct {
+		name string
+		argv []string
+		plan bool
+	}{{"background", start.argv, false}, {"blocking", blocking, true}} {
+		st, fact := cxWaitQuestion(l, pane, q.name, q.argv, q.plan)
+		facts = append(facts, q.name+": "+fact)
+		if st == "FAIL" || status == "PASS" {
+			status = st
+		}
+	}
+	report(status, id, strings.Join(facts, "; "), where)
+}
+
+// cxWaitQuestion is one question of WAIT-codex in a Codex of its own started with argv (plan: put in Plan mode first):
+// PASS, FAIL or SKIP (no dialog opened) and what it saw.
+func cxWaitQuestion(l *lab, pane, name string, argv []string, plan bool) (status, fact string) {
+	t0 := time.Now()
+	s := l.start("conf-codex-wait-"+name, "codex", pane, argv, 30*time.Second)
+	defer func() {
+		for i := 0; i < 4; i++ { // a turn still open, or a question left
+			if a, err := l.agent(pane); err != nil || a.Status == "idle" || a.Status == "done" {
+				break
+			}
+			_ = l.keys(pane, port.KeyEsc)
+			time.Sleep(3 * time.Second)
+		}
+		if code, err := l.quit(pane, l.kindOf("codex").Stop()); err != nil || code != 0 {
+			l.stopAgent(pane)
+		}
+	}()
+	ready := l.readyAfter(s, t0, "idle")
+	time.Sleep(2 * time.Second) // the hooks' review shows after the terminal's first idle
+	if screen := l.visible(pane); cxWaitFrame(screen) == cxReview {
+		return "FAIL", "Codex refused a hash of obor's hooks (kind.HookHash), so the start stops at its review: " + tail(screen, 8)
+	}
+	if ready == 0 || l.atShell(pane) {
+		return "FAIL", "codex did not come up: " + answer(s) + "; " + tail(l.visible(pane), 6)
+	}
+	prompt := func(text string) error {
+		_, err := l.call("agent.prompt", map[string]any{"target": pane, "text": text}, 15*time.Second)
+		return err
+	}
+	if plan {
+		if err := prompt("/plan"); err != nil {
+			return "FAIL", "/plan: " + err.Error()
+		}
+		time.Sleep(3 * time.Second)
+	}
+	before := len(l.app.waitReqs())
+	waits := func() []wire.WaitReq { return l.app.waitReqs()[before:] }
+	if err := prompt("[obor conf] " + cxWaitAsk); err != nil {
+		return "FAIL", "agent.prompt: " + err.Error()
+	}
+	turnEnded := func() bool { // the prompt's own turn event is the first
+		n := 0
+		for _, w := range waits() {
+			if w.Event == wire.WaitTurn {
+				n++
+			}
+		}
+		return n > 1
+	}
+	frame := ""
+	poll(120*time.Second, func() bool {
+		frame = cxWaitFrame(l.visible(pane))
+		return frame != "" || turnEnded()
+	})
+	if frame == "" {
+		if w := firstWait(waits(), wire.WaitStart); w != nil && !turnEnded() {
+			return "FAIL", "a wait start reached serve but no dialog showed; waits: " + waitsFact(waits())
+		}
+		return "SKIP", "the model opened no dialog, or did not wait for its answer: " + tail(l.visible(pane), 6)
+	}
+	time.Sleep(2 * time.Second)
+	start := firstWait(waits(), wire.WaitStart)
+	switch {
+	case start == nil:
+		return "FAIL", "the dialog " + frame + " showed and no wait start reached serve; waits: " + waitsFact(waits())
+	case start.Agent != "cf-l-01" || start.Type != agents.DialogQuestion || start.ID == "" || start.Session == "" ||
+		!strings.Contains(strings.ToLower(start.Text), "colour") || start.Background == plan:
+		return "FAIL", fmt.Sprintf("the wait start %+v: want cf-l-01's question with its id and text, background %t", *start, !plan)
+	case firstWait(waits(), wire.WaitEnd) != nil:
+		return "FAIL", "the wait ended before the answer; waits: " + waitsFact(waits())
+	}
+	if frame == cxHeld {
+		if err := l.keys(pane, port.KeyShiftLeft); err != nil {
+			return "FAIL", "opening the held question: " + err.Error()
+		}
+		poll(10*time.Second, func() bool { return cxWaitFrame(l.visible(pane)) != cxHeld })
+		time.Sleep(time.Second)
+	}
+	if cxWaitFrame(l.visible(pane)) == "" {
+		return "SKIP", "the model ended its turn before the answer, and the question left"
+	}
+	if err := l.keys(pane, "2"); err != nil {
+		return "FAIL", "the answer key 2: " + err.Error()
+	}
+	if !poll(60*time.Second, func() bool {
+		return slices.ContainsFunc(waits(), func(w wire.WaitReq) bool {
+			return w.Event == wire.WaitEnd && w.ID == start.ID && w.Session == start.Session
+		})
+	}) {
+		return "FAIL", "no wait end of " + start.ID + " reached serve in 60 s after key 2; waits: " + waitsFact(waits()) +
+			"; screen: " + tail(l.visible(pane), 6)
+	}
+	return "PASS", fmt.Sprintf("serve got the start (id %s, background %t, text %q) and, after key 2, the end of that id",
+		start.ID, start.Background, start.Text)
 }
 
 // cxL4: codex starts as a worker of the lab's project with the repository's own `obor mcp` (not the stub) and
@@ -193,7 +348,7 @@ func cxL4(l *lab, pane, codexHome string, turn bool) {
 		return
 	}
 	text, ok := waitTranscript(180*time.Second, func() string { return rollouts(codexHome) }, mcpJobHead, mcpMarker)
-	// The owner prompt rows on this start: codex runs no hook, so its worker has no wrong-tab guard to answer them.
+	// The owner prompt rows on this start: codex runs no prompt hook of obor's guard, so its worker has no wrong-tab guard to answer them.
 	promptRows(l, "codex", pane, nil)
 	st := k.Stop()
 	if code, err := l.quit(pane, st); err != nil || code != 0 {

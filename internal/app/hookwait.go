@@ -1,6 +1,7 @@
 // hookwait.go: the open waits on the owner that the agents' own hooks report (obor hook wait): one record per agent in
 // serve's memory, opened by a start, closed by an end, a turn event or its pane going. An idle or done pane with an
-// open one reads blocked (port.AtDialog), and the record's text words the wait's notes.
+// open one reads blocked, a working one at a background question too (port.AtDialog), and the record's text words the
+// wait's notes.
 package app
 
 import (
@@ -18,12 +19,14 @@ import (
 
 // hookWait is one agent's open wait as its hook reported it: the pane the agent ran in then, the session that asks (a
 // subagent's own, not its parent's), the ask's id ("": the kind gives none), its dialog type (agents.DialogQuestion or
-// DialogPermission) and its text on one line ("": none given). seeded: read back from the log at load; the pane reading
-// working closes such a one, since its end may have come while no serve ran.
+// DialogPermission) and its text on one line ("": none given). background: a question the agent works on beside, which
+// shows it blocked while its terminal reads working. seeded: read back from the log at load; the pane observed working
+// closes such a one, since its end may have come while no serve ran (a background one's pane is observed blocked: it
+// stays until its end or a turn event).
 type hookWait struct {
-	pane, session, id string
-	dialog, text      string
-	seeded            bool
+	pane, session, id  string
+	dialog, text       string
+	background, seeded bool
 }
 
 // closes: event e of session with the ask's id ("" none) closes w. An end that names an id closes the wait of that id
@@ -71,7 +74,8 @@ func (a *App) waitCall(c wire.WaitReq) (string, error) {
 	if at.State != Identified {
 		return "", fmt.Errorf("%s: %s", wire.MethodWait, notIdentified(c.Agent, at))
 	}
-	p.hookWaits[c.Agent] = hookWait{pane: at.Pane.ID, session: c.Session, id: c.ID, dialog: c.Type, text: waitText(c.Text)}
+	p.hookWaits[c.Agent] = hookWait{pane: at.Pane.ID, session: c.Session, id: c.ID, dialog: c.Type, text: waitText(c.Text),
+		background: c.Background && c.Type == agents.DialogQuestion}
 	a.dialogsChanged()
 	return "WAIT " + c.Agent + " open", nil
 }
@@ -93,11 +97,11 @@ func (a *App) dialogsChanged() {
 	}
 }
 
-// WaitOpen: the agent in pane has an open wait its hook reported (the port's guard asks it at each read of a pane,
+// WaitAt is the open wait the hook of the agent in pane reported (the port's guard asks it at each read of a pane,
 // port.WithWaits).
-func (a *App) WaitOpen(pane string) bool {
-	_, ok := a.hookWaitAt(pane)
-	return ok
+func (a *App) WaitAt(pane string) port.HookWait {
+	w, ok := a.hookWaitAt(pane)
+	return port.HookWait{Open: ok, Background: w.background}
 }
 
 // hookWaitAt is the open hook wait of the agent in pane (takes mu).
@@ -151,7 +155,8 @@ func (p *proj) seedHookWaits() {
 		if w.Source != event.WaitingByHook || w.Pane == "" || w.Session == "" {
 			continue
 		}
-		p.hookWaits[agent] = hookWait{pane: w.Pane, session: w.Session, id: w.ID, dialog: w.Dialog, text: w.Note, seeded: true}
+		p.hookWaits[agent] = hookWait{pane: w.Pane, session: w.Session, id: w.ID, dialog: w.Dialog, text: w.Note,
+			background: w.Background, seeded: true}
 	}
 }
 

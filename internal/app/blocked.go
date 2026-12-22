@@ -422,6 +422,7 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		d.Note = waitNote(ask, c.pane.pane, lines)
 		if hooked {
 			d.Dialog, d.Source, d.ID, d.Session = ask.dialog, event.WaitingByHook, ask.id, ask.session
+			d.Background = ask.background
 		}
 		return c.since, action{call: func(context.Context) error {
 			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepAgentWaiting, Kind: event.KindFact}, d) {

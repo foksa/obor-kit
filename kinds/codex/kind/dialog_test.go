@@ -15,7 +15,7 @@ var dialogs = filepath.Join("..", "..", "..", "web", "src", "lib", "testdata", "
 // Dialog is Codex's rule through the protocol as obor calls it (agents.DialogOnScreen): each of Codex's dialog samples
 // on each terminal gives its type (its question with its free-text choice `4. Other`), but the question held behind
 // shift+left on herdr (codex-herdr-question.txt), which gives none; every other dialog sample (another kind's, pi's
-// prose list) none; of the screen samples, Codex's dialog (a permission) gives permission, idle and working none.
+// prose list) none; the hooks' review of a start whose hash Codex refuses gives trust; of the screen samples, Codex's dialog (a permission) gives permission, idle and working none.
 func TestDialog(t *testing.T) {
 	k := codex(t)
 	if !k.Caps().DialogCall {
@@ -49,6 +49,13 @@ func TestDialog(t *testing.T) {
 		if got, want := agents.DialogOnScreen(k, string(b)), own[name]; got != want {
 			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, want)
 		}
+	}
+	review, err := os.ReadFile(filepath.Join(waitCaptures, "codex-review-hooks-review.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := agents.DialogOnScreen(k, string(review)); got != trust {
+		t.Errorf("the hooks' review: DialogOnScreen = %+v, want %+v", got, trust)
 	}
 	for name, want := range map[string]agents.ScreenDialog{
 		"herdr-codex-dialog.txt": perm, "hc-codex-dialog.txt": perm,

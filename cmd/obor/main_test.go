@@ -734,6 +734,26 @@ func TestWaitHook(t *testing.T) {
 		waits[1].Session != "s1" || waits[1].ID != "" || waits[1].Type != "question" || waits[1].Text != "Which colour?" {
 		t.Errorf("serve got %+v, want the PermissionRequest mapped to a question start", waits)
 	}
+	// Codex's own events come through its kind's hook, which posts each wait they give and prints nothing.
+	codex := func(fields map[string]any) []wire.WaitReq {
+		t.Helper()
+		before := len(serve.sentWaits())
+		fields["cwd"], fields["session_id"] = lane, "c1"
+		b, _ := json.Marshal(fields)
+		if rc, stdout, stderr, _ := shimRun(t, lane, string(b), worker, oborBin, "kind", "codex", "hook"); rc != 0 || stdout+stderr != "" {
+			t.Errorf("codex %v: exit %d, stdout %q, stderr %q; want 0, nothing", fields, rc, stdout, stderr)
+		}
+		return serve.sentWaits()[before:]
+	}
+	ask := map[string]any{"tool_name": "request_user_input_async", "tool_use_id": "call_1", "tool_input": map[string]any{
+		"questions": []any{map[string]any{"title": "Which colour?", "options": []any{"Red"}}}}, "hook_event_name": "PreToolUse"}
+	if got := codex(ask); len(got) != 1 || got[0].Agent != "pj-l-01" || got[0].Event != wire.WaitStart || got[0].Session != "c1" ||
+		got[0].ID != "call_1" || got[0].Type != "question" || got[0].Text != "Which colour?" || !got[0].Background {
+		t.Errorf("Codex's background question posted %+v, want its start", got)
+	}
+	if ask["hook_event_name"] = "PostToolUse"; len(codex(ask)) != 0 {
+		t.Error("the background question's PostToolUse posted a wait, want none")
+	}
 	hook("stop", lane, worker, map[string]any{}) // no session: nothing to name
 	lead := []string{"OBOR_ROLE=lead"}
 	for _, c := range []struct {
@@ -751,8 +771,8 @@ func TestWaitHook(t *testing.T) {
 			t.Errorf("%s of %s posted %+v, want its session's one turn event", c.hook, c.agent, got)
 		}
 	}
-	if n := len(serve.sentWaits()); n != 8 {
-		t.Errorf("%d wait requests, want 8: none from the stop with no session", n)
+	if n := len(serve.sentWaits()); n != 9 {
+		t.Errorf("%d wait requests, want 9: none from the stop with no session", n)
 	}
 	serve.stop()
 

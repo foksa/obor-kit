@@ -58,6 +58,15 @@ func TestHookWaitOpensAndCloses(t *testing.T) {
 		}
 	}
 	start := func(session, id string) func(*testing.T, *harness) { return call(wire.WaitStart, session, id) }
+	background := func(session, id string) func(*testing.T, *harness) {
+		return func(t *testing.T, h *harness) {
+			t.Helper()
+			if _, err := hookCall(t, h, wire.WaitReq{Event: wire.WaitStart, Session: session, ID: id, Type: "question",
+				Text: "Which colour?", Background: true}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	end := func(session, id string) func(*testing.T, *harness) { return call(wire.WaitEnd, session, id) }
 	turn := func(session string) func(*testing.T, *harness) { return call(wire.WaitTurn, session, "") }
 	status := func(s string) func(*testing.T, *harness) {
@@ -105,6 +114,10 @@ func TestHookWaitOpensAndCloses(t *testing.T) {
 		{"a restart, then the end of its id", steps{start("s1", "q1"), restart, end("s1", "q1")}, "-"},
 		{"a restart, then a turn event of its session", steps{start("s1", "q1"), restart, turn("s1")}, "-"},
 		{"a restart, then its pane reads working", steps{start("s1", "q1"), restart, status("working"), status("idle")}, "-"},
+		{"a restart, then its working pane: a background question stays", steps{background("s1", "q1"), status("working"),
+			restart, status("working")}, "q1"},
+		{"a restart, then a background question's turn event", steps{background("s1", "q1"), status("working"), restart,
+			turn("s1")}, "-"},
 		{"a restart after its end", steps{start("s1", "q1"), end("s1", "q1"), restart}, "-"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

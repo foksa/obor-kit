@@ -39,7 +39,7 @@ var policyFlags = []struct {
 // with the user's skills off, skillsOff; the rest of the user's config applies), then on an agent that runs no
 // subagents (no_subagents: the role's subagents switch off, `agents.roles.<role>.subagents`; unset, off for a
 // worker, the drive agent and the integrator, on for the rest) the switch that removes their tools
-// (subagentKey false), then obor's server (with a kit), then the prompt (a resume carries
+// (subagentKey false), then obor's server and its wait hooks (with a kit; HookArgs), then the prompt (a resume carries
 // none). On a lane's start (strict_mcp: a worker, the owner's drive agent) the trim switches off the user's own MCP
 // servers the project does not declare first (serversOff). Codex takes no settings and no session name. Every key is
 // compared as its parsed parts (toml.Key: a quoted `"a.b"` is one part, `a.b` and `[a]` then `b` two), the project's and
@@ -93,6 +93,7 @@ func start(in request) map[string]any {
 			"-c", "mcp_servers.obor.env={"+agents.Pin+`="1"}`,
 			// under -a never (the config's args) every obor tool call fails "requires approval" without this
 			"-c", `mcp_servers.obor.default_tools_approval_mode="approve"`)
+		out = append(out, HookArgs(in.Kit, func(k toml.Key) bool { return sets(argKeys, k) })...)
 	}
 	if in.Prompt != "" && in.Resume == "" {
 		out = append(out, in.Prompt)

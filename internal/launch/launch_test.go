@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
+
 	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
@@ -31,6 +33,7 @@ import (
 	"obor/internal/store"
 	"obor/internal/testkit"
 	clkind "obor/kinds/claude/kind"
+	cxkind "obor/kinds/codex/kind"
 )
 
 func TestMain(m *testing.M) { testkit.Main(m) }
@@ -1301,12 +1304,15 @@ func TestRestartLabel(t *testing.T) {
 	}
 }
 
-// codexMCP is the server Codex gets on every start's command line; codexSeed is the fixture's agents.kinds.codex.args
+// codexMCP is what Codex gets on every start's command line: obor's server, then its wait hooks (codexHooks); codexSeed is the fixture's agents.kinds.codex.args
 // (the seed: sandbox, approvals, the update check and prompt history off); codexTrim is a trimmed start's three switches.
-const codexMCP = `-c mcp_servers.obor.command="/kit/bin/obor" -c mcp_servers.obor.args=["mcp"] ` +
+var codexMCP = `-c mcp_servers.obor.command="/kit/bin/obor" -c mcp_servers.obor.args=["mcp"] ` +
 	`-c mcp_servers.obor.env_vars=["OBOR_ROLE","OBOR_LANE","OBOR_PANE","OBOR_STATE_HOME"] ` +
 	`-c mcp_servers.obor.env={OBOR_NO_SELF_HOST="1"} ` +
-	`-c mcp_servers.obor.default_tools_approval_mode="approve"`
+	`-c mcp_servers.obor.default_tools_approval_mode="approve" ` + strings.Join(codexHooks, " ")
+
+// codexHooks are the options of obor's wait hooks on a Codex start from /kit (their words: the kind's TestStartHooks).
+var codexHooks = cxkind.HookArgs("/kit", func(toml.Key) bool { return false })
 
 const (
 	codexSeed = "-s workspace-write -a never -c check_for_update_on_startup=false -c history.persistence=none"

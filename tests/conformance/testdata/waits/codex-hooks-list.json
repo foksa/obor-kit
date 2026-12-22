@@ -1,0 +1,62 @@
+[
+  {
+    "key": "/<session-flags>/config.toml:pre_tool_use:0:0",
+    "eventName": "preToolUse",
+    "matcher": "request_user_input_async|request_user_input",
+    "command": "OBOR_NO_SELF_HOST=1 bash '/kit/bin/obor' kind codex hook || true",
+    "timeoutSec": 10,
+    "source": "sessionFlags",
+    "currentHash": "sha256:5670470e58573e939ec2e5a983b08e2faa31647c43025ff465541ff8c59424cf",
+    "trustStatus": "trusted"
+  },
+  {
+    "key": "/<session-flags>/config.toml:permission_request:0:0",
+    "eventName": "permissionRequest",
+    "matcher": null,
+    "command": "OBOR_NO_SELF_HOST=1 bash '/kit/bin/obor' kind codex hook || true",
+    "timeoutSec": 10,
+    "source": "sessionFlags",
+    "currentHash": "sha256:d2a548d68260826a873124396bf379089d56c1cec89115276e1d84582e230b6c",
+    "trustStatus": "trusted"
+  },
+  {
+    "key": "/<session-flags>/config.toml:post_tool_use:0:0",
+    "eventName": "postToolUse",
+    "matcher": "request_user_input",
+    "command": "OBOR_NO_SELF_HOST=1 bash '/kit/bin/obor' kind codex hook || true",
+    "timeoutSec": 10,
+    "source": "sessionFlags",
+    "currentHash": "sha256:f0f3324e5c635f57345d7aa37826c33c379423bab05d70aafbea184571589226",
+    "trustStatus": "trusted"
+  },
+  {
+    "key": "/<session-flags>/config.toml:user_prompt_submit:0:0",
+    "eventName": "userPromptSubmit",
+    "matcher": null,
+    "command": "OBOR_NO_SELF_HOST=1 bash '/kit/bin/obor' kind codex hook || true",
+    "timeoutSec": 10,
+    "source": "sessionFlags",
+    "currentHash": "sha256:74f6ba192183455c62d09b2e8d27d83c1750d450bf0c21b9e3bbbdda5a23ca08",
+    "trustStatus": "trusted"
+  },
+  {
+    "key": "/<session-flags>/config.toml:stop:0:0",
+    "eventName": "stop",
+    "matcher": null,
+    "command": "OBOR_NO_SELF_HOST=1 bash '/kit/bin/obor' kind codex hook || true",
+    "timeoutSec": 10,
+    "source": "sessionFlags",
+    "currentHash": "sha256:44f73a5161391b6772cc94d3dda1c620b0006adf09207b63424edfe66c43f39d",
+    "trustStatus": "trusted"
+  },
+  {
+    "key": "/<session-flags>/config.toml:interrupt:0:0",
+    "eventName": "interrupt",
+    "matcher": null,
+    "command": "OBOR_NO_SELF_HOST=1 bash '/kit/bin/obor' kind codex hook || true",
+    "timeoutSec": 3,
+    "source": "sessionFlags",
+    "currentHash": "sha256:f5e7e7501f9821ebbee2635f6e218c61b44c6a53dcb05c93cdb86c2ad1f8bf8c",
+    "trustStatus": "trusted"
+  }
+]

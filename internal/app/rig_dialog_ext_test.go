@@ -40,7 +40,8 @@ func TestWorkerAtAgyFileAccessDialogIsBlocked(t *testing.T) {
 }
 
 // A worker its terminal reads idle is blocked while a wait its hook reported is open, its needs-you worded by the hook's
-// text, and idle again at the wait's end; a working one stays working with a wait open, and is blocked once idle.
+// text, and idle again at the wait's end; a working one stays working with a wait open, and is blocked once idle. At a
+// background question (Codex's) a working one is blocked until that question's end, and working again.
 func TestHookWaitCorrectsTheStatus(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -49,9 +50,10 @@ func TestHookWaitCorrectsTheStatus(t *testing.T) {
 			t.Helper()
 			r.waitFor("pj-l-01 "+want, func() bool { return agentStatus(r, "pj-l-01") == want })
 		}
+		background := false
 		wait := func(ev, id string) {
 			t.Helper()
-			c := &wire.WaitReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-l-01", Role: "worker", CallID: wire.NewCallID()},
+			c := &wire.WaitReq{Background: background, Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-l-01", Role: "worker", CallID: wire.NewCallID()},
 				Event: ev, Session: "s1", ID: id, Type: agents.DialogQuestion, Text: "Which colour?"}
 			if _, err := r.ask(c); err != nil {
 				t.Fatalf("%s %s: %v", ev, id, err)
@@ -76,6 +78,21 @@ func TestHookWaitCorrectsTheStatus(t *testing.T) {
 		}
 		r.statusEvent("w1:p1", "idle", "claude")
 		status("blocked")
+		wait(wire.WaitEnd, "q2")
+		status("idle")
+
+		r.statusEvent("w1:p1", "working", "claude")
+		status("working")
+		background = true
+		wait(wire.WaitStart, "q3")
+		status("blocked")
+		wait(wire.WaitEnd, "q2") // an older ask's end
+		r.kickPass()
+		if got := agentStatus(r, "pj-l-01"); got != "blocked" {
+			t.Errorf("working at a background question after another's end reads %q, want blocked", got)
+		}
+		wait(wire.WaitEnd, "q3")
+		status("working")
 	})
 }
 

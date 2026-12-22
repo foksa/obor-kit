@@ -82,7 +82,7 @@ func lane(t *testing.T, content string) string {
 var fixed = []string{"--no-daemon"}
 
 // Codex's start argv (resume first, the fixed flag, the type's args, obor's five -c options with a kit, the prompt
-// last unless resumed), its self-update screen, /quit, the headless forms, the per-start registration, rollout
+// last unless resumed; its wait hooks are TestStartHooks'), its self-update screen, /quit, the headless forms, the per-start registration, rollout
 // transcripts under $CODEX_HOME or ~/.codex, typed delivery, -m for a model. The startup update check is the args':
 // the kind adds none.
 func TestKind(t *testing.T) {
@@ -105,7 +105,7 @@ func TestKind(t *testing.T) {
 			Args: []string{"-c", "check_for_update_on_startup=true"}},
 			slices.Concat(fixed, []string{"-c", "check_for_update_on_startup=true"}, mcp)},
 	} {
-		if got := start(t, k, c.in); !slices.Equal(got, c.want) {
+		if got, _ := splitHooks(start(t, k, c.in)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: start =\n %q\nwant\n %q", c.name, got, c.want)
 		}
 	}
@@ -157,7 +157,7 @@ func TestKind(t *testing.T) {
 	if rec := k.InboxRecord(func(string) string { return "x" }); rec != nil {
 		t.Errorf("InboxRecord = %s, want none", rec)
 	}
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNone, AfterInterrupt: agents.AfterInterruptEmpty,
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksWaits, AfterInterrupt: agents.AfterInterruptEmpty,
 		WhileWorking: agents.WhileWorkingSteers, Resume: true,
 		Transcript: true, Status: agents.StatusTranscript, Sessions: true, DialogCall: true,
 		Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true}, Question: agents.DialogFacts{Digits: true, Text: true}}}) {

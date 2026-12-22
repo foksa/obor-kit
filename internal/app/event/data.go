@@ -387,8 +387,8 @@ type VerdictResult struct {
 // task of its lane's worker ("" for any other agent), its pane, the dialog it waits at, the moment its blocked
 // observation began (Since, RFC 3339: the wait's key with Agent) and the hook's text, else the pane's note or its
 // screen's first line ("": none known). Source is WaitingByHook when the agent's own hook reported the wait, with the
-// ask's ID ("": the kind gives none) and the Session that asks: a restarted serve opens its record again from them. An
-// ended fact carries Agent and Since alone.
+// ask's ID ("": the kind gives none), the Session that asks and Background (a question the agent works on beside): a
+// restarted serve opens its record again from them. An ended fact carries Agent and Since alone.
 type Waiting struct {
 	Agent   string `json:"agent"`
 	Task    string `json:"task,omitempty"`
@@ -399,6 +399,8 @@ type Waiting struct {
 	Source  string `json:"source,omitempty"`
 	ID      string `json:"id,omitempty"`
 	Session string `json:"session,omitempty"`
+
+	Background bool `json:"background,omitempty"`
 }
 
 // WaitingByHook is a Waiting's Source when the agent's own hook reported the wait.

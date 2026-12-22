@@ -3,7 +3,7 @@
 // WAIT-codex-<step>: which of Codex's hooks start and end a wait on the owner, and what makes Codex run them (the plan
 // and its results: docs/research/dialog-waits-by-hook.md, P5). Codex starts as obor starts it (codexArgv) with the
 // flags that make it ask (dialogArgs), in a fresh scratch dir outside any obor project, on the tier's scratch
-// CODEX_HOME. Its hooks are the probe's own, given as -c options: one sh script that appends each event's JSON with its
+// CODEX_HOME. Its hooks are the probe's own, given as -c options in place of obor's: one sh script that appends each event's JSON with its
 // time to a file and answers nothing. The pane's status and screen are read every 200 ms beside it; one timeline per
 // step holds both.
 // WAITS=1 with KIND=codex runs these rows without the rest of codexLive, WAITS=a,c the named steps, WAITS unset none
@@ -13,12 +13,10 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,14 +90,15 @@ type cxWaitProbe struct {
 
 // cxWaitFrame names the dialog on a Codex screen, "" for none.
 func cxWaitFrame(screen string) string {
+	if strings.Contains(screen, "Hooks need review") { // the kind's rule reads it as a trust dialog
+		return cxReview
+	}
 	if d, ok := cxkind.Dialog(strings.Split(screen, "\n")); ok {
 		return d.Type
 	}
 	switch {
 	case strings.Contains(screen, "⇧← to answer"):
 		return cxHeld
-	case strings.Contains(screen, "Hooks need review"):
-		return cxReview
 	case strings.Contains(screen, "enter to submit answer | esc to interrupt"):
 		return cxPlan
 	}
@@ -210,7 +209,7 @@ func (w *cxWaitProbe) hooks(trusted bool) ([]string, error) {
 	}
 	var args, state []string
 	for _, e := range cxWaitEvents {
-		timeout, event := 60, cxSnake(e)
+		timeout := 60
 		if e == "Interrupt" { // Codex clamps it to 3 s, and hashes the clamped value
 			timeout = 3
 		}
@@ -229,11 +228,8 @@ func (w *cxWaitProbe) hooks(trusted bool) ([]string, error) {
 				matcher = fmt.Sprintf("matcher=%q,", g.matcher)
 			}
 			tables = append(tables, fmt.Sprintf(`{%shooks=[{type="command",command=%q,timeout=%d}]}`, matcher, cmd, timeout))
-			hash, err := cxHookHash(event, g.matcher, cmd, timeout)
-			if err != nil {
-				return nil, err
-			}
-			state = append(state, fmt.Sprintf(`"/<session-flags>/config.toml:%s:%d:0"={trusted_hash=%q}`, event, i, hash))
+			state = append(state, fmt.Sprintf(`%q={trusted_hash=%q}`, cxkind.HookKey(e, i),
+				cxkind.HookHash(e, g.matcher, cmd, timeout)))
 		}
 		args = append(args, "-c", "hooks."+e+"=["+strings.Join(tables, ",")+"]")
 	}
@@ -241,30 +237,6 @@ func (w *cxWaitProbe) hooks(trusted bool) ([]string, error) {
 		args = append(args, "-c", "hooks.state={"+strings.Join(state, ",")+"}")
 	}
 	return args, nil
-}
-
-var cxUpper = regexp.MustCompile(`([a-z])([A-Z])`)
-
-// cxSnake is a hook event's name as Codex's hook keys and hashes spell it (PreToolUse: pre_tool_use).
-func cxSnake(event string) string {
-	return strings.ToLower(cxUpper.ReplaceAllString(event, "${1}_${2}"))
-}
-
-// cxHookHash is Codex's hash of a hook group of one command, the value its trusted_hash holds (0.177.1): the SHA-256 of
-// the group as compact JSON with sorted keys, every default written out (async, timeout), no matcher key when it has none.
-func cxHookHash(event, matcher, command string, timeout int) (string, error) {
-	doc := map[string]any{"event_name": event, "hooks": []any{map[string]any{"type": "command", "command": command,
-		"timeout": timeout, "async": false}}}
-	if matcher != "" {
-		doc["matcher"] = matcher
-	}
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(doc); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("sha256:%x", sha256.Sum256(bytes.TrimSpace(b.Bytes()))), nil
 }
 
 // sample reads the pane's status and screen every 200 ms until stop, a line for each change.

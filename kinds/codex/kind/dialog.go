@@ -17,7 +17,10 @@ const dialogRows = 10
 //     `› 1. Yes, proceed (y)`;
 //   - question, once opened with shift+left (codex-rex-question.txt): the hint `enter submit   ⌃] skip   ⇧→ main
 //     prompt` and the free-text choice `4. Other`, whose digit it gives (agents.FreeChoice);
-//   - trust (codex-herdr-trust.txt): the hint `enter continue · esc back` and the choice `› 1. Trust and continue`.
+//   - trust (codex-herdr-trust.txt): the hint `enter continue · esc back` and the choice `› 1. Trust and continue`;
+//   - trust, of a start's hooks (codex-cli 0.177.1, tests/conformance/testdata/waits/codex-review-hooks-review.txt):
+//     the hint `enter confirm · esc skip` and the choice `2. Trust all and continue`. Codex shows it when a hash of
+//     obor's (HookHash) is not its own, and herdr reads the pane idle.
 //
 // ok false for any other bottom: the input box, and the question held behind shift+left (`? 1 question`, `⇧← to
 // answer` above the box, codex-herdr-question.txt): a digit there goes to the input.
@@ -32,7 +35,8 @@ func Dialog(rows []string) (agents.ScreenDialog, bool) {
 		return agents.ScreenDialog{Type: agents.DialogPermission}, true
 	case strings.HasPrefix(hint, "enter submit") && strings.Contains(hint, "⇧→ main prompt") && numbered(above, "Other"):
 		return agents.ScreenDialog{Type: agents.DialogQuestion, Free: agents.FreeChoice(above)}, true
-	case hint == "enter continue · esc back" && numbered(above, "Trust and continue"):
+	case hint == "enter continue · esc back" && numbered(above, "Trust and continue"),
+		hint == "enter confirm · esc skip" && numbered(above, "Trust all and continue"):
 		return agents.ScreenDialog{Type: agents.DialogTrust}, true
 	}
 	return agents.ScreenDialog{}, false

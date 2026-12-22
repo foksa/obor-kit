@@ -22,8 +22,9 @@ read in place from the kit (projects keep only short `docs/agents/<role>.md` stu
   typical; a timed-out PreToolUse hook does *not* block, so speed is part of correctness). They find the project via
   stdin `cwd` → `git rev-parse --git-common-dir`, never `CLAUDE_PROJECT_DIR` (stays at the session-start dir).
 - Hooks cover Claude Code panes, OpenCode lanes (through its plugin, "opencode lanes" below), agy panes (through
-  the kind's transport, "agy lanes" below) and pi panes (through the kind's extension, "pi lanes" below); Codex lanes
-  have none and rely on their sandbox + the worker prompt; the integrator's review at accept (placement against
+  the kind's transport, "agy lanes" below) and pi panes (through the kind's extension, "pi lanes" below); a Codex
+  pane's hooks report its waits on the owner alone ("Machine load", Hook waits), so a Codex lane relies on its sandbox +
+  the worker prompt; the integrator's review at accept (placement against
   `docs/module-map.md`) is the real control for every lane. The Edit/Write guard is a backstop, not a sandbox.
 - No `git push`, ever, from any obor script (agents: only leads listed in `rules.may_push`).
 
@@ -514,7 +515,7 @@ attention), `rows.go` (the row), `control.go` (the writes), `term.go` (the Termi
   dialog (needs you; without it the agent only recorded a wait: "waiting for you", outside every Needs you count).
   A row is read narrow (`view.LoadRows`: serve's answer, the config
   and the store's lane rows; no git, no ps), and a list row (agents, attention, the feed) reads no terminal: its
-  dialog's type is the pane's note's alone. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` is `blocked` while the agent has an open hook wait ("Machine load", Hook waits), else while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts); the port's guard applies both at each pane read. `working` is never overridden. Every row carries that status; a list row still reads no terminal itself.
+  dialog's type is the pane's note's alone. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` is `blocked` while the agent has an open hook wait ("Machine load", Hook waits), else while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts); the port's guard applies both at each pane read. `working` is overridden by Codex's open background question alone. Every row carries that status; a list row still reads no terminal itself.
 - **`can` is serve's predicate**: prompt, interrupt, resume, answer and start are the role table behind the project's
   `web.control` (`wire.WebControls`, the rule serve admits the write by), none while it is off. `can` is permission
   (the role and the config), not the agent's state: a client never offers what `can` denies,
@@ -669,8 +670,8 @@ allows silently.
    nothing, the stop ends on a later turn).
 6. **Wait hooks** (`hooks/hooks.json`: `PermissionRequest` with no matcher, `PostToolUse` matching
    `AskUserQuestion|ExitPlanMode`, `Interrupt`, `Elicitation` and `ElicitationResult`, each running `obor hook wait`;
-   the turn hooks post `event: turn` last): the agent's wait on the owner, reported to serve as a status and a note
-   ("Machine load", Hook waits).
+   the turn hooks post `event: turn` last; Codex's are its start's `-c hooks` options): the agent's wait on the
+   owner, reported to serve as a status and a note ("Machine load", Hook waits).
 
 ## Service managers (launchd on macOS, systemd on Linux)
 Two user jobs per host (`internal/service`): on macOS, two LaunchAgents in `~/Library/LaunchAgents` (`RunAtLoad` +
@@ -850,8 +851,8 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   a moved candidate never lands with nothing run.
 - **Hook waits** (`internal/app/hookwait.go`): an agent's own hook reports its wait on the owner, and serve keeps one open
   wait per agent in memory. `obor hook wait` reads `{cwd, session_id, event, id, type, text}` on stdin and posts the `wait`
-  request `{agent, session, event, id, type, text}`: `event` is `start`, `end` or `turn`, `session` the one that asks (a
-  subagent's own), `type` `question` or `permission`, `text` the question, or a permission's tool and command. It prints
+  request `{agent, session, event, id, type, text}` (with `background: true` for Codex's background question):
+  `event` is `start`, `end` or `turn`, `session` the one that asks (a subagent's own), `type` `question` or `permission`, `text` the question, or a permission's tool and command. It prints
   nothing and exits 0 whatever happens; its one attempt ends after 500 ms. A post that fails leaves no record: the
   terminal's own `blocked` and the kind's dialog rule on the screen stand.
   - A start opens the agent's wait in place of an open one. Serve refuses a start whose agent's pane it cannot tell.
@@ -866,11 +867,25 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
     `Elicitation` starts a `question` with its message and `ElicitationResult` ends it (its `elicitation_id` as the id
     when it carries one). `kinds/claude/kind.WaitEvent` maps each hook event to `obor hook wait`'s input. An approved
     permission has no hook event: the pane reading `working` keeps its wait from turning it `blocked`.
+  - Codex's hooks report its waits (`kinds/codex/kind/hook.go`): each start with a kit registers six groups as
+    `-c hooks.<Event>`, each running `obor kind codex hook`, which posts what `WaitEvents` reads from the event and answers
+    nothing. `PreToolUse` on `request_user_input_async|request_user_input` starts a `question` (its `tool_use_id` as the
+    id), `PermissionRequest` a `permission` with the command and its description, `PostToolUse` on `request_user_input`
+    ends that id, `Interrupt` ends the session's wait, and `Stop` and `UserPromptSubmit` are turn events. A
+    `UserPromptSubmit` that carries the answers to background questions ends each by its id instead.
+  - Codex runs a hook only when it is trusted: the start's `-c hooks.state` gives each group's `trusted_hash`, computed
+    as Codex computes it (`HookHash`; undocumented), so Codex asks nothing and the user's `config.toml` is not written. A
+    hash Codex refuses stops the start at "Hooks need review", which herdr reads `idle`: the kind's dialog rule reads it
+    as a `trust` dialog, so the pane is `blocked`. The fallback is the owner's switch, off by default:
+    `--dangerously-bypass-hook-trust` in `agents.kinds.codex.args`; it also runs the user's and the project's
+    unreviewed hooks. A `hooks` key the args set is left to them.
   - The wait closes when its pane closes, leaves the terminal's snapshot or runs no agent.
   - While a wait is open, the pane its terminal reads `idle` or `done` is `blocked`; `working` stays `working`, and the
-    wait stays open.
+    wait stays open. The one exception is Codex's background question (`request_user_input_async`: it waits while the
+    agent works on): its open wait shows the pane `blocked` while the terminal reads `working`, until its end.
   - A restarted serve opens again the wait of each open `agent.waiting` with `source: hook`. That one also closes when
-    its pane reads `working`: its end may have come while no serve ran.
+    its pane reads `working`: its end may have come while no serve ran. A background question's stays open until its end
+    or a turn event.
   - The record is a status and a note: obor builds no form from it, answers nothing through it and never checks it
     against the screen.
 - **Watchdogs:** a stalled or blocked worker and a pane that exits are serve's facts (`needs-you`), recorded and
@@ -917,7 +932,7 @@ When the user types into a worker's pane by mistake, the worker must not act on 
   implies `--fresh`, and only the lead takes it: a non-lead agent refuses it in one line. A session the owner starts
   (`obor lead`, a `/clear`, a typed `/obor:lead`) gets the role's plain prompt and presents the state and the options
   instead, and starts no work until the owner picks one.
-- Worker skill/template/prompt: the same rule in words, as a fallback for non-Claude lanes (Codex has no hook).
+- Worker skill/template/prompt: the same rule in words, as a fallback for non-Claude lanes (Codex has no such hook).
 
 ## Git hooks layer
 A second layer that doesn't depend on agent hooks (also covers Codex/opencode lanes and humans).
@@ -1357,7 +1372,7 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   does not need them`, which needs no acknowledgement: no second line, no idle notification. The lead's own
   dispatch, brief or review request keeps the wait in force. It ends at the owner's typed prompt (the lead's prompt
   hook reports it on a kind with `caps.typed_prompts`: Claude, OpenCode, pi; not agy, whose line turns carry the last
-  typed prompt, nor Codex, which runs no hooks; a Claude prompt whose `source` is not `user`, or that carries
+  typed prompt, nor Codex, whose hooks report its waits alone; a Claude prompt whose `source` is not `user`, or that carries
 `agent_id`, is not typed). Telling a typed prompt from the CLI's own turns is a guess, so the prompt that ends a wait
 says so in the lead's context (`obor (lead): this prompt ended your wait on the owner (<why>)…`) and the lead puts the
 wait back when the owner did not type it; it has no time limit; a plain `obor idle "<why>"` ends it; when the owner
@@ -1443,7 +1458,7 @@ wait back when the owner did not type it; it has no time limit; a plain `obor id
   claimed by one path at a time (the pass posts no line a hook call is handing, a hook call hands no line a post is
   sending). An idle lead whose lines go through its hooks asks nothing: it is reached by `obor status` and the
   needs-you notice (an owner note while no lead runs), its lines waiting for its next prompt or turn end. A lead with
-  neither a live inbox nor the cap (Codex: no hooks) gets nothing through its hooks: its lines wait, untried and never
+  neither a live inbox nor the cap (Codex) gets nothing through its hooks: its lines wait, untried and never
   recorded as delivered (`no inbox recorded for <lead>: …` in `obor status`), and the 24 h needs-you reaches the owner.
 - **Role agents' lines go as the pane's kind takes them** (`agents.Kind.Deliver`), only while that agent's pane
   is idle or done (the rule of job delivery): a kind with an inbox (Claude, OpenCode, agy, pi) gets the line posted to its

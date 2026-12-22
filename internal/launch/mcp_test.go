@@ -84,13 +84,14 @@ func TestStartArgsTable(t *testing.T) {
 	}
 	ours := clkind.MCPConfig("/kit")
 	const strict, cfg = "--strict-mcp-config", "--mcp-config"
-	// codexReg is a Codex start's argv before its prompt (the MCP registration is on every start, prompted or not).
-	codexReg := []string{"--no-daemon", "-m", "luna",
+	// codexReg is a Codex start's argv before its prompt (the MCP registration and the wait hooks are on every start,
+	// prompted or not).
+	codexReg := append([]string{"--no-daemon", "-m", "luna",
 		"-c", `mcp_servers.obor.command="/kit/bin/obor"`,
 		"-c", `mcp_servers.obor.args=["mcp"]`,
 		"-c", "mcp_servers.obor.env_vars=" + cxkind.EnvVarsTOML(),
 		"-c", `mcp_servers.obor.env={OBOR_NO_SELF_HOST="1"}`,
-		"-c", `mcp_servers.obor.default_tools_approval_mode="approve"`}
+		"-c", `mcp_servers.obor.default_tools_approval_mode="approve"`}, codexHooks...)
 	for _, c := range []struct {
 		name, kind string
 		args       []string

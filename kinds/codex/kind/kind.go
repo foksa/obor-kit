@@ -1,6 +1,6 @@
 // Package kind is the Codex CLI as obor's kind protocol answers it (docs/agents/kind-protocol.md), linked into obor as
-// obor-kind-codex (kinds/codex): `resume <sid>` first, obor's fixed flags, obor's MCP server as -c options on every
-// start (~/.codex/config.toml is never edited), the user's MCP servers off on a lane's start, the args'
+// obor-kind-codex (kinds/codex): `resume <sid>` first, obor's fixed flags, obor's MCP server and its wait hooks
+// (hook.go) as -c options on every start (~/.codex/config.toml is never edited), the user's MCP servers off on a lane's start, the args'
 // sandbox and approval flags dropped where the project's file sets them (start.go), /quit, `codex exec` denied, rollout
 // transcripts (turn.go), prompts typed, the install's quarantine check (install-check), the efforts each model states
 // (efforts.go). Handle is one request; obor answers it in process (plugin.Local), as a test binary does (testkit).
@@ -124,7 +124,7 @@ func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byt
 	return json.Marshal(reply)
 }
 
-// describe is the manifest. Caps: no hooks, a resume by the rollout's session id, sessions read from a rollout's first
+// describe is the manifest. Caps: hooks for a wait on the owner alone (hook.go), a resume by the rollout's session id, sessions read from a rollout's first
 // line; status from the transcript (turn reads a turn's start and end from the rollout). Stop: /quit, Ctrl+U clears the input. Headless:
 // `codex exec` (alias e, owner 2026-10-27); exec also as a later word, as codex's optional prompt precedes its
 // subcommand (`codex "hello" exec hi`); the alias is too short to count there (ValueOpts: codex --help).
@@ -138,7 +138,7 @@ func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "transcript",
-		"caps": map[string]any{"hooks": "none", "after_interrupt": "empty", "while_working": "steers", "resume": true, "sessions": true,
+		"caps": map[string]any{"hooks": "waits", "after_interrupt": "empty", "while_working": "steers", "resume": true, "sessions": true,
 			"dialog": map[string]any{"permission": map[string]any{"digits": true},
 				"question": map[string]any{"digits": true, "text": true}}},
 		"dialog_call":  true,
