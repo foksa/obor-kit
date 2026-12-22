@@ -906,13 +906,24 @@ func (l *lab) opencodeLog() string {
 	return filepath.Join(l.root, "xdg", "data", "opencode", "log", "opencode.log")
 }
 
+// ocRefused is opencode_events.mjs's exit code when a plugin row refuses the call with its own why: the row's decision,
+// not a broken table.
+const ocRefused = 3
+
+// ocMediaPaths are the explicit paths OC-L7 drives opencode's media tools with after the no-path call: with a path each
+// maps to the guard's Write event for that file.
+var ocMediaPaths = map[string]string{"generate_image": "diagram.png", "generate_video": "clip.mp4"}
+
 // ocL7 is the tool drift row: the tools OpenCode offers (the plugin's ctx.tool.list(), which the lab's plugin copy
 // records at setup) against the transport's table, each id driven through the plugin's own toolEvents
 // (opencode_events.mjs, as the shared transport row drives it). A tool is marked as an MCP server's only when its
 // namespace is one the runtime reports connected (ctx.mcp.list(), which the copy records beside the list) or obor's
 // own: one WARN per id the table has no row for, which the guard decides as unguarded (a deny) — a classify-me list,
 // not a failure. A single unguarded event is a row's deliberate deny when the plugin's table names the id (hasRow,
-// opencode_row.mjs: OPENCODE_PASS, OPENCODE_DENY or a mapped case); only an id it has no row for is the WARN.
+// opencode_row.mjs: OPENCODE_PASS, OPENCODE_DENY or a mapped case); a deny row's own refusal (opencode_events.mjs
+// exits ocRefused with its why on stderr, as the media tools with no path throw) is that row's decision too; only an
+// id the table has no row for is the WARN. The media tools are also driven with a path, where a refusal is a failure
+// and their mapped Write is checked.
 func ocL7(l *lab) {
 	where := at("tests/conformance/live.go", "func (l *lab) makeKit") + ", " + at(opencodeJS, "const PASS") + ", " +
 		at(opencodeJS, "export async function toolEvents")
@@ -939,6 +950,48 @@ func ocL7(l *lab) {
 	args, _ := json.Marshal(map[string]string{"patchText": ""}) // a patch with no text is a write naming no file, not a throw
 	var unknown, bad, servers []string
 	mcp := 0
+	drive := func(id, argsJSON string, server, wantWrite bool) {
+		o, err := runCmd(time.Minute, "", nil, "", node, "tests/conformance/opencode_events.mjs", id, argsJSON,
+			strconv.FormatBool(server))
+		switch {
+		case err != nil:
+			bad = append(bad, id+": "+err.Error())
+		case o.code == ocRefused && wantWrite:
+			bad = append(bad, id+": the call with a path was refused: "+firstLine(o.stderr))
+		case o.code == ocRefused:
+			row, err := pluginRow(node, id)
+			switch {
+			case err != nil:
+				bad = append(bad, id+": "+err.Error())
+			case !row:
+				bad = append(bad, id+": opencode_events.mjs refused it with "+firstLine(o.stderr)+", but the table has no row for it")
+			}
+		case o.code != 0:
+			bad = append(bad, id+": opencode_events.mjs exits "+strconv.Itoa(o.code)+": "+firstLine(o.stderr))
+		default:
+			var evs []struct {
+				ToolName string `json:"tool_name"`
+			}
+			switch {
+			case json.Unmarshal([]byte(o.stdout), &evs) != nil:
+				bad = append(bad, id+": opencode_events.mjs answered no events list: "+firstLine(o.stdout))
+			case wantWrite && (len(evs) != 1 || evs[0].ToolName != "Write"):
+				var names []string
+				for _, ev := range evs {
+					names = append(names, ev.ToolName)
+				}
+				bad = append(bad, id+": the call with a path mapped to ["+strings.Join(names, " ")+"], want one Write event")
+			case len(evs) == 1 && evs[0].ToolName == "unguarded":
+				row, err := pluginRow(node, id)
+				switch {
+				case err != nil:
+					bad = append(bad, id+": "+err.Error())
+				case !row:
+					unknown = append(unknown, id)
+				}
+			}
+		}
+	}
 	for _, t := range tools {
 		server := ocMCPServer(t.Namespace, connected)
 		if server {
@@ -947,28 +1000,10 @@ func ocL7(l *lab) {
 				servers = append(servers, t.Namespace)
 			}
 		}
-		o, err := runCmd(time.Minute, "", nil, "", node, "tests/conformance/opencode_events.mjs", t.ID, string(args),
-			strconv.FormatBool(server))
-		switch {
-		case err != nil:
-			bad = append(bad, t.ID+": "+err.Error())
-		case o.code != 0:
-			bad = append(bad, t.ID+": opencode_events.mjs exits "+strconv.Itoa(o.code)+": "+firstLine(o.stderr))
-		default:
-			var evs []struct {
-				ToolName string `json:"tool_name"`
-			}
-			if err := json.Unmarshal([]byte(o.stdout), &evs); err != nil {
-				bad = append(bad, t.ID+": opencode_events.mjs answered no events list: "+firstLine(o.stdout))
-			} else if len(evs) == 1 && evs[0].ToolName == "unguarded" {
-				row, err := pluginRow(node, t.ID)
-				switch {
-				case err != nil:
-					bad = append(bad, t.ID+": "+err.Error())
-				case !row:
-					unknown = append(unknown, t.ID)
-				}
-			}
+		drive(t.ID, string(args), server, false)
+		if p, ok := ocMediaPaths[t.ID]; ok {
+			b, _ := json.Marshal(map[string]string{"path": p})
+			drive(t.ID, string(b), server, true)
 		}
 	}
 	if len(bad) > 0 {
