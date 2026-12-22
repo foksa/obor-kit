@@ -14,6 +14,8 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   and each Codex hook needs Codex's own trust review or `--dangerously-bypass-hook-trust`: giving it hooks also brings the guard and
   the lead's lines to Codex, a task of its own (BACKLOG "Codex hooks"). Trial default (D6): the wait's text is the question itself
   (a permission: its tool and command) in the needs-you line, the toast, `agent.waiting` and obor web.
+  Trial default (D3): a hook kind's question and permission screen rules stay one release as the fallback, then go; a nightly
+  live row per kind (`WAIT-<kind>`) is the alarm instead.
 - 2026-12-22 (trial default: the owner took the recommendation, after asking "why do we match dialogs, isn't there a hook for
   that?"): **an agent's wait on the owner comes from the agent tool's own hooks or plugin events where it has them**
   (Claude, OpenCode); the screen rule only for tools without them and as a fallback. The advisor plans it first
