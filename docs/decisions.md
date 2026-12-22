@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-22 (owner, on RV-448 #2): **a wait's text (an agent's question, a permission's command) is kept in the local event log
+  like other task records**; the 3-day retention stays for the owner's own prompts (12-05). T-2340 dropped.
+- 2026-12-22 (owner, after probe T-2339, `docs/research/codex-guard-by-hook.md`): **obor's Codex agents start with
+  `-c features.unified_exec_tty=false`**: text typed into an open shell session runs no hook, so the guard would not see it; ordinary
+  commands still run, interactive programs do not. A project can turn it back on in its own Codex override.
 - 2026-12-22 (trial defaults: the owner took the recommendations, after probe P5): **Codex trusts obor's hooks by their hashes** passed
   at start (`-c hooks.state`; undocumented, a nightly row catches a change, `--dangerously-bypass-hook-trust` the fallback); **Codex's
   background question (`request_user_input_async`) is the one exception to D2**: its open wait shows the agent waiting on the owner
@@ -17,7 +22,8 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   wait on the owner through their own hooks or events, Codex too.** Codex runs no obor hook today (`kinds/codex/kind/kind.go:141`),
   and each Codex hook needs Codex's own trust review or `--dangerously-bypass-hook-trust`: giving it hooks also brings the guard and
   the lead's lines to Codex, a task of its own (BACKLOG "Codex hooks"). Trial default (D6): the wait's text is the question itself
-  (a permission: its tool and command) in the needs-you line, the toast, `agent.waiting` and obor web.
+  (a permission: its tool and command) in the needs-you line, the toast, `agent.waiting` and obor web (kept like other task
+  records: owner 12-22, below).
   Trial default (D3): a hook kind's question and permission screen rules stay one release as the fallback, then go; a nightly
   live row per kind (`WAIT-<kind>`) is the alarm instead.
   Trial defaults after the probes P1-P5 (results in the plan): (D2) a hook's open wait turns `idle`/`done` into `blocked`, never
