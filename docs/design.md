@@ -1321,7 +1321,7 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   typed prompt, nor Codex, which runs no hooks; a Claude prompt whose `source` is not `user`, or that carries
 `agent_id`, is not typed). Telling a typed prompt from the CLI's own turns is a guess, so the prompt that ends a wait
 says so in the lead's context (`obor (lead): this prompt ended your wait on the owner (<why>)…`) and the lead puts the
-wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h after it began; when the owner
+wait back when the owner did not type it; it has no time limit; a plain `obor idle "<why>"` ends it; when the owner
   answers the lead some other way, the lead's plain `obor idle "<why>"` ends the wait. State: `docs/state-model.md`
   row 56.
 - **A needs-you reaches the lead** (the lead is the one who acts; the owner gets a note only while no lead runs, "Owner notifications"):

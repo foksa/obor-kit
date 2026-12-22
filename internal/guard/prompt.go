@@ -63,7 +63,7 @@ func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLi
 		agent := project.SelfAgent(cfg, role)
 		var ended string
 		if typed != nil && agent != "" && typedByPerson(ev) && typedPrompts(cfg, agent, ev.SessionID) {
-			// A lost report leaves the wait to its other ends (12 h at the latest). One that ended it says so: the lead
+			// A lost report leaves the wait to its other ends (a plain obor idle). One that ended it says so: the lead
 			// can tell what the hook cannot, and puts the wait back when the prompt was not the owner's.
 			if reply, err := typed(cfg.Root, agent); err == nil && strings.HasPrefix(reply, wire.OwnerTypedEnded) {
 				ended = ownerEndedLine(strings.TrimPrefix(reply, wire.OwnerTypedEnded))

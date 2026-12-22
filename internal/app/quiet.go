@@ -206,7 +206,7 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 			}
 		}
 	}
-	w, waiting := p.ownerWaitAt(now)
+	w, waiting := p.ownerWaitAt()
 	lead := p.out.Lead()
 	a.mu.Unlock()
 

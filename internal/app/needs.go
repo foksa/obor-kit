@@ -18,12 +18,14 @@ import (
 // msgWait is how long a line may wait for its delivery before it needs the owner.
 const msgWait = 24 * time.Hour
 
-// A needs-you line to the lead is posted again while the needs-you stays in force and unanswered: 30 min
-// after the line's delivery, then every needsAgainEvery after each repeat's delivery (no repeat while a line
-// of that needs-you waits undelivered). Constants, not config; the deadline is folded from the delivery's record.
+// A needs-you line to the lead is posted again while the needs-you stays in force and unanswered: 30 min after
+// the first line's delivery, then once more 2 h after the repeat's, and no more while it stays in force (obor status
+// lists it). No repeat while a line of that needs-you waits undelivered. Constants, not config; the deadline is
+// folded from the delivery's record.
 const (
-	needsAgain      = 30 * time.Minute
-	needsAgainEvery = 60 * time.Minute
+	needsAgain       = 30 * time.Minute
+	needsAgainRepeat = 2 * time.Hour
+	needsLines       = 3 // the first line, the repeat and the last
 )
 
 // msgNeedsYou keeps p's needs-you for lines waiting longer than msgWait: one for the oldest such line (a newer oldest
@@ -81,9 +83,9 @@ func (p *proj) needsLined(seq int64) int {
 // needsRule lines p's lead about each needs-you fact in force, naming the commands that answer it (the lead is
 // the one who acts), and toasts the owner as the first line's best-effort after (a repeat does not toast again; a
 // needs-you at a dialog has its delayed note instead, needsNoteRule),
-// and lines it again while it stays in force:
-// 30 min after the first line's delivery, then 60 after each repeat's (the delivery's result, folded; never
-// while its last line waits undelivered), the line ending in " (again, <its age>)". The needs-you of the project's
+// and lines it again while it stays in force: 30 min after the first line's delivery, then 2 h after the repeat's
+// (the delivery's result, folded; never while its last line waits undelivered), the repeats ending in
+// " (again, <its age>)"; then no more while it stays in force. The needs-you of the project's
 // own lines gets none (a lead line waiting would only queue another one), nor a closed task's watchdog fact (one
 // older than its end's clear). Key: needsKey(the needs-you's seq, the line's number); the oldest needs-you due
 // goes first, the next one in the next pass (the line's record wakes it).
@@ -100,6 +102,9 @@ func needsRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int6
 			continue
 		}
 		n := p.needsLined(r.Seq)
+		if n >= needsLines {
+			continue
+		}
 		if n > 0 {
 			last := event.Of{Kind: ruleNeeds, Seq: needsKey(r.Seq, n-1)}
 			if p.out.Waits(last) {
@@ -111,7 +116,7 @@ func needsRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int6
 			}
 			wait := needsAgain
 			if n > 1 {
-				wait = needsAgainEvery
+				wait = needsAgainRepeat
 			}
 			if now.Sub(base) < wait {
 				continue

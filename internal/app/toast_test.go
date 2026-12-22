@@ -51,7 +51,7 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 		run  func(t *testing.T, h *harness) string // drives the rule; returns the note's key, read from the facts it is built from
 		want osnotify.Target
 		kind osnotify.Kind
-		note int // which shown note is this rule's (the owner-wait's own note precedes its reminder's)
+		note int // which shown note is this rule's
 	}{
 		{name: "a needs-you of a task, blocked at a dialog", run: func(t *testing.T, h *harness) string {
 			h.status("w1:p1", func(p *port.Pane) { p.Status = "blocked" }) // the watchdog's needs-you{blocked}
@@ -90,27 +90,6 @@ func TestNotesCarryTargetAndKey(t *testing.T) {
 			end, _ := lastFact(t, h.root, "T-1", event.StepMerged)
 			return fmt.Sprintf("pj/idle/%d", end)
 		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindIdle},
-		{name: "the owner-wait's reminder", run: func(t *testing.T, h *harness) string {
-			leadPaneRunning(t, h)
-			merged(t, h)
-			passAfter(0)(h, rules)
-			passAfter(idleSettle)(h, rules)
-			if got, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, "a1"), Why: "nothing next"}); err != nil ||
-				got != "ACKED idle: nothing next" {
-				t.Fatalf("obor idle: %q, %v", got, err)
-			}
-			if got, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, "o1"), Owner: true, Why: "the API key"}); err != nil ||
-				got != "WAITING ON OWNER: the API key" {
-				t.Fatalf("obor idle --owner: %q, %v", got, err)
-			}
-			passAfter(0)(h, rules) // the pass the wait's kick runs: its own note
-			passAfter(12*time.Hour)(h, rules)
-			waits := ownerWaitSeqs(t, h.root)
-			if len(waits) != 1 {
-				t.Fatalf("precondition: owner-waits %v, want one", waits)
-			}
-			return fmt.Sprintf("pj/idle-owner-wait/%d", waits[0])
-		}, want: osnotify.Target{Kind: osnotify.TargetProject, Project: "pj"}, kind: osnotify.KindIdle, note: 1},
 		{name: "the owner-wait", run: func(t *testing.T, h *harness) string {
 			if got, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, "o1"), Owner: true, Why: "the API key"}); err != nil ||
 				got != "WAITING ON OWNER: the API key" {

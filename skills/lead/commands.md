@@ -131,15 +131,15 @@ review request that follows the last merge is work, not idle), it sends you one 
 
   and no second line or idle notification follows. Dispatch the work that does not need the owner. `obor idle` shows
   `IDLE: waiting on owner: <why> (since <time>)` or `NOT IDLE: …; waiting on owner: <why>`; a new `--owner`
-  replaces it. Your own dispatch, brief or review request keeps the wait in force. It ends at the owner's next typed
-  prompt to you (Claude, OpenCode and pi report it; on agy and Codex only the other ends count; a slash command is
-  not one), a plain `obor idle "<why>"`, or 12 hours after it began; from then on the lines above apply again. When
+  replaces it. Your own dispatch, brief or review request keeps the wait in force. It has no time limit and ends at the
+  owner's next typed prompt to you (Claude, OpenCode and pi report it; on agy and Codex only the other ends count; a
+  slash command is not one) or a plain `obor idle "<why>"`. When
   the owner answers you some other way (in chat, or through a lead whose kind reports no typed prompt), a plain
   `obor idle "<why>"` ends the wait. A prompt that ends the wait says so in its context
   (`obor (lead): this prompt ended your wait on the owner (<why>)`); if the owner did not type it (a scheduled wake, a
   channel or page event, a start prompt, a tool's notice), put the wait back: `obor idle --owner "<why>"`. A wait
-  begun while the pipeline was idle pings you at 12 h with its age ("(again, 12h)") and tells the owner the project is
-  idle.
+  begun while the pipeline was idle holds that state: it gets no line or ping of its own while the wait stays in
+  force.
 
 ## Setup edits from obor web
 The owner may change the setup on obor web's Setup page instead of editing `.obor/config.json`: a difficulty level's

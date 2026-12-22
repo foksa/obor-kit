@@ -36,7 +36,7 @@ Every note goes through `App.notify` (`internal/app/toast.go`), except the faile
 | `needs_you` | `obor: <p> needs you` | `needsRule` (`needs.go`), `stopAlarmRule` (`stopwake.go`) | a needs-you fact (a check RED, `Blocked:`, a held merge, the nightly, stalled, exited); a role agent still stopped 30 min after its usage-limit wake |
 | `dialog` | `obor: <p>: <agent> waits on you`, or `obor: <p> needs you` | `blockedRule`; `needsRule` for a needs-you of reason `blocked` or task `trust` | the lead, a role agent or a lane's worker at a dialog, a start held at "Trust this folder?" |
 | `lead_asks` | `obor: <p> waits on you` | `obor idle --owner` | the lead stops to wait on the owner's answer |
-| `idle` | `obor: <p> is idle` | `idlePingRule` (`idle.go`) | 30 min after an unacknowledged idle line; an owner wait that ran 12 h |
+| `idle` | `obor: <p> is idle` | `idlePingRule` (`idle.go`) | 30 min after an unacknowledged idle line |
 | `restart_failed` | `obor: <p>: <agent> restart failed` | `scheduledFailed` (`launch/self.go`) | a scheduled restart or stop failed; it goes through quiet hours |
 | `terminal_gone` | `obor: no terminal` | `App.tellOutage` (`outage.go`), on the desktop path alone | serve has had no terminal for 5 minutes; one note per terminal, naming the projects that wait for it |
 | `internet_open` | `obor: open to the internet` | `Server.WatchInternet` (`internal/web/internet.go`), on the desktop path alone | a Tailscale Funnel rule opens obor web to the internet; one note, of no project, withdrawn once the rule is gone; it goes through quiet hours |

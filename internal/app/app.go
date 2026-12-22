@@ -340,8 +340,7 @@ type folded struct {
 	did map[event.Of]time.Time
 	// idleAck: the lead's last acknowledgement of an idle state (idle.go; zero: none).
 	idleAck idleAck
-	// ownerWait: the owner-wait begun last and not ended by a later record (idle.go; zero: none); its 12 h bound is
-	// computed (ownerWaitAt).
+	// ownerWait: the owner-wait begun last and not ended by a later record (idle.go; zero: none).
 	ownerWait ownerWait
 	// ends: the records that ended work idleNow waits on besides a task's merge or drop, so the idle key and
 	// its age are the newest of them: briefEnds, each role agent's last brief end (its finished line, or the

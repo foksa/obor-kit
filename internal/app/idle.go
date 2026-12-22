@@ -25,25 +25,19 @@ import (
 // brief's end after the merge is one, so an acknowledgement of the merge before it does not cover it).
 //
 // The owner-wait: obor idle --owner "<why>" records idle.ack{owner} (it acknowledges the key in force, idle or not)
-// and the owner gets one notification once the wait has lasted the settings' wait_delay (ownerNoteRule). While it is in force a new key gets the idle.owner rule's line, which
-// needs no acknowledgement ("…; waiting on owner: <why> — dispatch what does not need them"), and neither the idle
-// line nor the ping. It ends at the owner's typed prompt (the lead's prompt hook: idle.ack{typed}, which acknowledges
-// the key in force), a plain obor idle "<why>", or ownerWaitMax after it began. The lead's own dispatch, brief or
-// review request keeps it in force. A wait begun while idle holds that key: no line goes for it, and its fold drops an
-// earlier acknowledgement of that key (an acknowledgement during the wait ends it and stays). The wait is its own
-// lifetime, keyed by its record's seq: once it expires its reminder (the ping with the wait's age, and the owner told
-// the project is idle) goes once for that wait, whatever acknowledgement, line or ping its key had before it (idlePing),
-// and the key is open again to every reader (obor idle, status, the idle rules) until a new acknowledgement. A key a
-// wait does not hold, still open when the wait ends, gets the idle line and the ping as any other.
+// and the owner gets one notification once the wait has lasted the settings' wait_delay (ownerNoteRule). While it is in
+// force a new key gets the idle.owner rule's line, which needs no acknowledgement ("…; waiting on owner: <why> —
+// dispatch what does not need them"), and neither the idle line nor the ping. It ends at the owner's typed prompt (the
+// lead's prompt hook: idle.ack{typed}, which acknowledges the key in force) or a plain obor idle "<why>", with no time
+// limit. The lead's own dispatch, brief or review request keeps it in force. A wait begun while idle holds that key: no
+// line goes for it while the wait is in force, and its fold drops an earlier acknowledgement of that key (an
+// acknowledgement during the wait ends it and stays). It has no reminder ping.
 
 // idlePingAfter is how long after its line an unacknowledged idle state waits before the ping.
 const idlePingAfter = 30 * time.Minute
 
 // idleSettle is how long the pipeline must stay empty before the idle line goes out.
 const idleSettle = time.Minute
-
-// ownerWaitMax is how long an owner-wait stays in force when nothing else ends it.
-const ownerWaitMax = 12 * time.Hour
 
 // The idle rules' names: their lines' Of kinds.
 const (
@@ -98,8 +92,8 @@ type idle struct {
 }
 
 // foldIdle folds r: the acknowledgement of an idle state, which begins an owner-wait (Owner) or ends the one in
-// force (any other). A wait begun on a key supersedes an earlier acknowledgement of it, so the readers (idleOpen,
-// idleText, status) see the key open again once the wait expires, as its reminder does.
+// force (any other). A wait begun on a key holds it while in force and drops an earlier acknowledgement of it (the
+// idle.owner rule skips that key).
 func (p *proj) foldIdle(r event.Record) {
 	if r.Task != event.IdleTask || r.Kind != event.KindFact || r.Step != event.StepIdleAck {
 		return
@@ -117,8 +111,8 @@ func (p *proj) foldIdle(r event.Record) {
 	if d.Owner {
 		p.folded.ownerWait = ownerWait{seq: r.Seq, at: event.RecordTime(r), key: d.Key, why: d.Why, by: d.By}
 		if d.Key != 0 && p.folded.idleAck.Key == d.Key {
-			// the wait holds the key from here: an acknowledgement before it no longer answers it, so once the wait
-			// expires its key is open to every reader, as its reminder says (an ack during the wait ends it, below)
+			// the wait holds the key from here: an acknowledgement before it no longer answers it (an ack during
+			// the wait ends it, below)
 			p.folded.idleAck = idleAck{}
 		}
 	} else if d.Key != 0 {
@@ -126,11 +120,10 @@ func (p *proj) foldIdle(r event.Record) {
 	}
 }
 
-// ownerWaitAt is the owner-wait in force at now (under mu): the last one begun, not ended by a later record, and
-// begun less than ownerWaitMax before now.
-func (p *proj) ownerWaitAt(now time.Time) (ownerWait, bool) {
+// ownerWaitAt is the owner-wait in force (under mu): the last one begun and not ended by a later record.
+func (p *proj) ownerWaitAt() (ownerWait, bool) {
 	w := p.folded.ownerWait
-	return w, w.seq != 0 && now.Sub(w.at) < ownerWaitMax
+	return w, w.seq != 0
 }
 
 // holds: w began on key and still names it (key 0: the pipeline was busy when it began).
@@ -289,17 +282,18 @@ func (p *proj) idleOpen(cfg *config.Config) (idle, bool) {
 func idleRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	n, ok := p.idleOpen(cfgOf(fx))
-	w, waiting := p.ownerWaitAt(now)
+	_, waiting := p.ownerWaitAt()
 	a.mu.Unlock()
-	return n.end, action{line: idleLine(n.last)}, ok && !waiting && !w.holds(n.end)
+	return n.end, action{line: idleLine(n.last)}, ok && !waiting
 }
 
-// idleOwnerRule is the owner-wait's rule: once per key while the state is open and an owner-wait is in force, the line
-// that needs no acknowledgement. A wait begun while idle skips its own key: obor idle --owner already covered it.
+// idleOwnerRule is the owner-wait's rule: once per key while the state is open, an owner-wait is in force and the
+// wait did not begin on that key: the line that needs no acknowledgement. A wait begun while idle skips its own key:
+// obor idle --owner already covered it.
 func idleOwnerRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	n, ok := p.idleOpen(cfgOf(fx))
-	w, waiting := p.ownerWaitAt(now)
+	w, waiting := p.ownerWaitAt()
 	a.mu.Unlock()
 	return n.end, action{line: idleOwnerLine(n.last, w.why)}, ok && waiting && !w.holds(n.end)
 }
@@ -320,20 +314,17 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 		leadUnknown = where.State == Unavailable && where.Why == notConnected
 	}
 	acked := p.folded.idleAck.Key == n.end
-	w, waiting := p.ownerWaitAt(now)
+	_, waiting := p.ownerWaitAt()
 	lined, did := p.folded.did[event.Of{Kind: ruleIdle, Seq: n.end}]
 	a.mu.Unlock()
 	if !did {
 		lined = time.Time{}
 	}
-	key, since, dueAt, due := idlePing(ok, n.end, acked, lined, w, waiting, now)
+	key, since, dueAt, due := idlePing(ok, n.end, acked, lined, waiting, now)
 	if !due || leadUnknown {
 		return 0, action{}, false
 	}
 	keyText := fmt.Sprintf("%s/idle/%d", p.name, key)
-	if w.holds(n.end) { // the owner-wait's reminder: its own key, apart from the idle key's ping
-		keyText = fmt.Sprintf("%s/idle-owner-wait/%d", p.name, w.seq)
-	}
 	note := osnotify.Note{
 		Key:    keyText,
 		Group:  p.name,
@@ -351,33 +342,22 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 
 // idlePing decides the ping at now: the seq its line is keyed by (the rule's did key, so each goes once), when its
 // age counts from and when it fell due. idle: nothing in flight and the project has a lead; end: the idle key (0: no
-// end yet); acked: an acknowledgement names it; lined: when its idle line went (zero: none); w: the last owner-wait
-// (seq 0: none, or one an acknowledgement ended), waiting: in force (begun less than ownerWaitMax ago).
+// end yet); acked: an acknowledgement names it; lined: when its idle line went (zero: none); waiting: an owner-wait
+// is in force.
 //
-//	| at now                                                   | ping                                          |
-//	|----------------------------------------------------------|-----------------------------------------------|
-//	| busy, no lead, or no end yet                             | none                                          |
-//	| an owner-wait in force                                   | none                                          |
-//	| an expired wait that began idle on this key (holds it)   | the wait's reminder: keyed by the wait's seq, |
-//	|                                                          | aged from the wait, once per wait             |
-//	| otherwise (no wait, or one begun busy or on another key):|                                               |
-//	|   the key acknowledged                                   | none                                          |
-//	|   its idle line idlePingAfter ago                        | the ping: keyed by the idle key, aged from    |
-//	|                                                          | the line, once per key                        |
-//	|   its line younger, or none                              | none                                          |
-//
-// The wait is its own lifetime: what its key had before it (an acknowledgement, a line, a ping) does not count against
-// its reminder, and a second wait on the same key reminds again. An acknowledgement after it began (plain or typed)
-// ends it, and the fold drops the wait; one from before it the fold dropped when the wait began on its key, so acked is
-// never true beside a wait that holds the key. The ping's key and
-// the reminder's never meet: a wait's seq is an idle.ack fact's, never an end record's.
-func idlePing(idle bool, end int64, acked bool, lined time.Time, w ownerWait, waiting bool,
+//	| at now                                  | ping                                                    |
+//	|-----------------------------------------|---------------------------------------------------------|
+//	| busy, no lead, or no end yet            | none                                                    |
+//	| an owner-wait in force                  | none                                                    |
+//	| the key acknowledged                    | none                                                    |
+//	| its idle line idlePingAfter ago         | the ping: keyed by the idle key, aged from the line,    |
+//	|                                         | once per key                                            |
+//	| its line younger, or none               | none                                                    |
+func idlePing(idle bool, end int64, acked bool, lined time.Time, waiting bool,
 	now time.Time) (key int64, since, dueAt time.Time, due bool) {
 	switch {
 	case !idle || end == 0 || waiting:
 		return 0, time.Time{}, time.Time{}, false
-	case w.holds(end):
-		return w.seq, w.at, w.at.Add(ownerWaitMax), true
 	case acked || lined.IsZero() || now.Sub(lined) < idlePingAfter:
 		return 0, time.Time{}, time.Time{}, false
 	}
@@ -431,11 +411,10 @@ func (a *App) idleCall(c wire.IdleReq) (string, error) {
 	}
 	why := oneLine(c.Why)
 	cfg, _ := p.cfgNow() // the call's one read of the config; one that does not load keeps the role agents last known
-	now := a.opt.Now()
 	a.mu.Lock()
 	n := p.idleNow(cfg)
-	shown := p.idleText(n, now)
-	w, waiting := p.ownerWaitAt(now)
+	shown := p.idleText(n)
+	w, waiting := p.ownerWaitAt()
 	a.mu.Unlock()
 	by := c.Agent
 	if by == "" {
@@ -472,14 +451,14 @@ const ruleOwnerNote = "owner.note"
 
 // ownerNoteRule is the owner's note of an owner-wait (obor idle --owner "<why>"), delayed: it goes once the wait in
 // force (ownerWaitAt) has lasted the settings' wait_delay, keyed by the wait's seq. What ends the wait before that
-// cancels it: the owner's typed prompt, obor prompt to the lead, a plain acknowledgement, a new wait (its own delay
-// and note) or its expiry. Its memory is notes.ownerNoted, the wait whose note was consumed (shown, suppressed or
+// cancels it: the owner's typed prompt, obor prompt to the lead, a plain acknowledgement or a new wait (its own delay
+// and note). Its memory is notes.ownerNoted, the wait whose note was consumed (shown, suppressed or
 // failed), replaced by the next: no fact and no line of its own. A replayed wait whose due time fell before serve's
 // start is consumed unshown (waitDue); one not due yet notes its due time for the wake timer. Its delivery is bounded
 // by noteWait.
 func ownerNoteRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
-	w, waiting := p.ownerWaitAt(now)
+	w, waiting := p.ownerWaitAt()
 	done := a.notes.ownerNoted == w.seq
 	replayed := w.seq <= p.replaySeq
 	a.mu.Unlock()
@@ -557,10 +536,9 @@ func (a *App) ownerTypedCall(c wire.OwnerTypedReq) (string, error) {
 // acknowledges the idle state in force under cfg, if any. Its why, false when none is in force (nothing recorded). call is the
 // owner_typed call it answers, stored with its reply ("": the owner's prompt serve typed itself, ownerPromptCall).
 func (a *App) endOwnerWait(p *proj, cfg *config.Config, call string) (string, bool, error) {
-	now := a.opt.Now()
 	a.mu.Lock()
 	n := p.idleNow(cfg)
-	w, waiting := p.ownerWaitAt(now)
+	w, waiting := p.ownerWaitAt()
 	a.mu.Unlock()
 	if !waiting {
 		return "", false, nil
@@ -577,10 +555,10 @@ func (a *App) endOwnerWait(p *proj, cfg *config.Config, call string) (string, bo
 	return w.why, true, nil
 }
 
-// idleText is the idle state n as obor idle shows it at now (under mu): NOT IDLE and why, the owner-wait in force,
+// idleText is the idle state n as obor idle shows it (under mu): NOT IDLE and why, the owner-wait in force,
 // the acknowledgement's why, the state and when it began, or before the first end the state with what it followed.
-func (p *proj) idleText(n idle, now time.Time) string {
-	w, waiting := p.ownerWaitAt(now)
+func (p *proj) idleText(n idle) string {
+	w, waiting := p.ownerWaitAt()
 	switch {
 	case !n.ok && waiting:
 		return "NOT IDLE: " + n.why + "; waiting on owner: " + w.why

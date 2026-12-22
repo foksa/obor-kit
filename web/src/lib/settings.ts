@@ -35,7 +35,7 @@ export const KIND_TEXT: Record<NoteKind, { name: string; what: string; short: st
   },
   idle: {
     name: "A project is idle",
-    what: "nothing in flight for 30 min and the lead has not said why, or a wait on you ran 12 h",
+    what: "nothing in flight for 30 min and the lead has not said why",
     short: "idle",
     title: (p) => `obor: ${p} is idle`,
   },

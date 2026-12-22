@@ -15,7 +15,7 @@ import (
 // obor serve announced ("[obor] idle: nothing in flight …") and records why nothing is in flight; with none, it shows
 // the state (IDLE …, or NOT IDLE: <what is in flight>). --owner "<why>" records an owner-wait, idle or not: while it is
 // in force a new idle state needs no acknowledgement and the owner is notified once; the owner's typed prompt to the
-// lead, a plain obor idle "<why>" (also when the owner answered you some other way) or 12 hours end it, and the
+// lead or a plain obor idle "<why>" (also when the owner answered you some other way) ends it, and the
 // lead's own dispatch, brief or review request keeps it in force. A dispatch, a waiting dispatch or a review request
 // ends the idle state as well. Serve's reply is printed; FAIL: serve down, its refusal (not the lead or the owner) or
 // a usage error.

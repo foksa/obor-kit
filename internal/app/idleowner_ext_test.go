@@ -1,13 +1,11 @@
 package app_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/testkit"
@@ -40,41 +38,6 @@ func busyWaitShown(open string) string {
 // leadRunningPane puts the lead pj-lead running identified in w1:p5 before serve starts (for the ping's note).
 func leadRunningPane(r *loopRig) {
 	r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
-}
-
-// ownerWaitSeq is the last owner-wait's fact seq in r's log ("": none), for the reminder's key.
-func (r *loopRig) ownerWaitSeq() int64 {
-	r.t.Helper()
-	var seq int64
-	for _, rec := range r.records() {
-		if rec.Task != event.IdleTask || rec.Step != event.StepIdleAck {
-			continue
-		}
-		var d struct {
-			Owner bool `json:"owner"`
-		}
-		if json.Unmarshal(rec.Data, &d) == nil && d.Owner {
-			seq = rec.Seq
-		}
-	}
-	if seq == 0 {
-		r.t.Fatal("precondition: no owner-wait in the log")
-	}
-	return seq
-}
-
-// pingLines is r's log lines of the idle ping keyed by seq, in order.
-func (r *loopRig) pingLines(seq int64) []string {
-	r.t.Helper()
-	var out []string
-	for _, rec := range r.records() {
-		var m event.Message
-		if rec.Task == event.MsgTask && rec.Step == event.StepMessage && json.Unmarshal(rec.Data, &m) == nil &&
-			m.Of.Kind == "idle.ping" && m.Of.Seq == seq {
-			out = append(out, m.Line)
-		}
-	}
-	return out
 }
 
 // ownerWait records the owner-wait for why as the lead, then waits for its note: the rig sets no settings, so no
@@ -306,34 +269,6 @@ func TestOwnerWaitCases(t *testing.T) {
 					t.Errorf("%d idle lines, %d notifications after the ack and 31m; want the wait's one each", n, m)
 				}
 			}},
-		{name: "9 12 h after it began it ends: the open key gets the idle line, the ping 30 min later",
-			pre: leadRunningPane,
-			run: func(t *testing.T, r *loopRig, began time.Time) {
-				r.clock.Add(began.Add(12 * time.Hour).Sub(r.clock.Now()))
-				r.settleIdle()
-				line := idleLineFor(r, "T-1")
-				r.waitFor("the idle line", func() bool { return r.inbox.count("pj-lead", line) == 1 })
-				r.later(31 * time.Minute)
-				r.waitFor("the ping", func() bool { return len(r.idlePosts()) == 3 })
-				if got := r.notifications(); len(got) != 2 || got[1].Title != "obor: proj is idle" {
-					t.Errorf("notifications %+v, want the wait's and the idle one", got)
-				}
-			}},
-		{name: "9a 12 h after a wait begun while idle: the ping alone, aged from the wait",
-			pre: leadRunningPane,
-			run: func(t *testing.T, r *loopRig, began time.Time) {
-				r.ownerWait("o2", ownerWhy) // idle now: the wait holds T-1's merge key
-				r.clock.Add(12 * time.Hour)
-				r.passes()
-				ping := idleLineFor(r, "T-1") + " (again, 12h)"
-				r.waitFor("the ping of the wait's key", func() bool { return r.inbox.count("pj-lead", ping) == 1 })
-				if n := len(r.idlePosts()); n != 2 {
-					t.Errorf("%d idle lines, want the wait's line and the ping alone: %q", n, r.idlePosts())
-				}
-				if got := r.notifications(); len(got) != 3 || got[2].Title != "obor: proj is idle" {
-					t.Errorf("notifications %+v, want the two waits' and the idle one", got)
-				}
-			}},
 		{name: "10 obor send from another project to the lead: the wait stays",
 			run: func(t *testing.T, r *loopRig, began time.Time) {
 				if reply, err := r.line("s1", &wire.SendReq{Text: "hello", From: "other"}); err != nil ||
@@ -343,17 +278,19 @@ func TestOwnerWaitCases(t *testing.T) {
 				r.passes()
 				r.waitsOn(began)
 			}},
-		{name: "11 a serve restart keeps it, the 12 h count from its record",
+		{name: "11 a serve restart keeps it, and past 12 h it stays in force",
 			run: func(t *testing.T, r *loopRig, began time.Time) {
 				r.stop()
 				r.start()
 				r.waitsOn(began)
-				r.clock.Add(began.Add(12*time.Hour - time.Minute).Sub(r.clock.Now()))
+				r.later(13 * time.Hour)
 				r.passes()
 				r.waitsOn(began)
-				r.later(time.Minute)
-				if got := r.idleShown(); !strings.HasPrefix(got, "IDLE, not acknowledged since ") {
-					t.Errorf("obor idle %q 12 h after the wait began, want the open state", got)
+				if n := len(r.idlePosts()); n != 1 {
+					t.Errorf("%d idle lines past 12 h, want the wait's line alone", n)
+				}
+				if got := r.notifications(); len(got) != 1 {
+					t.Errorf("notifications %+v past 12 h, want the wait's one", got)
 				}
 			}},
 		{name: "12 a new lead session finds it in serve's state: obor status and obor idle show it",
@@ -399,77 +336,4 @@ func TestOwnerWaitCases(t *testing.T) {
 			})
 		})
 	}
-}
-
-// The owner-wait reminder across serve's start: a wait begun while idle whose 12 h fell due while serve was down
-// gets its line (the key recorded done) and no note, then or after a later start; expiring while serve runs, the
-// note goes as today when the lead agent is identified, and not when it is not (its line still records the key).
-func TestOwnerWaitReminderServeDown(t *testing.T) {
-	t.Parallel()
-	t.Run("restarted past expiry: no note, key done, no note later", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r, _ := ownerWaiting(t, nil)
-			r.ownerWait("o2", ownerWhy) // idle now: the wait holds T-1's merge key
-			seq := r.ownerWaitSeq()
-			if n := len(r.notifications()); n != 2 {
-				t.Fatalf("precondition: %d notifications, want the two waits'", n)
-			}
-			r.stop()
-			r.clock.Add(13 * time.Hour) // past the wait's 12 h, while serve is down
-			r.start()
-			r.passes()
-			r.waitFor("the reminder's line", func() bool { return len(r.pingLines(seq)) == 1 })
-			if got := r.notifications(); len(got) != 2 {
-				t.Errorf("notifications %+v after the restart, want the two waits' alone", got)
-			}
-			r.later(time.Hour)
-			r.stop()
-			r.start()
-			r.passes()
-			if n := len(r.pingLines(seq)); n != 1 {
-				t.Errorf("%d reminder lines after a later start, want the one recorded done", n)
-			}
-			if got := r.notifications(); len(got) != 2 {
-				t.Errorf("notifications %+v after the later start, want still the two waits'", got)
-			}
-		})
-	})
-	t.Run("expiring while serve runs with the lead identified: the note as today", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r, _ := ownerWaiting(t, leadRunningPane)
-			r.ownerWait("o2", ownerWhy) // idle now: the wait holds T-1's merge key
-			seq := r.ownerWaitSeq()
-			r.clock.Add(12 * time.Hour)
-			r.passes()
-			r.waitFor("the reminder's line", func() bool { return len(r.pingLines(seq)) == 1 })
-			if got := r.notifications(); len(got) != 3 || got[2].Title != "obor: proj is idle" {
-				t.Errorf("notifications %+v, want the two waits' and the idle one", got)
-			}
-		})
-	})
-	t.Run("expiring with no lead identified: no note, and none when the lead appears later", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r, _ := ownerWaiting(t, nil)
-			r.ownerWait("o2", ownerWhy) // idle now: the wait holds T-1's merge key
-			seq := r.ownerWaitSeq()
-			r.clock.Add(12 * time.Hour)
-			r.passes()
-			r.waitFor("the reminder's line", func() bool { return len(r.pingLines(seq)) == 1 })
-			if got := r.notifications(); len(got) != 2 {
-				t.Errorf("notifications %+v, want the two waits' alone", got)
-			}
-			r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root)) // the lead starts later
-			r.push()
-			r.passes()
-			if n := len(r.pingLines(seq)); n != 1 {
-				t.Errorf("%d reminder lines after the lead appeared, want the one recorded done", n)
-			}
-			if got := r.notifications(); len(got) != 2 {
-				t.Errorf("notifications %+v after the lead appeared, want still the two waits'", got)
-			}
-		})
-	})
 }
