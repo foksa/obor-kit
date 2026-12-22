@@ -45,7 +45,7 @@ you ─── lead (Claude Code) ── writes a spec ── obor spec set T-12 
   gets one when it merges. The reviewer, from another model family, reviews the merged work; its findings become fix
   tasks, and it verifies them. `obor status` and `obor web` show an open review's stage (reviewing, the lead's turn,
   fixes, verifying, approved).
-- **Guards** (Claude Code hooks, an OpenCode plugin, agy hooks, a pi extension) keep a worker inside its lane: no pushes, no edits outside its
+- **Guards** (Claude Code hooks, Codex hooks, an OpenCode plugin, agy hooks, a pi extension) keep a worker inside its lane: no pushes, no edits outside its
   worktree, no edits to protected files unless its spec allows them.
 - **The lead never merges and never polls.** serve sends it one line when something needs it, and the lead answers
   with `obor resume` or `obor drop`.
@@ -378,7 +378,7 @@ Plugins are machine-wide background processes managed by `obor plugin` and super
 - `obor plugin list` — show each plugin's source, commit, state, and whether `obor web` is running (`obor plugin logs <name> [-f]` prints or follows its log; `update`, `enable`, `disable`, and `restart` also manage plugins).
 - `obor plugin remove <name>` — stop the plugin and delete its code, settings, and data (`--keep-data` keeps its data directory).
 
-obor does not sandbox plugins: a plugin runs as you and can read your files, reach any host, and run `obor` as you. Only you add or change plugins: in a plain terminal tab, or on the Settings page. obor refuses its agents the commands that change plugins. For the agent kinds that run obor's hooks (Codex does not), its guard also refuses writes to obor's plugin files and reads of a plugin's settings and log; a plugin's code and data stay readable. A linked directory runs whatever is in it, and obor does not protect it from agents; for exact code, use a git repository.
+obor does not sandbox plugins: a plugin runs as you and can read your files, reach any host, and run `obor` as you. Only you add or change plugins: in a plain terminal tab, or on the Settings page. obor refuses its agents the commands that change plugins. For every kit kind (each runs obor's hooks), obor's guard also refuses writes to obor's plugin files and reads of a plugin's settings and log; a plugin's code and data stay readable. A linked directory runs whatever is in it, and obor does not protect it from agents; for exact code, use a git repository.
 
 To write a plugin, see `docs/agents/plugins.md`. For the included Telegram wait notifier, see `mods/needs-you-telegram/README.md`.
 
