@@ -7,9 +7,16 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-22 afternoon. **v0.64.0 is shipped and tested. v0.65.0 is built and held** (`make release V=0.65.0` rc 0; RV-442..RV-451
-closed). Until the owner has run `make ship`: merge only docs, and not `docs/releases/v0.65.0.md`, `docs/UPGRADE-v0.65.md`,
-`skills/` or `templates/`; dispatch nothing that can merge.
+State, 2026-12-22 evening. **v0.64.0 is shipped and tested. v0.65.0 was built (126bc2862) but is not to be shipped as built**: the
+owner's nightly run of 12-22 13:00 (the first with every kind's live tier) found Codex 0.177.1 failures the notes' claims rest on, so
+the build is rebuilt after the fixes (`make release V=0.65.0` again; the stale held build is rebuilt by it).
+- **In flight:** T-2346 (Codex: WAIT-codex background's `Background:false`, GUARD-codex-stdin-no-tty "a terminal session was not
+  refused": a real guard hole or a row fault, CX-L5 skill description; opus), T-2347 (OC-L7's driver after T-2316's refusal; OpenCode is
+  2.6.7 now), T-2348 (a data race in `internal/web`'s internet test). The nightly's live tier was killed at its 30-minute bound before
+  agy and pi; raised to 80 minutes (5fd845207). Claude 2.1.355's live tier passed (28/28) and is recorded.
+- **Then:** `obor nightly` once more by hand (all five live tiers green or explained), the release review of what merged since RV-451,
+  `make release V=0.65.0`, the owner's `! make ship`. If T-2346 shows the tty setting leaves a real hole, the release notes change
+  (the lead decides; tell the owner).
 - **What v0.65.0 carries** (decisions 12-19..12-22 in `docs/decisions.md`): waits on the owner from the agent tools' own hooks for all
   five kinds (plan `docs/research/dialog-waits-by-hook.md` with probes P1-P5; serve's record T-2330/T-2338; Claude T-2331, OpenCode
   T-2332, agy T-2333, pi T-2334, Codex T-2336; the terminal's `working` always wins, no exception, T-2342); Codex's guard and lead
@@ -19,8 +26,7 @@ closed). Until the owner has run `make ship`: merge only docs, and not `docs/rel
   agy 1.6.2 question T-2329, OpenCode 2.6.6 T-2313/T-2314/T-2316); cmd/obor's git budget back under its cap (557/645: T-2317,
   T-2319, T-2322, T-2323).
 - **Next steps, in order:**
-  1. The owner's `! make ship` of v0.65.0. `obor status`'s `untested:` line lists every tool until tonight's nightly runs their live
-     tiers (the new `WAIT-<kind>` rows included); each task ran its kind's live tier as evidence before merging.
+  1. The rebuild and ship of v0.65.0, as above.
   2. After the ship: the screen rules of the hook kinds' questions and permissions go one release later (D3, plan task 10).
   3. The trial defaults to put to the owner after some use, each keep or drop: the plugin system's (12-18); fewer lines (T-2320,
      T-2321, 12-22); waits by hook D2, D3, D5, D6 and Codex's hook trust by hash (12-22).
