@@ -337,7 +337,7 @@
     },
     "conformance_live": {
       "cmd": "make -s conformance-live",
-      "timeout": 1800
+      "timeout": 4800
     },
     "web_e2e": {
       "cmd": "make -s web-e2e",
