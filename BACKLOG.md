@@ -98,6 +98,10 @@ with the owner; nothing is removed until he says so.
   - A live row that a call inside `execute` (Code Mode) reaches the guard. Read in 2.6.6's binary, not run: inner calls trigger
     `execute.before` with `codemode: true`. Its durable and background scripts are new: check that a resumed one is judged too.
   pi 1.10.0: 17 pass, 0 fail (the first start writes `lastChangelogVersion` to `~/.pi/agent/settings.json`, so PI-L6 fails once per update).
+- (12-22) A note's click focuses the agent's herdr pane only when the host app is recorded (`.obor/state/terminal-app`, written
+  when `obor lead`/`obor serve` start inside a herdr pane); since serve runs under launchd nothing records it, so a click opens the web
+  page (T-2345). If the owner wants clicks to bring herdr forward: record the app another way (the owner's setting, or the app that
+  holds herdr's client).
 - (RV-442 design concern) opencode's media jobs run in the background and may write several files the host names (a changed
   extension, a `-1` name), while the guard checks the one `path` asked for before the job starts. If it matters: check every
   real destination, or refuse what cannot be known.
