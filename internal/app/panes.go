@@ -177,9 +177,9 @@ const dialogRecheck = 2 * time.Second
 
 // atDialog is pane as serve reads it (port.AtDialog, outside the lock): an agent of the served project its terminal
 // reads idle or done is blocked, with word the terminal's own status, when it has an open hook wait (hookwait.go), else
-// when its screen (its last port.AnswerScreen lines, Options.Screen) shows its kind's dialog; one it reads working is
-// blocked at an open background question; any other pane is the terminal's, word "" (no project loaded, a pane of
-// another group, any other status, and with no open wait no Screen, a read that failed, no dialog).
+// when its screen (its last port.AnswerScreen lines, Options.Screen) shows its kind's dialog; any other pane is the
+// terminal's, word "" (no project loaded, a pane of another group, any other status, and with no open wait no Screen, a
+// read that failed, no dialog).
 func (a *App) atDialog(ctx context.Context, pane port.Pane) (port.Pane, string) {
 	a.mu.Lock()
 	p := a.p
@@ -240,9 +240,8 @@ func (a *App) dialogEvent(ctx context.Context, ev port.Event) (port.Event, strin
 }
 
 // recheckDialogs reads again (atDialog) each pane serve reads blocked against its terminal's word (seen.word) and each
-// idle or done one with an open hook wait (a working one at a background question): one that reads otherwise now goes
-// through the event path (event, as if the terminal had sent its status), so its question, its needs-you and its row
-// follow; any other is left as it is.
+// idle or done one with an open hook wait: one that reads otherwise now goes through the event path (event, as if the
+// terminal had sent its status), so its question, its needs-you and its row follow; any other is left as it is.
 func (a *App) recheckDialogs(ctx context.Context) {
 	a.mu.Lock()
 	type check struct {
@@ -255,8 +254,8 @@ func (a *App) recheckDialogs(ctx context.Context) {
 		if o.word != "" {
 			pane.Status = o.word
 			held = append(held, check{pane, true})
-		} else if a.p != nil {
-			if w, ok := a.p.hookWaitAt(pane.ID); ok && (pane.Ready() || w.Background && pane.Status == "working") {
+		} else if a.p != nil && pane.Ready() {
+			if _, ok := a.p.hookWaitAt(pane.ID); ok {
 				held = append(held, check{pane, false})
 			}
 		}

@@ -109,13 +109,13 @@ func ControlAt(c PaneOps, seen DialogSeen) PaneControl {
 }
 
 // WithWaits is c, a PaneControl of ControlAt, whose pane reads also take an agent with an open wait its own hook reported
-// (wait, by pane id: serve's record) as at its dialog (AtDialog). Another PaneControl is c as it is.
-func WithWaits(c PaneControl, wait func(pane string) HookWait) PaneControl {
+// (open, by pane id: serve's record) as at its dialog (AtDialog). Another PaneControl is c as it is.
+func WithWaits(c PaneControl, open func(pane string) bool) PaneControl {
 	g, ok := c.(controlled)
 	if !ok {
 		return c
 	}
-	g.wait = wait
+	g.waits = open
 	return g
 }
 
@@ -199,11 +199,11 @@ func (e *noName) Error() string  { return "no live agent is labelled " + e.name 
 func (e *noName) NotFound() bool { return true }
 
 // guarded is c's pane operations with the rule in front of Prompt and ReplaceInput, its pane reads corrected by the
-// open waits (wait, by pane id; nil: none known) and by the screen through seen (nil: no screen rule).
+// open waits (waits, by pane id; nil: none known) and by the screen through seen (nil: no screen rule).
 type guarded struct {
 	PaneOps
-	seen DialogSeen
-	wait func(pane string) HookWait
+	seen  DialogSeen
+	waits func(pane string) bool
 }
 
 // Pane is c's own read of pane as its screen shows it (look).
@@ -230,11 +230,11 @@ func (g guarded) look(ctx context.Context, pane string) (Pane, func() (string, e
 	if perr != nil {
 		return p, screen, perr
 	}
-	var wait HookWait
-	if g.wait != nil {
-		wait = g.wait(pane)
+	var waits bool
+	if g.waits != nil {
+		waits = g.waits(pane)
 	}
-	return AtDialog(p, wait, g.seen, screen), screen, nil
+	return AtDialog(p, waits, g.seen, screen), screen, nil
 }
 
 // Prompt is the rule, then c's own Prompt.

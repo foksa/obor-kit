@@ -515,7 +515,7 @@ attention), `rows.go` (the row), `control.go` (the writes), `term.go` (the Termi
   dialog (needs you; without it the agent only recorded a wait: "waiting for you", outside every Needs you count).
   A row is read narrow (`view.LoadRows`: serve's answer, the config
   and the store's lane rows; no git, no ps), and a list row (agents, attention, the feed) reads no terminal: its
-  dialog's type is the pane's note's alone. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` is `blocked` while the agent has an open hook wait ("Machine load", Hook waits), else while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts); the port's guard applies both at each pane read. `working` is overridden by Codex's open background question alone. Every row carries that status; a list row still reads no terminal itself.
+  dialog's type is the pane's note's alone. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` is `blocked` while the agent has an open hook wait ("Machine load", Hook waits), else while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts); the port's guard applies both at each pane read. Every row carries that status; a list row still reads no terminal itself.
 - **`can` is serve's predicate**: prompt, interrupt, resume, answer and start are the role table behind the project's
   `web.control` (`wire.WebControls`, the rule serve admits the write by), none while it is off. `can` is permission
   (the role and the config), not the agent's state: a client never offers what `can` denies,
@@ -886,8 +886,7 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
     unreviewed hooks. A `hooks` key the args set is left to them.
   - The wait closes when its pane closes, leaves the terminal's snapshot or runs no agent.
   - While a wait is open, the pane its terminal reads `idle` or `done` is `blocked`; `working` stays `working`, and the
-    wait stays open. The one exception is Codex's background question (`request_user_input_async`: it waits while the
-    agent works on): its open wait shows the pane `blocked` while the terminal reads `working`, until its end.
+    wait stays open.
   - A restarted serve has the wait each agent had last: the newest start, or none after its end. A wait from before the
     restart also closes when its pane reads `working`: its end may have come while no serve ran. A background question's
     stays open until its end or a turn event.

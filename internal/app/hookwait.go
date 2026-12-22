@@ -1,8 +1,8 @@
 // hookwait.go: the open waits on the owner that the agents' own hooks report (obor hook wait): one per agent, opened by
 // a start, closed by an end, a turn event or its pane going. The log owns them: each change is a hook.wait or
 // hook.wait.ended fact as it happens, whatever the pane's status, and the open ones are the facts' fold
-// (folded.hookWaits), live and after a restart. An idle or done pane with an open one reads blocked, a working one at a
-// background question too (port.AtDialog), and its text words the wait's notes.
+// (folded.hookWaits), live and after a restart. An idle or done pane with an open one reads blocked, and its text words
+// the wait's notes.
 package app
 
 import (
@@ -124,11 +124,11 @@ func (a *App) dialogsChanged() {
 	}
 }
 
-// WaitAt is the open wait the hook of the agent in pane reported (the port's guard asks it at each read of a pane,
-// port.WithWaits).
-func (a *App) WaitAt(pane string) port.HookWait {
-	w, ok := a.hookWaitAt(pane)
-	return port.HookWait{Open: ok, Background: w.Background}
+// WaitAt is whether the hook of the agent in pane reported an open wait (the port's guard asks it at each read of a
+// pane, port.WithWaits).
+func (a *App) WaitAt(pane string) bool {
+	_, ok := a.hookWaitAt(pane)
+	return ok
 }
 
 // hookWaitAt is the open hook wait of the agent in pane (takes mu).
@@ -152,14 +152,14 @@ func (p *proj) hookWaitAt(pane string) (hookWait, bool) {
 }
 
 // waitsAtPane closes the hook wait at pane when the pane, as observed now, ends it: it runs no agent, or it reads
-// working and the wait is replayed, since its end may have come while no serve ran (a background question's pane is
-// observed blocked: that wait stays until its end or a turn event). Under mu.
+// working and the wait is replayed and is not a background question (the agent works on beside it: that wait stays
+// until its end or a turn event), since its end may have come while no serve ran. Under mu.
 func (a *App) waitsAtPane(pane port.Pane) {
 	if a.p == nil {
 		return
 	}
 	for _, w := range a.p.folded.hookWaits {
-		if w.Pane == pane.ID && (pane.Agent == "" || w.seq <= a.p.replaySeq && pane.Status == "working") {
+		if w.Pane == pane.ID && (pane.Agent == "" || w.seq <= a.p.replaySeq && pane.Status == "working" && !w.Background) {
 			a.endHookWait(a.p, w)
 		}
 	}

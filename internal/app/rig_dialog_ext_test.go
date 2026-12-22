@@ -40,8 +40,9 @@ func TestWorkerAtAgyFileAccessDialogIsBlocked(t *testing.T) {
 }
 
 // A worker its terminal reads idle is blocked while a wait its hook reported is open, its needs-you worded by the hook's
-// text, and idle again at the wait's end; a working one stays working with a wait open, and is blocked once idle. At a
-// background question (Codex's) a working one is blocked until that question's end, and working again.
+// text, and idle again at the wait's end; a working one stays working with a wait open, and is blocked once idle. A
+// background question's wait does the same: a working pane with one open stays working (a skipped question's, the
+// codex-skip capture included), idle turns it blocked, and working again clears it while the wait stays open.
 func TestHookWaitCorrectsTheStatus(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -85,12 +86,19 @@ func TestHookWaitCorrectsTheStatus(t *testing.T) {
 		status("working")
 		background = true
 		wait(wire.WaitStart, "q3")
-		status("blocked")
+		r.kickPass() // the panes read again with the background wait open
+		if got := agentStatus(r, "pj-l-01"); got != "working" {
+			t.Errorf("a working pane with a background question open reads %q, want working", got)
+		}
 		wait(wire.WaitEnd, "q2") // an older ask's end
 		r.kickPass()
-		if got := agentStatus(r, "pj-l-01"); got != "blocked" {
-			t.Errorf("working at a background question after another's end reads %q, want blocked", got)
+		if got := agentStatus(r, "pj-l-01"); got != "working" {
+			t.Errorf("a working pane after another ask's end reads %q, want working", got)
 		}
+		r.statusEvent("w1:p1", "idle", "claude")
+		status("blocked")
+		r.statusEvent("w1:p1", "working", "claude")
+		status("working") // the skip capture: no stale blocked once the pane reads working
 		wait(wire.WaitEnd, "q3")
 		status("working")
 	})

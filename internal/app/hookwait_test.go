@@ -41,7 +41,8 @@ func observed(h *harness, id string) string {
 }
 
 // A wait's record, by what opens and closes it: open is the id of the wait open after the row's steps ("-": none open),
-// and pj-l-01's pane, idle to its terminal, reads blocked exactly while one is.
+// and pj-l-01's pane reads blocked while one is open when its terminal reads idle or done, its terminal's own status
+// otherwise (a skipped background question leaves its wait open, its terminal reading working: the codex-skip capture).
 func TestHookWaitOpensAndCloses(t *testing.T) {
 	t.Parallel()
 	type steps = []func(*testing.T, *harness)
@@ -117,6 +118,9 @@ func TestHookWaitOpensAndCloses(t *testing.T) {
 			restart, status("working")}, "q1"},
 		{"a restart, then a background question's turn event", steps{background("s1", "q1"), status("working"), restart,
 			turn("s1")}, "-"},
+		{"the codex-skip capture: a skipped background question keeps working", steps{status("working"),
+			background("s1", "call_64f1bae90a694f178796ca97bb3c7318"), status("blocked"), status("working")},
+			"call_64f1bae90a694f178796ca97bb3c7318"},
 		{"a restart after its end", steps{start("s1", "q1"), end("s1", "q1"), restart}, "-"},
 		{"a restart after its pane closed", steps{start("s1", "q1"), func(_ *testing.T, h *harness) {
 			pane := *h.pane("w1:p1")
@@ -141,8 +145,21 @@ func TestHookWaitOpensAndCloses(t *testing.T) {
 			if want := c.open != "-"; ok != want || ok && w.ID != c.open {
 				t.Fatalf("open wait %+v, %v; want id %q", w, ok, c.open)
 			}
-			if got := observed(h, "w1:p1"); (got == "blocked") != ok {
-				t.Errorf("the pane reads %q with a wait open: %v", got, ok)
+			raw, present := "", false
+			for i := range h.snap.Panes {
+				if h.snap.Panes[i].ID == "w1:p1" {
+					raw, present = h.snap.Panes[i].Status, true
+				}
+			}
+			want := ""
+			if present {
+				want = raw
+				if ok && (raw == "idle" || raw == "done") {
+					want = "blocked"
+				}
+			}
+			if got := observed(h, "w1:p1"); got != want {
+				t.Errorf("the pane reads %q (terminal %q) with a wait open: %v; want %q", got, raw, ok, want)
 			}
 		})
 	}
