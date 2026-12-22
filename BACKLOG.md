@@ -11,7 +11,8 @@ State, 2026-12-19 morning. **v0.64.0 (the plugin system) is shipped**: signed, p
 every project's serve and obor web were restarted by the install. No task and no review is open, and the release hold is over.
 - **Next steps, in order:**
   1. The owner's restart test, the exact steps: `docs/research/v0.64.0-fix-plan.md` section 4 (there is no `web_url` setting any
-     more). It restarts the Mac, so dispatch nothing until the owner says it is done. Ask how it went. The iPad check of v0.64.0
+     more). Steps 1-4 passed 12-22: the plugin added, a real wait (ob-researcher's question) sent at 5 min and marked answered.
+     Left: restart the Mac, open no terminal, a wait reaches Telegram. Ask how it went. The iPad check of v0.64.0
      passed (owner 12-21: "it looks ok on ipad").
   2. The trial defaults of 12-18 the plugin system rests on (`docs/decisions.md`), each to keep or drop.
   3. Nothing queued: opencode 2.6.6, pi 1.11.0, the git budget and the `docs/accepted.md` sweep are done (12-22).
