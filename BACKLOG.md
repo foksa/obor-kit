@@ -49,6 +49,9 @@ the build is rebuilt after the fixes (`make release V=0.65.0` again; the stale h
 - Unchanged: never probe launchd/sfltool; cleanup list B open (B11 decided: reset); foksa.dev post with foksa-dev's lead.
 
 ## Owner decisions pending
+- (12-22, T-2346) **Codex 0.177.1 leaves out skill descriptions** (`omit_skill_descriptions`, on by default): its agents see a skill's
+  name and path only. `-c features.omit_skill_descriptions=false` in obor's Codex start brings them back, for every start. The lead's
+  recommendation: leave it for v0.65.0 (`AGENTS.md` names the two skills workers need); decide when a project relies on a description.
 ## Cleanup candidates (owner 12-08: "keep all for now")
 From `docs/research/cleanup-verdict.md` section 2 (who uses each, what removing deletes, fable's recommendation). Revisit
 with the owner; nothing is removed until he says so.
@@ -81,6 +84,21 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
+- **(12-22, T-2349) A prompt obor types into a fresh OpenCode can be lost.** After v0.65.0; evidence, every path with its file:line and
+  the fix: `obor spec show T-2349 --report` (copy it into the spec: the prune keeps a report 30 days).
+  - herdr says `idle` at 3.5-3.8 s whether OpenCode is drawn or not (normally drawn at 0.3-2.5 s). Text typed before the draw is gone,
+    and herdr still answers success. Seen only with a delayed start, never at normal speed.
+  - Exposed: the owner prompt (`ownerprompt.go:113`, answers PROMPTED, never sent again: the worst) and the wake after a resume
+    (`launch.go:689`). Fresh starts pass `--prompt` and are safe; job wakes are sent again after 5 minutes.
+  - Smallest fix: the one guard for typed prompts (`internal/app/port/terminal.go:240`, `:250`) refuses before any byte until the kind's
+    screen rule says it takes input. Same spec: OpenCode's "What's new" dialog on the first start after an update probably eats a prompt.
+- (12-22, T-2349) Flake, once, with two live sessions on the machine: `OP-L3` opencode, 2048 and 8192 bytes "not whole", 16384 whole; it
+  passed on the next three runs. A second failure → a task.
+- (12-22, T-2346) Codex lists `request_user_input` in Default mode too and refuses the call: serve then holds an open wait with no
+  dialog on screen, probably until the turn ends (not checked: does Codex send a PostToolUse for it?). Low impact while the pane reads
+  `working`. Check it when the hook kinds' screen rules go (D3).
+- (12-22, T-2348) A spec that asks a worker for a `-race` run cannot have it: the guard denies `-race` for every role. Specs name the
+  nightly's race line as the proof.
 - (v0.64.0 fix plan, section 2 "Waits", `docs/research/v0.64.0-fix-plan.md`; take with the second plugin or the next change there):
   - exit code 78, reserved in API 1: give it the meaning "do not restart, show my last line", for a refused token (V44);
   - more event steps, a run at a time, `SSH_AUTH_SOCK` and proxy variables for plugins (V50); the store id on `joined` is below;
