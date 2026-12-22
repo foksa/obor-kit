@@ -7,8 +7,9 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-22 evening. **v0.65.0 is shipped** (tag v0.65.0, main 44c9e4368), installed here, every project's serve is up. T-2350
-(a prompt typed into a fresh OpenCode is refused, not lost) is merged, `docs/design.md` updated; its review RV-453 is open.
+State, 2026-12-22 20:00. **v0.65.0 is shipped** (tag v0.65.0, main 44c9e4368), installed here, every project's serve is up. Nothing is in
+flight. Merged since, for the next release: T-2350 (a prompt typed into a fresh OpenCode is refused, not lost) and T-2351 (that refusal
+is not a counted failure in a start's first 30 s); RV-453 closed, one unlikely case accepted.
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.
@@ -21,11 +22,9 @@ State, 2026-12-22 evening. **v0.65.0 is shipped** (tag v0.65.0, main 44c9e4368),
   agy 1.6.2 question T-2329, OpenCode 2.6.6 T-2313/T-2314/T-2316); cmd/obor's git budget back under its cap (557/645: T-2317,
   T-2319, T-2322, T-2323).
 - **Next steps, in order:**
-  1. RV-453 (T-2350): triage its findings, verify, close.
-  2. After the ship: the screen rules of the hook kinds' questions and permissions go one release later (D3, plan task 10).
-  3. The trial defaults to put to the owner after some use, each keep or drop: the plugin system's (12-18); fewer lines (T-2320,
+  1. The screen rules of the hook kinds' questions and permissions go one release later (D3, plan task 10).
+  2. The trial defaults to put to the owner after some use, each keep or drop: the plugin system's (12-18); fewer lines (T-2320,
      T-2321, 12-22); waits by hook D2, D3, D5, D6 and Codex's hook trust by hash (12-22).
-  4. At the next restart for any reason: Settings → Plugins shows `needs-you-telegram running`.
 - **Practice from this session:**
   - Owner 12-21: the chat got hard to follow. One line per `[obor]` notice; when the owner returns, open with "where we stand".
   - A deferral written only in `docs/decisions.md` ("deferred to BACKLOG") gets lost: write the BACKLOG line in the same commit
