@@ -9,6 +9,14 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-22 (lead; trial defaults, from the owner's 12-21 "the chat gets hard to follow"; the owner did not object to the
+  proposal): **a tool's update is tested by the nightly for every kind, and serve sends the lead no line for it**; `obor status`
+  lists the tools not yet tested at their new version (T-2320). **An owner-wait lasts until the owner's next prompt or a plain
+  `obor idle`**, with no 12 h end; **a needs-you is lined at once, after 30 min and after 2 h more, then only listed** (T-2321).
+  Each to keep or drop.
+- 2026-12-21 (owner): **cmd/obor's git budget stays at 645: build each test project once and copy it** (T-2319), after T-2317 cut
+  the plugin tests from 666 git calls to 114 with no fake git. The owner, on the plugin tests: "there is no way all of them really
+  require git".
 - 2026-12-18 (trial defaults: the owner took each recommendation of `docs/research/v0.64.0-fix-plan.md` section 5): **what the
   plugin system's first release fixes in place.** `settings.json` marks each secret itself (`{"secret": "…"}`) and carries a
   version; the notifier's `web_url` setting goes, its links use obor web's address; one desktop note when a plugin
