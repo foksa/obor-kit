@@ -1,0 +1,225 @@
+# Waits on the owner from the agent tool's own hooks (owner 12-22)
+
+Question (lead, on the owner's trial default of 12-22): for each of the five kinds, which hook or plugin event starts
+and ends a wait on the owner and what it carries; whether a hook can answer; what the screen rule is still for; the
+role of the terminal's pane status; the tasks, probes first.
+
+- Date: 2026-12-22, macOS. Installed: Claude Code 2.1.355, codex-cli 0.177.1, OpenCode 2.6.6, pi 1.11.0, agy 1.6.2.
+- Evidence marks: **live** = probed before on an older version (`docs/research/question-hooks.md`, 12-06: Claude
+  2.1.337, OpenCode 2.2.0, agy 1.5.25); **docs** = the tool's docs read today (`code.claude.com/docs/en/hooks.md`,
+  pi's installed `docs/extensions.md`; Codex's hooks page through a summarising fetch, so its wording is not verbatim);
+  **binary** = strings of the installed `~/.opencode/bin/opencode`; **open** = no evidence, a probe below answers it.
+  Nothing in this file was probed today.
+
+## Recommendation
+
+1. **One rule for every kind: the terminal still says whether an agent works; the hook says whether a pane that does
+   not work is at a dialog, and which.** A kind's hook reports a wait's start and end to serve; serve keeps one open
+   wait per agent in memory; a pane its terminal reads `idle` or `done` whose agent has an open wait is `blocked`.
+   That is the place the screen read holds today (`port.AtDialog`, `internal/app/panes.go:175-192`), so the toast, the
+   needs-you, `agent.waiting`, the web's status and the prompt guard need no change (`internal/app/blocked.go:38-60`
+   reads the corrected status). `working` is never overridden, as today.
+2. **Hooks for Claude, OpenCode and agy's questions; pi's prompt events; Codex stays on the screen rule.**
+3. **Keys stay the only way to answer** (owner 12-07: the terminal always shows the question). No hook answers.
+4. **The screen rule shrinks to what no hook can see**: trust and other start-up dialogs, agy's permission dialogs,
+   all of Codex. For the hook kinds it stays one release as the fallback, then its question and permission parts go.
+5. **Questions first** (the incident), permissions after probe P1: Claude agents run `--permission-mode auto`, where a
+   permission dialog is rare.
+
+## The wait record
+
+- A hook posts `{agent, session, event: start|end, id, type, text}` to serve (a new `obor hook wait`, the agent from
+  `project.Self` as every hook's is). It prints nothing and exits 0 whatever happens, with a short deadline: no
+  opinion, so the dialog shows as without it. Serve down or the post refused: no record, and the terminal's own
+  `blocked` or the screen rule is the fallback.
+- **Closed by** the kind's end event for that id; by any later turn event of the session (Stop, StopFailure,
+  UserPromptSubmit, SessionStart: hooks obor already runs, `hooks/hooks.json`); by a newer start (it replaces the
+  record); by the pane going. A late or missing end costs nothing while the pane works: `working` wins.
+- **A restart of serve** seeds the records from the log's open `agent.waiting` facts that a hook started (the fact gains
+  `source: hook` and the id); such a record lives until an end event, a turn event or the pane reading `working`.
+- It is status evidence and a note, nothing more: no form, no answer walk, no agreement check with the screen. T-1901
+  built a question record with those on 12-06 and T-2011 deleted it on 12-08 (`git show --shortstat 6f9922797`: 9,543
+  lines out, frames and tests included); this one is the size of the screen correction it stands beside.
+
+## Per kind
+
+### Claude (2.1.355)
+
+| Wait | Start | Carries | End |
+|---|---|---|---|
+| question (`AskUserQuestion`) | `PreToolUse`, matcher `AskUserQuestion`: fires before the dialog (**live**) | `tool_use_id`, `questions[{question, header, options[{label, description}], multiSelect}]` | `PostToolUse` of the same `tool_use_id` (its `tool_response` shape: **open**); Esc: `Interrupt`, reason `permission_denied` (**docs**, 2.1.335+); "Chat about this": **open** |
+| permission | `PermissionRequest`: "Runs when Claude Code is about to ask you for permission to use a tool" (**docs**) | `tool_name`, `tool_input`, `permission_suggestions`, `agent_id` in a subagent; no `tool_use_id` | approval: no event until the tool's `PostToolUse`, so the pane reading `working` ends it; a "No": no event documented (`PermissionDenied` is the auto classifier's alone), the next turn event; Esc: `Interrupt` |
+| plan approval (`ExitPlanMode`) | `PreToolUse` on it, or `PermissionRequest` (**open**) | the plan | `PostToolUse` |
+| MCP elicitation | `Elicitation` (**docs**) | `message`, `requested_schema` | `ElicitationResult` |
+| trust, login, update, auto-mode setup | none: hooks of every settings file are held until the trust dialog is accepted (**docs**) | | the screen rule |
+
+- `Notification` is not the signal: `permission_prompt` fires about six seconds after the prompt and only if nothing was
+  typed, `idle_prompt` about 60 s after a turn, neither carries the dialog, and none marks an end (**docs**).
+- **Open, P1 decides:** whether `PermissionRequest` also fires for `AskUserQuestion` (the docs' decision table says
+  "AskUserQuestion and ExitPlanMode need this field"). If it does and carries the questions, it is the one start for
+  every tool dialog; `PreToolUse` on `AskUserQuestion` then stays only if its `tool_use_id` is needed to pair the end.
+- **Answer by hook:** possible (`PreToolUse` `allow` + `updatedInput.answers`, **live**), but the hook holds the
+  question away from the terminal while it waits, which the owner ruled out on 12-07. Whether the terminal shows the
+  dialog *while* a `PermissionRequest` hook still runs is **open** (the docs say "whichever decides first" for SDK hosts
+  only); P1 records it, nothing is built on it.
+- obor's `PreToolUse` guard treats a tool it does not know as an edit (`internal/guard/guard.go:112-125`): the wait
+  hook is its own hook name and its own matcher group, never `pre-tool-use`.
+
+### OpenCode (2.6.6)
+
+| Wait | Start | Carries | End |
+|---|---|---|---|
+| question | event `form.created` (`data.form`: `id`, `sessionID`, `metadata.kind: "question"`, one field per question with its options) (**binary**; **live** on 2.2.0) | the questions and options | `form.replied` or `form.cancelled` (`data.id`) |
+| permission | event `permission.asked` (`data.id`, `data.sessionID`, `data.source.id`: the tool call) | fields beyond the ids: **open** | `permission.replied` (`data.requestID`) |
+
+- OpenCode's own client keeps its set of open asks from exactly these five events (**binary**), child sessions
+  included. obor's plugin already subscribes to events (`opencode/obor.js:558-565`, `:909`); it adds five types. This
+  is preferred over the tool hook `execute.before` (which the plugin also has): one mechanism for both dialog types,
+  with ids and a real end.
+- **Answer by plugin:** no. Replacing the question tool's `execute` works but removes the terminal's form for good
+  and cannot hand back (**live**); the server's form reply route is not reachable from the plugin's context.
+- No trust dialog. The screen rule is the fallback only.
+
+### agy (1.6.2)
+
+| Wait | Start | Carries | End |
+|---|---|---|---|
+| question (`ask_question`) | `PreToolUse`, already at the transport (`kinds/agy/kind/hook.go:117`, a `passTool`): fires before the dialog (**live**) | `toolCall.id`, `args.questions[{question, options[string], is_multi_select}]` | `PostToolUse` of the same `toolCall.id` (fires for a tool that ran, `docs/research/agy-probes.md:168`; after Esc "Skip": **open**). `HooksEntry` registers no `PostToolUse` (`hook.go:80-87`): one group, matcher `ask_question` |
+| permission | none: the hook answers `ask` before agy's own check, and no event says a dialog shows | | the screen rule (lanes run `always-proceed`: no dialog there) |
+| trust | none | | the screen rule |
+
+- **Answer by hook:** no: its answers are allow, deny and ask, and it is killed at 30 s (**live**).
+- Existing projects' `.agents/hooks.json` gains the group through `obor setup agents` (a protected file).
+
+### Codex (0.177.1)
+
+- Codex has hooks (`PermissionRequest`: "runs when Codex is about to ask for approval"; `PreToolUse` on local
+  function tools, which `request_user_input` is) (**docs**), but obor's Codex kind runs none
+  (`kinds/codex/kind/kind.go:141`), and each hook needs Codex's per-hook trust review or
+  `--dangerously-bypass-hook-trust`. Start and end stay the terminal's status and the screen rule
+  (`kinds/codex/kind/dialog.go`); answer by keys. Giving Codex hooks is its own decision (BACKLOG "Codex hooks"): it
+  would also bring the guard and the lead's lines, and is not justified by waits alone.
+
+### pi (1.11.0)
+
+| Wait | Start | Carries | End |
+|---|---|---|---|
+| an extension's dialog (`ctx.ui.select/confirm/input/editor/custom`) | `ui_prompt_start` (**docs**: "so host/status integrations can report waiting for user"; best-effort, not awaited) | `kind`, `title`; no choices | `ui_prompt_end` |
+
+- pi has no question tool and no dialog of its own beyond trust (obor starts it with `--approve`); `kinds/pi` has no
+  screen rule and `pi/obor.js` registers neither event. Two handlers give pi its first wait signal on herdr.
+
+## What the screen rule is for afterwards
+
+| Stays | Why |
+|---|---|
+| trust (Claude, agy, Codex) and other start-up dialogs | no hook runs before them |
+| all of Codex; agy's permission and file-access dialogs | no hook event |
+| every kind's rule, for one release | the fallback while a hook post fails (serve down, a session started before the upgrade) |
+
+Goes with the replacement, a release later (decision D3): Claude's question and permission rules
+(`kinds/claude/kind/dialog.go`: all but the trust case, about 230 of 256 lines, with `questionFrame`, `free`,
+`reviewTab`, `tabRow`), OpenCode's whole rule (148 lines), agy's question rule, their tests and frames. One thing to
+settle in that task: `obor answer`'s text refuses a question with no free row (`internal/app/answer.go:138`, the
+screen's `Free`); for Claude typed text lands in the free row by itself (**live**, P2 of 12-06), so the check can read
+the hook's record instead.
+
+What replaces the fallback as the drift alarm: a live conformance row per hook kind (`WAIT-<kind>`: ask a question in
+a throwaway pane, assert the start and the end reach a recording hook), run by the nightly when a tool's version
+changes (T-2320's test). A redraw then cannot break waits; a renamed event fails that row the night of the update.
+
+## The terminal's pane status
+
+- It stays the one judge of `working`, and its own `blocked` still starts a wait by itself: on hc and Rex that word
+  is the tool's own report (OSC 7501), on herdr it covers whatever has no hook.
+- On herdr it is not a hook signal for Claude: herdr's Claude integration registers `SessionStart` only (the user's
+  `~/.claude/settings.json`), so its Claude status is herdr's own screen read and breaks on the same redraws. herdr's
+  OpenCode plugin maps `permission.asked` and `question.asked` to blocked; `question.asked` is not in the 2.6.6
+  binary. obor depends on neither.
+- Known gap, unchanged: a dialog the terminal reads as `working` (seen with agy, `question-hooks.md` P5) is no wait.
+
+## Decisions for the owner
+
+| # | Decision | Recommendation |
+|---|---|---|
+| D1 | Which kinds get hook waits | Claude, OpenCode, agy (questions), pi (prompt events). Codex stays on the screen rule; Codex hooks stay in BACKLOG. |
+| D2 | A hook wait turns `idle`/`done` into `blocked` and never overrides `working` | Yes. The other way (the hook overrides `working`) shows an approved permission as waiting for as long as its command runs. |
+| D3 | The hook kinds' screen rules: a fallback for good, or for one release | One release, then delete the parts listed above. A fallback nothing exercises breaks unseen at the next redraw; the nightly row is the alarm instead. |
+| D4 | Answering through the hook | No; keys stay (12-07 stands). P1 records whether a hook could answer with the dialog on screen, for a later look. |
+| D5 | Claude permission, plan approval and elicitation waits | After the question path, in the same wave if P1 shows `PermissionRequest` behaves as documented. |
+| D6 | What the wait's text is used for | The question's text (a permission: its tool and command) becomes the needs-you line's, the toast's and `agent.waiting`'s `note`, in place of the screen's lines; the options stay in serve's memory until something needs them. The 3-day text retention covers it. |
+
+## Probes (the first tasks)
+
+Each runs as `tests/conformance`'s live tier does (`live_dialogs.go`, `dlgRun`): a throwaway herdr session, a fresh
+scratch dir outside any obor project, the probe's own hook or plugin (never obor's) that only appends each event's
+JSON with a timestamp to a file and answers nothing. The pane's status and screen are read every 200 ms. Rows
+`WAIT-<kind>-<probe>`, captures under `tests/conformance/testdata/waits/`, results appended to this file.
+
+**P1 Claude** (Haiku; hooks from `--settings`: `PreToolUse` matcher `AskUserQuestion|ExitPlanMode`, and with no
+matcher `PermissionRequest`, `PermissionDenied`, `PostToolUse`, `PostToolUseFailure`, `Notification`, `Interrupt`,
+`Stop`):
+
+| Step | Do | Record |
+|---|---|---|
+| a | default mode; prompt: ask one `AskUserQuestion` (Red, Green, Blue), then name the choice; press `2` | every event before the first dialog frame and its time; whether `PermissionRequest` fired and with what; `PostToolUse`'s `tool_use_id` and `tool_response`; key-to-event delay; the status throughout |
+| b | the same question; Esc | `Interrupt`'s `reason`; which of `PostToolUse`, `PostToolUseFailure`, `Stop` did not fire |
+| c | the same; the "Chat about this" digit | the events |
+| d | the same; typed text and Enter | `tool_response` |
+| e | prompt: run `sleep 20; touch probe.txt`; approve | `PermissionRequest` against the first dialog frame; every event between the approval and `PostToolUse`; when the status reads `working` |
+| f | the same; choose No | the events until the turn ends |
+| g | the same; Esc | `Interrupt` |
+| h | `--permission-mode auto`; steps a and e | whether a dialog shows; `PermissionDenied` |
+| i | the `PermissionRequest` hook sleeps 20 s, then exits with nothing | whether the dialog is on screen during the sleep and takes a key; a second run where it returns `allow` at 10 s |
+| j | the same hooks from a scratch plugin's `hooks/hooks.json` (`--plugin-dir`); steps a and e | whether each event fires from a plugin |
+| k | an untrusted scratch dir | no event before the trust dialog is accepted |
+
+**P2 OpenCode** (`--standalone`; a scratch plugin named by `OPENCODE_CONFIG` that logs `ctx.event.subscribe` for the
+five types, then once with no type filter, and the tool hooks `execute.before`/`execute.after`):
+
+| Step | Do | Record |
+|---|---|---|
+| a | one question; its digit | `form.created`'s whole data, `form.replied`; times against the first frame; `location` on each |
+| b | a question; Esc | `form.cancelled` |
+| c | config `permission: {bash: "ask"}`; a shell command; Allow once, then Always, then Reject | `permission.asked`'s whole data, `permission.replied` |
+| d | a question asked by a subagent | which `sessionID` the events name |
+
+**P3 agy** (workspace `.agents/hooks.json`: `PreToolUse` and `PostToolUse` matcher `*`, `Stop`, `PreInvocation`,
+`PostInvocation`; `ask_question` answered `{"decision":"ask"}`):
+
+| Step | Do | Record |
+|---|---|---|
+| a | one question; its digit | `PostToolUse` of `ask_question`: its `toolCall.id`, its delay |
+| b | a question; Esc (Skip) | the events |
+| c | default mode; a `run_command` that asks; approve | any event between `PreToolUse` and the approval (none expected) |
+
+**P4 pi** (a scratch extension by `-e`: a tool that calls `ctx.ui.select`, and loggers on `ui_prompt_start` and
+`ui_prompt_end`): the select answered, then Esc, then a `confirm`; record both events against the dialog's first
+frame and the status.
+
+## Tasks, in order
+
+| # | Task | Notes |
+|---|---|---|
+| 1 | P1 (Claude) | conformance rows and the addendum here |
+| 2 | P2, P3, P4 | beside 1 |
+| | the lead puts D2 and D5 to the owner with the probes' facts | |
+| 3 | Serve's wait record: the wire method, `obor hook wait`, the correction reads it, the fact's `source` and id, the seed at load | driven by tests alone, no kind yet; `docs/design.md:516` and `:852`. Tests: the open/close rule as a table, one rig row for the corrected status |
+| 4 | Claude questions: the `hooks/hooks.json` groups (`PreToolUse` and `PostToolUse` on `AskUserQuestion`, `Interrupt`) | the row `WAIT-claude` in the nightly's tool-update test |
+| 5 | OpenCode: the five events in `opencode/obor.js` | `WAIT-opencode` |
+| 6 | agy: `ask_question` in the transport, the `PostToolUse` group, `obor setup agents` | `WAIT-agy`; an UPGRADE line for existing projects |
+| 7 | The wait's text as the note (D6): `blockedRead` asks the record before the screen (`internal/app/watchdog.go:374`) | |
+| 8 | Claude permission, plan approval, elicitation (D5) | only what P1 confirmed |
+| 9 | pi: the two handlers | |
+| 10 | A release later (D3): delete the hook kinds' question and permission screen rules, their tests and frames | settles `answer.go:138` |
+
+Tasks 4, 5, 6 and 9 are independent once 3 is merged.
+
+## Concerns
+
+- **The same ground a third time.** A hook-fed question record was built (T-1901) and deleted (T-2011) this month.
+  What keeps this one small is D4 and D6: it feeds a status and a note. A task that adds a form, an answer or a
+  screen-agreement check to it should go back to the owner first.
+- **Claude's permission end has no event.** Between an approval and the tool's end nothing fires; the plan leans on
+  the terminal's `working` there. If P1e shows herdr does not read `working` promptly after an approval, task 8 needs
+  `PostToolUse` for every tool (a process per tool call), which is a cost to decide, not to assume.
