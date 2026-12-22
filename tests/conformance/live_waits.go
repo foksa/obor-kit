@@ -12,7 +12,7 @@
 // every 200 ms, so each event has a time against the dialog's first frame and against the key that answered it.
 // A row FAILs when an event the plan's wait record needs is missing or its id pairs with no start. It WARNs when the
 // model opened no dialog, and when agy draws no choices for a question its hook answered ask. WAITS=1 runs these rows
-// without the rest of the kind's tier, WAITS=a,c those steps alone. WAIT_CAPTURES saves each step scrubbed, as
+// without the rest of the kind's tier, WAITS=a,c those steps alone; WAITS unset runs none of them. WAIT_CAPTURES saves each step scrubbed, as
 // <kind>-<step>-events.jsonl, -timeline.txt (the status changes), -screen.txt (the dialog's first frame),
 // -gate-screen.txt (a dialog that came before it) and -key-<n>.txt (the screen after each key).
 package main
@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -39,21 +38,6 @@ const kindWaitPlan = "docs/research/dialog-waits-by-hook.md"
 
 // waitsOnly: the run asks for the WAIT rows alone (WAITS set).
 func waitsOnly() bool { return os.Getenv("WAITS") != "" }
-
-// waitWanted are those of steps the run asks for: all of them unless WAITS names some.
-func waitWanted(steps ...string) []string {
-	v := os.Getenv("WAITS")
-	if v == "" || v == "1" {
-		return steps
-	}
-	var out []string
-	for _, s := range steps {
-		if slices.Contains(strings.Split(v, ","), s) {
-			out = append(out, s)
-		}
-	}
-	return out
-}
 
 // waitKinds are the kinds with WAIT rows.
 var waitKinds = map[string]func(w *kindWaits){"opencode": opencodeWaits, "agy": agyWaits, "pi": piWaits}

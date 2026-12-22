@@ -6,8 +6,9 @@
 // CODEX_HOME. Its hooks are the probe's own, given as -c options: one sh script that appends each event's JSON with its
 // time to a file and answers nothing. The pane's status and screen are read every 200 ms beside it; one timeline per
 // step holds both.
-// WAITS=1 with KIND=codex runs these rows without the rest of codexLive, WAITS=a,c the named steps; WAIT_CAPTURES=<dir>
-// writes each step's timeline and the first screen of each dialog there, scrubbed (testdata/waits).
+// WAITS=1 with KIND=codex runs these rows without the rest of codexLive, WAITS=a,c the named steps, WAITS unset none
+// of them; WAIT_CAPTURES=<dir> writes each step's timeline and the first screen of each dialog there, scrubbed
+// (testdata/waits).
 package main
 
 import (
@@ -49,13 +50,6 @@ var cxWaitSessions = []struct {
 var cxWaitEvents = []string{"SessionStart", "UserPromptSubmit", "PreModelRequest", "PostModelRequest", "PreToolUse",
 	"PermissionRequest", "PostToolUse", "Interrupt", "Stop"}
 
-// cxWaitTools is the matcher of a second PreToolUse group, logged as cxMatched: whether Codex matches its question tools
-// by name.
-const (
-	cxWaitTools = "request_user_input_async|request_user_input"
-	cxMatched   = "PreToolUse-matched"
-)
-
 // cxWaitHook is the recording hook: `sh hook.sh <event>`. It appends "<ns>\t<event>\t<stdin>" to log; a
 // PermissionRequest then waits the seconds the file slow holds (step slow), and its return is recorded too.
 const cxWaitHook = `#!/bin/sh
@@ -80,31 +74,9 @@ const (
 
 // The dialogs cxWaitFrame names besides the kind's own (agents.Dialog…).
 const (
-	cxHeld   = "question-held" // the question waits behind shift+left
-	cxReview = "hooks-review"  // the start's "Hooks need review"
-	cxPlan   = "question-plan" // request_user_input's form, which the kind's screen rule does not read
+	cxHeld = "question-held" // the question waits behind shift+left
+	cxPlan = "question-plan" // request_user_input's form, which the kind's screen rule does not read
 )
-
-// cxWaitLine is one line of a step's timeline: exactly one of Status, Frame, Key and Event says what happened then.
-type cxWaitLine struct {
-	at     time.Time
-	MS     int64           `json:"ms"`               // since the step's first dialog frame (its start when none showed)
-	Status string          `json:"status,omitempty"` // the pane's status changed to this
-	Frame  string          `json:"frame,omitempty"`  // the dialog on screen changed to this ("none": it left)
-	Key    string          `json:"key,omitempty"`    // the probe sent this
-	Event  string          `json:"event,omitempty"`  // a hook ran
-	Data   json.RawMessage `json:"data,omitempty"`   // its stdin
-}
-
-// tool is the tool a hook's stdin names, and its tool_use_id ("" each when none).
-func (e cxWaitLine) tool() (name, id string) {
-	var d struct {
-		Tool string `json:"tool_name"`
-		ID   string `json:"tool_use_id"`
-	}
-	_ = json.Unmarshal(e.Data, &d)
-	return d.Tool, d.ID
-}
 
 // cxWaitProbe is one Codex session under probe: its agent, its hook dir and the sampler's lines.
 type cxWaitProbe struct {
@@ -116,13 +88,6 @@ type cxWaitProbe struct {
 	// frame is the dialog on screen now, screens the first screen of each dialog since the step began.
 	frame   string
 	screens map[string]string
-}
-
-// cxWaitTrace is one step's outcome: its timeline, the first screen of each dialog, and what else the step read.
-type cxWaitTrace struct {
-	lines   []cxWaitLine
-	screens map[string]string
-	facts   []string
 }
 
 // cxWaitFrame names the dialog on a Codex screen, "" for none.
@@ -143,15 +108,11 @@ func cxWaitFrame(screen string) string {
 
 // cxWaits runs P5's steps on l's session with the scratch CODEX_HOME home (WAITS names some).
 func cxWaits(l *lab, home string, turn bool) {
-	named := strings.Split(os.Getenv("WAITS"), ",")
-	wanted := func(s string) bool {
-		v := os.Getenv("WAITS")
-		return v == "" || v == "1" || slices.Contains(named, s)
-	}
 	sock := &herdr.Socket{Path: l.sock, Timeout: 25 * time.Second}
 	r := &dlgRun{pt: &probeTerm{name: "herdr", c: port.Control(sock), size: sock, root: l.root}, kind: "codex", k: kindOf("codex")}
 	for _, s := range cxWaitSessions {
-		steps := slices.DeleteFunc(slices.Clone(s.steps), func(n string) bool { return !wanted(n) })
+		want := waitWanted(s.steps...)
+		steps := slices.DeleteFunc(slices.Clone(s.steps), func(n string) bool { return !slices.Contains(want, n) })
 		if len(steps) == 0 || l.ctx.Err() != nil {
 			continue
 		}
@@ -557,85 +518,4 @@ func (t cxWaitTrace) save(step string) {
 	for frame, screen := range t.screens {
 		_ = os.WriteFile(filepath.Join(dir, "codex-"+step+"-"+frame+".txt"), []byte(scrub(screen)), 0o644)
 	}
-}
-
-// cxWaitEnds is how each dialog step's wait shows in the hooks, as the plan's results record it: the event that starts
-// it and its tool, and the event after the answer that ends it ("": none runs).
-var cxWaitEnds = map[string]struct{ start, tool, end string }{
-	"a":      {"PreToolUse", "request_user_input_async", "UserPromptSubmit"},
-	"skip":   {"PreToolUse", "request_user_input_async", ""},
-	"b":      {"PreToolUse", "request_user_input_async", "Interrupt"},
-	"plan-a": {"PreToolUse", "request_user_input", "PostToolUse"},
-	"plan-b": {"PreToolUse", "request_user_input", "Interrupt"},
-	"c":      {"PermissionRequest", "Bash", "PostToolUse"},
-	"d":      {"PermissionRequest", "Bash", "Interrupt"},
-	"e":      {"PermissionRequest", "Bash", "Interrupt"},
-	"slow":   {"PermissionRequest", "Bash", "PostToolUse"},
-}
-
-// cxWaitVerdict is a step's status and what differs from the plan's results: a FAIL, or a WARN when the model opened no
-// dialog, or did not wait for its answer, or a wait that ended unseen has an event.
-func cxWaitVerdict(step string, t cxWaitTrace) (status, note string) {
-	find := func(from int, is func(cxWaitLine) bool) int {
-		if i := slices.IndexFunc(t.lines[from:], is); i >= 0 {
-			return from + i
-		}
-		return -1
-	}
-	event := func(from int, name string) int {
-		return find(from, func(e cxWaitLine) bool { return e.Event == name })
-	}
-	frame := find(0, func(e cxWaitLine) bool { return e.Frame != "" && e.Frame != "none" })
-	want, dialog := cxWaitEnds[step]
-	if !dialog { // a start: entry, bypass, review
-		first := find(0, func(e cxWaitLine) bool { return e.Event != "" })
-		switch asked := frame >= 0 && t.lines[frame].Frame == cxReview; {
-		case asked != (step == "review"):
-			return "FAIL", fmt.Sprintf("Codex asked about its hooks: %t; ", asked)
-		case event(0, "SessionStart") < 0 || event(0, "Stop") < 0:
-			return "FAIL", "no SessionStart or no Stop ran in the first turn; "
-		case asked && first < frame:
-			return "FAIL", "a hook ran before it was trusted; "
-		}
-		return "PASS", ""
-	}
-	if frame < 0 {
-		return "WARN", "the model opened no dialog in three prompts; "
-	}
-	start := find(0, func(e cxWaitLine) bool { tool, _ := e.tool(); return e.Event == want.start && tool == want.tool })
-	// The last key is the answer's: a held question's shift+left, and b's first Esc, only move it.
-	key := len(t.lines) - 1
-	for key >= 0 && t.lines[key].Key == "" {
-		key--
-	}
-	question := strings.HasPrefix(want.tool, "request_user_input")
-	matched := slices.ContainsFunc(t.lines, func(e cxWaitLine) bool { return e.Event == cxMatched })
-	id := "" // of the call that asks: none on a PermissionRequest
-	if start >= 0 {
-		_, id = t.lines[start].tool()
-	}
-	switch {
-	case question != matched:
-		return "FAIL", fmt.Sprintf("the matcher %s ran: %t; ", cxWaitTools, matched)
-	case start < 0 || start > frame:
-		return "FAIL", "no " + want.start + " of " + want.tool + " before the dialog; "
-	case key < frame:
-		return "WARN", "the model ended its turn before the answer in three prompts, and the dialog left; "
-	case strings.Contains(t.lines[key].Key, "refused"):
-		return "FAIL", "the terminal refused the answer's key; "
-	case step == "slow" && (event(0, "hook-returns") < 0 || event(0, "hook-returns") > frame):
-		return "FAIL", "the dialog did not wait for the PermissionRequest hook; "
-	case want.end == "":
-		if i := find(key, func(e cxWaitLine) bool { return strings.Contains(string(e.Data), id) }); i >= 0 {
-			return "WARN", "an event of the wait follows the answer: " + t.lines[i].Event + "; "
-		}
-		return "PASS", ""
-	}
-	end := find(key, func(e cxWaitLine) bool {
-		return e.Event == want.end && (want.end == "Interrupt" || strings.Contains(string(e.Data), id))
-	})
-	if end < 0 {
-		return "FAIL", "no " + want.end + " of this wait after the answer; "
-	}
-	return "PASS", ""
 }

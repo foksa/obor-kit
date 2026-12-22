@@ -4,8 +4,8 @@
 // docs/research/dialog-waits-by-hook.md, P1). Each session starts in a fresh scratch dir with the probe's own hooks,
 // one sh script that appends each event's JSON with its time to a file and answers nothing (step i's sleeps, and
 // allows once). The pane's status and screen are read every 200 ms beside it, and one timeline per step holds both.
-// WAITS=1 with KIND=claude runs these rows alone, WAITS=a,e the named steps; WAIT_CAPTURES=<dir> writes each step's
-// timeline and first dialog frame there, scrubbed (testdata/waits).
+// WAITS=1 with KIND=claude runs these rows alone, WAITS=a,e the named steps, WAITS unset none of them;
+// WAIT_CAPTURES=<dir> writes each step's timeline and first dialog frame there, scrubbed (testdata/waits).
 package main
 
 import (
@@ -114,10 +114,7 @@ var waitHintRE = regexp.MustCompile(`(?im)(^\s*|· )(esc to cancel|enter to (sel
 
 // claudeWaits runs P1's steps on l's session (WAITS names some).
 func claudeWaits(l *lab, turn bool) {
-	want := waitSteps
-	if v := os.Getenv("WAITS"); v != "" && v != "1" {
-		want = strings.Split(v, ",")
-	}
+	want := waitWanted(waitSteps...)
 	if !turn {
 		for _, s := range want {
 			report("SKIP", "WAIT-claude-"+s, "needs TURN=1 (a model call)", waitPlan)

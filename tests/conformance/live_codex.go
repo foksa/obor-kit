@@ -138,9 +138,6 @@ func codexLive(l *lab, turn bool) {
 	l.stopAgent(pane)
 	hL14(l, "codex", pane, codexArgv(k, agents.Start{Kit: l.kit, Args: []string{"--strict-config"}, Prompt: hL14Prompt}),
 		turn)
-
-	// 6: WAIT-codex: Codex's own hooks around its dialogs.
-	cxWaits(l, codexHome, turn)
 }
 
 // cxL4: codex starts as a worker of the lab's project with the repository's own `obor mcp` (not the stub) and

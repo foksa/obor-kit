@@ -89,7 +89,9 @@ func live(kinds []string, turn bool) {
 		if answerKinds[kind] && os.Getenv("WAITS") == "" {
 			answerRows(l, kind, turn)
 		}
-		waitRows(l, kind, turn)
+		if waitsOnly() {
+			waitRows(l, kind, turn)
+		}
 		l.close()
 	}
 }
