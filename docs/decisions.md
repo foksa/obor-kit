@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-22 (trial default: the owner took the recommendation, after asking "why do we match dialogs, isn't there a hook for
+  that?"): **an agent's wait on the owner comes from the agent tool's own hooks or plugin events where it has them**
+  (Claude, OpenCode); the screen rule only for tools without them and as a fallback. The advisor plans it first
+  (`docs/research/dialog-waits-by-hook.md`), probes before tasks. Why: Claude 2.1.355 redrew its question dialog and obor stopped
+  seeing waits (T-2324 repairs the screen rule meanwhile).
 - 2026-12-22 (lead; trial defaults, from the owner's 12-21 "the chat gets hard to follow"; the owner did not object to the
   proposal): **a tool's update is tested by the nightly for every kind, and serve sends the lead no line for it**; `obor status`
   lists the tools not yet tested at their new version (T-2320). **An owner-wait lasts until the owner's next prompt or a plain
