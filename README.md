@@ -231,8 +231,8 @@ Claude agents (all but the lead) start with `--setting-sources project,local --s
 `.obor/state/settings/<agent>.json`, is written at each start from your `settings.json`. They keep every key of it
 (`env`, hooks, `statusLine`, permissions, …) except: each plugin you enable is off (obor's own stays, and the
 project's own `enabledPlugins` decides for the plugins it names), an entry the project's own settings set is left to
-the project (the second Claude row above), and obor sets `remoteControlAtStartup` and `autoMemoryEnabled` false. They
-lose what is not in `settings.json`: your `~/.claude/CLAUDE.md`, your rules (`~/.claude/rules`), your skills
+the project (the second Claude row above), and obor sets `agentPushNotifEnabled`, `remoteControlAtStartup` and
+`autoMemoryEnabled` false. They lose what is not in `settings.json`: your `~/.claude/CLAUDE.md`, your rules (`~/.claude/rules`), your skills
 (`~/.claude/skills`) and the skills Claude syncs from claude.ai do not reach them. `--settings` in
 `agents.kinds.claude.args` is no way around the file (obor passes its own `--settings`).
 

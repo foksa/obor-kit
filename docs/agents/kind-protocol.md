@@ -56,7 +56,8 @@ The kit's fifth plugin kind is Claude (Claude Code), `kinds/claude` (`obor-kind-
 `CLAUDE_CONFIG_DIR`, else `${HOME}/.claude`) itself. A trimmed start (`trim_user`) answers one file,
 `settings/<agent>.json` (the request's `agent`): the user's settings with the user's plugins off (the project's and
 obor's own left on), without what the project's settings set, and the kind's own keys for a non-lead agent
-(`remoteControlAtStartup` and `autoMemoryEnabled` false) with obor's `settings` over them; its args load it with
+(`agentPushNotifEnabled`, `remoteControlAtStartup` and `autoMemoryEnabled` false) with obor's `settings` over them;
+its args load it with
 `--setting-sources project,local --settings {file:settings/<agent>.json}`. An untrimmed start passes obor's
 `settings` inline (`--settings <json>`, none when they are empty), less the keys the project's settings set. A lane's start (`strict_mcp`) adds
 `--strict-mcp-config` and, before it, one `--mcp-config` with obor's server and the `.mcp.json` servers the project's

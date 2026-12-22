@@ -122,8 +122,8 @@ func TestStartArgsTable(t *testing.T) {
 		{"lead, default settings absent (a config trailing): prompt positional", "claude", []string{strict, cfg, other}, prompt,
 			[]string{cfg, ours, strict, cfg, other, "--", prompt}},
 		{"worker with obor's --settings after the configs: prompt positional", "claude",
-			[]string{strict, cfg, obor, "--settings", `{"autoMemoryEnabled":false,"remoteControlAtStartup":false}`}, prompt,
-			[]string{strict, cfg, obor, "--settings", `{"autoMemoryEnabled":false,"remoteControlAtStartup":false}`, "--", prompt}},
+			[]string{strict, cfg, obor, "--settings", `{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"remoteControlAtStartup":false}`}, prompt,
+			[]string{strict, cfg, obor, "--settings", `{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"remoteControlAtStartup":false}`, "--", prompt}},
 		{"a multi-line prompt is one line", "claude", []string{"--model", "opus"}, "a\nb",
 			[]string{"--model", "opus", "a b"}},
 		{"Codex: its own registration, prompt last", "codex", []string{"-m", "luna"}, prompt, slices.Concat(codexReg, []string{prompt})},
@@ -169,7 +169,7 @@ func TestStartReadsTheLaneProjectConfig(t *testing.T) {
 		has, lacks           []string // of the Start call, with the content of a Claude start's settings file
 	}{
 		{"claude", "", ".claude/settings.json", `{"enabledMcpjsonServers":["mine"],"autoMemoryEnabled":true}`,
-			[]string{`settings file {"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`,
+			[]string{`settings file {"agentPushNotifEnabled":false,"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`,
 				"kind=claude", "--strict-mcp-config"},
 			[]string{"autoMemoryEnabled"}},
 		{"codex", "luna", ".codex/config.toml", "sandbox_mode = \"read-only\"\napproval_policy = \"on-request\"\n",

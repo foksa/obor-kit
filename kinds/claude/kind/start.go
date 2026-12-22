@@ -261,10 +261,10 @@ func (s settings) unset(want map[string]any) map[string]any {
 	return out
 }
 
-// nonLead are the settings of every agent but a lead (a trimmed start): only the lead on the phone (Remote Control),
-// and only the lead keeps auto memory. A key the project's settings set wins (merged).
+// nonLead are the settings of every agent but a lead (a trimmed start): only the lead on the phone (Remote Control
+// and push notifications), and only the lead keeps auto memory. A key the project's settings set wins (merged).
 func nonLead() map[string]any {
-	return map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}
+	return map[string]any{"agentPushNotifEnabled": false, "remoteControlAtStartup": false, "autoMemoryEnabled": false}
 }
 
 // subagentTools are Claude Code's tools that spawn subagents, as a live turn's tool list names them (2.1.332,

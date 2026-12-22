@@ -244,11 +244,12 @@ func hooks(commands ...string) string {
 // A start that trims the user's settings (every agent but a lead) loads the project's settings and one settings
 // file obor writes, never the user's source: the file is the user's settings.json with the user's plugins off (the
 // project's and obor's own left alone), without what the project's settings set, and the kind's own keys for a
-// non-lead agent (Remote Control and auto memory off; obor sends no settings).
+// non-lead agent (Remote Control, push notifications and auto memory off; obor sends no settings).
 func TestStartSettingsFile(t *testing.T) {
 	k := claude(t)
-	const obor = `"autoMemoryEnabled":false,`
+	const obor = `"agentPushNotifEnabled":false,"autoMemoryEnabled":false,`
 	const remote = `,"remoteControlAtStartup":false`
+	const plain = `{"agentPushNotifEnabled":false,"autoMemoryEnabled":false` + remote + `}`
 	const herdr, x = "~/.config/herdr/herdr-agent-state.sh", "/bin/x.sh"
 	const line = `"statusLine":{"command":"line.sh","type":"command"}`
 	const userSettings = ".claude/settings.json"
@@ -268,16 +269,23 @@ func TestStartSettingsFile(t *testing.T) {
 			`{` + obor + `"env":{"B":"2"}` + remote + `}`},
 		{"the project's local settings set a key of obor's: obor's is left to them",
 			nil, map[string]string{kind.LocalSettingsFile: `{"autoMemoryEnabled":true,"model":"opus"}`}, nil,
-			`{"remoteControlAtStartup":false}`},
+			`{"agentPushNotifEnabled":false,"remoteControlAtStartup":false}`},
+		{"the user's agentPushNotifEnabled true: a non-lead's is false",
+			map[string]string{userSettings: `{"agentPushNotifEnabled":true}`}, nil, nil,
+			plain},
+		{"the project sets agentPushNotifEnabled: left to the project",
+			map[string]string{userSettings: `{"agentPushNotifEnabled":true}`},
+			map[string]string{kind.SettingsFile: `{"agentPushNotifEnabled":true}`}, nil,
+			`{"autoMemoryEnabled":false,"remoteControlAtStartup":false}`},
 		{"the project sets hooks and permission lists too: the user's lists stay (Claude adds them up), its scalar goes",
 			map[string]string{userSettings: `{` + hooks(herdr) + `,"permissions":{"allow":["Bash(ls)"],"defaultMode":"auto"}}`},
 			map[string]string{kind.SettingsFile: `{` + hooks("proj.sh") + `,"permissions":{"allow":["Bash(go)"],"defaultMode":"plan"}}`}, nil,
 			`{` + obor + hooks(herdr) + `,"permissions":{"allow":["Bash(ls)"]}` + remote + `}`},
 		{"a user settings file that does not parse: as none",
-			map[string]string{userSettings: `{"enabledPlugins":`}, nil, nil, `{"autoMemoryEnabled":false` + remote + `}`},
+			map[string]string{userSettings: `{"enabledPlugins":`}, nil, nil, plain},
 		{"no home in the environment: nothing of the user's is read",
 			map[string]string{userSettings: `{"env":{"A":"1"}}`}, nil, map[string]string{},
-			`{"autoMemoryEnabled":false` + remote + `}`},
+			plain},
 		{"the user's settings under $CLAUDE_CONFIG_DIR",
 			map[string]string{userSettings: `{"env":{"B":"2"}}`}, nil,
 			map[string]string{"HOME": "home", "CLAUDE_CONFIG_DIR": cfgDir}, `{` + obor + `"env":{"A":"1"}` + remote + `}`},
@@ -305,6 +313,26 @@ func TestStartSettingsFile(t *testing.T) {
 			}
 		})
 	}
+
+	// A lead's start is not trimmed: the user's settings load as they are, so the user's agentPushNotifEnabled true
+	// is kept (no --setting-sources, no --settings, no state file).
+	lm := newMachine(t, map[string]string{userSettings: `{"agentPushNotifEnabled":true}`}, nil)
+	if b, err := os.ReadFile(filepath.Join(lm.home, userSettings)); err != nil || !strings.Contains(string(b), `"agentPushNotifEnabled":true`) {
+		t.Fatalf("precondition: the user's settings %q: %v", b, err)
+	}
+	in := lm.in(nil)
+	in.TrimUser = false
+	in.Agent = "pj-lead"
+	l, err := agents.StartOf(k, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := l.Args, []string{"--model", "opus"}; !slices.Equal(got, want) {
+		t.Errorf("a lead's start = %q, want %q (no settings override)", got, want)
+	}
+	if len(lm.state) != 0 {
+		t.Errorf("a lead's start wrote state files %v, want none", lm.state)
+	}
 }
 
 // A start that runs no subagents (no_subagents: a worker, the owner's drive agent, the integrator) denies Claude's
@@ -320,15 +348,15 @@ func TestStartNoSubagents(t *testing.T) {
 		want   string // the settings file
 	}{
 		{"a worker's start denies the subagent tools", true, nil, nil,
-			`{"autoMemoryEnabled":false,"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`},
+			`{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`},
 		{"a reviewer's start keeps them", false, nil, nil,
-			`{"autoMemoryEnabled":false,"remoteControlAtStartup":false}`},
+			`{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"remoteControlAtStartup":false}`},
 		{"the project's own deny list is the project's, loaded beside the file", true,
 			map[string]string{kind.SettingsFile: `{"permissions":{"deny":["Bash(rm)"]}}`}, nil,
-			`{"autoMemoryEnabled":false,"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`},
+			`{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`},
 		{"the args' deny list stays, the tools join it", true, nil,
 			[]string{"--model", "opus", "--settings", `{"permissions":{"deny":["Bash(rm)"]}}`},
-			`{"autoMemoryEnabled":false,"permissions":{"deny":["Bash(rm)","Agent","Workflow"]},"remoteControlAtStartup":false}`},
+			`{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"permissions":{"deny":["Bash(rm)","Agent","Workflow"]},"remoteControlAtStartup":false}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMachine(t, nil, c.lane)
@@ -364,19 +392,19 @@ func TestStartArgsSettings(t *testing.T) {
 	}{
 		{"inline JSON: obor's file gains its keys, the args' key wins", nil,
 			[]string{"--settings", `{"autoMemoryEnabled":true,"x":"1"}`},
-			`{"autoMemoryEnabled":true,` + obor + `,"x":"1"}`},
+			`{"agentPushNotifEnabled":false,"autoMemoryEnabled":true,` + obor + `,"x":"1"}`},
 		{"a file value, with =: merged the same way", nil,
 			[]string{"--settings=" + file},
-			`{"autoMemoryEnabled":true,"env":{"B":"2"},` + obor + `}`},
+			`{"agentPushNotifEnabled":false,"autoMemoryEnabled":true,"env":{"B":"2"},` + obor + `}`},
 		{"a relative file value: read under the start dir, the agent's cwd", map[string]string{"role.json": `{"env":{"C":"3"}}`},
 			[]string{"--settings", "role.json"},
-			`{"autoMemoryEnabled":false,"env":{"C":"3"},` + obor + `}`},
+			`{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"env":{"C":"3"},` + obor + `}`},
 		{"two flags: laid over each other, the last wins a key", nil,
 			[]string{"--settings", `{"model":"a","x":1}`, "--settings", `{"model":"b"}`},
-			`{"autoMemoryEnabled":false,"model":"b",` + obor + `,"x":1}`},
+			`{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"model":"b",` + obor + `,"x":1}`},
 		{"the project sets the key too: the args win", map[string]string{kind.SettingsFile: `{"model":"haiku","autoMemoryEnabled":true}`},
 			[]string{"--settings", `{"model":"opus"}`},
-			`{"model":"opus",` + obor + `}`},
+			`{"agentPushNotifEnabled":false,"model":"opus",` + obor + `}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMachine(t, nil, c.lane)
@@ -583,21 +611,23 @@ func TestEffortsUnreadable(t *testing.T) {
 func TestStartProjectSettings(t *testing.T) {
 	k := claude(t)
 	ours := kind.MCPConfig("/kit")
-	both := map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}
-	const bothJSON = `{"autoMemoryEnabled":false,"remoteControlAtStartup":false}`
+	both := map[string]any{"agentPushNotifEnabled": false, "remoteControlAtStartup": false, "autoMemoryEnabled": false}
+	const bothJSON = `{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"remoteControlAtStartup":false}`
 	strict := []string{"--mcp-config", ours, "--strict-mcp-config", "--settings", bothJSON, "--", "go"}
 	for _, c := range []struct {
 		name, file string // file "": absent
 		want       []string
 	}{
-		{"absent: strict, both settings", "", strict},
+		{"absent: strict, all three settings", "", strict},
 		{"sets no key of obor's", `{"model":"opus","permissions":{"allow":["Bash(ls)"]}}`, strict},
 		{"does not parse: as absent", `{"enabledMcpjsonServers":["x"],`, strict},
-		{"sets autoMemoryEnabled: only the other key", `{"autoMemoryEnabled":true}`,
-			[]string{"--mcp-config", ours, "--strict-mcp-config", "--settings", `{"remoteControlAtStartup":false}`, "--", "go"}},
-		{"sets remoteControlAtStartup: only the other key", `{"remoteControlAtStartup":true}`,
-			[]string{"--mcp-config", ours, "--strict-mcp-config", "--settings", `{"autoMemoryEnabled":false}`, "--", "go"}},
-		{"sets both: no --settings", `{"remoteControlAtStartup":true,"autoMemoryEnabled":true}`,
+		{"sets autoMemoryEnabled: only the other two", `{"autoMemoryEnabled":true}`,
+			[]string{"--mcp-config", ours, "--strict-mcp-config", "--settings", `{"agentPushNotifEnabled":false,"remoteControlAtStartup":false}`, "--", "go"}},
+		{"sets remoteControlAtStartup: only the other two", `{"remoteControlAtStartup":true}`,
+			[]string{"--mcp-config", ours, "--strict-mcp-config", "--settings", `{"agentPushNotifEnabled":false,"autoMemoryEnabled":false}`, "--", "go"}},
+		{"sets agentPushNotifEnabled: only the other two", `{"agentPushNotifEnabled":true}`,
+			[]string{"--mcp-config", ours, "--strict-mcp-config", "--settings", `{"autoMemoryEnabled":false,"remoteControlAtStartup":false}`, "--", "go"}},
+		{"sets all three: no --settings", `{"agentPushNotifEnabled":true,"remoteControlAtStartup":true,"autoMemoryEnabled":true}`,
 			[]string{"--mcp-config", ours, "--strict-mcp-config", "--", "go"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

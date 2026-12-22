@@ -219,8 +219,9 @@ each start (a write that fails refuses the start, naming the file). It is built 
 `settings.json` (`$CLAUDE_CONFIG_DIR` or `~/.claude`; none: empty); every plugin it enables set `false` (obor's own
 stays); every entry the project's `.claude/settings.json` or `.claude/settings.local.json` sets dropped, object by
 object (the file ranks above the project's settings, the user's own rank below them; a list both hold stays, Claude
-adds lists up); `{"autoMemoryEnabled":false,"remoteControlAtStartup":false}` merged in, without a key the project's
-settings set (only the lead keeps Remote Control and auto memory). So env, hooks, the status line and permissions
+adds lists up); `{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"remoteControlAtStartup":false}` merged
+in, without a key the project's settings set (only the lead keeps Remote Control, push notifications and auto
+memory). So env, hooks, the status line and permissions
 apply, the user's plugins are off unless the project enables one, and what is not in `settings.json` does not load:
 the user's `CLAUDE.md`, rules, skills and the skills Claude syncs from claude.ai. A lane's start is
 `--mcp-config <file> --strict-mcp-config`, the file `.obor/state/mcp/<agent>.json`: the servers of the start dir's

@@ -491,7 +491,7 @@ func TestStartWritesTheSettingsFile(t *testing.T) {
 		calls := x.calls("Start")
 		return calls[len(calls)-1]
 	}
-	const want = `{"autoMemoryEnabled":false,"enabledPlugins":{"a@m":false},"env":{"USER":"u"},` +
+	const want = `{"agentPushNotifEnabled":false,"autoMemoryEnabled":false,"enabledPlugins":{"a@m":false},"env":{"USER":"u"},` +
 		`"mcpServers":{"keep":{"command":"k"},"x-srv":{"command":"x"}},"permissions":{"deny":["Agent","Workflow"]},` +
 		`"remoteControlAtStartup":false}`
 	file := "--setting-sources project,local --settings " + filepath.Join(project.StateDir(x.p.Root), "settings", "pj-int.json")
