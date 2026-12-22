@@ -25,12 +25,14 @@ import (
 //	                                     a deny → {"decision":"deny","reason":…}; an allow → {"decision":"ask"}
 //	PreToolUse call_mcp_tool / list_resources / read_resource
 //	                                   → pre-tool-use, mcp (args.ServerName → mcp_server)
-//	PreToolUse, a bookkeeping tool or ask_question (the owner's question)
-//	                                   → no opinion (no output: agy runs it with no prompt), obor not run
+//	PreToolUse ask_question            → wait start (toolCall.id → id, questions → text); no output (agy runs it)
+//	PostToolUse ask_question           → wait end (toolCall.id → id); no opinion
+//	PreToolUse, another bookkeeping tool → no opinion (no output: agy runs it with no prompt), obor not run
 //	PreToolUse, a tool obor cannot guard, or one with no row
 //	                                   → pre-tool-use, unguarded (the tool's name → tool; the row's reason, or
 //	                                     "obor has no rule for agy tool <X>: update obor" → why)
-//	PreInvocation, invocationNum 0     → user-prompt-submit (lastUserInput → prompt); its context → injectSteps
+//	PreInvocation                      → wait turn (closes an open wait of the conversation); invocationNum 0 also
+//	                                     user-prompt-submit (lastUserInput → prompt), its context → injectSteps
 //	Stop                               → stop (executionNum > 0 → stop_hook_active; fullyIdle false → a running
 //	                                     background task); a block → {"decision":"continue","reason":…}
 //	Stop, terminationReason ERROR      → stop-failure (error → error)
@@ -53,7 +55,9 @@ import (
 // denial, no answer within HookTimeout) is a deny with the reason; any other hook failing is no opinion ({}).
 // Outside an obor project, or in a stopped one (obor stop), every event is no opinion (a tool call: ask): the project
 // rule RunHook is given keeps obor's hook from running (project.InProject, cmd/obor), and obor's hook itself adds
-// nothing outside a running project.
+// nothing outside a running project. ask_question's PreToolUse is the exception: it answers nothing (agy runs it with
+// its choices) wherever it fires, because ask would hide the question's choices on agy 1.6.2
+// (docs/research/dialog-waits-by-hook.md P3).
 
 // HooksFile is the project file that runs obor's hooks for every agy session started in the project (or a worktree of
 // it), relative to its root: agy's workspace hooks, loaded with no prompt in a trusted folder.
@@ -70,18 +74,23 @@ const HookTimeout = 25 * time.Second
 // HookTimeoutSeconds is HooksEntry's timeout per handler, agy's default made explicit.
 const HookTimeoutSeconds = 30
 
-// MatchAll is HooksEntry's one PreToolUse matcher: agy's matcher is a regular expression on the tool's name and `*`
+// MatchAll is HooksEntry's PreToolUse matcher: agy's matcher is a regular expression on the tool's name and `*`
 // matches every tool (docs/research/agy-probes.md P13), so every tool call reaches the transport and its table.
 const MatchAll = "*"
 
+// MatchAskQuestion is HooksEntry's PostToolUse matcher: only the question tool's end reaches the transport, so every
+// other tool call runs no hook after it ran.
+const MatchAskQuestion = "ask_question"
+
 // HooksEntry is obor's named hook in HooksFile (the key obor): every event obor maps, each running HookCommand;
-// PreToolUse one group matching every tool.
+// PreToolUse one group matching every tool and PostToolUse one group matching ask_question.
 func HooksEntry() map[string]any {
 	handler := func() []any {
 		return []any{map[string]any{"type": "command", "command": HookCommand, "timeout": HookTimeoutSeconds}}
 	}
 	return map[string]any{"SessionStart": handler(), "PreInvocation": handler(), "Stop": handler(),
-		"PreToolUse": []any{map[string]any{"matcher": MatchAll, "hooks": handler()}}}
+		"PreToolUse":  []any{map[string]any{"matcher": MatchAll, "hooks": handler()}},
+		"PostToolUse": []any{map[string]any{"matcher": MatchAskQuestion, "hooks": handler()}}}
 }
 
 // toolRule is what the transport does with a PreToolUse of one of agy's tools in an obor project.
@@ -183,14 +192,16 @@ type agyEvent struct {
 	LastUserInput  string `json:"lastUserInput"`
 	InvocationNum  int    `json:"invocationNum"`
 	ToolCall       struct {
+		ID   string `json:"id"`
 		Name string `json:"name"`
 		Args struct {
-			CommandLine string `json:"CommandLine"`
-			Cwd         string `json:"Cwd"`
-			IsDaemon    bool   `json:"IsDaemon"`
-			Path        string `json:"Path"`
-			ServerName  string `json:"ServerName"`
-			Workspace   string `json:"Workspace"`
+			CommandLine string     `json:"CommandLine"`
+			Cwd         string     `json:"Cwd"`
+			IsDaemon    bool       `json:"IsDaemon"`
+			Path        string     `json:"Path"`
+			ServerName  string     `json:"ServerName"`
+			Workspace   string     `json:"Workspace"`
+			Questions   []question `json:"questions"`
 		} `json:"args"`
 	} `json:"toolCall"`
 	ExecutionNum      int    `json:"executionNum"`
@@ -199,15 +210,63 @@ type agyEvent struct {
 	Error             string `json:"error"`
 }
 
+// question is one of agy's ask_question questions: its question text, choices and multi-select flag.
+type question struct {
+	Question      string   `json:"question"`
+	Options       []string `json:"options"`
+	IsMultiSelect bool     `json:"is_multi_select"`
+}
+
+// questionsText is the questions' text as the wait's note carries it: each question's text on one line, joined by
+// "; ".
+func questionsText(qs []question) string {
+	var parts []string
+	for _, q := range qs {
+		if text := strings.TrimSpace(q.Question); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
 var (
 	noOpinion = map[string]any{}
 	ask       = map[string]any{"decision": "ask"}
 )
 
+// waitInput is obor hook wait's stdin event for agy's conversation: the event, its id, type and text when it has them.
+func waitInput(ev agyEvent, event, id, typ, text string) map[string]any {
+	m := map[string]any{"cwd": ev.Cwd, "session_id": ev.ConversationID, "event": event}
+	if id != "" {
+		m["id"] = id
+	}
+	if typ != "" {
+		m["type"] = typ
+	}
+	if text != "" {
+		m["text"] = text
+	}
+	return m
+}
+
+// runWait runs obor hook wait with event for ev's conversation: a failure is no opinion, said on stderr. The wait's
+// own event never guards a tool call, so its failure never becomes a deny.
+func runWait(run Runner, ev agyEvent, event, id, typ, text string, stderr io.Writer) {
+	b, _ := json.Marshal(waitInput(ev, event, id, typ, text))
+	_, errOut, code, err := run("wait", b)
+	if len(errOut) > 0 {
+		stderr.Write(errOut)
+	}
+	if err != nil || code != 0 {
+		fmt.Fprintf(stderr, "obor-kind-agy: obor hook wait: %s\n", failure(errOut, code, err))
+	}
+}
+
 // Hook is agy's answer to its hook event in (the table above), as JSON (nothing for a quietTool row's call in a
 // project), obor hook run through run when the event is in a project (inProject of the event's cwd, else of dir, the
 // hook's own working directory). In a project an event that does not parse is a deny: obor cannot guard what it cannot
-// read.
+// read. ask_question's PreToolUse answers nothing outside a project too, so a stopped project's question stays
+// answerable.
 func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr io.Writer) []byte {
 	var ev agyEvent
 	perr := json.Unmarshal(in, &ev)
@@ -216,6 +275,9 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 		where = dir
 	}
 	if !inProject(where) {
+		if perr == nil && ev.Event == "PreToolUse" && ev.ToolCall.Name == "ask_question" {
+			return nil
+		}
 		if perr != nil || ev.Event == "PreToolUse" {
 			return answer(ask)
 		}
@@ -224,11 +286,22 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 	if perr != nil {
 		return answer(deny("obor: cannot read agy's hook event: " + perr.Error()))
 	}
+	if ev.Event == "PreToolUse" && ev.ToolCall.Name == "ask_question" {
+		runWait(run, ev, "start", ev.ToolCall.ID, "question", questionsText(ev.ToolCall.Args.Questions), stderr)
+		return nil
+	}
+	if ev.Event == "PostToolUse" && ev.ToolCall.Name == "ask_question" {
+		runWait(run, ev, "end", ev.ToolCall.ID, "", "", stderr)
+		return answer(noOpinion)
+	}
 	if ev.Event == "PreToolUse" && tools[ev.ToolCall.Name] == quietTool {
 		return nil
 	}
 	if ev.child() && ev.Event != "PreToolUse" { // a child's lifecycle is never the agent's session's
 		return answer(noOpinion)
+	}
+	if ev.Event == "PreInvocation" {
+		runWait(run, ev, "turn", "", "", "", stderr)
 	}
 	name, claude := toClaude(ev)
 	if name == "" {

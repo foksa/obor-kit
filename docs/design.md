@@ -850,7 +850,7 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   a moved candidate never lands with nothing run.
 - **Hook waits** (`internal/app/hookwait.go`): an agent's own hook reports its wait on the owner, and serve keeps one open
   wait per agent in memory. `obor hook wait` reads `{cwd, session_id, event, id, type, text}` on stdin and posts the `wait`
-  request `{agent, session, event, id, type, text}`: `event` is `start` or `end`, `session` the one that asks (a
+  request `{agent, session, event, id, type, text}`: `event` is `start`, `end` or `turn`, `session` the one that asks (a
   subagent's own), `type` `question` or `permission`, `text` the question, or a permission's tool and command. It prints
   nothing and exits 0 whatever happens; its one attempt ends after 500 ms. A post that fails leaves no record: the
   terminal's own `blocked` and the kind's dialog rule on the screen stand.
@@ -858,7 +858,8 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   - An end with an id closes the wait of that id. An end with none closes its session's wait. Codex's async question ends
     by the prompt that carries the ask's id: its hook posts the end with that id.
   - A turn event of the session the wait names closes it: the Stop, StopFailure, UserPromptSubmit and SessionStart hooks
-    each post `event: turn` last. A subagent's wait outlives its parent's turn.
+    each post `event: turn` last, and agy's PreInvocation posts it (a cancelled turn has no Stop). A subagent's wait
+    outlives its parent's turn.
   - Claude Code's hooks report its waits: `PermissionRequest` starts a `question` for `AskUserQuestion` with its
     questions as text, any other tool (including `ExitPlanMode`) a `permission` with the tool and its command;
     `PostToolUse` on `AskUserQuestion` or `ExitPlanMode`, and `Interrupt`, end the session's wait with no id;
@@ -1543,11 +1544,17 @@ another directory's sessions write none.
 agy (Antigravity CLI) is a kit kind, `kinds/agy`, linked into obor (answered in process), wired by files the project
 commits, never by anything user-level: `.agents/mcp_config.json` holds `mcpServers.obor` = `obor mcp`, the `obor` on
 the agent's `PATH` (the server inherits the agent's role, lane and pane), and `.agents/hooks.json` the named hook
-`obor`, whose handlers (SessionStart, PreInvocation, Stop, and PreToolUse matching every tool) run `obor kind agy hook`:
+`obor`, whose handlers (SessionStart, PreInvocation, Stop, PreToolUse matching every tool and PostToolUse matching
+`ask_question`) run `obor kind agy hook`:
 that obor runs agy's hook transport in process, which rewrites agy's event as Claude Code's, runs obor's hook in
 process on the same obor (no second obor start) and rewrites the answer (`kinds/agy/kind/hook.go`; no rule lives there).
 The transport asks `internal/project` whether the event is in a running project, the guard's rule, so a repository
-nested in an obor project is its own. Its tool table maps `run_command`,
+nested in an obor project is its own. `ask_question`'s PreToolUse answers nothing wherever it fires (also in a stopped
+project or outside one), so agy runs it with its choices and the question stays answerable on agy 1.6.2 (the answer
+`ask` shows its dialog over `Waiting...` with no choices, `docs/research/dialog-waits-by-hook.md` P3); in a running
+project it also reports the wait's start to serve through `obor hook wait` (type `question`, the questions' text as
+its text), its PostToolUse ends that wait by the same `toolCall.id` (after Skip too), and each PreInvocation reports a
+turn event to close an open wait (a cancelled turn has no end event). Its tool table maps `run_command`,
 `write_file`, `edit_file` to the guard's shell and write events and `call_mcp_tool`/`list_resources`/`read_resource` to
 `mcp`; the tools obor cannot guard (`run_workflow`: a script with no hook; `swarm`) and any tool it does not know go
 to the guard as `unguarded` with agy's reason, and the guard denies them for an agent with a role (a role-less session
@@ -1570,10 +1577,9 @@ rest only read or talk and get no opinion. The agent's own bookkeeping tools, it
 tool, the transport's `quietTool` rows (agy's step checklist `update_steps`, `manage_task`, `schedule`, `send_message` to its own
 subagents, `finish`, `define_subagent`, `manage_subagents`, `search_web`, `ask_question`), get no opinion as no output at all: agy then runs them with no
 confirmation, where the answer `ask` makes it prompt for each one on every start (and neither a `permissions.allow`
-rule nor the dialog's "always" answer stops that prompt) and the answer `{}` denies them; an `ask` on `ask_question`
-shows its dialog over `Waiting...` with no choices on agy 1.6.2 (`docs/research/dialog-waits-by-hook.md` P3); another
+rule nor the dialog's "always" answer stops that prompt) and the answer `{}` denies them; another
 PreToolUse hook that answers `ask` (the user's own) brings the prompt back. `read_file` keeps `ask`. A stopped project
-runs none of it. `obor kind agy hook` runs the first obor that has `kind` (no kind binary beside it is needed) and
+runs none of it, but `ask_question`'s PreToolUse still answers nothing (no wait recorded). `obor kind agy hook` runs the first obor that has `kind` (no kind binary beside it is needed) and
 never fetches; with none it answers by event: PreToolUse in a running
 project is the deny naming the repair, PreToolUse anywhere else `ask` (agy's own check decides), and SessionStart,
 PreInvocation and Stop nothing (agy ignores their answers). A start refuses (a lead: warns) a workspace whose

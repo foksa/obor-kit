@@ -1,5 +1,17 @@
 {
   "obor": {
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "obor kind agy hook",
+            "timeout": 30,
+            "type": "command"
+          }
+        ],
+        "matcher": "ask_question"
+      }
+    ],
     "PreInvocation": [
       {
         "command": "obor kind agy hook",

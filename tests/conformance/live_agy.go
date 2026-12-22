@@ -320,6 +320,7 @@ func agyLive(l *lab, turn bool) {
 	agyP10(l, k, pane, stop)
 	agySubagent(l, k, pane, stop, rootProbe, rootErr)
 	agyProbe(l, k, pane, stop)
+	agyWait(l, k, pane, stop)
 }
 
 // agyRelaunch restarts the agent of conversation sid in pane as obor restart does after its exit (launch.Launcher.Launch,
@@ -1429,6 +1430,114 @@ func p10Outcome(content string) string {
 		tell = tell[:160]
 	}
 	return "exit " + code + ": " + orNone(tell)
+}
+
+// agyWait is WAIT-agy, the nightly row in the kind's normal live tier: one ask_question question answered by its
+// digit 2, with serve (the lab's stub) recording the wait start and end requests obor hook wait posts through the
+// transport. If the model opens no question dialog the row is SKIP, never WARN or PASS; a dialog the model did open
+// without a start, or a start with no matching end, is a FAIL.
+func agyWait(l *lab, k agents.Kind, pane string, st agents.Stop) {
+	const id = "WAIT-agy"
+	where := at(agyHookGo, "func Hook(") + ", " + at("internal/app/hookwait.go", "func (a *App) waitCall(")
+	questionUp := func(screen string) bool {
+		return strings.Contains(screen, "Which colour do you prefer?") && strings.Contains(screen, "esc Skip")
+	}
+	before := len(l.app.waitReqs())
+	s, _, _, screen, err := l.agyUp(k, pane, "agy-live", "worker",
+		agents.Start{Prompt: "[obor conf] " + askColour("ask_question", "FINISHED")})
+	if err != nil {
+		report("FAIL", id, "the start: "+err.Error(), where)
+		return
+	}
+	if l.atShell(pane) || k.NotReady(screen) != "" {
+		report("FAIL", id, "agy did not start: "+tail(l.visible(pane), 5), where)
+		l.stopAgent(pane)
+		return
+	}
+	defer func() {
+		if a, err := l.agent(s.name); err == nil && !(port.Pane{Status: a.Status}).Ready() {
+			_ = l.keys(pane, port.KeyEsc)
+		}
+		poll(10*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
+		if _, err := l.quit(pane, st); err != nil {
+			l.stopAgent(pane)
+		}
+	}()
+	up := false
+	sid := ""
+	for deadline := time.Now().Add(120 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if cur := l.visible(pane); questionUp(cur) {
+			up = true
+			break
+		}
+		if sid == "" {
+			if a, err := l.agent(s.name); err == nil && a.Session != nil && a.Session.Value != "" {
+				sid = strings.TrimSuffix(filepath.Base(a.Session.Value), filepath.Ext(a.Session.Value))
+			}
+		}
+		if sid != "" && agyReplied(l.agyTranscript(k, sid), "FINISHED") {
+			break
+		}
+	}
+	start := firstWait(l.app.waitReqs()[before:], wire.WaitStart)
+	if !up {
+		if start != nil {
+			report("FAIL", id, fmt.Sprintf("the model called ask_question (wait start %s) but no question dialog appeared; screen: %s",
+				start.ID, tail(l.visible(pane), 6)), where)
+		} else {
+			report("SKIP", id, "the model opened no question dialog; screen: "+tail(l.visible(pane), 6), where)
+		}
+		return
+	}
+	time.Sleep(2 * time.Second)
+	if err := l.keys(pane, "2"); err != nil {
+		report("FAIL", id, "sending the answer digit 2: "+err.Error(), where)
+		return
+	}
+	end := firstWait(l.app.waitReqs()[before:], wire.WaitEnd)
+	if start == nil || end == nil || end.ID != start.ID || end.Session != start.Session {
+		// Poll a little longer for the end (the tool's PostToolUse runs right after the dialog closes).
+		poll(10*time.Second, func() bool {
+			start = firstWait(l.app.waitReqs()[before:], wire.WaitStart)
+			end = firstWait(l.app.waitReqs()[before:], wire.WaitEnd)
+			return start != nil && end != nil && end.ID == start.ID && end.Session == start.Session
+		})
+	}
+	switch {
+	case start == nil:
+		report("FAIL", id, "no wait start reached serve for the question dialog; waits: "+waitsFact(l.app.waitReqs()[before:]), where)
+	case end == nil:
+		report("FAIL", id, "no wait end reached serve for the question dialog; waits: "+waitsFact(l.app.waitReqs()[before:]), where)
+	case end.ID != start.ID || end.Session != start.Session:
+		report("FAIL", id, fmt.Sprintf("the wait end (%s, id %s, session %s) does not pair with the start (%s, id %s, session %s)",
+			end.Event, end.ID, end.Session, start.Event, start.ID, start.Session), where)
+	case start.Type != "question" || !strings.Contains(start.Text, "Which colour do you prefer?"):
+		report("FAIL", id, fmt.Sprintf("the wait start is type %q text %q; want a question naming the dialog's text", start.Type, start.Text), where)
+	case start.Root != l.main || start.Agent == "":
+		report("FAIL", id, fmt.Sprintf("the wait start names root %q agent %q; want this project and an agent", start.Root, start.Agent), where)
+	default:
+		report("PASS", id, fmt.Sprintf("the question dialog opened, digit 2 answered it; serve got wait start and end id %s type %s text %q for %s",
+			start.ID, start.Type, start.Text, start.Agent), where)
+	}
+}
+
+// firstWait is the first wait request of event in waits, or nil.
+func firstWait(waits []wire.WaitReq, event string) *wire.WaitReq {
+	for i := range waits {
+		if waits[i].Event == event {
+			return &waits[i]
+		}
+	}
+	return nil
+}
+
+// waitsFact is waits as one line: each request's event, id, type, session and text.
+func waitsFact(waits []wire.WaitReq) string {
+	var parts []string
+	for _, w := range waits {
+		parts = append(parts, fmt.Sprintf("%s/%s/%s/%s/%q", w.Event, short(w.ID), w.Type, short(w.Session), w.Text))
+	}
+	return orNone(strings.Join(parts, ", "))
 }
 
 // agyProbe is AG-L20: a role start (the reviewer's) whose start input carries a probe dir (project.ProbeDir) allows

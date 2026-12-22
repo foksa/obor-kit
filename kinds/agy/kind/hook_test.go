@@ -71,10 +71,12 @@ func claude(event string, extra map[string]any) map[string]any {
 // session-start's lines and user-prompt-submit's context injected as a system message, a deny with obor's line, an
 // allow as ask (never allow: agy's own check still decides), stop's block as a continue, stop-failure's nothing as no
 // opinion; the conversation id is the session id, the transcript path and cwd pass through, agent_kind names agy.
+// A PreInvocation closes its conversation's open wait with obor hook wait before the event's own hook runs.
 func TestHookMapping(t *testing.T) {
 	inject := func(text string) map[string]any {
 		return map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]any{"systemMessage": text}}}}
 	}
+	turnWait := map[string]any{"cwd": "/p/wt/L-01", "session_id": "c1", "event": "turn"}
 	for _, c := range []struct {
 		name, in      string
 		out, errOut   string
@@ -147,8 +149,13 @@ func TestHookMapping(t *testing.T) {
 	} {
 		var runs []ran
 		got, _ := hook(t, c.in, fake(&runs, c.out, c.errOut, c.code, nil))
-		if len(runs) != 1 || runs[0].name != c.hook || !reflect.DeepEqual(runs[0].event, c.event) {
-			t.Errorf("%s: obor hook ran %+v, want one run of %s with %v", c.name, runs, c.hook, c.event)
+		var want []ran
+		if strings.Contains(c.in, `"hookEventName": "PreInvocation"`) {
+			want = append(want, ran{"wait", turnWait})
+		}
+		want = append(want, ran{c.hook, c.event})
+		if !reflect.DeepEqual(runs, want) {
+			t.Errorf("%s: obor hook ran %+v, want %+v", c.name, runs, want)
 		}
 		if !reflect.DeepEqual(got, c.answer) {
 			t.Errorf("%s: the answer = %v, want %v", c.name, got, c.answer)
@@ -157,28 +164,29 @@ func TestHookMapping(t *testing.T) {
 }
 
 // A subagent's events (rootConversationId set and not its conversationId) against its agent's (rootConversationId
-// its own id): the agent's lifecycle runs obor hook as before, a child's SessionStart, PreInvocation and Stop (an
-// error's too) are no opinion with obor not run, so a child never records a session, ends a turn or replaces the
-// agent's inbox; a child's PreToolUse goes to the guard as the agent's tool call, session_id the root's id; a
-// PostToolUse runs nothing for either.
+// its own id): the agent's lifecycle runs obor hook as before (its PreInvocation also closes its wait), a child's
+// SessionStart, PreInvocation and Stop (an error's too) are no opinion with obor not run, so a child never records a
+// session, ends a turn or replaces the agent's inbox; a child's PreToolUse goes to the guard as the agent's tool call,
+// session_id the root's id; a PostToolUse of a tool other than ask_question runs nothing for either.
 func TestHookChildEvents(t *testing.T) {
 	const root = `"conversationId": "c1", "rootConversationId": "c1", "transcriptPath": "/b/c1/t.jsonl", "cwd": "/p/wt/L-01"`
 	const child = `"conversationId": "k1", "rootConversationId": "c1", "transcriptPath": "/b/k1/t.jsonl", "cwd": "/p/wt/L-01"`
 	const tool = `, "toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}`
 	for _, c := range []struct {
 		name, in, hook, session string // hook "": obor not run, no opinion
+		wait                    bool   // the agent's PreInvocation closes its wait first
 	}{
-		{"agent SessionStart", `{"hookEventName": "SessionStart", ` + root + `}`, "session-start", "c1"},
-		{"child SessionStart", `{"hookEventName": "SessionStart", ` + child + `}`, "", ""},
-		{"agent PreInvocation", `{"hookEventName": "PreInvocation", ` + root + `, "invocationNum": 0, "lastUserInput": "x"}`, "user-prompt-submit", "c1"},
-		{"child PreInvocation", `{"hookEventName": "PreInvocation", ` + child + `, "invocationNum": 0, "lastUserInput": "x"}`, "", ""},
-		{"agent Stop", `{"hookEventName": "Stop", ` + root + `, "terminationReason": "NO_TOOL_CALL"}`, "stop", "c1"},
-		{"child Stop", `{"hookEventName": "Stop", ` + child + `, "terminationReason": "NO_TOOL_CALL"}`, "", ""},
-		{"child Stop on an error", `{"hookEventName": "Stop", ` + child + `, "terminationReason": "ERROR", "error": "x"}`, "", ""},
-		{"agent PreToolUse", `{"hookEventName": "PreToolUse", ` + root + tool + `}`, "pre-tool-use", "c1"},
-		{"child PreToolUse", `{"hookEventName": "PreToolUse", ` + child + tool + `}`, "pre-tool-use", "c1"},
-		{"agent PostToolUse", `{"hookEventName": "PostToolUse", ` + root + tool + `}`, "", ""},
-		{"child PostToolUse", `{"hookEventName": "PostToolUse", ` + child + tool + `}`, "", ""},
+		{"agent SessionStart", `{"hookEventName": "SessionStart", ` + root + `}`, "session-start", "c1", false},
+		{"child SessionStart", `{"hookEventName": "SessionStart", ` + child + `}`, "", "", false},
+		{"agent PreInvocation", `{"hookEventName": "PreInvocation", ` + root + `, "invocationNum": 0, "lastUserInput": "x"}`, "user-prompt-submit", "c1", true},
+		{"child PreInvocation", `{"hookEventName": "PreInvocation", ` + child + `, "invocationNum": 0, "lastUserInput": "x"}`, "", "", false},
+		{"agent Stop", `{"hookEventName": "Stop", ` + root + `, "terminationReason": "NO_TOOL_CALL"}`, "stop", "c1", false},
+		{"child Stop", `{"hookEventName": "Stop", ` + child + `, "terminationReason": "NO_TOOL_CALL"}`, "", "", false},
+		{"child Stop on an error", `{"hookEventName": "Stop", ` + child + `, "terminationReason": "ERROR", "error": "x"}`, "", "", false},
+		{"agent PreToolUse", `{"hookEventName": "PreToolUse", ` + root + tool + `}`, "pre-tool-use", "c1", false},
+		{"child PreToolUse", `{"hookEventName": "PreToolUse", ` + child + tool + `}`, "pre-tool-use", "c1", false},
+		{"agent PostToolUse", `{"hookEventName": "PostToolUse", ` + root + tool + `}`, "", "", false},
+		{"child PostToolUse", `{"hookEventName": "PostToolUse", ` + child + tool + `}`, "", "", false},
 	} {
 		var runs []ran
 		got, _ := hook(t, c.in, fake(&runs, `{"decision":"block","reason":"r"}`, "obor: denied\n", 2, nil))
@@ -187,6 +195,14 @@ func TestHookChildEvents(t *testing.T) {
 				t.Errorf("%s: ran %+v, answered %v; want no run and no opinion", c.name, runs, got)
 			}
 			continue
+		}
+		if c.wait {
+			if len(runs) == 0 || runs[0].name != "wait" || !reflect.DeepEqual(runs[0].event,
+				map[string]any{"cwd": "/p/wt/L-01", "session_id": "c1", "event": "turn"}) {
+				t.Errorf("%s: ran %+v, want obor hook wait turn first", c.name, runs)
+				continue
+			}
+			runs = runs[1:]
 		}
 		if len(runs) != 1 || runs[0].name != c.hook || runs[0].event["session_id"] != c.session {
 			t.Errorf("%s: ran %+v, want one run of %s with session_id %s", c.name, runs, c.hook, c.session)
@@ -243,11 +259,10 @@ func TestHookInvokeSubagent(t *testing.T) {
 	}
 }
 
-// Events obor has no hook for answer at once, obor not run: a later model call of a turn and agy's other events no
-// opinion.
+// Events obor has no hook for answer at once with obor not run: a PostToolUse of a tool other than ask_question and
+// agy's PostInvocation; a later model call of a turn closes its conversation's open wait and nothing else.
 func TestHookNoRun(t *testing.T) {
 	for in, want := range map[string]map[string]any{
-		`{"hookEventName": "PreInvocation", ` + common + `, "invocationNum": 2}`:                {},
 		`{"hookEventName": "PostToolUse", ` + common + `, "toolCall": {"name": "run_command"}}`: {},
 		`{"hookEventName": "PostInvocation", ` + common + `}`:                                   {},
 	} {
@@ -256,6 +271,13 @@ func TestHookNoRun(t *testing.T) {
 		if len(runs) != 0 || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: ran %+v, answered %v; want no run and %v", in, runs, got, want)
 		}
+	}
+	var runs []ran
+	in := `{"hookEventName": "PreInvocation", ` + common + `, "invocationNum": 2}`
+	got, _ := hook(t, in, fake(&runs, "", "", 0, nil))
+	want := []ran{{"wait", map[string]any{"cwd": "/p/wt/L-01", "session_id": "c1", "event": "turn"}}}
+	if !reflect.DeepEqual(runs, want) || !reflect.DeepEqual(got, map[string]any{}) {
+		t.Errorf("a later model call of a turn: ran %+v, answered %v; want only wait turn and no opinion", runs, got)
 	}
 }
 
@@ -317,19 +339,122 @@ func TestHookOutsideProject(t *testing.T) {
 			t.Errorf("%s: ran %d, answered %v; want no run and %v", ev, len(runs), got, want)
 		}
 	}
+	// ask_question answers nothing outside a running project too: ask would hide the question's choices on agy 1.6.2.
+	var runs []ran
+	q := `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "ask_question", "args": {"questions": [{"question": "Which colour do you prefer?", "options": ["Red", "Green", "Blue"], "is_multi_select": false}]}}}`
+	if raw := kind.Hook([]byte(q), "/p/.agents", fake(&runs, "", "", 2, nil), in, &bytes.Buffer{}); len(raw) != 0 || len(runs) != 0 {
+		t.Errorf("ask_question outside a project: ran %d, answered %q; want no run and no output", len(runs), raw)
+	}
 	slices.Sort(asked)
-	if want := []string{"/p/.agents", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01"}; !slices.Equal(asked, want) {
+	if want := []string{"/p/.agents", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01"}; !slices.Equal(asked, want) {
 		t.Errorf("the project rule asked of %q, want %q: the event's cwd, the hook's dir for the event with none", asked, want)
+	}
+}
+
+// The probe's captured events (docs/research/dialog-waits-by-hook.md P3, testdata/waits) mapped to obor hook wait's
+// input: ask_question's PreToolUse starts a question wait (the questions as text), its PostToolUse ends that id (after
+// Skip too), and every PreInvocation closes the conversation's open wait with a turn event; run_command's tool events
+// map to no wait.
+func TestHookWaitFromProbeEvents(t *testing.T) {
+	files := []string{"agy-a-events.jsonl", "agy-b-events.jsonl", "agy-a-ask-events.jsonl", "agy-a-default-events.jsonl",
+		"agy-c-events.jsonl"}
+	for _, file := range files {
+		b, err := os.ReadFile(filepath.Join("..", "..", "..", "tests", "conformance", "testdata", "waits", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		startID := ""
+		events := 0
+		for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			events++
+			var p struct {
+				Event         string `json:"hookEventName"`
+				Cwd           string `json:"cwd"`
+				Conversation  string `json:"conversationId"`
+				InvocationNum int    `json:"invocationNum"`
+				ToolCall      struct {
+					ID   string `json:"id"`
+					Name string `json:"name"`
+					Args struct {
+						Questions []struct {
+							Question string `json:"question"`
+						} `json:"questions"`
+					} `json:"args"`
+				} `json:"toolCall"`
+			}
+			if err := json.Unmarshal([]byte(line), &p); err != nil {
+				t.Fatalf("%s: %v", file, err)
+			}
+			var runs []ran
+			raw := kind.Hook([]byte(line), "/p/.agents", fake(&runs, "", "", 0, nil), inProject, &bytes.Buffer{})
+			var waits []ran
+			for _, r := range runs {
+				if r.name == "wait" {
+					waits = append(waits, r)
+				}
+			}
+			base := map[string]any{"cwd": p.Cwd, "session_id": p.Conversation}
+			switch {
+			case p.Event == "PreToolUse" && p.ToolCall.Name == "ask_question":
+				text := ""
+				for _, q := range p.ToolCall.Args.Questions {
+					if text != "" {
+						text += "; "
+					}
+					text += q.Question
+				}
+				want := map[string]any{"cwd": p.Cwd, "session_id": p.Conversation, "event": "start", "id": p.ToolCall.ID,
+					"type": "question", "text": text}
+				if len(waits) != 1 || !reflect.DeepEqual(waits[0].event, want) || len(raw) != 0 {
+					t.Errorf("%s PreToolUse ask_question: waits %+v, answer %q; want start %v and no output", file, waits, raw, want)
+				}
+				if p.ToolCall.ID == "" || text == "" {
+					t.Fatalf("precondition: %s's ask_question carries its id and question: %s", file, line)
+				}
+				startID = p.ToolCall.ID
+			case p.Event == "PostToolUse" && p.ToolCall.Name == "ask_question":
+				if startID == "" {
+					t.Fatalf("precondition: %s's PostToolUse ask_question follows a start", file)
+				}
+				want := map[string]any{"cwd": p.Cwd, "session_id": p.Conversation, "event": "end", "id": startID}
+				if len(waits) != 1 || !reflect.DeepEqual(waits[0].event, want) {
+					t.Errorf("%s PostToolUse ask_question: waits %+v; want end %v", file, waits, want)
+				}
+			case p.Event == "PreInvocation":
+				want := map[string]any{"cwd": p.Cwd, "session_id": p.Conversation, "event": "turn"}
+				if len(waits) != 1 || !reflect.DeepEqual(waits[0].event, want) {
+					t.Errorf("%s PreInvocation %d: waits %+v; want turn %v", file, p.InvocationNum, waits, want)
+				}
+				hasPrompt := false
+				for _, r := range runs {
+					if r.name == "user-prompt-submit" {
+						hasPrompt = true
+					}
+				}
+				if hasPrompt != (p.InvocationNum == 0) {
+					t.Errorf("%s PreInvocation %d: ran %+v; want user-prompt-submit only at invocation 0", file, p.InvocationNum, runs)
+				}
+			case len(waits) != 0:
+				t.Errorf("%s %s %s: waits %+v; want no wait for this event (base %v)", file, p.Event, p.ToolCall.Name, waits, base)
+			}
+		}
+		if events == 0 {
+			t.Fatalf("precondition: %s has captured events", file)
+		}
 	}
 }
 
 // HooksEntry is obor's named hook as the probes' fixture spells one: SessionStart, PreInvocation and Stop flat, each
 // running obor kind agy hook with agy's 30 s timeout; PreToolUse one group, its matcher * (every tool, agy-probes.md
-// P13).
+// P13), and PostToolUse one group matching ask_question.
 func TestHooksEntry(t *testing.T) {
 	h := map[string]any{"type": "command", "command": "obor kind agy hook", "timeout": 30}
 	want := map[string]any{"SessionStart": []any{h}, "PreInvocation": []any{h}, "Stop": []any{h},
-		"PreToolUse": []any{map[string]any{"matcher": "*", "hooks": []any{h}}}}
+		"PreToolUse":  []any{map[string]any{"matcher": "*", "hooks": []any{h}}},
+		"PostToolUse": []any{map[string]any{"matcher": "ask_question", "hooks": []any{h}}}}
 	b, _ := json.Marshal(kind.HooksEntry())
 	if got := obj(string(b)); !reflect.DeepEqual(got, obj(mustJSON(want))) {
 		t.Errorf("HooksEntry = %v, want %v", got, want)
@@ -345,7 +470,7 @@ func mustJSON(v any) string {
 }
 
 // obor-kit's committed .agents/hooks.json holds obor's named hook as HooksEntry writes it: its PreToolUse one
-// match-all group, not a list of tools.
+// match-all group, not a list of tools, and its PostToolUse one group matching ask_question.
 func TestCommittedHooksFile(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "..", kind.HooksFile))
 	if err != nil {
@@ -365,15 +490,20 @@ func TestCommittedHooksFile(t *testing.T) {
 	if len(groups) != 1 || groups[0].(map[string]any)["matcher"] != "*" {
 		t.Errorf("%s's PreToolUse = %v, want one group matching every tool", kind.HooksFile, groups)
 	}
+	posts, _ := file["obor"].(map[string]any)["PostToolUse"].([]any)
+	if len(posts) != 1 || posts[0].(map[string]any)["matcher"] != "ask_question" {
+		t.Errorf("%s's PostToolUse = %v, want one group matching ask_question", kind.HooksFile, posts)
+	}
 }
 
 // Every PreToolUse in a project goes by the transport's table, with obor hook answering deny (exit 2) to whatever it
 // is asked: run_command, write_file, edit_file, read_file and the three MCP tools run it as the guard's tools (its deny comes
-// back); the question tool and the
-// bookkeeping tools (the agent's plan, tasks, timers, messages to its subagents, the end of a workflow, the definition
-// and list of subagents, a web search) are no opinion with no output at all (agy runs them with no prompt), obor not run; run_workflow and swarm (a workflow script), invoke_subagent whose event names no root
-// conversation (a subagent whose session cannot be told from the agent's) and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded,
-// the tool's name and the transport's reason in tool_input, and the guard's answer comes back.
+// back); ask_question reports a wait start and answers nothing; the bookkeeping tools (the agent's plan, tasks, timers,
+// messages to its subagents, the end of a workflow, the definition and list of subagents, a web search) are no opinion
+// with no output at all (agy runs them with no prompt), obor not run; run_workflow and swarm (a workflow script),
+// invoke_subagent whose event names no root conversation (a subagent whose session cannot be told from the agent's)
+// and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded, the tool's name and the
+// transport's reason in tool_input, and the guard's answer comes back.
 func TestHookToolTable(t *testing.T) {
 	const workflow = "obor cannot guard a workflow script; run commands with run_command"
 	const subagent = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
@@ -389,7 +519,7 @@ func TestHookToolTable(t *testing.T) {
 		{"run_command", "", 1, guarded}, {"write_file", "", 1, guarded}, {"edit_file", "", 1, guarded},
 		{"call_mcp_tool", "", 1, guarded}, {"list_resources", "", 1, guarded}, {"read_resource", "", 1, guarded},
 		{"read_file", "", 1, guarded}, {"search_web", "", 0, quiet},
-		{"ask_question", "", 0, quiet}, {"manage_task", "", 0, quiet}, {"manage_subagents", "", 0, quiet},
+		{"ask_question", "", 1, quiet}, {"manage_task", "", 0, quiet}, {"manage_subagents", "", 0, quiet},
 		{"define_subagent", "", 0, quiet}, {"update_steps", "", 0, quiet},
 		{"schedule", "", 0, quiet}, {"send_message", "", 0, quiet}, {"finish", "", 0, quiet},
 		{"invoke_subagent", subagent, 1, guarded},
@@ -408,8 +538,12 @@ func TestHookToolTable(t *testing.T) {
 		if len(raw) > 0 && json.Unmarshal(raw, &got) != nil {
 			t.Fatalf("%q: the answer is no JSON object: %q", c.tool, raw)
 		}
-		if len(runs) != c.runs || (c.runs == 1 && runs[0].name != "pre-tool-use") {
-			t.Fatalf("%q: obor hook ran %+v, want %d run(s) of pre-tool-use", c.tool, runs, c.runs)
+		wantHook := "pre-tool-use"
+		if c.tool == "ask_question" {
+			wantHook = "wait"
+		}
+		if len(runs) != c.runs || (c.runs == 1 && runs[0].name != wantHook) {
+			t.Fatalf("%q: obor hook ran %+v, want %d run(s) of %s", c.tool, runs, c.runs, wantHook)
 		}
 		if c.why != "" {
 			if ev := runs[0].event; ev["tool_name"] != "unguarded" ||
