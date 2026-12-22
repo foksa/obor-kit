@@ -11,11 +11,16 @@
 //	                                     session hook context)
 //	session hook prompt               → user-prompt-submit (its context appended to the prompt's text) and the start's
 //	                                     model (OBOR_OPENCODE_MODEL, below)
-//	session.execution.succeeded       → stop; its block's reason becomes the session's next prompt (a new turn)
-//	session.execution.failed          → stop-failure (error, error_details as Claude Code sends them)
-//	session.execution.interrupted     → no hook; like every turn's end, it ends the session's stop loop
+//	session.execution.succeeded       → stop; its block's reason becomes the session's next prompt (a new turn); then
+//	                                     the session's wait turn
+//	session.execution.failed          → stop-failure (error, error_details as Claude Code sends them); then its wait turn
+//	session.execution.interrupted     → no hook; like every turn's end, it ends the session's stop loop; its wait turn
 //	every turn's end                  → its root session's token file dated to now (activity), created empty when the
 //	                                     session has none, content unchanged
+//	form.created                      → wait start: a question (type question), its fields' titles and descriptions as text
+//	form.replied, form.cancelled      → wait end, the form's id (the session's wait: a subagent's names the child's)
+//	permission.asked                  → wait start: a permission (type permission), its action and resources as text
+//	permission.replied                → wait end, requestID
 //	session.step.ended                → one line in the session's token file (turn what: context), no hook
 //	session.inbox.enqueued            → nothing written or run: it names the session's location
 //	the session's inbox socket       → a line obor serve posts becomes the session's prompt (below)
@@ -562,11 +567,77 @@ const EVENT_TYPES = [
   "session.execution.failed",
   "session.execution.interrupted",
   "session.step.ended",
+  "form.created",
+  "form.replied",
+  "form.cancelled",
+  "permission.asked",
+  "permission.replied",
 ];
+
+// WAIT_TYPES are the five events of OpenCode's dialog waits (the probe P2, docs/research/dialog-waits-by-hook.md): a
+// question's form (created with its fields; replied or cancelled by its id) and a permission (asked; replied by its
+// request id). They reach `obor hook wait`; the turn ends close a wait by its session (the plugin's stop and
+// stop-failure hooks post their own turn too; an interrupted turn posts none, and a child runs no other hook).
+const WAIT_TYPES = new Set(["form.created", "form.replied", "form.cancelled", "permission.asked", "permission.replied"]);
 
 // TURN_ENDS are opencode's turn endings: each ends any stop loop the session has, whatever the outcome (a continuation
 // that failed or was interrupted leaves no loop, so the next independent turn's stop is a new one).
 const TURN_ENDS = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
+
+// waitInput is one `obor hook wait` event: its cwd and session, its event (start, end or turn) and, on a start, its
+// id, type (question or permission) and text.
+function waitInput(cwd, session, event, more = {}) {
+  return { cwd, session_id: session, event, ...more };
+}
+
+function waitText(v) {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+// questionWaitText is a question form's fields' titles and descriptions as its wait text: each field "title:
+// description", the fields joined "; ".
+function questionWaitText(fields) {
+  const parts = [];
+  for (const f of Array.isArray(fields) ? fields : []) {
+    const text = [waitText(f?.title), waitText(f?.description)].filter(Boolean).join(": ");
+    if (text) parts.push(text);
+  }
+  return parts.join("; ");
+}
+
+// permissionWaitText is a permission's action and resources as its wait text: "action: resource, …".
+function permissionWaitText(action, resources) {
+  const list = (Array.isArray(resources) ? resources : []).map(waitText).filter(Boolean).join(", ");
+  return [waitText(action), list].filter(Boolean).join(": ");
+}
+
+// waitEvents are the `obor hook wait` calls of one of OpenCode's five dialog events (docs/research/dialog-waits-by-hook.md):
+// form.created starts a question whose text is its fields' titles and descriptions; form.replied and form.cancelled
+// end it by the form's id; permission.asked starts a permission whose text is its action and resources;
+// permission.replied ends it by the request's id. An event from another location is no call; a subagent's ask is
+// kept, named by the child's own session (a child is not dropped as its other events are). null for any other event.
+function waitEvents(e, cwd, known) {
+  const t = e?.type;
+  if (!WAIT_TYPES.has(t)) return null;
+  const d = e?.data ?? {};
+  const form = d.form ?? {};
+  const session = t === "form.created" ? form.sessionID : d.sessionID;
+  if (!session) return [];
+  const dir = e?.location?.directory;
+  if (dir ? path.resolve(dir) !== cwd : !known(session)) return [];
+  switch (t) {
+    case "form.created":
+      return [{ name: "wait", event: waitInput(cwd, session, "start", { id: form.id ?? "", type: "question", text: questionWaitText(form.fields) }) }];
+    case "form.replied":
+    case "form.cancelled":
+      return [{ name: "wait", event: waitInput(cwd, session, "end", { id: d.id ?? "" }) }];
+    case "permission.asked":
+      return [{ name: "wait", event: waitInput(cwd, session, "start", { id: d.id ?? "", type: "permission", text: permissionWaitText(d.action, d.resources) }) }];
+    case "permission.replied":
+      return [{ name: "wait", event: waitInput(cwd, session, "end", { id: d.requestID ?? "" }) }];
+  }
+  return [];
+}
 
 // sessionHooks is the state of one location's sessions (which are its, the turn a stop's block began) and turns each
 // opencode event into the Claude hook calls it means: [{name, event}], appending a root session's step to its token
@@ -610,12 +681,17 @@ export function sessionHooks(cwd, transcriptOf) {
 
   // event returns the hook calls one event means (setup runs session-start before a session's first).
   function event(e) {
+    const waits = waitEvents(e, cwd, (session) => mine.get(session) === true);
+    if (waits !== null) return waits;
     const d = e?.data ?? {};
     const id = d.sessionID;
     if (!id) return [];
     if (e.type === "session.created" && d.parentID) children.add(id);
     if (e.location?.directory) mine.set(id, path.resolve(e.location.directory) === cwd);
-    if (!isMine(id)) return [];
+    // A turn event closes the wait its own session names, a child's included: a child runs no other hook, and its
+    // own turn is the one that ends its wait, never its parent's (P2 d).
+    const turn = TURN_ENDS.has(e.type) && mine.get(id) === true ? [{ name: "wait", event: waitInput(cwd, id, "turn") }] : [];
+    if (!isMine(id)) return turn;
     // A stop loop's state ends with its turn, in one place and on every outcome: only a succeeded turn's stop reports
     // the loop it ends; a failure or an interruption leaves none for the next independent turn.
     const looping = TURN_ENDS.has(e.type) && stopping.delete(id);
@@ -633,7 +709,7 @@ export function sessionHooks(cwd, transcriptOf) {
         step(id, d.tokens, e.created);
         break;
     }
-    return calls;
+    return calls.concat(turn);
   }
   return {
     event,
@@ -909,10 +985,18 @@ async function setup(ctx) {
     for await (const e of ctx.event.subscribe({ types: EVENT_TYPES })) {
       const calls = sessions.event(e);
       if (calls.length === 0) continue;
-      if (!(await adopt(e.data.sessionID))) continue;
-      await started(e.data.sessionID);
+      const id = e.data?.sessionID;
+      // A wait call reports the session it names, a subagent's own too, and needs no session-start or adopted root.
+      if (calls.some((c) => c.name !== "wait")) {
+        if (!(await adopt(id))) continue;
+        await started(id);
+      }
       for (const c of calls) {
-        const a = await reportHook(kit, c.name, c.event, cwd, inboxOf(e.data.sessionID));
+        if (c.name === "wait") {
+          await reportHook(kit, c.name, c.event, cwd);
+          continue;
+        }
+        const a = await reportHook(kit, c.name, c.event, cwd, inboxOf(id));
         if (c.name === "stop") await stopAnswer(c.event.session_id, a);
       }
     }

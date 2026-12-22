@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import net from "node:net";
-import { toClaudeEvents, toolEvents, hasRow, connectedServers, patchPaths, claudeError, errorDetails, tokensPath, modelRef, modelSwitch, promptContext, stopBlock, inboxPath, inboxLines, bindInbox, kitRoot } from "./obor.js";
+import { toClaudeEvents, toolEvents, hasRow, connectedServers, patchPaths, claudeError, errorDetails, tokensPath, modelRef, modelSwitch, promptContext, stopBlock, inboxPath, inboxLines, bindInbox, kitRoot, sessionHooks } from "./obor.js";
 
 const cwd = "/w/lane";
 const ev = (tool_name, tool_input) => ({ hook_event_name: "PreToolUse", session_id: "s1", cwd, agent_kind: "opencode", tool_name, tool_input });
@@ -404,7 +404,7 @@ esac
   const who = () => (fs.existsSync(path.join(base, "who")) ? fs.readFileSync(path.join(base, "who"), "utf8").trim().split("\n") : []);
   const names = () => calls().map((l) => l.split(" ")[0]);
   const token = (sid) => tokensPath(sid, { HOME: base });
-  const inbox = () => (fs.existsSync(path.join(base, "inbox")) ? fs.readFileSync(path.join(base, "inbox"), "utf8").trim().split("\n") : []);
+  const inbox = () => (fs.existsSync(path.join(base, "inbox")) ? fs.readFileSync(path.join(base, "inbox"), "utf8").trim().split("\n").map((l) => l.trimEnd()) : []);
   const sock = (sid) => inboxPath(sid, { HOME: base });
   return { hooked, calls, event, dir, mod, who, emit: events.emit, names, token, prompted, inbox, sock, gets, kit };
 }
@@ -419,6 +419,11 @@ test("setup: the guard, the context, the prompt and the session events through i
   const { hooked } = await stubPlugin(t);
   assert.deepEqual(Object.keys(hooked).sort(), ["event:subscribe", "session:context", "session:prompt", "tool:execute.before"]);
   assert.deepEqual(hooked["event:subscribe"].types.sort(), [
+    "form.cancelled",
+    "form.created",
+    "form.replied",
+    "permission.asked",
+    "permission.replied",
     "session.created",
     "session.execution.failed",
     "session.execution.interrupted",
@@ -615,11 +620,12 @@ test("session events: session start, turn start and turn end run session-start, 
   const store = token("s1");
   await promptOf(hooked, "s1", wake);
   await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir), ...turn(dir, "s1", wake), oc("session.execution.succeeded", { sessionID: "s1" }));
-  assert.deepEqual(names(), ["session-start", "user-prompt-submit", "stop"]);
-  const [start, prompt, stop] = calls().map(event);
+  assert.deepEqual(names(), ["session-start", "user-prompt-submit", "stop", "wait"]);
+  const [start, prompt, stop, wait] = calls().map(event);
   assert.deepEqual(start, { hook_event_name: "SessionStart", session_id: "s1", transcript_path: store, cwd: dir, agent_kind: "opencode", source: "startup" });
   assert.deepEqual(prompt, { hook_event_name: "UserPromptSubmit", session_id: "s1", transcript_path: store, cwd: dir, agent_kind: "opencode", prompt: wake });
   assert.deepEqual(stop, { hook_event_name: "Stop", session_id: "s1", transcript_path: store, cwd: dir, agent_kind: "opencode", stop_hook_active: false });
+  assert.deepEqual(wait, { cwd: dir, session_id: "s1", event: "turn" });
   for (const line of calls()) assert.match(line, /^\S+ OBOR_NO_SELF_HOST=1 id=/, line); // the identity: the identity vars test
 });
 
@@ -634,7 +640,8 @@ test("session events: a later turn runs no second session-start; each prompt car
   await emit(...turn(dir, "s1", "second"), oc("session.execution.succeeded", { sessionID: "s1" }));
   await promptOf(hooked, "s1", "third");
   await emit(...turn(dir, "s1", "third"));
-  assert.deepEqual(names(), ["session-start", "user-prompt-submit", "stop", "user-prompt-submit", "stop", "user-prompt-submit"]);
+  assert.deepEqual(names(), ["session-start", "user-prompt-submit", "stop", "wait", "user-prompt-submit", "stop", "wait", "user-prompt-submit"]);
+  assert.deepEqual(calls().map(event).filter((e) => e.event === "turn").map((e) => e.session_id), ["s1", "s1"], "each turn's end posts its wait turn");
   const prompts = calls().map(event).filter((e) => e.hook_event_name === "UserPromptSubmit").map((e) => e.prompt);
   assert.deepEqual(prompts, ["first", "second", "third"]);
 });
@@ -648,7 +655,7 @@ test("limit error: the turn's failure sends stop-failure (rate_limit, its reset 
   await emit(retry(3, rateLimit), retry(4, rateLimit));
   assert.deepEqual(names(), ["session-start", "user-prompt-submit"], "a rate-limit retry is no stop: opencode retries inside the turn");
   await emit(oc("session.execution.failed", { sessionID: "s1", error: rateLimit }));
-  assert.deepEqual(names(), ["session-start", "user-prompt-submit", "stop-failure"]);
+  assert.deepEqual(names(), ["session-start", "user-prompt-submit", "stop-failure", "wait"]);
   assert.deepEqual(event(calls()[2]), {
     hook_event_name: "StopFailure",
     session_id: "s1",
@@ -661,23 +668,111 @@ test("limit error: the turn's failure sends stop-failure (rate_limit, its reset 
   // The next turn may stop again.
   await promptOf(hooked, "s1", "again");
   await emit(...turn(dir, "s1", "again"), oc("session.execution.failed", { sessionID: "s1", error: { type: "provider.budget-limit", message: "budget spent" } }));
-  assert.deepEqual(names().slice(3), ["user-prompt-submit", "stop-failure"]);
-  const last = event(calls()[4]);
+  assert.deepEqual(names().slice(4), ["user-prompt-submit", "stop-failure", "wait"]);
+  const last = calls().map(event).filter((e) => e.hook_event_name === "StopFailure").at(-1);
   assert.equal(last.error, "billing_error");
   assert.equal(last.error_details, "budget spent (provider.budget-limit)");
 });
 
-test("session events: another directory's session, a child session and an interrupted turn run no hook", async (t) => {
-  const { emit, names, dir, hooked } = await stubPlugin(t);
+test("session events: another directory's session runs no hook; a child's and an interrupted turn post only their wait turn", async (t) => {
+  const { emit, names, calls, event, dir, hooked } = await stubPlugin(t);
   const other = path.join(path.dirname(dir), "elsewhere");
   await emit(...turn(other, "s9", wake), oc("session.execution.succeeded", { sessionID: "s9" }), oc("session.execution.failed", { sessionID: "s9", error: rateLimit }));
+  assert.deepEqual(names(), [], "another directory's session runs no hook");
   await emit(oc("session.created", { sessionID: "c1", parentID: "s1", slug: "x", version: "2.2.0" }, dir), ...turn(dir, "c1", "sub"), oc("session.execution.succeeded", { sessionID: "c1" }));
+  assert.deepEqual(names(), ["wait"], "a child's turn posts only its wait turn");
+  assert.deepEqual(event(calls()[0]), { cwd: dir, session_id: "c1", event: "turn" });
   await emit(oc("session.execution.started", { sessionID: "unknown" }), oc("session.execution.succeeded", { sessionID: "unknown" }));
+  assert.deepEqual(names(), ["wait"], "an unknown session's turn posts none");
   await promptOf(hooked, "c1", "sub"); // a child's prompt: no hook
-  assert.deepEqual(names(), []);
+  assert.deepEqual(names(), ["wait"]);
   await promptOf(hooked, "s1", wake);
   await emit(...turn(dir, "s1", wake), oc("session.execution.interrupted", { sessionID: "s1", reason: "user" }));
-  assert.deepEqual(names(), ["session-start", "user-prompt-submit"], "precondition: this directory's session runs its hooks");
+  assert.deepEqual(names(), ["wait", "session-start", "user-prompt-submit", "wait"], "precondition: this directory's session runs its hooks; its interrupted turn posts its wait turn");
+  assert.deepEqual(event(calls().at(-1)), { cwd: dir, session_id: "s1", event: "turn" });
+});
+
+// The probe's captured events (tests/conformance/testdata/waits/opencode-*-events.jsonl) mapped to obor hook wait's
+// inputs: form.created starts a question whose text is its fields' titles and descriptions, form.replied and
+// form.cancelled end it by the form's id; permission.asked starts a permission whose text is its action and
+// resources, permission.replied ends it by the request's id; a turn end posts a turn for its own session, a child's
+// included (its ask names the child's session, never the parent's).
+test("wait mapping: the probe's captured events map to obor hook wait start, end and turn inputs", () => {
+  const read = (name) =>
+    fs
+      .readFileSync(new URL("../tests/conformance/testdata/waits/opencode-" + name + "-events.jsonl", import.meta.url), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((line) => line.src === "event")
+      .map((line) => (line.data?.type ? line.data : { type: line.name, data: line.data }));
+  const mapped = (events) => {
+    const loc = events.find((e) => e.location?.directory)?.location.directory;
+    const s = sessionHooks(loc, () => "");
+    const out = [];
+    for (const e of events) for (const c of s.event(e)) if (c.name === "wait") out.push(c.event);
+    return out;
+  };
+  const a = read("a");
+  const locA = a.find((e) => e.location?.directory).location.directory;
+  const sesA = "ses_d63375a16ffeNBv0csAGmAMVpP";
+  assert.deepEqual(mapped(a), [
+    { cwd: locA, session_id: sesA, event: "start", id: "frm_29cc8aff40010HOiIVLhtO2DHk", type: "question", text: "Colour preference: Which colour do you prefer?" },
+    { cwd: locA, session_id: sesA, event: "end", id: "frm_29cc8aff40010HOiIVLhtO2DHk" },
+  ]);
+  const b = read("b");
+  assert.deepEqual(mapped(b), [
+    { cwd: locA, session_id: sesA, event: "start", id: "frm_29cc8d05a001lnG3uRGx6PU4Ec", type: "question", text: "Colour preference: Which colour do you prefer?" },
+    { cwd: locA, session_id: sesA, event: "end", id: "frm_29cc8d05a001lnG3uRGx6PU4Ec" },
+  ], "form.cancelled ends its form's wait");
+  const sesC = "ses_d631377c1ffefSP5yBJWN1jois";
+  for (const [name, id, resources] of [
+    ["c-once", "per_29cec9037001Q4RCOzL6Stp9MZ", "touch wait-1.txt"],
+    ["c-always", "per_29cecade9001udK5EJOrVz9aRS", "mkdir wait-2.txt"],
+    ["c-reject", "per_29cecd557001yep4B1Bf0J16F3", "cp /dev/null wait-3.txt"],
+  ]) {
+    const evs = read(name);
+    const loc = evs.find((e) => e.location?.directory).location.directory;
+    assert.deepEqual(mapped(evs), [
+      { cwd: loc, session_id: sesC, event: "start", id, type: "permission", text: "shell: " + resources },
+      { cwd: loc, session_id: sesC, event: "end", id },
+    ], name);
+  }
+  const all = read("all");
+  const locAll = all.find((e) => e.location?.directory).location.directory;
+  const sesAll = "ses_d632fe0ffffekly68ZbPvzF8Bx";
+  assert.deepEqual(mapped(all), [
+    { cwd: locAll, session_id: sesAll, event: "start", id: "frm_29cd038b20014B7luigMiFMvYN", type: "question", text: "Preferred colour: Which colour do you prefer?" },
+    { cwd: locAll, session_id: sesAll, event: "end", id: "frm_29cd038b20014B7luigMiFMvYN" },
+    { cwd: locAll, session_id: sesAll, event: "turn" },
+  ]);
+  // P2 d: the subagent's ask names the child's session; the parent's turn succeeds while the child's form is open.
+  const d = read("d");
+  const sesChild = "ses_d632f9fdbffegjUc5hOvl2B0l5";
+  const created = { id: "evt_parent_created", type: "session.created", created: 0, location: { directory: locAll }, data: { sessionID: sesAll } };
+  assert.deepEqual(mapped([created, ...d]), [
+    { cwd: locAll, session_id: sesChild, event: "start", id: "frm_29cd067970015q7DymF32Mjj88", type: "question", text: "Colour: Which colour do you prefer?" },
+    { cwd: locAll, session_id: sesAll, event: "turn" },
+    { cwd: locAll, session_id: sesChild, event: "end", id: "frm_29cd067970015q7DymF32Mjj88" },
+    { cwd: locAll, session_id: sesChild, event: "turn" },
+  ]);
+});
+
+test("setup: a wait hook is called for a child's ask with the child's session; no session-start runs", async (t) => {
+  const { emit, calls, event, names, dir } = await stubPlugin(t);
+  await emit(oc("session.created", { sessionID: "c1", parentID: "s1", slug: "x", version: "2.2.0" }, dir));
+  await emit(oc("form.created", { form: { id: "frm_1", sessionID: "c1", metadata: { kind: "question" },
+    fields: [{ title: "Colour", description: "Which colour?" }] } }, dir));
+  await emit(oc("form.replied", { id: "frm_1", sessionID: "c1", answer: { q0: "Green" } }, dir));
+  await emit(oc("permission.asked", { id: "per_1", sessionID: "c1", action: "shell", resources: ["touch a.txt", "ls"] }, dir));
+  await emit(oc("permission.replied", { sessionID: "c1", requestID: "per_1", reply: "once" }, dir));
+  assert.deepEqual(names(), ["wait", "wait", "wait", "wait"]);
+  assert.deepEqual(calls().map(event), [
+    { cwd: dir, session_id: "c1", event: "start", id: "frm_1", type: "question", text: "Colour: Which colour?" },
+    { cwd: dir, session_id: "c1", event: "end", id: "frm_1" },
+    { cwd: dir, session_id: "c1", event: "start", id: "per_1", type: "permission", text: "shell: touch a.txt, ls" },
+    { cwd: dir, session_id: "c1", event: "end", id: "per_1" },
+  ]);
 });
 
 // A root session's step appends one line to its token file: the prompt side (input + cache read + cache write) and the
@@ -978,7 +1073,7 @@ test("each mapped event has the fields the Go hook reads", async (t) => {
   const { emit, calls, event, dir, hooked } = await stubPlugin(t);
   await promptOf(hooked, "s1", wake);
   await emit(...turn(dir, "s1", wake), oc("session.execution.succeeded", { sessionID: "s1" }), ...turn(dir, "s1", "x"), oc("session.execution.failed", { sessionID: "s1", error: rateLimit }));
-  const byName = Object.fromEntries(calls().map(event).map((e) => [e.hook_event_name, e]));
+  const byName = Object.fromEntries(calls().map(event).filter((e) => e.hook_event_name).map((e) => [e.hook_event_name, e]));
   assert.deepEqual(Object.keys(byName).sort(), ["SessionStart", "Stop", "StopFailure", "UserPromptSubmit"]);
   const capture = JSON.parse(fs.readFileSync(new URL("../internal/guard/testdata/prompt-typed.json", import.meta.url), "utf8"));
   // agent_kind is the transport's own word (guard.SessionStart reads it): the one field Claude's capture lacks.
@@ -1280,7 +1375,7 @@ test("a resumed start whose session the store names a parent of binds nothing", 
 
 // A child's context hook can run before its session.created event: the store's parentID, asked once, makes it a child.
 test("a child session's early context hook runs no session-start and binds no inbox; a root's runs one, the store asked once", async (t) => {
-  const { hooked, names, inbox, sock, gets, emit, dir } = await stubPlugin(t, { parents: { kid: "root" } });
+  const { hooked, names, calls, event, inbox, sock, gets, emit, dir } = await stubPlugin(t, { parents: { kid: "root" } });
   for (let i = 0; i < 2; i++) {
     const c = { sessionID: "kid", system: [] };
     await hooked["session:context"](c);
@@ -1288,16 +1383,17 @@ test("a child session's early context hook runs no session-start and binds no in
   }
   await promptOf(hooked, "kid", "sub");
   await emit(...turn(dir, "kid", "sub"), oc("session.execution.succeeded", { sessionID: "kid" }));
-  assert.deepEqual(names(), []);
-  assert.deepEqual(inbox(), []);
+  assert.deepEqual(names(), ["wait"], "a child runs no hook beside its wait turn");
+  assert.deepEqual(event(calls()[0]), { cwd: dir, session_id: "kid", event: "turn" });
+  assert.deepEqual(inbox(), ["wait"], "the wait hook runs with no inbox; the child binds none");
   assert.equal(fs.existsSync(sock("kid")), false);
   assert.deepEqual(gets, ["kid"], "the store was asked once for the child");
   const c = { sessionID: "root", system: [] };
   await hooked["session:context"](c);
   await hooked["session:context"](c);
-  assert.deepEqual(names(), ["session-start"], "precondition: a root session starts");
+  assert.deepEqual(names(), ["wait", "session-start"], "precondition: a root session starts");
   assert.deepEqual(gets, ["kid", "root"]);
-  assert.deepEqual(inbox(), ["session-start " + sock("root")]);
+  assert.deepEqual(inbox(), ["wait", "session-start " + sock("root")]);
 });
 
 // The slow probes run past the plugin's hook bound, so they start when this file loads and run beside the other

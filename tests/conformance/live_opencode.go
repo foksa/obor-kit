@@ -21,6 +21,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"obor/internal/agents"
+	"obor/internal/app/wire"
 	"obor/internal/store"
 )
 
@@ -140,6 +141,7 @@ func opencodeLive(l *lab, turn bool) {
 	}
 	ocL8(l, pane, xdg)
 	ocOwnerPrompt(l, pane, xdg)
+	ocWaitRow(l, pane, xdg)
 }
 
 // ocL3: the start's generated config's mcp.servers.obor is the one obor server that runs (its `obor mcp`, no label).
@@ -377,6 +379,144 @@ func (l *lab) opencodeAuth(xdg map[string]string) {
 		_, _ = to.Exec("INSERT OR REPLACE INTO credential (id, integration_id, label, value, connector_id, method_id, active, time_created, time_updated) VALUES (?,?,?,?,?,?,?,?,?)",
 			id, integration, label, value, connector, method, active, created, updated)
 	}
+}
+
+// ocWaitRow is WAIT-opencode: one question in the shipped worker start (ocWorker: the real kit with its own obor and
+// plugin, the lab's opencode model) answered by its digit (2, Green). The plugin must report the start and the end
+// through `obor hook wait` to serve: the stub serve records the wait requests the real obor's wait hook posts (the
+// start is a question with the field's text, the end its form's id), so the row asserts both reached serve. A model
+// that opens no question dialog (its turn ends with no dialog on screen) is SKIP, never WARN or PASS: the nightly
+// records nothing and runs the tier again.
+func ocWaitRow(l *lab, pane string, xdg map[string]string) {
+	where := at("opencode/obor.js", "form.created") + ", T-2332"
+	const id = "WAIT-opencode"
+	argv, why, whereWhy := l.ocWorker(pane, xdg)
+	if why != "" {
+		report("FAIL", id, why, cmp.Or(whereWhy, where))
+		return
+	}
+	finished := false
+	done := func(status, fact string) {
+		if finished {
+			return
+		}
+		finished = true
+		if code, err := l.quit(pane, l.kindOf("opencode").Stop()); err != nil || code != 0 {
+			l.stopAgent(pane)
+		}
+		report(status, id, fact, where)
+	}
+	beforeHooks := map[string]bool{}
+	for _, r := range l.realRecords("hook", "*") {
+		beforeHooks[r.file] = true
+	}
+	newHooks := func(names ...string) []record {
+		var out []record
+		for _, r := range l.realRecords("hook", "*") {
+			if beforeHooks[r.file] {
+				continue
+			}
+			for _, n := range names {
+				if r.Name == n {
+					out = append(out, r)
+				}
+			}
+		}
+		return out
+	}
+	// The waits the stub serve got after this row's start (the earlier rows' wait turns are not this row's).
+	beforeWaits := len(l.app.waitReqs())
+	newWaits := func() []wire.WaitReq {
+		ws := l.app.waitReqs()
+		if len(ws) < beforeWaits {
+			return nil
+		}
+		return ws[beforeWaits:]
+	}
+	waitsFact := func(ws []wire.WaitReq) string {
+		var parts []string
+		for _, w := range ws {
+			parts = append(parts, w.Event+"/"+w.Type+"/"+w.ID)
+		}
+		return orNone(strings.Join(parts, ", "))
+	}
+	t0 := time.Now()
+	s := l.start("conf-opencode-wait", "opencode", pane, argv, 30*time.Second)
+	ready := l.readyAfter(s, t0, "idle")
+	reportStart("opencode wait", s, ready)
+	if s.err != nil || ready == 0 || l.atShell(pane) {
+		done("FAIL", fmt.Sprintf("opencode did not come up idle for the question: %s; screen: %s", answer(s), tail(l.visible(pane), 6)))
+		return
+	}
+	prompt := "[obor conf] " + askColour("question", "FINISHED")
+	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": prompt}, 15*time.Second); err != nil {
+		done("FAIL", "agent.prompt: "+err.Error())
+		return
+	}
+	dialog, ended := false, false
+	poll(150*time.Second, func() bool {
+		if ocQuestionUp(l.visible(pane)) {
+			dialog = true
+			return true
+		}
+		if len(newHooks("stop", "stop-failure")) > 0 {
+			ended = true
+			return true
+		}
+		return false
+	})
+	if !dialog {
+		status := ""
+		if a, err := l.agent(pane); err == nil {
+			status = a.Status
+		}
+		why := "the model opened no question dialog"
+		if ended {
+			why += " (its turn ended)"
+		}
+		done("SKIP", fmt.Sprintf("%s; status %s; screen: %s", why, orNone(status), tail(l.visible(pane), 8)))
+		return
+	}
+	var start wire.WaitReq
+	if !poll(10*time.Second, func() bool {
+		for _, w := range newWaits() {
+			if w.Event == wire.WaitStart && w.Type == agents.DialogQuestion && w.ID != "" && w.Session != "" {
+				start = w
+				return true
+			}
+		}
+		return false
+	}) {
+		done("FAIL", fmt.Sprintf("the question dialog was on screen, but serve got no wait start; waits: %s; screen: %s",
+			waitsFact(newWaits()), tail(l.visible(pane), 6)))
+		return
+	}
+	for _, w := range newWaits() {
+		if w.Event == wire.WaitEnd && w.ID == start.ID {
+			done("FAIL", fmt.Sprintf("serve got the end of wait %s before the question was answered; waits: %s", start.ID, waitsFact(newWaits())))
+			return
+		}
+	}
+	if err := l.keys(pane, "2"); err != nil {
+		done("FAIL", "sending the answer key 2: "+err.Error())
+		return
+	}
+	var end wire.WaitReq
+	if !poll(30*time.Second, func() bool {
+		for _, w := range newWaits() {
+			if w.Event == wire.WaitEnd && w.ID == start.ID && w.Session == start.Session {
+				end = w
+				return true
+			}
+		}
+		return false
+	}) {
+		done("FAIL", fmt.Sprintf("the question was answered with 2, but serve got no wait end for %s; waits: %s; screen: %s",
+			start.ID, waitsFact(newWaits()), tail(l.visible(pane), 6)))
+		return
+	}
+	done("PASS", fmt.Sprintf("question dialog answered with 2: serve got obor hook wait's start %s (%s, session %s, text %q) and end %s (%d wait requests this row)",
+		start.ID, start.Type, start.Session, start.Text, end.ID, len(newWaits())))
 }
 
 // ocWorker readies pane for the lane worker's start of the lab's opencode model as obor launches it: the repository's

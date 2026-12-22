@@ -216,6 +216,7 @@ type stubServe struct {
 	ln       net.Listener
 	mu       sync.Mutex
 	methods  []string
+	waits    []wire.WaitReq  // the wait requests a hook posted (a turn hook's, or obor hook wait's)
 	sessions []store.Session // its session requests' sessions (a SessionStart hook's record), in order
 	lead     string          // the line its lead_lines answer hands, once ("" none): a lead takes its lines through its hooks
 }
@@ -263,6 +264,12 @@ func (s *stubServe) answer(c net.Conn) {
 	}
 	s.mu.Lock()
 	s.methods = append(s.methods, req.Method)
+	if req.Method == wire.MethodWait {
+		var w wire.WaitReq
+		if json.Unmarshal(req.Call, &w) == nil {
+			s.waits = append(s.waits, w)
+		}
+	}
 	if req.Method == wire.MethodSession {
 		var r wire.SessionReq
 		if json.Unmarshal(req.Call, &r) == nil && r.Session != nil {
@@ -333,6 +340,16 @@ func (s *stubServe) asked() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.methods...)
+}
+
+// waitReqs is the wait requests the stub serve got, in order.
+func (s *stubServe) waitReqs() []wire.WaitReq {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]wire.WaitReq(nil), s.waits...)
 }
 
 // waitTranscript waits up to d for read's text to carry every needle, returning the last text read: the kind's session
