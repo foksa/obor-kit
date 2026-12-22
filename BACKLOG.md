@@ -108,7 +108,7 @@ with the owner; nothing is removed until he says so.
 - (12-21) Flake, once, Linux nightly at 65996d6 (only docs since a green one): `TestStoppedCodexResumeIntoDialog`
   (`internal/app/stopped_ext_test.go:407`) read the dialog's screen 2 times, want 1. Probably a second check before the counted window
   closes, not a double check in serve. A second failure → a task: find the read and make the window exact.
-- **(12-19) The nightly's budget line fails until `cmd/obor`'s plugin tests start less git.** `cmd/obor` git_procs 1290 > 645.
+- **(12-19, 12-22: 1290 → 662 after T-2317 and T-2319; T-2322 for obor's own repeated calls) The nightly's budget line fails until `cmd/obor`'s plugin tests start less git.** `cmd/obor` git_procs 1290 > 645.
   Measured per test: 666 of 1284 calls are the new `TestPlugin*` tests, the rest is 618 (v0.63.2: 605), so it is the tests, not obor.
   Most are in `TestPluginUpdate*` (about 400), then `TestPluginAddGit*`. After the ship, one task: share one prepared source
   repository between those tests, or move cases to `internal/plugins`; the cap stays (only an owner line raises it).
