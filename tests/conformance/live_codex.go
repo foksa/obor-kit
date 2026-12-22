@@ -251,7 +251,11 @@ func cxWaitQuestion(l *lab, pane, name string, argv []string, plan bool) (status
 	}
 	before := len(l.app.waitReqs())
 	waits := func() []wire.WaitReq { return l.app.waitReqs()[before:] }
-	if err := prompt("[obor conf] " + cxWaitAsk); err != nil {
+	tool := cxAsyncTool
+	if plan {
+		tool = cxBlockingTool
+	}
+	if err := prompt("[obor conf] " + fmt.Sprintf(cxWaitAsk, tool)); err != nil {
 		return "FAIL", "agent.prompt: " + err.Error()
 	}
 	turnEnded := func() bool { // the prompt's own turn event is the first
@@ -275,14 +279,23 @@ func cxWaitQuestion(l *lab, pane, name string, argv []string, plan bool) (status
 		return "SKIP", "the model opened no dialog, or did not wait for its answer: " + tail(l.visible(pane), 6)
 	}
 	time.Sleep(2 * time.Second)
-	start := firstWait(waits(), wire.WaitStart)
+	// The open wait is the newest start: a question call Codex refused (a tool of another mode) started one before it.
+	var start, end *wire.WaitReq
+	for _, w := range waits() {
+		switch w.Event {
+		case wire.WaitStart:
+			start, end = &w, nil
+		case wire.WaitEnd:
+			end = &w
+		}
+	}
 	switch {
 	case start == nil:
 		return "FAIL", "the dialog " + frame + " showed and no wait start reached serve; waits: " + waitsFact(waits())
 	case start.Agent != "cf-l-01" || start.Type != agents.DialogQuestion || start.ID == "" || start.Session == "" ||
 		!strings.Contains(strings.ToLower(start.Text), "colour") || start.Background == plan:
 		return "FAIL", fmt.Sprintf("the wait start %+v: want cf-l-01's question with its id and text, background %t", *start, !plan)
-	case firstWait(waits(), wire.WaitEnd) != nil:
+	case end != nil:
 		return "FAIL", "the wait ended before the answer; waits: " + waitsFact(waits())
 	}
 	if frame == cxHeld {
@@ -377,9 +390,15 @@ func cxL4(l *lab, pane, codexHome string, turn bool) {
 	}
 }
 
+// cxSkillEntry are the parts of the skill's entry in Codex's skills list: "- ui-sdk: (file: r0/ui-sdk/SKILL.md)", with the
+// description before the parenthesis when Codex gives it. The prompt carries neither.
+var cxSkillEntry = []string{"- " + skillName + ": ", "/" + skillName + "/SKILL.md)"}
+
 // cxL5 (TURN=1): codex started as obor launches a worker (launchOf, as CX-L4) sees the project's ui-sdk skill in the
 // lab's lane (live_skill.go): Codex reads .agents/skills from the cwd up to the repository root, and obor's start
-// turns off only its bundled skills (skills.bundled.enabled=false). Only the rollouts this start writes count: the
+// turns off only its bundled skills (skills.bundled.enabled=false). The proof is the skill's entry in the list Codex
+// gives the model (cxSkillEntry): its name and its SKILL.md, the description left out by Codex's own default
+// (features.omit_skill_descriptions, on in 0.177.1). Only the rollouts this start writes count: the
 // scratch CODEX_HOME holds the earlier starts' too.
 func cxL5(l *lab, pane, codexHome string, turn bool) {
 	where := at("internal/agents/agents.go", "skills.bundled.enabled") + ", " + at("skills/lead/agent-setup.md", "| a skill |") + ", T-1768"
@@ -417,7 +436,7 @@ func cxL5(l *lab, pane, codexHome string, turn bool) {
 		report("FAIL", "CX-L5", "codex did not start: "+answer(s)+"; "+tail(l.screen(pane), 4), where)
 		return
 	}
-	fact, ok := l.skillTurn(pane, func() string { return newFiles(glob, before) })
+	fact, ok := l.skillTurn(pane, func() string { return newFiles(glob, before) }, cxSkillEntry...)
 	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
 		l.stopAgent(pane)
 	}

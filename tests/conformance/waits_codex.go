@@ -14,9 +14,11 @@ import (
 // cxWaitTools is the matcher of a second PreToolUse group, logged as cxMatched: whether Codex matches its question tools
 // by name.
 const (
-	cxWaitTools = "request_user_input_async|request_user_input"
-	cxMatched   = "PreToolUse-matched"
-	cxReview    = "hooks-review" // the start's "Hooks need review"
+	cxAsyncTool    = "request_user_input_async" // default mode's: a background question
+	cxBlockingTool = "request_user_input"       // Plan mode's
+	cxWaitTools    = cxAsyncTool + "|" + cxBlockingTool
+	cxMatched      = "PreToolUse-matched"
+	cxReview       = "hooks-review" // the start's "Hooks need review"
 )
 
 // cxWaitLine is one line of a step's timeline: exactly one of Status, Frame, Key and Event says what happened then.

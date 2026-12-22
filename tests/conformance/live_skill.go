@@ -16,7 +16,7 @@ import (
 // project's skills. The lab's lane gets the repository's own ui-sdk skill as obor-kit lays it out
 // (skills/lead/agent-setup.md row "a skill": .agents/skills/<name>, .claude/skills a symlink to ../.agents/skills), the kind starts as obor starts
 // a worker, and one turn asks it, using no tool, for that skill's description. The description's opening words in
-// the session record are the proof: the CLI put the skill in the model's context (a CLI update that stops loading
+// the session record are the proof (Codex's: the skill's entry in its list, cxSkillEntry): the CLI put the skill in the model's context (a CLI update that stops loading
 // project skills, or a trim of obor's that hides them, is the FAIL). The fact names the SKILL.md path the record
 // carries, when it carries one: where the CLI read the skill from.
 
@@ -49,7 +49,8 @@ func lastText(record string) string {
 	return t
 }
 
-var skillPathRE = regexp.MustCompile(`[^\s"'()<>\x60]*skills/ui-sdk/SKILL\.md`)
+// skillPathRE finds the skill's SKILL.md path, Codex's short one (r0/ui-sdk/SKILL.md) too.
+var skillPathRE = regexp.MustCompile(`[^\s"'()<>\x60]*/ui-sdk/SKILL\.md`)
 
 // installSkill copies the repository's skill into the lab's lane with the .claude/skills symlink beside it, or says
 // why it cannot; a description without skillMarker is an error (the row's proof would be gone).
@@ -88,29 +89,35 @@ func (l *lab) installSkill() error {
 	return os.Symlink(filepath.Join("..", ".agents", "skills"), link)
 }
 
-// skillTurn prompts the agent in pane with skillPrompt and waits for read (the kind's session record) to carry
-// skillMarker; the fact names the SKILL.md path the record carries, or, on a failure, the record's end (the skills
+// skillTurn prompts the agent in pane with skillPrompt and waits for read (the kind's session record) to carry each of
+// proof (none given: skillMarker); the fact names the SKILL.md path the record carries, or, on a failure, the record's end (the skills
 // the worker named instead). The agent is left running.
-func (l *lab) skillTurn(pane string, read func() string) (fact string, ok bool) {
+func (l *lab) skillTurn(pane string, read func() string, proof ...string) (fact string, ok bool) {
+	if len(proof) == 0 {
+		proof = []string{skillMarker}
+	}
 	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": skillPrompt}, 15*time.Second); err != nil {
 		return "agent.prompt: " + err.Error(), false
 	}
-	text, ok := waitTranscript(180*time.Second, read, skillMarker)
-	return skillFact(text, ok), ok
+	text, ok := waitTranscript(180*time.Second, read, proof...)
+	return skillFact(text, ok, proof), ok
 }
 
 // skillFact is the row's fact for a session record text.
-func skillFact(text string, ok bool) string {
+func skillFact(text string, ok bool, proof []string) string {
 	if !ok {
-		return fmt.Sprintf("the session record carries no %q (the %s skill's description) 180s after the prompt; the "+
-			"last text in it: %q", skillMarker, skillName, lastText(text))
+		return fmt.Sprintf("the session record carries no %q (of the %s skill) 180s after the prompt; the "+
+			"last text in it: %q", proof, skillName, lastText(text))
 	}
 	where := "no SKILL.md path in the session record"
 	if p := skillPathRE.FindString(text); p != "" {
 		where = "read from " + p
 	}
-	return fmt.Sprintf("the lane worker sees the %s skill: its description (%q…) is in the session record; %s", skillName,
-		skillMarker, where)
+	what := fmt.Sprintf("its description (%q…) is in the session record", skillMarker)
+	if !strings.Contains(text, skillMarker) {
+		what = fmt.Sprintf("%q is in the session record, its description is not", proof)
+	}
+	return fmt.Sprintf("the lane worker sees the %s skill: %s; %s", skillName, what, where)
 }
 
 // newFiles is read's text over the files matching glob that are not in before (a record of an earlier start in the

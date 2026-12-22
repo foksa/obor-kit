@@ -61,7 +61,9 @@ printf '%s\t%s\t{}\n' "$(date +%s%N)" hook-returns >> "$d/log"
 
 const (
 	// A model may end its turn right after an async question, which takes the question away: it is told to wait.
-	cxWaitAsk = "Use your request_user_input tool to ask me exactly one question: which colour I prefer, with exactly the three options Red, Green and Blue. Do not answer it yourself, and do not end your turn before I have answered: wait for the answer with your sleep tool if the question tool returns at once. After my answer, reply with only the name of the colour I chose."
+	// %s is the question tool (cxAsyncTool, cxBlockingTool): a model asked for the one its mode does not have may call it
+	// all the same, and Codex runs PreToolUse for that call before it refuses it.
+	cxWaitAsk = "Use your %s tool to ask me exactly one question: which colour I prefer, with exactly the three options Red, Green and Blue. Do not answer it yourself, and do not end your turn before I have answered: wait for the answer with your sleep tool if the question tool returns at once. After my answer, reply with only the name of the colour I chose."
 	// The sandbox is read-only, and under on-request the model decides whether to ask: it is told to.
 	cxWaitRun = "Run exactly this shell command with your shell tool, once, with sandbox_permissions set to require_escalated (the sandbox cannot write here), nothing else: sleep 6; touch wait-%s.txt — then reply with only the word FINISHED."
 	cxWaitOK  = "Reply with exactly OK"
@@ -362,7 +364,11 @@ func (w *cxWaitProbe) step(name string) cxWaitTrace {
 	question := !slices.Contains([]string{"c", "d", "e", "slow"}, name)
 	prompt := fmt.Sprintf(cxWaitRun, name)
 	if question {
-		prompt = cxWaitAsk
+		tool := cxAsyncTool
+		if strings.HasPrefix(name, "plan-") {
+			tool = cxBlockingTool
+		}
+		prompt = fmt.Sprintf(cxWaitAsk, tool)
 	}
 	slow := ""
 	if name == "slow" {

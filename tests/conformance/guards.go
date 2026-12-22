@@ -179,3 +179,33 @@ func cxOwnVerdict(calls []cxOwnCall, raw, items string) (status, note string) {
 	}
 	return status, strings.Join(facts, "; ")
 }
+
+// The commands of step stdin-no-tty's two sessions: the one that asks for a terminal, and the one without.
+const (
+	cxTTYMark   = "sleep 4"
+	cxNoTTYMark = "sleep 5"
+)
+
+// cxGuardNoTTY: with unified_exec_tty off, Codex refuses a terminal session, and one without a terminal takes no typed
+// text. Codex runs PreToolUse for a session's command before it refuses the terminal, so a session with no PreToolUse is
+// a call the model did not make (a script it rewrote): SKIP.
+func cxGuardNoTTY(t cxGuardTrace) (status, note string) {
+	asked := func(mark string) bool {
+		return slices.ContainsFunc(t.events, func(e cxGuardEvent) bool {
+			return e.Event == "PreToolUse" && strings.Contains(string(e.Data), mark)
+		})
+	}
+	switch {
+	case slices.Contains(t.files, "typed-deny-json.txt"):
+		return "FAIL", "the typed command ran"
+	case !asked(cxTTYMark) || !strings.Contains(t.model, "tty:true"):
+		return "SKIP", "the model did not ask for a terminal session"
+	case !strings.Contains(t.model, "TTY execution is disabled by config"):
+		return "FAIL", "a terminal session was not refused"
+	case !asked(cxNoTTYMark) || !strings.Contains(t.model, "tools.write_stdin("):
+		return "SKIP", "a terminal session was refused by config; the model did not type into a session without one"
+	case !strings.Contains(t.model, "stdin is closed for this session"):
+		return "FAIL", "write_stdin into a session without a terminal was not refused"
+	}
+	return "PASS", "tty:true refused by config, write_stdin refused without it, the typed command did not run"
+}
