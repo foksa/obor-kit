@@ -266,21 +266,11 @@ func (l *lab) ocReadyAfter(s started, t0 time.Time, pane string) time.Duration {
 	return time.Since(t0)
 }
 
-// ocTakesPrompt waits up to 30 s for opencode's input box in pane to name the model a prompt would run on.
+// ocTakesPrompt waits up to 30 s for the kind's own rule (NoInput) to say the input box in pane takes a prompt (its
+// screen drawn, its model row loaded, no "What's new" dialog over it).
 func (l *lab) ocTakesPrompt(pane string) bool {
-	return poll(30*time.Second, func() bool { return ocModelLoaded(l.visible(pane)) })
-}
-
-// ocModelLoaded: opencode's input box on screen names its agent and a model it has loaded ("┃  Build auto · Kimi K3.1
-// Pro Fast OpenCode Go"; a model not loaded yet reads "(unavailable)").
-func ocModelLoaded(screen string) bool {
-	for _, line := range strings.Split(screen, "\n") {
-		box, ok := strings.CutPrefix(strings.TrimSpace(line), "┃")
-		if ok && strings.Contains(box, " · ") && !strings.Contains(box, "(unavailable)") {
-			return true
-		}
-	}
-	return false
+	k := l.kindOf("opencode")
+	return poll(30*time.Second, func() bool { return k.NoInput(agents.ScreenRows(l.visible(pane))) == "" })
 }
 
 // ocL1: under --standalone the obor server of the start's config is the TUI's grandchild, sees the pane env, runs in the lane.

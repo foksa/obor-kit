@@ -33,7 +33,8 @@ import (
 // refuses (a prompt takes the lead, a role agent and a drive agent: a lane worker is worker, the integrator integrator,
 // serve's job agents that obor resume reaches), a drive agent with no open drive (stopped), what whereRefusal refuses,
 // a text longer than the terminal takes in one prompt (too_long), no terminal (serve_down), an agent at a dialog
-// (blocked, its note named), and one that takes no input yet (port.NoInput, no code: its CLI is still starting). A multi-line text is one prompt on every kind, so lines are never refused.
+// (blocked, its note named), and one that takes no input yet (port.NoInput, no code: its CLI is still starting). A
+// multi-line text is one prompt on every kind, so lines are never refused.
 func (a *App) ownerPromptCall(ctx context.Context, c wire.OwnerPromptReq) (string, error) {
 	return a.ownerWrite(ctx, verbPrompt, wire.MethodOwnerPrompt, c.Envelope, c.To, func(p *proj) (string, error) {
 		return a.ownerPrompt(ctx, p, c)

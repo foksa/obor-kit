@@ -174,7 +174,8 @@ func TestOwnerPromptClearSendsTheKindsKeysFirst(t *testing.T) {
 			bubble(t, func(t *testing.T) {
 				r := promptRig(t, func(r *loopRig) {
 					r.setPane(pane, func(p *port.Pane) { p.Agent = c.kind })
-					r.tt.SetScreen(pane, "┃ a draft\n┃\n┃ Kimi K3.2\n╹▀▀▀▀▀▀▀▀▀▀\n") // OpenCode's box, ready
+					// OpenCode's box, ready
+					r.tt.SetScreen(pane, "┃ a draft\n┃\n┃ Kimi K3.2\n╹▀▀▀▀▀▀▀▀▀▀\n")
 				})
 				const text = "replace what is there"
 				const want = "PROMPTED pj-rev (typed into pane w1:p6)"
@@ -298,8 +299,8 @@ func TestOwnerPromptClearThenFailedTextIsPartial(t *testing.T) {
 
 // Each refusal carries its code and types nothing: the rule's refusals, one row each (admit's: a lane worker;
 // whereRefusal's: a role agent no pane runs; their texts are TestAdmit's and TestWhereRefusal's), one at a dialog (its
-// note named), one whose CLI takes no input yet (no code), and a text longer than herdr types in one prompt (the rig's terminal is the default, herdr). A caller
-// that is an agent is refused too.
+// note named), one whose CLI takes no input yet (no code), and a text longer than herdr types in one prompt (the rig's
+// terminal is the default, herdr). A caller that is an agent is refused too.
 func TestOwnerPromptRefusals(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", 16385)

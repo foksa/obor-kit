@@ -90,10 +90,11 @@ type PaneControl interface {
 
 // Control is c as the port's PaneControl: obor's rule in front of Prompt and of ReplaceInput (a pane that runs no
 // agent is refused as NotFound, a blocked one as Blocked with its Note in the message, one that takes no input yet as
-// NoInput (ControlAt's rule), before any key; else c's own keys and Prompt type, as its terminal does) and the name registry (c's own Named when it has one, else the live pane
-// labelled name whose program reports an agent). The rule is applied where the terminal is built, so every prompt of
-// the core passes it on every terminal kind; Answer (Answerer) is its reverse there, for the owner's answer at a
-// dialog. Its pane reads are c's own, the terminal's word on the status (ControlAt corrects it by the screen).
+// NoInput (ControlAt's rule), before any key; else c's own keys and Prompt type, as its terminal does) and the name
+// registry (c's own Named when it has one, else the live pane labelled name whose program reports an agent). The rule
+// is applied where the terminal is built, so every prompt of the core passes it on every terminal kind; Answer
+// (Answerer) is its reverse there, for the owner's answer at a dialog. Its pane reads are c's own, the terminal's word
+// on the status (ControlAt corrects it by the screen).
 func Control(c PaneOps) PaneControl { return ControlAt(c, nil, nil) }
 
 // ControlAt is Control whose every pane read (Pane, and the one read in front of Prompt, ReplaceInput and Answer) is
@@ -408,8 +409,8 @@ func Blocked(err error) bool {
 	return errors.As(err, &e) && e.Blocked()
 }
 
-// NoInput: err says the agent in the pane does not take typed input yet, nothing typed; the same prompt may go later (an
-// error in the chain with NoInput() true).
+// NoInput: err says the agent in the pane does not take typed input yet, nothing typed; the same prompt may go later
+// (an error in the chain with NoInput() true).
 func NoInput(err error) bool {
 	var e interface{ NoInput() bool }
 	return errors.As(err, &e) && e.NoInput()

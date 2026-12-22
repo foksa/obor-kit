@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"obor/internal/app/event"
 	"obor/internal/app/port"
@@ -83,6 +84,50 @@ func TestPromptRefusedBeforeTyping(t *testing.T) {
 		t.Errorf("prompts %v, intents %d, result %s, box %q; want the job twice, one intent, sent, the text once",
 			f.Jobs(), h.count(event.KindIntent, event.StepWork), h.result(event.StepWork), boxOf(f, "w1:p1", ""))
 	}
+}
+
+// A worker's wake refused because its agent takes no typed input yet (port.NoInput): within startSettle of the worker's
+// start the try is uncounted and the key stays pending, and a later pass sends it once the screen takes input; past
+// startSettle it is counted as any other failure, and the third is the needs-you naming the kind's reason.
+func TestPromptNoInputUnsettled(t *testing.T) {
+	t.Parallel()
+	t.Run("inside startSettle", func(t *testing.T) {
+		t.Parallel()
+		h, fx, f, _ := promptRig(t, true)
+		h.a.opt.StepRetry = time.Millisecond
+		f.OnPrompt = func(context.Context, string, string, bool) (bool, error) { return false, noInputErr{} }
+		if h.step(t, fx) || h.count(event.KindFact, event.StepFailed) != 0 {
+			t.Fatalf("precondition: the no-input refusal is uncounted (%d failed)", h.count(event.KindFact, event.StepFailed))
+		}
+		if h.result(event.StepWork) != "" {
+			t.Fatalf("precondition: the work job's key stays pending (result %s)", h.result(event.StepWork))
+		}
+		f.OnPrompt = nil // the screen takes input now
+		if !h.step(t, fx) || h.result(event.StepWork) != `"sent"` || h.count(event.KindFact, event.StepFailed) != 0 {
+			t.Errorf("after the screen took input: result %s, failed %d; want sent, nothing counted", h.result(event.StepWork),
+				h.count(event.KindFact, event.StepFailed))
+		}
+	})
+	t.Run("after startSettle", func(t *testing.T) {
+		t.Parallel()
+		h, fx, f, _ := promptRig(t, true)
+		h.clock.add(startSettle)
+		f.OnPrompt = func(context.Context, string, string, bool) (bool, error) { return false, noInputErr{} }
+		for i := 1; i <= tries; i++ {
+			h.step(t, fx)
+			if n := h.count(event.KindFact, event.StepFailed); n != i {
+				t.Fatalf("try %d: %d counted failures, want %d", i, n, i)
+			}
+			if h.has("needs-you{work failed: ") != (i == tries) {
+				t.Fatalf("try %d: needs-you recorded %t, want %t", i, h.has("needs-you{work failed: "), i == tries)
+			}
+		}
+		const why = "needs-you{work failed: work job T-1/1/work not sent to pj-l-01: opencode in w1:p1 takes no input yet " +
+			"(it has not drawn its screen): the text would be lost}"
+		if !h.has(why) {
+			t.Errorf("the needs-you does not name the kind's reason: %q", h.facts(0))
+		}
+	})
 }
 
 // After two delivery waits obor resume sends work.2; the old
