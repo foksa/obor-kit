@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-22 (trial defaults: the owner took the recommendations, after probe P5): **Codex trusts obor's hooks by their hashes** passed
+  at start (`-c hooks.state`; undocumented, a nightly row catches a change, `--dangerously-bypass-hook-trust` the fallback); **Codex's
+  background question (`request_user_input_async`) is the one exception to D2**: its open wait shows the agent waiting on the owner
+  while it works, until the answer; **Codex's waits first, then its guard and the lead's lines** with their own probe.
 - 2026-12-22 (owner, against the plan's D1 recommendation, `docs/research/dialog-waits-by-hook.md`): **all five kinds report a
   wait on the owner through their own hooks or events, Codex too.** Codex runs no obor hook today (`kinds/codex/kind/kind.go:141`),
   and each Codex hook needs Codex's own trust review or `--dangerously-bypass-hook-trust`: giving it hooks also brings the guard and
