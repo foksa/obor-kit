@@ -1,8 +1,8 @@
 package main
 
-// PI-S3's script (tests/conformance/pi_paths.mjs) and its verdict: a resolveToCwd that keeps none of pi's four steps
-// fails the row (the point of the row is catching a pi that moved a path rule), and the installed pi's passes. No build
-// tag, like report.go, so `go test ./...` runs them.
+// PI-S3's script (tests/conformance/pi_paths.mjs) and its verdict: a resolveToCwd that only resolves the path against
+// cwd fails the row naming the forms it resolves otherwise (the point of the row is catching a pi that moved a path
+// rule), and the installed pi's passes. No build tag, like report.go, so `go test ./...` runs them.
 
 import (
 	"encoding/json"
@@ -47,11 +47,11 @@ func TestPiPathsFailsAResolveToCwdThatDiffers(t *testing.T) {
 	if len(r.Rows) == 0 {
 		t.Fatalf("precondition: the script ran no path case: %+v", r)
 	}
-	status, fact := piPathsVerdict(r, "stub", "1.7.0")
+	status, fact := piPathsVerdict(r, "stub", "1.11.0")
 	if status != "FAIL" {
-		t.Fatalf("a resolveToCwd that keeps none of pi's steps: %s %q, want a FAIL", status, fact)
+		t.Fatalf("a resolveToCwd that only resolves the path against cwd: %s %q, want a FAIL", status, fact)
 	}
-	for _, form := range []string{"\"~\"", "\"@src/a.go\"", "\"file:///w/other/a.md\""} {
+	for _, form := range []string{"\"~\"", "\"~/.zshrc\"", "\"file:///w/other/a.md\""} {
 		if !strings.Contains(fact, form) {
 			t.Errorf("the FAIL line does not name %s: %q", form, fact)
 		}
@@ -73,7 +73,7 @@ func TestPiPathsPassesTheInstalledPi(t *testing.T) {
 	if err != nil {
 		t.Skipf("pi at %s: %v", pi, err)
 	}
-	status, fact := piPathsVerdict(r, "installed", "1.7.0")
+	status, fact := piPathsVerdict(r, "installed", "1.11.0")
 	if status != "PASS" || len(r.Diffs) > 0 {
 		t.Fatalf("the installed pi: %s %q (diffs %q), want a PASS", status, fact, r.Diffs)
 	}

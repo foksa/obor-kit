@@ -20,12 +20,12 @@ const rows = [
   ["write naming no file: an empty file_path, which the guard denies", "write", { content: "x" }, ev("Write", { file_path: "" })],
   ["edit is Edit with file_path from path", "edit", { path: "a.go", edits: [] }, ev("Edit", { file_path: "/w/lane/a.go" })],
   ["write with ~/ resolves from the home directory, as pi does", "write", { path: "~/.zshrc", content: "" }, ev("Write", { file_path: path.join(os.homedir(), ".zshrc") })],
-  ["write with @/ names the absolute path the @ hid", "write", { path: "@/etc/x.md", content: "" }, ev("Write", { file_path: "/etc/x.md" })],
-  ["write with @ relative strips the @ before resolving", "write", { path: "@src/a.go", content: "" }, ev("Write", { file_path: "/w/lane/src/a.go" })],
+  ["write with @/ keeps the @ under the cwd, as pi does", "write", { path: "@/etc/x.md", content: "" }, ev("Write", { file_path: "/w/lane/@/etc/x.md" })],
+  ["write with @ relative keeps the @ in the name", "write", { path: "@src/a.go", content: "" }, ev("Write", { file_path: "/w/lane/@src/a.go" })],
   ["write with a file:// URL reads the URL", "write", { path: "file:///w/other/a.md", content: "" }, ev("Write", { file_path: "/w/other/a.md" })],
-  ["write with a non-breaking space gets a plain one, as pi does", "write", { path: "docs/a\u00A0b.md", content: "" }, ev("Write", { file_path: "/w/lane/docs/a b.md" })],
-  ["edit with @~/ strips the @, then expands the home directory", "edit", { path: "@~/x.go", edits: [] }, ev("Edit", { file_path: path.join(os.homedir(), "x.go") })],
-  ["read is Read with file_path from path, resolved as pi resolves it", "read", { path: "@~/a.go" }, ev("Read", { file_path: path.join(os.homedir(), "a.go") })],
+  ["write with a non-breaking space keeps it, as pi does", "write", { path: "docs/a\u00A0b.md", content: "" }, ev("Write", { file_path: "/w/lane/docs/a\u00A0b.md" })],
+  ["edit with @~/ keeps the @, so ~ is not the first character", "edit", { path: "@~/x.go", edits: [] }, ev("Edit", { file_path: "/w/lane/@~/x.go" })],
+  ["read is Read with file_path from path, resolved as pi resolves it", "read", { path: "@~/a.go" }, ev("Read", { file_path: "/w/lane/@~/a.go" })],
   ["grep is unguarded: it downloads rg when missing", "grep", { pattern: "x" }, ev("unguarded", { tool: "grep", why: "obor has no rule for pi tool grep: update obor" })],
   ["find is unguarded: it downloads fd when missing", "find", { pattern: "*.go" }, ev("unguarded", { tool: "find", why: "obor has no rule for pi tool find: update obor" })],
   ["ls is read-only: no event", "ls", { path: "." }, null],
@@ -58,10 +58,10 @@ test("kitRoot: the installed kit's link while it resolves to this file's tree, e
 });
 
 test("versionWarning: the verified pi is silent, any other names both", () => {
-  assert.equal(versionWarning("1.7.0", "1.7.0"), "");
-  assert.equal(versionWarning("", "1.7.0"), "");
-  assert.equal(versionWarning("1.7.0", ""), "");
-  assert.match(versionWarning("1.8.0", "1.7.0"), /this pi is 1\.8\.0; the extension was verified on 1\.7\.0/);
+  assert.equal(versionWarning("1.11.0", "1.11.0"), "");
+  assert.equal(versionWarning("", "1.11.0"), "");
+  assert.equal(versionWarning("1.11.0", ""), "");
+  assert.match(versionWarning("1.12.0", "1.11.0"), /this pi is 1\.12\.0; the extension was verified on 1\.11\.0/);
 });
 
 test("piPackage: pi's package above the launcher's entry, or a managed install's current release, and its version", (t) => {
@@ -240,6 +240,7 @@ test("guard: a project server's tool reaches the guard as mcp naming the registe
 
 test("guard: an allowed call runs pre-tool-use with the Claude event and answers nothing; ls runs no hook", async (t) => {
   const { handlers, ctx, calls, events, dir } = rig(t);
+  fs.writeFileSync(path.join(dir, "a.go"), "package a\n");
   assert.equal(await handlers.tool_call({ toolName: "edit", input: { path: "a.go" } }, ctx()), undefined);
   assert.equal(await handlers.tool_call({ toolName: "ls", input: { path: "." } }, ctx()), undefined);
   assert.equal(calls().length, 1, calls().join("\n"));
@@ -260,25 +261,47 @@ test("guard: a read runs pre-tool-use and keeps its path on an allow; a deny blo
 test("guard: an allow writes the checked path back into the call, so pi writes that file; a deny leaves it", async (t) => {
   const allow = rig(t);
   const input = { path: "@src/a.go", content: "x" };
+  assert.equal(fs.existsSync(path.join(allow.dir, "@src/a.go")), false, "precondition: the write target is a new file");
   assert.equal(await allow.handlers.tool_call({ toolName: "write", input }, allow.ctx()), undefined);
-  assert.equal(input.path, path.join(allow.dir, "src/a.go"));
+  assert.equal(input.path, path.join(allow.dir, "@src/a.go"));
   const deny = rig(t, { mode: "deny" });
   const denied = { path: "~/x.go", edits: [] };
   assert.equal((await deny.handlers.tool_call({ toolName: "edit", input: denied }, deny.ctx())).block, true);
   assert.equal(denied.path, "~/x.go");
 });
 
-// pi normalizes the path written back a second time, so the checked path must be its own fixed point: a file:// URL
-// that decodes to a Unicode space is checked as one path and written as another, and is denied.
-test("guard: a checked path pi would normalize again is denied, naming the path it would write", async (t) => {
+test("guard: an Edit of an existing file is allowed and writes its checked path back", async (t) => {
+  const { handlers, ctx, dir } = rig(t);
+  const file = path.join(dir, "a.go");
+  fs.writeFileSync(file, "package a\n");
+  const input = { path: "a.go", edits: [] };
+  assert.equal(fs.lstatSync(file).isFile(), true, "precondition: the checked path exists");
+  assert.equal(await handlers.tool_call({ toolName: "edit", input }, ctx()), undefined);
+  assert.equal(input.path, file);
+});
+
+test("guard: an Edit whose checked path is absent is denied when a variant exists, and input.path is unchanged", async (t) => {
   const { handlers, ctx, events, dir } = rig(t);
-  const input = { path: "file://" + dir + "/a%C2%A0b.txt", content: "x" };
-  const r = await handlers.tool_call({ toolName: "write", input }, ctx());
+  const variant = path.join(dir, "a b.md");
+  fs.writeFileSync(variant, "x");
+  const input = { path: "a\u00A0b.md", edits: [] };
+  assert.equal(fs.existsSync(path.join(dir, input.path)), false, "precondition: the checked spelling is absent");
+  assert.equal(fs.existsSync(variant), true, "precondition: pi's variant spelling exists");
+  const r = await handlers.tool_call({ toolName: "edit", input }, ctx());
   assert.deepEqual(r, {
     block: true,
-    reason: `obor: denied: the path checked (${dir}/a\u00A0b.txt) is not the path pi writes (${dir}/a b.txt); obor cannot guard the difference`,
+    reason: `obor: denied: the path checked (${dir}/a\u00A0b.md) does not exist; pi's edit would try other spellings of the name, so give the exact name`,
   });
-  assert.equal(input.path, "file://" + dir + "/a%C2%A0b.txt");
+  assert.equal(input.path, "a\u00A0b.md");
+  assert.equal(events("pre-tool-use")[0].tool_input.file_path, `${dir}/a\u00A0b.md`);
+});
+
+// pi normalizes the path written back a second time, so the checked path must be its own fixed point.
+test("guard: a file:// URL whose path holds a Unicode space is allowed and written back as checked", async (t) => {
+  const { handlers, ctx, events, dir } = rig(t);
+  const input = { path: "file://" + dir + "/a%C2%A0b.txt", content: "x" };
+  assert.equal(await handlers.tool_call({ toolName: "write", input }, ctx()), undefined);
+  assert.equal(input.path, `${dir}/a\u00A0b.txt`);
   assert.equal(events("pre-tool-use")[0].tool_input.file_path, `${dir}/a\u00A0b.txt`);
 });
 
@@ -327,16 +350,16 @@ test("session_start: OBOR_PI_RESUME naming the session tells a resume, though pi
 });
 
 test("session_start: a pi other than the verified one warns once; the verified one warns nothing", async (t) => {
-  const other = rig(t, { verified: "1.7.0", piVersion: () => "1.8.0" });
+  const other = rig(t, { verified: "1.11.0", piVersion: () => "1.12.0" });
   await other.handlers.session_start({}, other.ctx());
-  const versions = () => other.notes.map((n) => n[1]).filter((line) => /verified on 1\.7\.0/.test(line));
+  const versions = () => other.notes.map((n) => n[1]).filter((line) => /verified on 1\.11\.0/.test(line));
   assert.equal(versions().length, 1, "one warning at the session's start");
   assert.equal(other.notes[0][0], "warning");
-  assert.match(versions()[0], /this pi is 1\.8\.0; the extension was verified on 1\.7\.0/);
+  assert.match(versions()[0], /this pi is 1\.12\.0; the extension was verified on 1\.11\.0/);
   await other.handlers.session_start({}, other.ctx({ id: "s2" }));
   assert.equal(versions().length, 1, "one warning per process, not per session");
 
-  const verified = rig(t, { verified: "1.7.0", piVersion: () => "1.7.0" });
+  const verified = rig(t, { verified: "1.11.0", piVersion: () => "1.11.0" });
   await verified.handlers.session_start({}, verified.ctx());
   assert.deepEqual(verified.notes, []);
 });

@@ -103,8 +103,6 @@ const PASS = new Set(["ls", "codemode", "tool_search"]);
 const PACKAGES = ["@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"];
 // VERIFIED_FILE is the pi this extension's hooks were verified on, one version line beside this file.
 const VERIFIED_FILE = "verified-version";
-// UNICODE_SPACES is pi's set of spaces (utils/paths.js): a write or an edit path gets a plain space in each one's place.
-const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 // RESET_FORMS are the headers a provider's limit names its reset in: a subscription's quota in Unix seconds
 // (anthropic-ratelimit-unified-reset), a bucket's next window in RFC 3339, and retry-after in seconds or an HTTP date,
 // or retry-after-ms in milliseconds (Anthropic sends the ratelimit headers on every response). A response may carry
@@ -242,17 +240,29 @@ function preToolUse(name, input, cwd, sessionID) {
   return { hook_event_name: "PreToolUse", session_id: sessionID ?? "", cwd, agent_kind: AGENT_KIND, tool_name: name, tool_input: input };
 }
 
-// piPath is what pi's write and edit make of a path before writing it (resolveToCwd, core/tools/path-utils.js, over
-// normalizePath in utils/paths.js): Unicode spaces become plain spaces, a leading @ is stripped, ~ and ~/ expand to the
-// home directory, a file:// URL is read, and the result is resolved against cwd. That is the file pi writes, so it is
-// the path the guard checks.
+// piPath is what pi's write makes of a path before writing it, and the first candidate pi's edit reads and writes:
+// resolveToCwd (dist/core/tools/path-utils.js:21) over resolvePath (dist/utils/paths.js:117) and normalizePath
+// (dist/utils/paths.js:99) in the installed pi package. On Windows, a shell path becomes a drive path; ~ and ~/ expand
+// to the home directory; a file:// URL is read; a relative path resolves against the normalized cwd; @ and Unicode
+// spaces stay in the name. pi's edit falls back through readCandidates and findFile (dist/core/tools/edit.js:92,106)
+// to the first existing spelling (Unicode spaces as plain ones, U+202F before AM/PM, NFD accents, ' as U+2019); the
+// guard denies an edit path that names no entry, so that fallback only reaches a path the guard checked.
 export function piPath(p, cwd) {
-  let s = String(p).replace(UNICODE_SPACES, " ");
-  if (s.startsWith("@")) s = s.slice(1);
-  if (s === "~") s = os.homedir();
-  else if (s.startsWith("~/") || (process.platform === "win32" && s.startsWith("~\\"))) s = path.join(os.homedir(), s.slice(2));
-  if (/^file:\/\//.test(s)) s = fileURLToPath(s);
-  return path.resolve(cwd, s);
+  // normalize mirrors normalizePath (dist/utils/paths.js:99).
+  const normalize = (input) => {
+    let s = String(input);
+    if (process.platform === "win32" && s.startsWith("/") && !s.startsWith("//") && !s.includes("\\")) {
+      const m = s.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
+      if (m) s = `${m[1].toUpperCase()}:\\${(m[2] ?? "").replaceAll("/", "\\")}`;
+    }
+    if (s === "~") return os.homedir();
+    if (s.startsWith("~/") || (process.platform === "win32" && s.startsWith("~\\"))) return path.join(os.homedir(), s.slice(2));
+    if (/^file:\/\//.test(s)) return fileURLToPath(s);
+    return s;
+  };
+  const normalized = normalize(p);
+  const base = normalize(cwd);
+  return path.isAbsolute(normalized) ? path.resolve(normalized) : path.resolve(base, normalized);
 }
 
 // toolEvent maps one pi tool call to the Claude Code PreToolUse event obor checks; null for a tool that needs none
@@ -720,13 +730,23 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
         // A read keeps its path: pi's read also tries other spellings of a name that is not there.
         if (ev.tool_name === "Read") return block;
         // pi writes the path the guard allowed: input is mutable, and the checked absolute path is written back. pi
-        // normalizes that path again, so it is checked to be a fixed point of piPath first: one that is not (a file://
-        // URL decoding to a Unicode space, which the second pass turns into a plain space) is denied, naming the path
-        // pi would write instead, rather than writing back a path the guard did not check.
+        // normalizes that path again, so it is checked to be a fixed point of piPath first: one that is not is denied,
+        // naming the path pi would write instead, rather than writing back a path the guard did not check.
         const checked = ev.tool_input.file_path;
         if (!block && e.input && checked) {
           const again = piPath(checked, dirOf(ctx));
           if (again !== checked) return { block: true, reason: `obor: denied: the path checked (${checked}) is not the path pi writes (${again}); obor cannot guard the difference` };
+          // pi's edit falls back to other spellings when the checked path is absent (see piPath), so deny the edit
+          // rather than let pi write a spelling the guard did not check.
+          if (ev.tool_name === "Edit") {
+            try {
+              fs.lstatSync(checked);
+            } catch (err) {
+              if (err?.code === "ENOENT") {
+                return { block: true, reason: `obor: denied: the path checked (${checked}) does not exist; pi's edit would try other spellings of the name, so give the exact name` };
+              }
+            }
+          }
           e.input.path = checked;
         }
         return block;

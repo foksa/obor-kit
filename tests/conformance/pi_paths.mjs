@@ -47,7 +47,7 @@ if (typeof resolveToCwd !== "function") {
   process.exit(2);
 }
 
-// PATHS are the path forms toolEvent resolves for a write or an edit (the guard's four steps before path.resolve).
+// PATHS are the path forms toolEvent resolves for a write or an edit.
 const PATHS = [
   "src/a.go",
   "/w/lane/abs/a.go",
