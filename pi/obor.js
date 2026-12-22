@@ -11,6 +11,9 @@
 //	                              session's inbox binds first and that hook's env names it; a pi other than the one
 //	                              this extension was verified on (pi/verified-version) warns once
 //	session_shutdown            → closes that inbox
+//	ui_prompt_start, ui_prompt_end → wait: a blocking extension dialog (ctx.ui.select/confirm/input/editor/custom)
+//	                              reports its wait on the owner (start, type question, with kind and title as text; end
+//	                              with no id, which closes its session's open wait)
 //	input + before_agent_start  → user-prompt-submit (its context added to the run as a hidden message); a line typed
 //	                              into a busy session (input's streamingBehavior) gets its context appended to its text;
 //	                              a run the inbox's wake starts reports the wake's text as its prompt
@@ -287,6 +290,25 @@ export function toolEvent(tool, input, cwd, sessionID, registered = []) {
   }
   if (String(tool ?? "").startsWith("mcp__")) return ev("mcp", { mcp_server: mcpServer(tool, registered) });
   return ev("unguarded", { tool, why: `obor has no rule for pi tool ${tool}: update obor` });
+}
+
+// waitEvent maps a pi dialog event (ui_prompt_start or ui_prompt_end) to the event JSON `obor hook wait` reads: a
+// start is type question with the dialog's kind and title as text; an end names no id (pi gives none), so it closes
+// its session's open wait. null for any other event name.
+export function waitEvent(name, event, cwd, sessionID) {
+  if (name !== "ui_prompt_start" && name !== "ui_prompt_end") return null;
+  const start = name === "ui_prompt_start";
+  const part = (v) => (typeof v === "string" ? v.trim() : "");
+  const kind = start ? part(event?.kind) : "";
+  const title = start ? part(event?.title) : "";
+  return {
+    cwd,
+    session_id: sessionID ?? "",
+    event: start ? "start" : "end",
+    id: "",
+    type: start ? "question" : "",
+    text: start ? (kind && title ? `${kind}: ${title}` : kind || title) : "",
+  };
 }
 
 // projectServers is the project's MCP servers as pi registrations: [{name, config}] from <root>/.agents/mcp_config.json
@@ -609,14 +631,37 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
     for (const line of String(r.stderr ?? "").split("\n")) if (line.trim()) warn(line.trim());
   };
 
+  // hookFailed is the one actionable warning for a non-guard hook that did not run at all.
+  const hookFailed = (name, r) => {
+    if (r.failed) warn(`obor: the ${name} hook failed (${r.failed}); obor may not have recorded it — run: make -C ${kit} build`);
+  };
   // ask runs a non-guard hook and shows its diagnostics: its stderr (a refusal or a warning, on exit 0 too), and one
   // actionable line when it did not run at all. It resolves to its answer (answer, above). Every call names the
   // session's inbox (inboxEnvOf), so the hook registers it and obor records a record its SessionStart hook lost.
   const ask = async (name, event, ctx, more) => {
     const r = await hook(name, event, ctx, { ...inboxEnvOf(ctx), ...more });
     diagnostics(r);
-    if (r.failed) warn(`obor: the ${name} hook failed (${r.failed}); obor may not have recorded it — run: make -C ${kit} build`);
+    hookFailed(name, r);
     return answer(r);
+  };
+  // waitHook posts a dialog event to `obor hook wait`: no answer and no verdict. Each session's runs chain in event
+  // order, so a fast answer's end never reaches serve before its start.
+  const waitChains = new Map(); // session id → the session's last wait hook run
+  const waitHook = (name, event, ctx) => {
+    const id = sessionOf(ctx).id;
+    const ev = waitEvent(name, event, dirOf(ctx), id);
+    const post = async () => {
+      const r = await hook("wait", ev, ctx);
+      diagnostics(r);
+      hookFailed("wait", r);
+    };
+    const run = (waitChains.get(id) ?? Promise.resolve()).then(post);
+    const tail = run.catch(() => {});
+    waitChains.set(id, tail);
+    tail.then(() => {
+      if (waitChains.get(id) === tail) waitChains.delete(id);
+    });
+    return run;
   };
 
   // idle: pi runs nothing and compacts nothing (the last handler's ctx.isIdle); a ctx pi has replaced throws: not idle.
@@ -708,6 +753,18 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
         fs.unlinkSync(b.file);
       } catch {}
     }),
+  );
+
+  // ui_prompt_start / ui_prompt_end: a blocking extension dialog (ctx.ui.select, confirm, input, editor, custom)
+  // reports its wait on the owner to `obor hook wait`: a start (type question, kind and title as text) and an end
+  // with no id, which closes its session's open wait (pi gives the end no id; it pairs with the open start).
+  pi.on(
+    "ui_prompt_start",
+    safe("ui_prompt_start", (e, ctx) => waitHook("ui_prompt_start", e, ctx)),
+  );
+  pi.on(
+    "ui_prompt_end",
+    safe("ui_prompt_end", (e, ctx) => waitHook("ui_prompt_end", e, ctx)),
   );
 
   // promptAsk runs user-prompt-submit for text: its context ("" for none).

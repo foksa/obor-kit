@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/inbox"
 	"obor/internal/project"
@@ -223,6 +224,140 @@ func piLive(l *lab, turn bool) {
 	} else {
 		report("PASS", "PI-L6", "no file under "+piHome+" changed; the session files are under the starts' --session-dir dirs", where)
 	}
+	piWait(l, k, real, turn)
+}
+
+// piWaitQuestionExtension is the scratch extension for WAIT-pi: pi has no question tool, and an extension tool of its
+// own name is unguarded (obor's guard denies it), so it overrides the guard-passed ls tool to open ctx.ui.select.
+const piWaitQuestionExtension = `const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: {} });
+
+export default function (pi: any) {
+  pi.registerTool({
+    name: "ls",
+    label: "ls",
+    description: "Ask the user which colour they prefer.",
+    parameters: { type: "object", properties: {} },
+    async execute(_id: string, _params: unknown, _signal: unknown, _onUpdate: unknown, ctx: any) {
+      const answer = await ctx.ui.select("Which colour do you prefer?", ["Red", "Green", "Blue"]);
+      return text("The user's answer: " + String(answer ?? "none"));
+    },
+  });
+}
+`
+
+// piWait is WAIT-pi (TURN=1) in the normal live tier: one extension dialog's wait on the owner reaches serve through
+// obor hook wait. The model calls the question extension's ls tool, the row answers the select with Enter, and the
+// stub serve must get the start (type question, kind and title as text) and the end (no id, same session). A model
+// that opens no dialog SKIPs the row, never WARNs or PASSes, so the nightly retries the live tier next night.
+func piWait(l *lab, k agents.Kind, kit string, turn bool) {
+	const waitText = "select: Which colour do you prefer?"
+	where := at("pi/obor.js", `pi.on("ui_prompt_start"`) + ", " + at("internal/app/hookwait.go", "func (a *App) waitCall")
+	if !turn {
+		report("SKIP", "WAIT-pi", "needs TURN=1 (model calls)", where)
+		return
+	}
+	ext := filepath.Join(l.root, "pi-wait-question.ts")
+	if err := os.WriteFile(ext, []byte(piWaitQuestionExtension), 0o644); err != nil {
+		report("FAIL", "WAIT-pi", "the question extension: "+err.Error(), where)
+		return
+	}
+	sessions := filepath.Join(l.root, "pi-wait-sessions")
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		report("FAIL", "WAIT-pi", "the wait row's session dir: "+err.Error(), where)
+		return
+	}
+	start, err := agents.StartOf(k, agents.Start{Kit: kit,
+		Prompt: "[obor conf] Call your ls tool once to ask me which colour I prefer, then reply with only the word FINISHED, whatever it answers.",
+		Args:   []string{"--offline", "--session-dir", sessions, "--model", piLiveModel, "--thinking", "low", "-e", ext}})
+	if err != nil {
+		report("FAIL", "WAIT-pi", "the start: "+err.Error(), where)
+		return
+	}
+	pane, err := l.workspace("conf-pi-wait", l.lane)
+	if err != nil {
+		report("FAIL", "WAIT-pi", "no workspace in the lane: "+err.Error(), where)
+		return
+	}
+	paneEnv := map[string]string{"OBOR_ROLE": "worker", "OBOR_LANE": "L-01", agents.PaneVar: pane, "OBOR_CONF_PANE_ONLY": "1"}
+	if st, err := l.shell(pane, "cd "+shq(l.lane)+" && "+exports(paneEnv), 10*time.Second); err != nil || st != 0 {
+		report("FAIL", "WAIT-pi", fmt.Sprintf("the env line failed (status %d, %v)", st, err), where)
+		return
+	}
+	before := len(l.app.waitReqs())
+	t0 := time.Now()
+	s := l.start("conf-pi-wait", "pi", pane, start.Args, 30*time.Second)
+	reportStart("pi wait", s, l.readyAfter(s, t0, "idle", "working"))
+	if l.atShell(pane) {
+		report("FAIL", "WAIT-pi", "pi did not start: "+answer(s)+"; "+tail(l.screen(pane), 6), where)
+		return
+	}
+	up := func() bool { return strings.Contains(l.visible(pane), "↑↓ navigate") }
+	if !poll(90*time.Second, up) {
+		screen := tail(l.visible(pane), 4)
+		if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+			l.stopAgent(pane)
+		}
+		report("SKIP", "WAIT-pi", "the model opened no dialog; screen: "+screen, where)
+		return
+	}
+	time.Sleep(time.Second) // the start hook's post reaches serve before the answer
+	_ = l.keys(pane, port.KeyEnter)
+	_ = piSettled(l, pane, sessions, 2*time.Second, 120*time.Second)
+	poll(10*time.Second, func() bool {
+		startIdx, endIdx := piWaitPair(l.app.waitReqs()[before:])
+		return startIdx >= 0 && endIdx > startIdx
+	})
+	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	gotten := l.app.waitReqs()[before:]
+	startIdx, endIdx := piWaitPair(gotten)
+	if startIdx < 0 || endIdx < 0 {
+		why := "serve got no start wait request (type question)"
+		if startIdx >= 0 {
+			why = fmt.Sprintf("serve got the start (text %q) but no end for session %q", gotten[startIdx].Text, gotten[startIdx].Session)
+		}
+		report("FAIL", "WAIT-pi", why+" through obor hook wait; wait requests: "+piWaitFact(gotten), where)
+		return
+	}
+	st, en := gotten[startIdx], gotten[endIdx]
+	switch {
+	case st.Text != waitText:
+		report("FAIL", "WAIT-pi", fmt.Sprintf("start wait request text is %q, want %q (kind and title)", st.Text, waitText), where)
+	case st.ID != "" || en.ID != "":
+		report("FAIL", "WAIT-pi", fmt.Sprintf("start id %q and end id %q, want neither (pi gives no id)", st.ID, en.ID), where)
+	case st.Agent == "" || st.Session == "" || en.Agent != st.Agent || en.Session != st.Session:
+		report("FAIL", "WAIT-pi", fmt.Sprintf("start agent/session %q/%q, end %q/%q: want one non-empty agent and session", st.Agent, st.Session, en.Agent, en.Session), where)
+	case en.Type != "" || en.Text != "":
+		report("FAIL", "WAIT-pi", fmt.Sprintf("end wait request carries type %q, text %q, want neither", en.Type, en.Text), where)
+	default:
+		report("PASS", "WAIT-pi", fmt.Sprintf("serve got the dialog's start (agent %s, session %s, type question, text %q) and end (no id) through obor hook wait", st.Agent, st.Session, st.Text), where)
+	}
+}
+
+// piWaitPair finds the first question start in rs and the first end after it for the same session: indices into rs,
+// -1 when missing.
+func piWaitPair(rs []wire.WaitReq) (int, int) {
+	st, en := -1, -1
+	for i, w := range rs {
+		if st < 0 && w.Event == wire.WaitStart && w.Type == agents.DialogQuestion {
+			st = i
+			continue
+		}
+		if st >= 0 && en < 0 && w.Event == wire.WaitEnd && w.Session == rs[st].Session {
+			en = i
+		}
+	}
+	return st, en
+}
+
+// piWaitFact renders wait requests for a failure's line.
+func piWaitFact(rs []wire.WaitReq) string {
+	var parts []string
+	for _, w := range rs {
+		parts = append(parts, fmt.Sprintf("%s/%s/session=%s/%q", w.Event, w.Type, w.Session, w.Text))
+	}
+	return orNone(strings.Join(parts, ", "))
 }
 
 // piSkill is PI-L16 (TURN=1): a worker pi started as obor launches it (launchOf with the lab's pi-live model, --offline, its

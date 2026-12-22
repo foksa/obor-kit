@@ -6,7 +6,8 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { create, errorType, inboxLines, inboxPath, kitRoot, mcpServer, piPackage, projectServers, resetOf, runningVersion, toolEvent, versionWarning } from "./obor.js";
+import { fileURLToPath } from "node:url";
+import { create, errorType, inboxLines, inboxPath, kitRoot, mcpServer, piPackage, projectServers, resetOf, runningVersion, toolEvent, versionWarning, waitEvent } from "./obor.js";
 
 const cwd = "/w/lane";
 const ev = (tool_name, tool_input) => ({ hook_event_name: "PreToolUse", session_id: "s1", cwd, agent_kind: "pi", tool_name, tool_input });
@@ -94,8 +95,9 @@ test("piPackage: pi's package above the launcher's entry, or a managed install's
 
 // rig is the extension against a stub kit: <base>/kit/bin/obor logs each call ("<hook> <event json>") and answers per
 // its mode (allow, deny, exit1, panic: an allow with a diagnostic line, block, answer, slow: an answer then six
-// seconds, late: an answer then past the hook's bound, stderr: an answer and a diagnostic line, hang: no answer, past
-// the bound); project writes .obor/config.json (and mcp, the project's .agents/mcp_config.json); noBin leaves bin/obor
+// seconds, late: an answer then past the hook's bound, stderr: an answer and a diagnostic line, slowwait: a wait
+// start sleeps a second before logging, hang: no answer, past the bound); project writes .obor/config.json (and mcp,
+// the project's .agents/mcp_config.json); noBin leaves bin/obor
 // out. verified writes <kit>/pi/verified-version (the pi the extension was verified on) and piVersion answers the
 // running pi's version (unset: the real lookup, which finds no pi above a test's argv). env sets the start's vars:
 // obor's identity vars are empty unless it names them, whatever the runner's own env
@@ -117,6 +119,7 @@ function rig(t, { mode = "allow", project = true, mcp, noBin = false, env = {}, 
       path.join(kit, "bin", "obor"),
       `#!/bin/bash
 event=$(cat)
+case "${mode}:$2" in slowwait:wait) case "$event" in *'"event":"start"'*) sleep 1 ;; esac ;; esac
 echo "$2 OBOR_NO_SELF_HOST=$OBOR_NO_SELF_HOST $event" >> ${log}
 echo "\${OBOR_PI_INBOX-}" >> ${base}/inbox
 case "${mode}:$2" in
@@ -202,6 +205,8 @@ test("load: obor's MCP server (the kit's bin/obor mcp, direct) and every hook ar
     "session_shutdown",
     "session_start",
     "tool_call",
+    "ui_prompt_end",
+    "ui_prompt_start",
   ]);
 });
 
@@ -328,6 +333,50 @@ test("guard: a transport failure blocks (no bin/obor, or any exit but 0 and 2)",
   assert.equal(r2.block, true);
   assert.match(r2.reason, /^obor: guard failed \(exit 1: obor: the stub crashed\); denied/);
   assert.equal(crashed.events("pre-tool-use").length, 1);
+});
+
+test("waitEvent: the probe's captured pi dialog events map to obor hook wait's start and end input", () => {
+  const dir = fileURLToPath(new URL("../tests/conformance/testdata/waits", import.meta.url));
+  const files = fs.readdirSync(dir).filter((f) => /^pi-.*-events\.jsonl$/.test(f)).sort();
+  assert.ok(files.length > 0, "precondition: the probe's pi captures exist");
+  let starts = 0, ends = 0;
+  for (const file of files) {
+    for (const line of fs.readFileSync(path.join(dir, file), "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      const rec = JSON.parse(line);
+      const got = waitEvent(rec.name, rec.data, cwd, "s1");
+      if (rec.name === "ui_prompt_start") {
+        starts++;
+        assert.deepEqual(got, { cwd, session_id: "s1", event: "start", id: "", type: "question", text: `${rec.data.kind}: ${rec.data.title}` }, file);
+      } else if (rec.name === "ui_prompt_end") {
+        ends++;
+        assert.deepEqual(got, { cwd, session_id: "s1", event: "end", id: "", type: "", text: "" }, file);
+      } else {
+        assert.equal(got, null, `${file}: ${rec.name} is not a wait event`);
+      }
+    }
+  }
+  assert.ok(starts >= 3 && ends >= 3, `the captures have the starts and ends: ${starts} starts, ${ends} ends`);
+  assert.deepEqual(waitEvent("ui_prompt_start", { kind: "custom" }, cwd, "s1"), { cwd, session_id: "s1", event: "start", id: "", type: "question", text: "custom" });
+  assert.deepEqual(waitEvent("ui_prompt_start", { title: "Paint the wall?" }, cwd, "s1"), { cwd, session_id: "s1", event: "start", id: "", type: "question", text: "Paint the wall?" });
+});
+
+test("ui_prompt_start/end: a dialog's start and end post obor hook wait's input in event order", async (t) => {
+  const { handlers, ctx, events, dir } = rig(t, { mode: "slowwait" });
+  const start = { type: "ui_prompt_start", reason: "ui_prompt", kind: "select", title: "Which colour do you prefer?" };
+  const end = { type: "ui_prompt_end", reason: "ui_prompt", kind: "select", title: "Which colour do you prefer?" };
+  await Promise.all([handlers.ui_prompt_start(start, ctx()), handlers.ui_prompt_end(end, ctx())]);
+  assert.deepEqual(events("wait"), [
+    { cwd: dir, session_id: "s1", event: "start", id: "", type: "question", text: "select: Which colour do you prefer?" },
+    { cwd: dir, session_id: "s1", event: "end", id: "", type: "", text: "" },
+  ]);
+});
+
+test("ui_prompt_start: a wait hook that did not run warns once and answers nothing", async (t) => {
+  const { handlers, ctx, notes } = rig(t, { noBin: true });
+  assert.equal(await handlers.ui_prompt_start({ type: "ui_prompt_start", kind: "select", title: "Which?" }, ctx()), undefined);
+  assert.deepEqual(notes.map((n) => n[0]), ["warning"]);
+  assert.match(notes[0][1], /^obor: the wait hook failed \(no .*\/bin\/obor; the installed kit is ~\/\.obor\/kit\); obor may not have recorded it — run: make -C .* build$/);
 });
 
 test("session_start: session-start with the session id, its file as transcript_path and agent_kind pi; a fresh start is startup", async (t) => {
