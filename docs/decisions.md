@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-22 (owner, on RV-449 #1; drops the trial default of the same day): **no exception for Codex's background question**: D2
+  holds for every wait, the terminal's `working` always wins. Skipping such a question (Ctrl-]) sends no event, so the exception kept a
+  gone question waiting and the prompt guard refused input. On herdr the terminal reads the question `blocked` anyway.
 - 2026-12-22 (owner, on RV-448 #2): **a wait's text (an agent's question, a permission's command) is kept in the local event log
   like other task records**; the 3-day retention stays for the owner's own prompts (12-05). T-2340 dropped.
 - 2026-12-22 (owner, after probe T-2339, `docs/research/codex-guard-by-hook.md`): **obor's Codex agents start with
