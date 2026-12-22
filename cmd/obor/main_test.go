@@ -37,6 +37,14 @@ var oborBin string
 // afterRun are the cleanups of fixtures a test file builds once per binary (set before the tests run or under their
 // own sync.Once, run by TestMain after the last test).
 var afterRun []func()
+var afterRunMu sync.Mutex
+
+// afterAll adds f to afterRun, safe for a fixture a sync.Once builds while parallel tests run.
+func afterAll(f func()) {
+	afterRunMu.Lock()
+	afterRun = append(afterRun, f)
+	afterRunMu.Unlock()
+}
 
 func TestMain(m *testing.M) {
 	testkit.Isolate()

@@ -280,6 +280,54 @@ func sameFiles(t *testing.T, a, b string) {
 	}
 }
 
+// Prepare builds its custom step once: a second project copies the built tree (files, commits, worktrees) with no
+// git, and its history is the built one.
+func TestPrepareCopiesBuiltTree(t *testing.T) {
+	build := func(p *Project) {
+		p.Prepare("a fixture", func() {
+			p.write("a.txt", "a\n")
+			p.git(nil, p.Root, "add", "a.txt")
+			p.git(nil, p.Root, "commit", "-q", "-m", "fixture")
+			p.write("b.txt", "b\n")
+		})
+	}
+	built := New(t)
+	build(built)
+	n := nodeFor(built.key)
+	if !built.pristine || !n.ok || n.copies.Load() != 0 {
+		t.Fatalf("precondition: the first Prepare built the tree (pristine %v, built %v, copies %d)", built.pristine,
+			n.ok, n.copies.Load())
+	}
+	copied := New(t)
+	build(copied)
+	if !copied.pristine || copied.key != built.key || n.copies.Load() != 1 {
+		t.Fatalf("the second Prepare is not a copy of the first (pristine %v, same key %v, copies %d)", copied.pristine,
+			copied.key == built.key, n.copies.Load())
+	}
+	sameFiles(t, built.Base, copied.Base)
+	if got := copied.Git(copied.Root, "log", "-1", "--format=%s"); got != "fixture" {
+		t.Errorf("the copy's history: %q, want the fixture commit", got)
+	}
+}
+
+// branchRef reads a local branch from its loose ref or packed-refs, and no other branch.
+func TestBranchRef(t *testing.T) {
+	p := New(t)
+	if !branchRef(p.Root, "main") {
+		t.Errorf("branchRef(main) in a new project = false, want the template's branch")
+	}
+	if branchRef(p.Root, "side") {
+		t.Errorf("branchRef(side) = true, want no such branch")
+	}
+	if p.Write(".git/packed-refs", "# pack-refs with: peeled fully-peeled sorted \n"+
+		strings.Repeat("0", 40)+" refs/heads/packed\n") == "" {
+		t.Fatal("packed-refs not written")
+	}
+	if !branchRef(p.Root, "packed") {
+		t.Errorf("branchRef(packed) = false, want the packed branch")
+	}
+}
+
 // A setup the binary has built is a copy for the next test that makes the same calls: the second project's Config,
 // Lane and Commit take the first one's tree (files, modes, refs, the lane's worktree and branch) with no git, its
 // worktree points at its own dirs, and git lists that worktree and reads both checkouts clean.

@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -136,13 +137,48 @@ func newShimFixture(t *testing.T) *shimFixture {
 	f := &shimFixture{Project: p, stable: filepath.Join(p.Base, "stable"), other: filepath.Join(p.Base, "other"),
 		home: filepath.Join(p.Base, "home")}
 	kit(t, f.stable, "stable")
-	kit(t, p.Root, "main")
-	p.Git(p.Root, "add", "-A")
-	p.Git(p.Root, "commit", "-q", "-m", "plugin")
+	p.Prepare("shim plugin", func() {
+		kit(t, p.Root, "main")
+		p.Git(p.Root, "add", "-A")
+		p.Git(p.Root, "commit", "-q", "-m", "plugin")
+	})
 	f.lane = p.Lane("L-01", "task/T-1")
-	marker(t, filepath.Join(f.lane, "dist", "obor"), "lane")
-	p.Git(p.Base, "-c", "init.defaultBranch=main", "init", "-q", f.other)
+	p.Prepare("shim lane marker", func() {
+		marker(t, filepath.Join(f.lane, "dist", "obor"), "lane")
+	})
+	emptyRepo(t, f.other)
 	return f
+}
+
+// otherRepo is the empty repository newShimFixture copies to its other repo, built once per test binary.
+var otherRepo struct {
+	once sync.Once
+	dir  string
+	err  error
+}
+
+// emptyRepo makes dir an empty git repository (branch main), copying the one git init built once per test binary.
+func emptyRepo(t *testing.T, dir string) {
+	t.Helper()
+	otherRepo.once.Do(func() {
+		otherRepo.dir, otherRepo.err = os.MkdirTemp("", "obor-other")
+		if otherRepo.err != nil {
+			return
+		}
+		if out, err := exec.Command("git", "-C", otherRepo.dir, "-c", "init.defaultBranch=main", "init", "-q").CombinedOutput(); err != nil {
+			otherRepo.err = fmt.Errorf("git init %s: %v\n%s", otherRepo.dir, err, out)
+			os.RemoveAll(otherRepo.dir)
+			return
+		}
+		d := otherRepo.dir
+		afterAll(func() { os.RemoveAll(d) })
+	})
+	if otherRepo.err != nil {
+		t.Fatal(otherRepo.err)
+	}
+	if out, err := exec.Command("cp", "-Rp", otherRepo.dir, dir).CombinedOutput(); err != nil {
+		t.Fatalf("copy the empty repo to %s: %v\n%s", dir, err, out)
+	}
 }
 
 // newKitFixture is a shimFixture with no git: the stable kit and the kit at Root (marker "main"), HOME at <Base>/home.

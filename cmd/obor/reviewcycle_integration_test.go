@@ -54,7 +54,7 @@ func reviewFixture(t *testing.T) (p *testkit.Project, head string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		afterRun = append(afterRun, func() { os.RemoveAll(dir) })
+		afterAll(func() { os.RemoveAll(dir) })
 		reviewTmpl.dir = filepath.Join(dir, "proj")
 		if out, err := exec.Command("cp", "-Rp", p.Root, reviewTmpl.dir).CombinedOutput(); err != nil {
 			t.Fatalf("copy the review fixture: %v\n%s", err, out)

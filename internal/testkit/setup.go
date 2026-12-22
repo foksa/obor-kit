@@ -125,6 +125,16 @@ func same(have, want tree) bool {
 	return true
 }
 
+// Prepare runs build as a setup step named name: while p is pristine, a tree built once for p's key plus name is
+// copied into p's Base instead of running build again. The copy is a real git repository with the same history and
+// worktrees pointed at the copy (setup.go's cached tree). A test that needs its own history changes the project
+// after Prepare (ending the pristine run, so its git runs). build runs with the project non-pristine: calls inside it
+// run their git; after the step p is pristine again with the step in its key.
+func (p *Project) Prepare(name string, build func()) {
+	p.t.Helper()
+	p.cached("prepare\x00"+name, build)
+}
+
 // cached makes the setup call step (empty: not a setup call) on p: while p is pristine, by copy of the tree its key
 // plus step names (built here, by call, when no test has made it yet); otherwise by call.
 func (p *Project) cached(step string, call func()) {

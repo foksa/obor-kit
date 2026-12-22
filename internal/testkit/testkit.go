@@ -429,6 +429,15 @@ func (p *Project) GitEnv(env []string, dir string, args ...string) string {
 	return p.git(env, dir, args...)
 }
 
+// tryGit runs git -C dir args… with the fixture identity, combining stdout and stderr, and returns the error instead
+// of failing the test (for a call whose failure is a result, as a commit with nothing staged is).
+func (p *Project) tryGit(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=obor test",
+		"-c", "user.email=obor-test@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
 // git is GitEnv inside a setup call.
 func (p *Project) git(env []string, dir string, args ...string) string {
 	p.t.Helper()
@@ -468,7 +477,7 @@ func (p *Project) Lane(name, branch string) string {
 		switch {
 		case branch == "":
 			p.git(nil, p.Root, "worktree", "add", "-q", "--detach", dir, "main")
-		case exec.Command("git", "-C", p.Root, "show-ref", "--verify", "-q", "refs/heads/"+branch).Run() == nil:
+		case branchRef(p.Root, branch):
 			p.git(nil, p.Root, "worktree", "add", "-q", dir, branch)
 		default:
 			p.git(nil, p.Root, "worktree", "add", "-q", "-b", branch, dir, "main")
@@ -480,6 +489,24 @@ func (p *Project) Lane(name, branch string) string {
 	}
 	p.branches[name] = branch
 	return dir
+}
+
+// branchRef reports whether root's repository has a local branch named branch: its loose ref or an entry in
+// packed-refs.
+func branchRef(root, branch string) bool {
+	if _, err := os.Stat(filepath.Join(root, ".git", "refs", "heads", filepath.FromSlash(branch))); err == nil {
+		return true
+	}
+	b, err := os.ReadFile(filepath.Join(root, ".git", "packed-refs"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasSuffix(line, " refs/heads/"+branch) {
+			return true
+		}
+	}
+	return false
 }
 
 // LaneDir is <Base>/proj-wt/<name>.
@@ -525,8 +552,12 @@ func (p *Project) Config(edit ...func(c map[string]any)) {
 	p.cached("config\x00"+text, func() {
 		p.write(".obor/config.json", text)
 		p.git(nil, p.Root, "add", ".obor/config.json")
-		if exec.Command("git", "-C", p.Root, "diff", "--cached", "--quiet", "--", ".obor/config.json").Run() != nil {
-			p.git(nil, p.Root, "commit", "-q", "-m", "obor config", "--", ".obor/config.json")
+		// A commit with nothing staged (the same config written again) fails; the staged diff says whether the
+		// config changed, so a real failure (a refusing hook) is still reported.
+		if out, err := p.tryGit(p.Root, "commit", "-q", "-m", "obor config", "--", ".obor/config.json"); err != nil {
+			if _, diffErr := p.tryGit(p.Root, "diff", "--cached", "--quiet", "--", ".obor/config.json"); diffErr != nil {
+				p.t.Fatalf("git commit .obor/config.json: %v\n%s", err, out)
+			}
 		}
 	})
 }
