@@ -856,8 +856,12 @@ type started struct {
 	timeout time.Duration
 }
 
-// start is agent.start of kind in pane with the driver's args, herdr's timeout_ms set, as name-<n>.
+// start is agent.start of kind in pane with the driver's args, herdr's timeout_ms set, as name-<n>. Every Claude
+// start goes through claudeArgs, so the two phone keys are false whatever args the row built.
 func (l *lab) start(name, kind, pane string, args []string, timeout time.Duration) started {
+	if kind == "claude" {
+		args = claudeArgs(args)
+	}
 	name = fmt.Sprintf("%s-%d", name, l.seq.Add(1))
 	// A pane whose agent just exited reads busy until herdr sees its shell again (agent_pane_busy): retried.
 	var r json.RawMessage

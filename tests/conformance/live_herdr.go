@@ -716,6 +716,7 @@ func hL13(l *lab, pane string) {
 		Poll: 200 * time.Millisecond, Up: 30 * time.Second, Install: func() agents.InstallHost { return agents.InstallHost{} },
 		Started: noStarted}
 	k := kindOf("claude")
+	args := claudeArgs([]string{"--model", "haiku"})
 	var facts []string
 	ok := true
 	for i, await := range []bool{false, true} {
@@ -728,7 +729,7 @@ func hL13(l *lab, pane string) {
 		}
 		t0 := time.Now()
 		err := ln.Start(l.ctx, launch.Start{Agent: fmt.Sprintf("conf-obor-%d", l.seq.Add(1)), Kind: "claude", Pane: pane,
-			Label: "conf-obor", Args: []string{"--model", "haiku"}, Shell: 20 * time.Second, Await: await})
+			Label: "conf-obor", Args: args, Shell: 20 * time.Second, Await: await})
 		took := time.Since(t0)
 		a, gerr := l.agent(pane)
 		fact := fmt.Sprintf("start %d (%s): returned %s after %.1fs; agent.get then %s/%s pending=%t ready=%t (%s)",

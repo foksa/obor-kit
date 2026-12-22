@@ -165,11 +165,14 @@ func claudeLive(l *lab, turn bool) {
 }
 
 // argvOf is k's start argv for in (agents.StartOf); a start the kind refuses panics the run (no case here asks for
-// one it refuses: none trims the user's settings).
+// one it refuses: none trims the user's settings). A Claude start's argv carries the two phone keys false.
 func argvOf(k agents.Kind, in agents.Start) []string {
 	l, err := agents.StartOf(k, in)
 	if err != nil {
 		panic("conformance: the start of " + k.Name() + ": " + err.Error())
+	}
+	if k.Name() == "claude" {
+		return claudeArgs(l.Args)
 	}
 	return l.Args
 }

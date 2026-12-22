@@ -74,7 +74,27 @@ func startProbe(turn bool) {
 		report("SKIP", "ST", err.Error(), startPlan)
 		return
 	}
-	if err := editAgents(l.main, func(_, roles map[string]any) { roles["lead"] = "haiku"; roles["advisor"] = "haiku" }); err != nil {
+	if err := editAgents(l.main, func(agentsDoc, roles map[string]any) {
+		roles["lead"] = "haiku"
+		roles["advisor"] = "haiku"
+		// A lead's start is untrimmed (config.Model.LaunchOf keeps the user's settings for a lead), so the lab's
+		// Claude args carry the phone keys false for the probe's throwaway lead too.
+		kinds, _ := agentsDoc["kinds"].(map[string]any)
+		if kinds == nil {
+			kinds = map[string]any{}
+			agentsDoc["kinds"] = kinds
+		}
+		claude, _ := kinds["claude"].(map[string]any)
+		if claude == nil {
+			claude = map[string]any{}
+			kinds["claude"] = claude
+		}
+		args, _ := claude["args"].([]any)
+		for _, a := range claudeArgs(nil) {
+			args = append(args, a)
+		}
+		claude["args"] = args
+	}); err != nil {
 		report("FAIL", "ST", "the roles in the lab config: "+err.Error(), startPlan)
 		return
 	}

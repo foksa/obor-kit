@@ -941,7 +941,12 @@ func hcP1Claude(hc, root string) {
 		return
 	}
 	defer s.close()
-	_, _ = l.send(a, "claude --model haiku --permission-mode manual")
+	argv := claudeArgs([]string{"--model", "haiku", "--permission-mode", "manual"})
+	quoted := make([]string, len(argv))
+	for i, a := range argv {
+		quoted[i] = shq(a)
+	}
+	_, _ = l.send(a, "claude "+strings.Join(quoted, " "))
 	var cur hcTerm
 	waitState := func(d time.Duration, want ...string) bool {
 		return poll(d, func() bool { cur = l.get(a); return slices.Contains(want, cur.state()) })

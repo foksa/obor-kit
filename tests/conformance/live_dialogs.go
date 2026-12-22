@@ -457,6 +457,9 @@ func (r *dlgRun) start() (port.Pane, error) {
 	if r.argv != nil {
 		argv = r.argv
 	}
+	if r.kind == "claude" {
+		argv = claudeArgs(argv)
+	}
 	var p port.Pane
 	poll(30*time.Second, func() bool {
 		p, err = r.pt.c.Start(r.ctx(), port.AgentStart{Pane: r.pane, Label: fmt.Sprintf("dlg-%s-%d", r.kind, r.n), Kind: r.kind,
