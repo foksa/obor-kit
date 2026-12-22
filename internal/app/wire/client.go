@@ -132,8 +132,8 @@ func Notify(ctx context.Context, path string, r Req) error {
 	return err
 }
 
-// Register sends a hook's one-dial request r (the inbox registration, InboxReq) to the app
-// listening at path: one dial, never retried, under its method's deadline (the table's Inbox, 1 s; OBOR_CALL_DEADLINE or a test's WaitsKey when set) or ctx's, the earlier,
+// Register sends a hook's one-dial request r (the inbox registration, InboxReq, or a wait, WaitReq) to the app
+// listening at path: one dial, never retried, under its method's deadline (the table's Inbox, 1 s, or Wait, 500 ms; OBOR_CALL_DEADLINE or a test's WaitsKey when set) or ctx's, the earlier,
 // so a stale socket or a silent serve costs the hook at most that before its own requests, whose deadlines and retries
 // are their own. Its error: the app's refusal or the transport's.
 func Register(ctx context.Context, path string, r Req) error {
@@ -172,13 +172,14 @@ func once(ctx context.Context, open func(context.Context) (net.Conn, error), r R
 // that ends before it loses nothing. The hooks' are under their timeouts (10 s and 15 s); status has none: a read
 // fails at once.
 const (
-	verdictDeadline     = 15 * time.Second // a CLI verdict, an MCP tool's call
-	turnDeadline        = 8 * time.Second  // a hook's turn and SessionStart (session) calls
-	stopFailureDeadline = 5 * time.Second  // the StopFailure hook's stopped call
-	leadLinesDeadline   = 3 * time.Second  // the lead's lead_lines and owner_typed calls
-	inboxDeadline       = 1 * time.Second  // a hook's inbox registration (Register): one attempt, never retried
-	pruneDeadline       = 90 * time.Second // obor prune: one git call per branch, over a thousand the first time
-	driveDeadline       = 75 * time.Second // obor drive: serve answers once the new drive's lane is prepared (its wait: a minute)
+	verdictDeadline     = 15 * time.Second       // a CLI verdict, an MCP tool's call
+	turnDeadline        = 8 * time.Second        // a hook's turn and SessionStart (session) calls
+	stopFailureDeadline = 5 * time.Second        // the StopFailure hook's stopped call
+	leadLinesDeadline   = 3 * time.Second        // the lead's lead_lines and owner_typed calls
+	inboxDeadline       = 1 * time.Second        // a hook's inbox registration (Register): one attempt, never retried
+	waitDeadline        = 500 * time.Millisecond // a hook's wait request (Register): one attempt, never retried
+	pruneDeadline       = 90 * time.Second       // obor prune: one git call per branch, over a thousand the first time
+	driveDeadline       = 75 * time.Second       // obor drive: serve answers once the new drive's lane is prepared (its wait: a minute)
 )
 
 // StartDeadline is an agent start's caller deadline (agent_start: obor web's start, its one owner of the number): past
@@ -202,8 +203,8 @@ const (
 // shorter ones a test puts on a call's context under WaitsKey, so a serve restart it wants to survive costs it tens of
 // milliseconds instead of seconds.
 type Waits struct {
-	Verdict, Turn, StopFailure, LeadLines, Inbox, Prune, Drive, OwnerPrompt, Start time.Duration
-	RetryWait, Margin                                                              time.Duration
+	Verdict, Turn, StopFailure, LeadLines, Inbox, Wait, Prune, Drive, OwnerPrompt, Start time.Duration
+	RetryWait, Margin                                                                    time.Duration
 }
 
 // WaitsKey is the context key of a call's waits: a test gives one call short ones with
@@ -217,6 +218,7 @@ var waits = Waits{
 	StopFailure: stopFailureDeadline,
 	LeadLines:   leadLinesDeadline,
 	Inbox:       inboxDeadline,
+	Wait:        waitDeadline,
 	Prune:       pruneDeadline,
 	Drive:       driveDeadline,
 	OwnerPrompt: ownerPromptDeadline,
@@ -236,6 +238,8 @@ func (w Waits) deadline(method string) time.Duration {
 		return w.LeadLines
 	case MethodInbox:
 		return w.Inbox
+	case MethodWait:
+		return w.Wait
 	case MethodPrune:
 		return w.Prune
 	case MethodDrive:

@@ -173,6 +173,7 @@ type App struct {
 	configMu   sync.Mutex         // one main-checkout writer at a time: a setup edit, a review's close
 	kick       chan struct{}      // wakes the merge loop (buffered: kicks while it runs coalesce)
 	rescan     chan struct{}      // wakes the lane table's refresher (buffered: kicks while it scans coalesce; lanescan.go)
+	dialogs    chan struct{}      // a hook wait opened or closed: the run loop rechecks (buffered: coalesced; hookwait.go)
 	scanned    chan struct{}      // the refresher scanned: the run loop decides (buffered: coalesced)
 	effects    sync.WaitGroup     // the scratch effects running in their own goroutine (the merge loop's end waits)
 	verdictOps ops                // the verdict calls in progress (verdict lock wait included), "<method> <task>" (under mu)
@@ -198,6 +199,7 @@ type proj struct {
 	// recorded"), or it is the project's config, a read of the lanes or the terminal, or a claim held while a step runs. A fold
 	// may reset a live entry its record ends (resume and clear a task's retries, answered its stall timer, a dispatch
 	// or a wait its refused dispatch line).
+	hookWaits  map[string]hookWait  // by agent, the open wait its hook reported (hookwait.go); load seeds it from the log
 	lanes      []port.Lane          // as last read
 	scan       laneScan             // the lane table as last scanned: the watchdogs' cached observation (lanescan.go)
 	tasks      map[string]*watch    // the open tasks (a lane holds it, not in the merge loop), by task
@@ -401,7 +403,7 @@ type quietTimer struct {
 type seen struct {
 	pane  port.Pane
 	since time.Time // its status and agent since
-	// word is the terminal's own status when serve reads the pane blocked by its screen alone (atDialog: idle or done
-	// at its kind's dialog), "" when the status is the terminal's: recheckDialogs reads such a pane's screen again.
+	// word is the terminal's own status when serve reads the pane blocked against it (atDialog: idle or done with an
+	// open hook wait or at its kind's dialog), "" when the status is the terminal's: recheckDialogs reads it again.
 	word string
 }

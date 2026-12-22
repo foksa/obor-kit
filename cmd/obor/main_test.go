@@ -178,6 +178,7 @@ func TestHas(t *testing.T) {
 		{[]string{"hook", "pre-tool-use"}, 0}, {[]string{"hook", "noop"}, 0}, {[]string{"hook"}, 0},
 		{[]string{"hook", "stop"}, 0}, {[]string{"hook", "session-start"}, 0},
 		{[]string{"hook", "user-prompt-submit"}, 0}, {[]string{"hook", "stop-failure"}, 0},
+		{[]string{"hook", "wait"}, 0},
 		{[]string{"dispatch"}, 0}, {[]string{"drop"}, 0}, {[]string{"sendback"}, 1},
 		{[]string{"status"}, 0}, {[]string{"restart"}, 0}, {[]string{"version"}, 0}, {[]string{"config", "get"}, 0},
 		{[]string{"send"}, 0}, {[]string{"brief"}, 0}, {[]string{"tell"}, 1}, {[]string{"inbox"}, 1},
@@ -690,6 +691,79 @@ func TestTurnHooks(t *testing.T) {
 	}
 }
 
+// obor hook wait posts its event to serve as one wait request; each turn hook posts its session's turn event last, any
+// role's (the lead's too); an event with no session posts none. It prints nothing and exits 0 with serve down, refusing,
+// and silent, which it leaves within the call's deadline.
+func TestWaitHook(t *testing.T) {
+	t.Parallel()
+	p := servedProject(t)
+	lane := p.LaneDir("L-01")
+	worker := []string{"OBOR_ROLE=worker"}
+	hook := func(name, cwd string, env []string, fields map[string]any) time.Duration {
+		t.Helper()
+		fields["cwd"] = cwd
+		b, _ := json.Marshal(fields)
+		rc, stdout, stderr, took := shimRun(t, cwd, string(b), env, oborBin, "hook", name)
+		if rc != 0 || name == "wait" && stdout+stderr != "" {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want 0, nothing", name, rc, stdout, stderr)
+		}
+		return took
+	}
+	start := func() map[string]any {
+		return map[string]any{"session_id": "s1", "event": "start", "id": "q1", "type": "question", "text": "Which colour?"}
+	}
+	if _, err := os.Stat(wire.SocketPath(p.Root)); err == nil {
+		t.Fatal("precondition: no serve socket")
+	}
+	hook("wait", lane, worker, start())
+
+	_, serve := startFakeServe(t, p.Root, wire.Status{}, "", "")
+	hook("wait", lane, worker, start())
+	waits := serve.sentWaits()
+	if len(waits) != 1 {
+		t.Fatalf("serve got %d wait requests, want one", len(waits))
+	}
+	if w := waits[0]; w.Root != p.Root || w.Agent != "pj-l-01" || w.Role != "worker" || w.CallID == "" || w.Event != wire.WaitStart ||
+		w.Session != "s1" || w.ID != "q1" || w.Type != "question" || w.Text != "Which colour?" {
+		t.Errorf("serve got %+v, want the event as it came, from pj-l-01", w)
+	}
+	hook("stop", lane, worker, map[string]any{}) // no session: nothing to name
+	lead := []string{"OBOR_ROLE=lead"}
+	for _, c := range []struct {
+		hook, cwd, agent string
+		env              []string
+	}{
+		{"user-prompt-submit", lane, "pj-l-01", worker}, {"stop", lane, "pj-l-01", worker},
+		{"stop-failure", lane, "pj-l-01", worker}, {"session-start", lane, "pj-l-01", worker},
+		{"user-prompt-submit", p.Root, "pj-lead", lead}, {"stop", p.Root, "pj-lead", lead},
+	} {
+		before := len(serve.sentWaits())
+		hook(c.hook, c.cwd, c.env, map[string]any{"session_id": "s1", "prompt": "[obor job T-01/1/work] go", "error": "rate_limit"})
+		got := serve.sentWaits()[before:]
+		if len(got) != 1 || got[0].Event != wire.WaitTurn || got[0].Session != "s1" || got[0].Agent != c.agent {
+			t.Errorf("%s of %s posted %+v, want its session's one turn event", c.hook, c.agent, got)
+		}
+	}
+	if n := len(serve.sentWaits()); n != 7 {
+		t.Errorf("%d wait requests, want 7: none from the stop with no session", n)
+	}
+	serve.stop()
+
+	startFakeServe(t, p.Root, wire.Status{}, "", "wait: refused")
+	hook("wait", lane, worker, start())
+
+	sock := wire.SocketPath(p.Root)
+	_ = os.Remove(sock)
+	silent, err := net.Listen("unix", sock) // takes the dial, never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	if took := hook("wait", lane, worker, start()); took > 3*time.Second {
+		t.Errorf("a silent serve held the hook %v, want its 500 ms deadline", took)
+	}
+}
+
 // Every prompt and stop hook, SessionStart and StopFailure, registers its session's inbox first (one inbox request
 // before anything else it asks serve; hookRun's call ahead of each hook's branch): the agent, its role, the event's
 // session and the record from the hook's environment, Claude's messaging socket or a plugin kind's variable (OpenCode's;
@@ -832,8 +906,8 @@ func TestInboxRegistrationIsBounded(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(methods) != 2 || methods[0] != wire.MethodInbox || methods[1] != wire.MethodSession {
-		t.Fatalf("serve got %v; want the inbox registration, then the session", methods)
+	if len(methods) != 3 || methods[0] != wire.MethodInbox || methods[1] != wire.MethodSession || methods[2] != wire.MethodWait {
+		t.Fatalf("serve got %v; want the inbox registration, the session, then its turn event", methods)
 	}
 	if strings.Contains(stderr, "not recorded") {
 		t.Errorf("stderr %q: the session request, answered in 2 s, was cut short; want its own deadline", stderr)

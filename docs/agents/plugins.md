@@ -231,7 +231,9 @@ Payload fields (`internal/app/event/data.go`):
   - `task` (string, optional): open task id when the agent is a lane worker; omitted for the lead and role agents.
   - `pane` (string, optional): terminal pane id.
   - `dialog` (string, optional): dialog type when known (`"permission"`, `"question"`, or `"trust"`).
-  - `note` (string, optional, **free text**): the terminal's pane note or the first line of the pane's screen.
+  - `note` (string, optional, **free text**): the wait's text as the agent's hook gave it, else the terminal's pane note or the first line of the pane's screen.
+  - `source` (string, optional): `"hook"` when the agent's own hook reported the wait.
+  - `id`, `session` (strings, optional): with `source`, the ask's id where the agent's tool gives one, and the session that asks.
 - **`agent.waiting.ended`** — an open wait ended (the pane left blocked or exited):
   - `agent` (string, required): agent name.
   - `since` (string, required): RFC 3339 timestamp matching the `agent.waiting` record it ends.

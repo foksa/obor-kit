@@ -514,7 +514,7 @@ attention), `rows.go` (the row), `control.go` (the writes), `term.go` (the Termi
   dialog (needs you; without it the agent only recorded a wait: "waiting for you", outside every Needs you count).
   A row is read narrow (`view.LoadRows`: serve's answer, the config
   and the store's lane rows; no git, no ps), and a list row (agents, attention, the feed) reads no terminal: its
-  dialog's type is the pane's note's alone. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts, and by the port's guard at each pane read) is `blocked`; `working` is never overridden. Every row carries that status; a list row still reads no terminal itself.
+  dialog's type is the pane's note's alone. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` is `blocked` while the agent has an open hook wait ("Machine load", Hook waits), else while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts); the port's guard applies both at each pane read. `working` is never overridden. Every row carries that status; a list row still reads no terminal itself.
 - **`can` is serve's predicate**: prompt, interrupt, resume, answer and start are the role table behind the project's
   `web.control` (`wire.WebControls`, the rule serve admits the write by), none while it is off. `can` is permission
   (the role and the config), not the agent's state: a client never offers what `can` denies,
@@ -844,14 +844,33 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   tested again: the accept binds to the task's own patch, which a move keeps. A project without `merge.compile` runs
   `merge.check` on the moved merge instead, as a lane test runs it (the lane env, one retest of a red's failing tests):
   a moved candidate never lands with nothing run.
+- **Hook waits** (`internal/app/hookwait.go`): an agent's own hook reports its wait on the owner, and serve keeps one open
+  wait per agent in memory. `obor hook wait` reads `{cwd, session_id, event, id, type, text}` on stdin and posts the `wait`
+  request `{agent, session, event, id, type, text}`: `event` is `start` or `end`, `session` the one that asks (a
+  subagent's own), `type` `question` or `permission`, `text` the question, or a permission's tool and command. It prints
+  nothing and exits 0 whatever happens; its one attempt ends after 500 ms. A post that fails leaves no record: the
+  terminal's own `blocked` and the kind's dialog rule on the screen stand.
+  - A start opens the agent's wait in place of an open one. Serve refuses a start whose agent's pane it cannot tell.
+  - An end with an id closes the wait of that id. An end with none closes its session's wait. Codex's async question ends
+    by the prompt that carries the ask's id: its hook posts the end with that id.
+  - A turn event of the session the wait names closes it: the Stop, StopFailure, UserPromptSubmit and SessionStart hooks
+    each post `event: turn` last. A subagent's wait outlives its parent's turn.
+  - The wait closes when its pane closes, leaves the terminal's snapshot or runs no agent.
+  - While a wait is open, the pane its terminal reads `idle` or `done` is `blocked`; `working` stays `working`, and the
+    wait stays open.
+  - A restarted serve opens again the wait of each open `agent.waiting` with `source: hook`. That one also closes when
+    its pane reads `working`: its end may have come while no serve ran.
+  - The record is a status and a note: obor builds no form from it, answers nothing through it and never checks it
+    against the screen.
 - **Watchdogs:** a stalled or blocked worker and a pane that exits are serve's facts (`needs-you`), recorded and
   notified by the merge loop (`docs/state-model.md` "Timers"). A blocked agent's needs-you and the owner's toast are
-  worded from the dialog's type (the pane's note's, else the kind's dialog rule on its screen): at a question "waiting
-  at a question: answer it in its terminal" (obor reads no question of its own; a terminal whose note names the
+  worded from the text of the agent's open hook wait, else from the dialog's type (the pane's note's, else the kind's
+  dialog rule on its screen): at a question "waiting at a question: answer it in its terminal" (obor reads no question from the screen; a terminal whose note names the
   question, hc and Rex, shows it in the parenthesis as it shows any note), at any other the pane's note and its
   screen's last lines.
   Every agent the observation finds blocked (lead, workers, role agents) also gets one fact `agent.waiting{agent,
-  task, pane, dialog, note, since}` per wait (task key `msg`) and `agent.waiting.ended` when the wait ends: the feed's record of a
+  task, pane, dialog, note, since}` per wait (task key `msg`; with an open hook wait also `source: hook`, the ask's `id` and
+  its `session`) and `agent.waiting.ended` when the wait ends: the feed's record of a
   wait on the owner's input, for consumers such as the Telegram plugin (`mods/needs-you-telegram`, which pushes a wait still
   open after `push_after_min` minutes); status, the web and the lead's lines ignore them.
 - **Dispatch:** refuses a lane with uncommitted leftovers (`dirty-free` → FAIL unless `--force`).

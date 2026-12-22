@@ -24,6 +24,10 @@ func TestHooksStandDownInAStoppedProject(t *testing.T) {
 	commit := tc{"worker pj-l1", o1, "Bash", "git commit -m x", "", ""}.input(nil)
 	turn, _ := json.Marshal(map[string]any{"cwd": o1})
 	failure, _ := json.Marshal(map[string]any{"cwd": o1, "error": "rate_limit"})
+	waits := func() bool {
+		_, ok := Wait([]byte(`{"cwd":"`+o1+`","session_id":"s1"}`), f.Env())
+		return ok
+	}
 	acts := func() (deny bool, stop, prompt, session string, turned, failed bool) {
 		code, _ := Run(commit, f.Env("OBOR_ROLE=worker", "OBOR_AGENT=pj-l1"), io.Discard)
 		r := f.stop(t, "-", o1, "")
@@ -33,6 +37,9 @@ func TestHooksStandDownInAStoppedProject(t *testing.T) {
 			turned, failed
 	}
 	deny, stop, prompt, session, turned, failed := acts()
+	if !waits() {
+		t.Fatal("precondition (running project): Wait names no agent")
+	}
 	if !deny || stop == "" || prompt == "" || session == "" || !turned || !failed {
 		t.Fatalf("precondition (running project): deny %v, stop %q, prompt %q, session %q, turn %v, stop-failure %v",
 			deny, stop, prompt, session, turned, failed)
@@ -42,6 +49,9 @@ func TestHooksStandDownInAStoppedProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	deny, stop, prompt, session, turned, failed = acts()
+	if waits() {
+		t.Error("stopped project: Wait names an agent; want it to stand down")
+	}
 	if deny || stop != "" || prompt != "" || session != "" || turned || failed {
 		t.Errorf("stopped project: deny %v, stop %q, prompt %q, session %q, turn %v, stop-failure %v; want all to stand down",
 			deny, stop, prompt, session, turned, failed)

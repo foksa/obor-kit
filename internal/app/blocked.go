@@ -4,7 +4,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,7 +16,6 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/osnotify"
-	"obor/internal/project"
 )
 
 // ruleBlocked is the blocked agent's rule: its key in the rule pass.
@@ -81,8 +79,9 @@ func blockedNoteKey(p *proj, agent string, since int64) string {
 // nothing while the status stays blocked, and a status that leaves blocked and comes back is a new wait with its own
 // toast. An agent whose lane holds an open task is skipped: the watchdog's needs-you{blocked} has its own delayed
 // note (needsNoteRule), and so is a pane with a trust needs-you in force, which has one too.
-// The toast's body is worded from the dialog the pane waits at (blockedRead, the watchdog's read): at a question
-// describe.AtQuestion, at any other the pane's note, else the first line its screen shows.
+// The toast's body is the text of the agent's open hook wait (hookwait.go), else worded from the dialog the pane waits
+// at (blockedRead, the watchdog's read): at a question describe.AtQuestion, at any other the pane's note, else the first
+// line its screen shows.
 // A wait counts once it has lasted the settings' wait_delay (waitDue from its observation's since; not the rule's
 // settle, which would count from the first agent's key and make a second agent wait again after the first one's toast):
 // younger waits are dropped before the first agent is picked, each noting its due time for the wake timer. A due wait
@@ -148,9 +147,10 @@ func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 	}
 	w := *pick
 	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane, w.since)
+	ask, _ := a.hookWaitAt(w.pane.pane.ID)
 	body := describe.AtQuestion
-	if dialog != agents.DialogQuestion {
-		body = cmp.Or(w.pane.pane.Note, project.FirstLine(lines))
+	if ask.text != "" || dialog != agents.DialogQuestion {
+		body = waitNote(ask, w.pane.pane, lines)
 	}
 	note := osnotify.Note{
 		Key:    blockedNoteKey(p, w.agent, w.since),
@@ -363,7 +363,8 @@ func (p *proj) openLaneTask(agent string, pane port.Pane) string {
 // an open wait whose pane is still blocked at its agent goes on under its own since (heldWaits), and any other gets its
 // ended. With no terminal the rule does not run (needsTerminal): no observation is no end. An end goes before a start
 // (one action a pass, oldest agent first: a wait replaced unseen since its end ends first). Task is the lane's open
-// task when the agent is its worker. The fact's dialog and note are the toast body's read (blockedRead).
+// task when the agent is its worker. The fact's dialog and note are the toast body's read (blockedRead, waitNote); one
+// whose agent has an open hook wait carries its source, id and session.
 func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	var now []ownerWaitNow
@@ -416,7 +417,12 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 		}
 		dialog, lines := a.blockedRead(ctx, p.kind(c.pane.kind), c.pane.pane, c.since)
 		d := event.Waiting{Agent: c.agent, Task: c.task, Pane: c.pane.pane.ID, Dialog: dialog,
-			Since: waitSinceText(c.since), Note: cmp.Or(c.pane.pane.Note, project.FirstLine(lines))}
+			Since: waitSinceText(c.since)}
+		ask, hooked := a.hookWaitAt(c.pane.pane.ID)
+		d.Note = waitNote(ask, c.pane.pane, lines)
+		if hooked {
+			d.Dialog, d.Source, d.ID, d.Session = ask.dialog, event.WaitingByHook, ask.id, ask.session
+		}
 		return c.since, action{call: func(context.Context) error {
 			if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepAgentWaiting, Kind: event.KindFact}, d) {
 				return fmt.Errorf("the event log refused agent.waiting for %s", c.agent)

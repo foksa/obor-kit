@@ -108,6 +108,17 @@ func ControlAt(c PaneOps, seen DialogSeen) PaneControl {
 	return controlled{guarded: g, Namer: scan{c}}
 }
 
+// WithWaits is c, a PaneControl of ControlAt, whose pane reads also take an agent with an open wait its own hook reported
+// (open, by pane id: serve's record) as at its dialog (AtDialog). Another PaneControl is c as it is.
+func WithWaits(c PaneControl, open func(pane string) bool) PaneControl {
+	g, ok := c.(controlled)
+	if !ok {
+		return c
+	}
+	g.waits = open
+	return g
+}
+
 // InputReplacer is a Prompter that also replaces the agent's input line (Control's PaneControl has it): an owner prompt
 // with clear sends its kind's clear keys and then its text through it, both behind the one read of the pane Prompt's
 // rule makes.
@@ -188,10 +199,11 @@ func (e *noName) Error() string  { return "no live agent is labelled " + e.name 
 func (e *noName) NotFound() bool { return true }
 
 // guarded is c's pane operations with the rule in front of Prompt and ReplaceInput, its pane reads corrected by the
-// screen through seen (nil: the terminal's word).
+// open waits (waits, by pane id; nil: none known) and by the screen through seen (nil: no screen rule).
 type guarded struct {
 	PaneOps
-	seen DialogSeen
+	seen  DialogSeen
+	waits func(pane string) bool
 }
 
 // Pane is c's own read of pane as its screen shows it (look).
@@ -218,7 +230,7 @@ func (g guarded) look(ctx context.Context, pane string) (Pane, func() (string, e
 	if perr != nil {
 		return p, screen, perr
 	}
-	return AtDialog(p, g.seen, screen), screen, nil
+	return AtDialog(p, g.waits != nil && g.waits(pane), g.seen, screen), screen, nil
 }
 
 // Prompt is the rule, then c's own Prompt.

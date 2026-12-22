@@ -59,7 +59,7 @@ func New(opt Options, panes port.Panes, lanes port.Lanes) *App {
 		obs:   map[string]*seen{},
 		notes: notifyState{blocked: map[string]blockedNote{}, toasts: map[[2]string]bool{}},
 		kick:  make(chan struct{}, 1), rescan: make(chan struct{}, 1),
-		scanned: make(chan struct{}, 1), loaded: make(chan struct{})}
+		scanned: make(chan struct{}, 1), dialogs: make(chan struct{}, 1), loaded: make(chan struct{})}
 	a.life, a.stop = context.WithCancel(context.Background())
 	a.since = opt.Now()
 	return a
@@ -195,7 +195,7 @@ func (a *App) closeLog() {
 
 // run handles one stream's events (each followed by the step on the panes' runs that may start a restore, wg's:
 // observedRuns), the ticks, the refresher's scans (a decision on the table it read) and the dialog recheck
-// (recheckDialogs, every dialogRecheck) until the stream or ctx ends.
+// (recheckDialogs, every dialogRecheck and at each hook wait opened or closed) until the stream or ctx ends.
 // The stream's snapshot is applied before: an event is never older than the snapshot it follows.
 func (a *App) run(ctx context.Context, wg *sync.WaitGroup, st *port.Stream, tick <-chan time.Time) {
 	recheck := time.NewTicker(dialogRecheck)
@@ -216,6 +216,8 @@ func (a *App) run(ctx context.Context, wg *sync.WaitGroup, st *port.Stream, tick
 		case <-a.scanned:
 			a.check(ctx, false)
 		case <-recheck.C:
+			a.recheckDialogs(ctx)
+		case <-a.dialogs:
 			a.recheckDialogs(ctx)
 		}
 	}

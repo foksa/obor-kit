@@ -367,11 +367,15 @@ type blockedKey struct {
 // nil for one serve does not know; since the observation's moment, UnixNano, 0 when none is known): the dialog it
 // waits at (agents.DialogAt: the type its note names, else the one k's rule finds on the screen) and, at any dialog
 // but a question, the screen's lines (screenLines: a permission's command and options). At a question no text: the
-// needs-you and the toast say where to answer it (describe.AtQuestion). No screen read (none, or an error): the
+// needs-you and the toast say where to answer it (describe.AtQuestion). An open hook wait with a text answers for the
+// screen, at a question too: its type and its text (hookwait.go), no read. No screen read (none, or an error): the
 // note's type alone, no lines; the fact is recorded without them. The watchdog, the toast rule and the owner-wait
 // facts share the one read of an observation (a.screens, keyed by blockedKey and cleared at each check), so a new
 // wait on the same pane reads its own screen even between checks.
 func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, since int64) (dialog, question string) {
+	if w, ok := a.hookWaitAt(pane.ID); ok && w.text != "" {
+		return w.dialog, w.text
+	}
 	key := blockedKey{pane: pane.ID, since: since, status: pane.Status, agent: pane.Agent, note: pane.Note}
 	a.screensMu.Lock()
 	if s, ok := a.screens[key]; ok {

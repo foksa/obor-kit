@@ -385,16 +385,24 @@ type VerdictResult struct {
 
 // Waiting is an agent.waiting or agent.waiting.ended fact's data (task MsgTask): the agent blocked at a dialog, the open
 // task of its lane's worker ("" for any other agent), its pane, the dialog it waits at, the moment its blocked
-// observation began (Since, RFC 3339: the wait's key with Agent) and the pane's note or its screen's first line
-// ("": none known). An ended fact carries Agent and Since alone.
+// observation began (Since, RFC 3339: the wait's key with Agent) and the hook's text, else the pane's note or its
+// screen's first line ("": none known). Source is WaitingByHook when the agent's own hook reported the wait, with the
+// ask's ID ("": the kind gives none) and the Session that asks: a restarted serve opens its record again from them. An
+// ended fact carries Agent and Since alone.
 type Waiting struct {
-	Agent  string `json:"agent"`
-	Task   string `json:"task,omitempty"`
-	Pane   string `json:"pane,omitempty"`
-	Dialog string `json:"dialog,omitempty"`
-	Since  string `json:"since"`
-	Note   string `json:"note,omitempty"`
+	Agent   string `json:"agent"`
+	Task    string `json:"task,omitempty"`
+	Pane    string `json:"pane,omitempty"`
+	Dialog  string `json:"dialog,omitempty"`
+	Since   string `json:"since"`
+	Note    string `json:"note,omitempty"`
+	Source  string `json:"source,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Session string `json:"session,omitempty"`
 }
+
+// WaitingByHook is a Waiting's Source when the agent's own hook reported the wait.
+const WaitingByHook = "hook"
 
 // NeedsNoted is fact needs.noted's data: the needs-you fact's seq (Needs), the occurrence of its dialog whose note
 // this is (0 the first; each return of its pane to the dialog is the next) and the note's outcome (Noted*).

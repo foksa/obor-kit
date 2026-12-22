@@ -44,6 +44,7 @@ func (a *App) connect(ctx context.Context, snap port.Snapshot, restoring bool) {
 			delete(a.obs, id)
 		}
 	}
+	a.dropGoneWaits()
 	a.connected = true
 	a.streams++
 	// The terminal's version and its note: each goes to the log once when it changes. The note is wire.Status'
@@ -93,14 +94,15 @@ func (a *App) projectPanes() int {
 	return n
 }
 
-// observe stores pane as serve reads it now (word: the terminal's own status when the screen corrected it, atDialog;
-// "": none); its timer restarts when its status or agent changed.
+// observe stores pane as serve reads it now (word: the terminal's own status when atDialog corrected it; "": none); its
+// timer restarts when its status or agent changed, and its hook wait closes when the pane ends it (waitsAtPane).
 func (a *App) observe(pane port.Pane, word string, now time.Time) {
 	since := now
 	if o := a.obs[pane.ID]; o != nil && o.pane.Agent == pane.Agent && o.pane.Status == pane.Status {
 		since = o.since
 	}
 	a.obs[pane.ID] = &seen{pane: pane, since: since, word: word}
+	a.waitsAtPane(pane)
 }
 
 // rereadPanes reads herdr's panes again, as a list: a pane's cwd changes with no event (a cd in its shell, obor setup
@@ -154,6 +156,7 @@ func (a *App) event(ctx context.Context, ev port.Event) {
 		add(pane)
 	case port.EventClosed, port.EventExited:
 		delete(a.obs, ev.Pane)
+		a.dropGoneWaits()
 	}
 	if p == nil {
 		a.mu.Unlock()
@@ -168,23 +171,28 @@ func (a *App) event(ctx context.Context, ev port.Event) {
 	a.logWorked(p) // a brief's work this event showed is in the log at once
 }
 
-// dialogRecheck is how often serve reads again the screen of a pane it reads blocked by its screen alone
-// (recheckDialogs): the terminal sends no event when that dialog goes and its own word stays.
+// dialogRecheck is how often serve reads again a pane it reads blocked against its terminal's word (recheckDialogs):
+// the terminal sends no event when that dialog goes and its own word stays.
 const dialogRecheck = 2 * time.Second
 
 // atDialog is pane as serve reads it (port.AtDialog, outside the lock): an agent of the served project its terminal
-// reads idle or done whose screen (its last port.AnswerScreen lines, Options.Screen) shows its kind's dialog is blocked,
-// with word the terminal's own status; any other pane is the terminal's, word "" (no project loaded, no Screen, a pane
-// of another group, any other status, a read that failed, no dialog).
+// reads idle or done is blocked, with word the terminal's own status, when it has an open hook wait (hookwait.go), else
+// when its screen (its last port.AnswerScreen lines, Options.Screen) shows its kind's dialog; any other pane is the
+// terminal's, word "" (no project loaded, a pane of another group, any other status, and with no open wait no Screen, a
+// read that failed, no dialog).
 func (a *App) atDialog(ctx context.Context, pane port.Pane) (port.Pane, string) {
 	a.mu.Lock()
 	p := a.p
 	a.mu.Unlock()
-	if p == nil || a.opt.Screen == nil || pane.Group == "" || pane.Group != p.name {
+	if p == nil || pane.Group == "" || pane.Group != p.name {
 		return pane, ""
 	}
 	seen := func(kind, text string) bool { return agents.DialogShown(p.kinds(), kind, text) }
-	shown := port.AtDialog(pane, seen, func() (string, error) { return a.opt.Screen(ctx, pane.ID, port.AnswerScreen) })
+	var screen func() (string, error)
+	if a.opt.Screen != nil {
+		screen = func() (string, error) { return a.opt.Screen(ctx, pane.ID, port.AnswerScreen) }
+	}
+	shown := port.AtDialog(pane, a.WaitOpen(pane.ID), seen, screen)
 	if shown.Status == pane.Status {
 		return pane, ""
 	}
@@ -200,7 +208,7 @@ func (a *App) atDialogs(ctx context.Context, panes []port.Pane) ([]port.Pane, []
 	return shown, words
 }
 
-// dialogEvent is ev with its pane's status as serve reads it (atDialog) and the terminal's word when the screen
+// dialogEvent is ev with its pane's status as serve reads it (atDialog) and the terminal's word when that
 // corrected it: a created or status event's pane, the whole one it carries or, without it, the known pane with the
 // event's status and agent. Any other event, or a pane not known, is ev as it came, word "".
 func (a *App) dialogEvent(ctx context.Context, ev port.Event) (port.Event, string) {
@@ -231,22 +239,31 @@ func (a *App) dialogEvent(ctx context.Context, ev port.Event) (port.Event, strin
 	return ev, word
 }
 
-// recheckDialogs reads again the screen of each pane serve reads blocked by its screen alone (seen.word): one whose
-// dialog is gone reads the terminal's word again through the event path (event, as if the terminal had sent its
-// status), so its question, its needs-you and its row follow; one still at its dialog is left as it is.
+// recheckDialogs reads again (atDialog) each pane serve reads blocked against its terminal's word (seen.word) and each
+// idle or done one with an open hook wait: one that reads otherwise now goes through the event path (event, as if the
+// terminal had sent its status), so its question, its needs-you and its row follow; any other is left as it is.
 func (a *App) recheckDialogs(ctx context.Context) {
 	a.mu.Lock()
-	var held []port.Pane // each such pane at the terminal's word
+	type check struct {
+		pane    port.Pane // at the terminal's word
+		blocked bool      // serve reads it blocked now
+	}
+	var held []check
 	for _, o := range a.obs {
+		pane := o.pane
 		if o.word != "" {
-			pane := o.pane
 			pane.Status = o.word
-			held = append(held, pane)
+			held = append(held, check{pane, true})
+		} else if a.p != nil && pane.Ready() {
+			if _, ok := a.p.hookWaitAt(pane.ID); ok {
+				held = append(held, check{pane, false})
+			}
 		}
 	}
 	a.mu.Unlock()
-	for _, pane := range held {
-		if _, word := a.atDialog(ctx, pane); word != "" {
+	for _, c := range held {
+		pane := c.pane
+		if _, word := a.atDialog(ctx, pane); (word != "") == c.blocked {
 			continue
 		}
 		a.event(ctx, port.Event{Kind: port.EventStatus, Pane: pane.ID, Status: pane.Status, Agent: pane.Agent})

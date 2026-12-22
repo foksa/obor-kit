@@ -7,6 +7,7 @@ import (
 	"obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
+	"obor/internal/app/wire"
 )
 
 // A worker at agy's file-access dialog (a read outside the workspace: the frame tests/conformance KIND=access captured,
@@ -35,6 +36,46 @@ func TestWorkerAtAgyFileAccessDialogIsBlocked(t *testing.T) {
 		if got := agentStatus(r, "pj-l-01"); got != "blocked" {
 			t.Errorf("pj-l-01's status %q, want blocked", got)
 		}
+	})
+}
+
+// A worker its terminal reads idle is blocked while a wait its hook reported is open, its needs-you worded by the hook's
+// text, and idle again at the wait's end; a working one stays working with a wait open, and is blocked once idle.
+func TestHookWaitCorrectsTheStatus(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := newLoopRig(t, started())
+		status := func(want string) {
+			t.Helper()
+			r.waitFor("pj-l-01 "+want, func() bool { return agentStatus(r, "pj-l-01") == want })
+		}
+		wait := func(ev, id string) {
+			t.Helper()
+			c := &wire.WaitReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-l-01", Role: "worker", CallID: wire.NewCallID()},
+				Event: ev, Session: "s1", ID: id, Type: agents.DialogQuestion, Text: "Which colour?"}
+			if _, err := r.ask(c); err != nil {
+				t.Fatalf("%s %s: %v", ev, id, err)
+			}
+		}
+		status("idle")
+		wait(wire.WaitStart, "q1")
+		status("blocked")
+		r.waitFor("the needs-you", func() bool { return len(blockedFacts(r)) == 1 })
+		if f := blockedFacts(r)[0].Fact(); f.Dialog != agents.DialogQuestion || f.Question != "Which colour?" {
+			t.Errorf("the needs-you's dialog %q, question %q; want the hook's", f.Dialog, f.Question)
+		}
+		wait(wire.WaitEnd, "q1")
+		status("idle")
+
+		r.statusEvent("w1:p1", "working", "claude")
+		status("working")
+		wait(wire.WaitStart, "q2")
+		r.kickPass() // the panes read again with the wait open
+		if got := agentStatus(r, "pj-l-01"); got != "working" {
+			t.Errorf("working with a wait open reads %q, want working", got)
+		}
+		r.statusEvent("w1:p1", "idle", "claude")
+		status("blocked")
 	})
 }
 

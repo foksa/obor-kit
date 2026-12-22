@@ -324,13 +324,15 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   in-app-only or silent toast is visible too. Old `notify.*`/`alarm.*` records replay and fold as nothing.
 - Rule `blocked` (`blocked.go`): one toast per wait for each agent pane the identity table resolves whose terminal
   status is `blocked`, keyed by the agent and the moment the observation of its blocked status began (serve's live
-  observation of the pane, as its identity and timers are: not a record). The body is worded from the dialog's type
+  observation of the pane, as its identity and timers are: not a record). The body is the text of the agent's open hook
+  wait (docs/design.md "Machine load", Hook waits), else worded from the dialog's type
   (the pane's note's, else the kind's dialog rule on its screen): at a question "waiting at a question: answer it in
   its terminal", at any other the pane's note, else the first line its screen shows. A lane's worker while its lane holds an open task is skipped: the watchdog's
   needs-you{blocked} has its own note (rule `needs.note`). A wait younger than `wait_delay` is skipped before the first
   agent is picked, so each agent's note counts from its own wait.
   The same observation writes, for every blocked agent (the worker skip and the trust skip are the toast's only), one
-  fact `agent.waiting{agent, task, pane, dialog, note, since}` per wait (task key `msg`) and `agent.waiting.ended{agent, since}`
+  fact `agent.waiting{agent, task, pane, dialog, note, since, source, id, session}` per wait (task key `msg`; the last three
+  with an open hook wait alone, which a restarted serve opens again from them) and `agent.waiting.ended{agent, since}`
   once the status leaves blocked or the pane goes. Rule `owner.waiting` writes both and needs a connected terminal
   (`needsTerminal`, docs/design.md "Change rules" 1). At a restart's first connected pass, an open `agent.waiting` whose
   pane is still blocked at its agent is the same wait: it stays open under its own `since`, with no second fact. Any other

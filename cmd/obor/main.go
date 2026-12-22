@@ -244,7 +244,7 @@ var commands = map[string][]string{
 	"web":       {"open"},
 	"fit":       {"off"},
 	"config":    {"get", "validate"},
-	"hook":      {"noop", "pre-tool-use", "stop", "stop-failure", "session-start", "user-prompt-submit"},
+	"hook":      {"noop", "pre-tool-use", "stop", "stop-failure", "session-start", "user-prompt-submit", "wait"},
 	"version":   nil,
 	"has":       nil,
 	"from":      nil,
@@ -311,10 +311,15 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	case len(args) == 1 && args[0] == "pre-tool-use":
 		return preToolUse(stdin, stderr)
+	case len(args) == 1 && args[0] == "wait":
+		input, _ := io.ReadAll(stdin)
+		waitHook(input, project.OSEnv, "")
+		return 0
 	case len(args) == 1 && args[0] == "stop-failure":
 		input, _ := io.ReadAll(stdin)
 		registerInbox(input, project.OSEnv, false) // like Stop's: the session's inbox first
 		stopFailure(input, project.OSEnv, stderr)
+		waitHook(input, project.OSEnv, wire.WaitTurn)
 		return 0
 	case len(args) == 1 && (args[0] == "stop" || args[0] == "session-start" || args[0] == "user-prompt-submit"):
 		// A hook never fails: an unreadable stdin is an empty event (each hook then allows).
@@ -335,10 +340,33 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if args[0] != "session-start" {
 			turn(input, project.OSEnv, args[0] == "stop", unreported)
 		}
+		waitHook(input, project.OSEnv, wire.WaitTurn)
 		return 0
 	}
 	fmt.Fprintf(stderr, "%s\n", help.Usage("hook"))
 	return 2
+}
+
+// waitHook tells the project's serve of a wait on the owner (wire.MethodWait; guard.Wait): obor hook wait's own event
+// (event ""), or, last in each turn hook, that the session had a turn event (wire.WaitTurn), which ends a wait still
+// open. One dial, never retried, 500 ms at most (wire.Register). It prints nothing and has no verdict: no project, no
+// agent name, no session or no socket (serve is down), a refusal or a serve that does not answer in time is no record,
+// and the terminal's own status and the screen rule stand.
+func waitHook(input []byte, env project.Env, event string) {
+	w, ok := guard.Wait(input, env)
+	if !ok {
+		return
+	}
+	path := wire.SocketPath(w.Root)
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	c := &wire.WaitReq{Envelope: wire.Envelope{Root: w.Root, Agent: w.Agent, Role: w.Role, CallID: wire.NewCallID()},
+		Event: w.Event, Session: w.Session, ID: w.ID, Type: w.Type, Text: w.Text}
+	if event != "" {
+		c.Event, c.ID, c.Type, c.Text = event, "", "", ""
+	}
+	_ = wire.Register(context.Background(), path, c)
 }
 
 // registerInbox is a SessionStart, UserPromptSubmit, Stop or StopFailure hook telling the project's serve its session's
@@ -353,11 +381,12 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 //
 // The worst case per hook, a silent serve (every request waits out its whole deadline; wire.Verdict's retries end at
 // its deadline), against the transport's timeout (Claude's hooks/hooks.json; OpenCode's and pi's 15 s; agy's 25 s):
-//   - SessionStart: registration 1 s + session 8 s = 9 s, under Claude's 10 s.
-//   - UserPromptSubmit: a worker's or role agent's 1 s + turn 8 s = 9 s, under Claude's 10 s; a lead's 1 s +
-//     owner_typed 3 s + lead_lines 3 s = 7 s.
-//   - Stop: a worker's or role agent's 1 s + turn 8 s = 9 s, a lead's 1 s + lead_lines 3 s = 4 s, under Claude's 15 s.
-//   - StopFailure: 1 s + stopped 5 s = 6 s, under Claude's 15 s.
+//   - SessionStart: registration 1 s + session 8 s + wait 0.5 s = 9.5 s, under Claude's 10 s.
+//   - UserPromptSubmit: a worker's or role agent's 1 s + turn 8 s + wait 0.5 s = 9.5 s, under Claude's 10 s; a lead's
+//     1 s + owner_typed 3 s + lead_lines 3 s + wait 0.5 s = 7.5 s.
+//   - Stop: a worker's or role agent's 1 s + turn 8 s + wait 0.5 s = 9.5 s, a lead's 1 s + lead_lines 3 s + wait 0.5 s =
+//     4.5 s, under Claude's 15 s.
+//   - StopFailure: 1 s + stopped 5 s + wait 0.5 s = 6.5 s, under Claude's 15 s.
 func registerInbox(input []byte, env project.Env, began bool) {
 	r, ok := guard.InboxRegistration(input, env)
 	if !ok {

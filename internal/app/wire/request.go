@@ -630,3 +630,26 @@ type SeenReq struct {
 }
 
 func (SeenReq) Method() string { return MethodSeen }
+
+// A WaitReq's events: the agent began to wait on the owner at a dialog, that wait ended, and a turn event of the session
+// (its Stop, StopFailure, UserPromptSubmit or SessionStart hook), which ends a wait whose own end never came.
+const (
+	WaitStart = "start"
+	WaitEnd   = "end"
+	WaitTurn  = "turn"
+)
+
+// WaitReq is an agent's hook on a wait on the owner (obor hook wait, and the turn hooks; app's hookwait.go): Event, the
+// Session that asks (a subagent's own when it asks) and the ask's ID ("": the kind gives none; an end without one ends
+// the session's wait). A start also carries the dialog's Type (question or permission) and its Text (the question; a
+// permission's tool and command). Reply: WAIT <agent> open, WAIT <agent> closed, or WAIT <agent> (none closed).
+type WaitReq struct {
+	Envelope
+	Event   string `json:"event"`
+	Session string `json:"session"`
+	ID      string `json:"id,omitempty"`
+	Type    string `json:"type,omitempty"`
+	Text    string `json:"text,omitempty"`
+}
+
+func (WaitReq) Method() string { return MethodWait }

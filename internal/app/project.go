@@ -39,7 +39,7 @@ func (a *App) load(root string) (*proj, error) {
 		unwritten: map[event.Key]json.RawMessage{}, exec: map[event.Key]time.Time{}, scratch: make(chan struct{}, 1),
 		tests: map[string]event.Key{}, testCmd: map[string]string{},
 		held: map[string]string{}, ended: map[string]bool{}, roleFail: map[string]time.Time{}, startBegan: map[int64]bool{}, launching: map[string]bool{}, cuts: map[event.Key]*cutWait{},
-		laneAdds: map[string]*laneAdd{}, calling: map[string]*callClaim{}, reg: identity.New(), folded: newFolded(),
+		laneAdds: map[string]*laneAdd{}, hookWaits: map[string]hookWait{}, calling: map[string]*callClaim{}, reg: identity.New(), folded: newFolded(),
 		wtAgents: wtAgents(cfg), briefAgents: briefAgents(cfg)} // the last good sets (wtAgentsNow, briefAgentsNow)
 	p.kinds = a.opt.Kinds
 	if p.kinds == nil { // no serve to follow: the kinds of the config at load
@@ -55,6 +55,7 @@ func (a *App) load(root string) (*proj, error) {
 	}
 	a.rememberNeedsNotes(p)
 	a.rememberBlockedNotes(p)
+	p.seedHookWaits()
 	// A task the log folds as ended keeps no step logs: the ones an upgrade or a serve down at its end left. A task
 	// it does not know is not guessed at: its logs stay. One read of the logs dir for all of them.
 	a.endTaskLogsAtLoad(p)

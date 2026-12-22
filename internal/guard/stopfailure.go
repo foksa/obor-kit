@@ -91,6 +91,43 @@ func Turn(input []byte, env project.Env) (s Stopped, ok bool) {
 	return s, role.Role != "lead" && role.Role != "none" && role.Role != "" && s.Agent != ""
 }
 
+// Waited is what a hook tells serve of its session's wait on the owner: the project, the agent and its role, the session
+// and, from obor hook wait, the event (start or end), the ask's id, the dialog's type and its text.
+type Waited struct {
+	Root, Agent, Role string
+	Session           string
+	Event             string
+	ID, Type, Text    string
+}
+
+// Wait is the hook event in input as a Waited: cwd and session_id as every hook's event has them, and obor hook wait's
+// own event, id, type and text. ok false outside an obor project, on an unreadable event, with no session or no agent
+// name (project.SelfAgent). Any role's, the lead's too.
+func Wait(input []byte, env project.Env) (Waited, bool) {
+	var ev struct {
+		Cwd       string `json:"cwd"`
+		SessionID string `json:"session_id"`
+		Event     string `json:"event"`
+		ID        string `json:"id"`
+		Type      string `json:"type"`
+		Text      string `json:"text"`
+	}
+	if json.Unmarshal(input, &ev) != nil || ev.SessionID == "" {
+		return Waited{}, false
+	}
+	if ev.Cwd == "" {
+		ev.Cwd, _ = os.Getwd()
+	}
+	repo, cfg, _, err := loadAt(ev.Cwd)
+	if repo == nil || err != nil {
+		return Waited{}, false
+	}
+	role := project.DetectRole(repo, cfg, env)
+	w := Waited{Root: cfg.Root, Agent: project.SelfAgent(cfg, role), Role: role.Role, Session: ev.SessionID,
+		Event: ev.Event, ID: ev.ID, Type: ev.Type, Text: ev.Text}
+	return w, w.Agent != ""
+}
+
 // rawText is a raw JSON value as text: a string's value, else the JSON itself ("" for none or null).
 func rawText(raw json.RawMessage) string {
 	var s string

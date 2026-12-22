@@ -250,6 +250,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `fetch.go` | jobs by fetch: the wake, the first fetch's delivered fact, the job a call names | `App.jobNext` |
 | `follow.go` | serve follows a new obor binary and takes the self-restart path, preferring an idle moment | `App.followTicks` |
 | `gitprune.go` | `obor prune`: branches and worktrees of ended tasks | `App.pruneCall` |
+| `hookwait.go` | the open waits on the owner that the agents' hooks report: the record per agent, what opens and closes it, its seed at load, and its text as the wait's note | `App.waitCall` |
 | `idle.go` | the idle rules and `obor idle` | `proj.foldIdle` |
 | `inbox.go` | an agent session's inbox registration (its hooks' inbox request), recorded for the session when the stored record is missing or differs, a prompt or stop keeping another live session's record | `App.inboxCall` |
 | `interrupt.go` | the owner's or the web's interrupt: the kind's keys to an agent's pane through the launcher, fact `interrupted`, and the refusal codes | `App.interruptCall` |
@@ -327,8 +328,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
   interface: those three and the dispatch's `Target`), with the rules of the port's own: `Control` in front of
   every terminal's `Prompt` and its name registry (`cmd/obor` builds each kind through `ControlAt`; `Blocked` reads its
   refusal), its reverse, `Answerer`'s one read of a blocked pane before an answer's keys (`AnswerKey`, `NotBlocked`),
-  and `AtDialog`, a pane's status as its screen shows it (an idle or done agent at its kind's dialog, `DialogSeen`, is
-  blocked), which `ControlAt`'s reads and serve's observation apply.
+  and `AtDialog`, an idle or done agent read as blocked (it has an open hook wait, or its screen shows its kind's dialog,
+  `DialogSeen`), which `ControlAt`'s reads (the waits through `WithWaits`) and serve's observation apply.
   Adapters import it instead of `app`.
 - `app/layout` (core, a leaf below `app`): the one placement decision of every terminal adapter, pure: `Place` (an
   `Ask`: the new pane's kind, `Group`/`In`, the group's `Tab`s with their `Pane`s' kinds → an `Answer`: which tab, a new

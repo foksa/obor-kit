@@ -32,8 +32,9 @@ func TestCallDeadline(t *testing.T) {
 		{"", MethodTurn, 8 * time.Second},
 		{"", MethodSession, 8 * time.Second},
 		{"", MethodStopped, 5 * time.Second},
-		{"", MethodLeadLines, 3 * time.Second}, // under OpenCode's 5 s hook timeout
-		{"", MethodInbox, 1 * time.Second},     // one attempt before the hook's own requests (Register)
+		{"", MethodLeadLines, 3 * time.Second},   // under OpenCode's 5 s hook timeout
+		{"", MethodInbox, 1 * time.Second},       // one attempt before the hook's own requests (Register)
+		{"", MethodWait, 500 * time.Millisecond}, // last in each turn hook, inside its timeout
 		{"", MethodDispatch, 15 * time.Second},
 		{"", MethodDrop, 15 * time.Second},
 		{"", MethodPrune, 90 * time.Second},

@@ -62,9 +62,10 @@ type fakeServe struct {
 	mu      sync.Mutex
 	calls   []sentCall
 	methods []string          // the method of each call
+	waits   []wire.WaitReq    // the wait requests (a hook's), apart from calls: every turn hook's last one
 	reply   string            // the reply every method not in replies gets
 	replies map[string]string // replyWith: a method's reply
-	n       int               // requests of any method
+	n       int               // requests of any method but wait
 	ln      net.Listener
 }
 
@@ -108,14 +109,22 @@ func startFakeServeAt(t *testing.T, sock string, st wire.Status, reply, errText 
 			}
 			b, _ := bufio.NewReader(c).ReadBytes('\n')
 			var req struct {
-				Method string    `json:"method"`
-				Call   *sentCall `json:"call"`
+				Method string          `json:"method"`
+				Raw    json.RawMessage `json:"call"`
+				Call   *sentCall       `json:"-"`
 			}
 			_ = json.Unmarshal(b, &req)
+			_ = json.Unmarshal(req.Raw, &req.Call)
 			f.mu.Lock()
-			f.n++
-			if req.Call != nil {
-				f.calls, f.methods = append(f.calls, *req.Call), append(f.methods, req.Method)
+			if req.Method == wire.MethodWait {
+				var w wire.WaitReq
+				_ = json.Unmarshal(req.Raw, &w)
+				f.waits = append(f.waits, w)
+			} else {
+				f.n++
+				if req.Call != nil {
+					f.calls, f.methods = append(f.calls, *req.Call), append(f.methods, req.Method)
+				}
 			}
 			reply := f.reply
 			if r, ok := f.replies[req.Method]; ok {
@@ -138,6 +147,13 @@ func (f *fakeServe) requests() (calls []sentCall, n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]sentCall(nil), f.calls...), f.n
+}
+
+// sentWaits is the wait requests so far, copied under its mutex.
+func (f *fakeServe) sentWaits() []wire.WaitReq {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]wire.WaitReq(nil), f.waits...)
 }
 
 // sentMethods is the method of each call so far, copied under its mutex.
