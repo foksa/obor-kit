@@ -591,12 +591,12 @@ func e2eHighlight(frame string, n int) string {
 	for i, l := range lines {
 		for d := 1; d <= 9; d++ {
 			mark := strconv.Itoa(d) + ". "
-			if strings.HasPrefix(l, "❯ "+mark) || strings.HasPrefix(l, "  "+mark) {
-				lead := "  "
+			if strings.HasPrefix(l, "  ❯ "+mark) || strings.HasPrefix(l, "    "+mark) {
+				lead := "    "
 				if d == n {
-					lead = "❯ "
+					lead = "  ❯ "
 				}
-				lines[i] = lead + strings.TrimPrefix(strings.TrimPrefix(l, "❯ "), "  ")
+				lines[i] = lead + strings.TrimPrefix(strings.TrimPrefix(l, "  ❯ "), "    ")
 			}
 		}
 	}
@@ -619,8 +619,8 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 	}
 	switch name {
 	case "keys":
-		// The dialog: ↑ and ↓ move the highlight over choices 1-5.
-		steps := make([]e2eStep, 5)
+		// The dialog: ↑ and ↓ move the highlight over choices 1-4.
+		steps := make([]e2eStep, 4)
 		for i := range steps {
 			on := map[string]int{}
 			if i > 0 {

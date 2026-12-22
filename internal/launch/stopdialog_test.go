@@ -63,7 +63,7 @@ func capture(t *testing.T, path ...string) string {
 // Back") and the question it goes back to (docs/research/question-hooks.md).
 func claudeQuestion(t *testing.T) (typed, plain string) {
 	plain = capture(t, "web", "src", "lib", "testdata", "dialogs", "claude-herdr-question.txt")
-	return strings.Replace(plain, "4. Type something.", "4. Kiwi", 1), plain
+	return strings.Replace(plain, "4. Type something else", "4. Kiwi", 1), plain
 }
 
 func agyWriteIn(t *testing.T) (box, question string) {

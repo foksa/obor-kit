@@ -1,0 +1,14 @@
+
+
+────────────────────────────────────────────────────────────
+  Ask · Colour
+
+  Which colour do you prefer?
+  ❯ 1. Red
+       A warm colour.
+    2. Green
+       The colour of leaves.
+  ↓ 3. Blue
+       The colour of the sky.
+  +1 more option
+  ↑/↓ to navigate · enter to select · esc to cancel

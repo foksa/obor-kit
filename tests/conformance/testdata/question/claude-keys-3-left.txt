@@ -1,0 +1,30 @@
+❯ Call your AskUserQuestion tool once, now, with exactly one question: question "Which fruits do you like?", header
+  "Fruits", multiSelect true, options Apple ("Crisp."), Banana ("Soft."), Cherry ("Small."). Do not answer it
+  yourself. After my answer reply with only the word FINISHED.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which fruits do you like? → Apple, Cherry, Kiwi
+
+⏺ FINISHED
+
+✻ Worked for 1s · done 8:45 AM
+
+❯ Call your AskUserQuestion tool once, now, with exactly two questions in the one call: first question "Which colour
+  do you prefer?", header "Colour", multiSelect false, options Red ("A warm colour."), Green ("The colour of
+  leaves."), Blue ("The colour of the sky."); second question "Which fruits do you like?", header "Fruits",
+  multiSelect true, options Apple ("Crisp."), Banana ("Soft."), Cherry ("Small."). Do not answer it yourself. After my
+  answer reply with only the word FINISHED.
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Colour ✔   Fruits ✔   Submit
+
+  Which colour do you prefer?
+    1. Red
+       A warm colour.
+  ❯ 2. Green ✔
+       The colour of leaves.
+    3. Blue
+       The colour of the sky.
+    4. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

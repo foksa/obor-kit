@@ -1,30 +1,30 @@
-  Q1A, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with
-  no spaces.
+  "Fruits", multiSelect true, options Apple ("Crisp."), Banana ("Soft."), Cherry ("Small."). Do not answer it
+  yourself. After my answer reply with only the word FINISHED.
 
+⏺ Answered Claude's questions:
+  ⎿  · Which fruits do you like? → Apple, Cherry, Kiwi
 
+⏺ FINISHED
 
+✻ Worked for 1s · done 8:45 AM
 
-
-
-
-
-
-
+❯ Call your AskUserQuestion tool once, now, with exactly two questions in the one call: first question "Which colour
+  do you prefer?", header "Colour", multiSelect false, options Red ("A warm colour."), Green ("The colour of
+  leaves."), Blue ("The colour of the sky."); second question "Which fruits do you like?", header "Fruits",
+  multiSelect true, options Apple ("Crisp."), Banana ("Soft."), Cherry ("Small."). Do not answer it yourself. After my
+  answer reply with only the word FINISHED.
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-←  ☒ Colour  ☒ Fruits  ✔ Submit  →
+  Ask  Colour ✔   Fruits ✔   Submit
 
-Which fruits do you like?
+  Which fruits do you like?
+    1. [✔] Apple
+           Crisp.
+    2. [ ] Banana
+           Soft.
+    3. [ ] Cherry
+           Small.
+  ❯ 4. [✔] Kiwi
+       Next
 
-  1. [✔] Apple
-         Apple
-  2. [ ] Banana
-         Banana
-  3. [✔] Cherry
-         Cherry
-❯ 4. [✔] Kiwi
-     Submit
-───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  5. Chat about this
-
-Enter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Vim · Esc to cancel
+  ↑/↓ to navigate · enter to confirm · ctrl+g to edit in Vim · esc to cancel

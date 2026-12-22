@@ -10,7 +10,7 @@ import (
 // terminal's word. The screen is read only for idle or done, and the rule gets the pane's kind and that screen.
 func TestAtDialog(t *testing.T) {
 	t.Parallel()
-	const frame = "❯ 4. [✔] Kiwi\nEnter to select · Tab/Arrow keys to navigate · ctrl+g to edit in Vim · Esc to cancel"
+	const frame = "❯ 4. [✔] Kiwi\nenter to confirm · ctrl+g to edit in Vim · esc to cancel"
 	dialog := func(kind, screen string) bool { return kind == "claude" && screen == frame }
 	readErr := errors.New("herdr pane.read: gone")
 	for _, c := range []struct {

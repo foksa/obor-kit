@@ -249,9 +249,9 @@ func ccOwnerPrompt(l *lab, turn bool) {
 	s := l.start("conf-claude-lead", "claude", pane, argv, 30*time.Second)
 	if poll(30*time.Second, func() bool {
 		a, _ := l.agent(pane)
-		return strings.Contains(strings.ToLower(l.visible(pane)), "trust this folder") || a.Status == "idle"
-	}) && strings.Contains(strings.ToLower(l.visible(pane)), "trust this folder") {
-		trusted := func() bool { return !strings.Contains(strings.ToLower(l.visible(pane)), "trust this folder") }
+		return agents.TrustDialog(l.visible(pane)) || a.Status == "idle"
+	}) && agents.TrustDialog(l.visible(pane)) {
+		trusted := func() bool { return !agents.TrustDialog(l.visible(pane)) }
 		for i := 0; i < 3 && !trusted(); i++ {
 			time.Sleep(time.Second)
 			_ = l.keys(pane, "down")

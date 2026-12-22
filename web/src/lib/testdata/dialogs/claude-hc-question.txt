@@ -12,19 +12,19 @@
 
 
 
+
+
+
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- ☐ Colour
+  Ask · Colour
 
-Which colour do you prefer?
+  Which colour do you prefer?
+  ❯ 1. Red
+       Choose red
+    2. Green
+       Choose green
+    3. Blue
+       Choose blue
+    4. Type something else
 
-❯ 1. Red
-     Choose red
-  2. Green
-     Choose green
-  3. Blue
-     Choose blue
-  4. Type something.
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-  5. Chat about this
-
-Enter to select · ↑/↓ to navigate · Esc to cancel
+  ↑/↓ to navigate · enter to select · esc to cancel

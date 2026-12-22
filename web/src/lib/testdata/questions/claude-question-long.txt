@@ -1,0 +1,30 @@
+
+⏺ Write(hello.txt)
+  ⎿  Rejected write to hello.txt
+      1 hello
+
+❯ Call your AskUserQuestion tool once, now,
+  with exactly one question: question
+  "Telegram test: did the Telegram message
+  arrive on your phone and could you read all
+  of the text of it?", header "Telegram",
+  multiSelect false, options Yes ("The
+  Telegram notification was received."), No
+  ("Nothing arrived on Telegram."). Do not
+  answer it yourself. After my answer reply
+  with only the word FINISHED.
+
+───────────────────────────────────────────────
+  Ask · Telegram
+
+  │ Telegram test: did the Telegram message
+  │ arrive on your phone and could you read
+  │ all of the text of it?
+  ❯ 1. Yes
+       The Telegram notification was
+       received.
+    2. No
+       Nothing arrived on Telegram.
+    3. Type something else
+
+  enter to select · esc to cancel

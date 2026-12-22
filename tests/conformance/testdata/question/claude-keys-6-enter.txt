@@ -1,30 +1,30 @@
-❯ Use your AskUserQuestion tool to ask me two questions in one single call: first "Which colour do you prefer?"
-  (header "Colour", single choice, exactly the options Red, Green and Blue); second "Which fruits do you like?"
-  (header "Fruits", a multiple-choice question that allows selecting more than one option, multiSelect: true, exactly
-  the options Apple, Banana and Cherry). Do not answer them yourself. After my answers, reply with only the letters
-  Q1A, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with
-  no spaces.
 
+✻ Worked for 2s · done 8:45 AM
 
+❯ Call your AskUserQuestion tool once, now, with exactly one question: question "Which fruits do you like?", header
+  "Fruits", multiSelect true, options Apple ("Crisp."), Banana ("Soft."), Cherry ("Small."). Do not answer it
+  yourself. After my answer reply with only the word FINISHED.
 
+⏺ Answered Claude's questions:
+  ⎿  · Which fruits do you like? → Apple, Cherry, Kiwi
 
+⏺ FINISHED
 
+✻ Worked for 1s · done 8:45 AM
 
-
-
-
-
-
+❯ Call your AskUserQuestion tool once, now, with exactly two questions in the one call: first question "Which colour
+  do you prefer?", header "Colour", multiSelect false, options Red ("A warm colour."), Green ("The colour of
+  leaves."), Blue ("The colour of the sky."); second question "Which fruits do you like?", header "Fruits",
+  multiSelect true, options Apple ("Crisp."), Banana ("Soft."), Cherry ("Small."). Do not answer it yourself. After my
+  answer reply with only the word FINISHED.
 
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-←  ☒ Colour  ☒ Fruits  ✔ Submit  →
+  Ask  Colour ✔   Fruits ✔   Submit
 
-Review your answers
+  Colour:  Green
+  Fruits:  Apple, Kiwi
 
- ● Which colour do you prefer?
-   → Green
- ● Which fruits do you like?
-   → Apple, Cherry, Kiwi
+  ❯ 1. Submit answers
+    2. Cancel
 
-❯ 1. Submit answers
-  2. Cancel
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

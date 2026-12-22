@@ -81,11 +81,11 @@ type ScreenDialog struct {
 	Typed bool
 }
 
-// freeLabels are the labels of a question's free-text choice: Claude's, OpenCode's, Codex's.
-var freeLabels = []string{"Type something.", "Type something", "Type your own answer", "Other"}
+// freeLabels are the labels of a question's free-text choice: OpenCode's, Codex's.
+var freeLabels = []string{"Type your own answer", "Other"}
 
 // FreeChoice is the digit of the free-text choice among a question's rows by its label (freeLabels): the last numbered
-// choice row (`4. Other`, `› 4. Other`, `❯ 4. Type something.`, `4. Type your own answer`: a digit 1-9, its selection
+// choice row (`4. Other`, `› 4. Other`, `4. Type your own answer`: a digit 1-9, its selection
 // mark aside) whose label is one of them; 0 for none. rows are a kind's dialog rows, a gutter already stripped.
 func FreeChoice(rows []string) int {
 	for i := len(rows) - 1; i >= 0; i-- {

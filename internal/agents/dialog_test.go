@@ -102,7 +102,7 @@ func TestDialogAt(t *testing.T) {
 	}
 }
 
-// FreeChoice finds a question's free-text choice by its label, Claude's, OpenCode's and Codex's, with any selection
+// FreeChoice finds a question's free-text choice by its label, OpenCode's and Codex's, with any selection
 // mark; another label, a row that is no numbered choice, or a number past 9 is none.
 func TestFreeChoice(t *testing.T) {
 	t.Parallel()
@@ -111,12 +111,11 @@ func TestFreeChoice(t *testing.T) {
 		rows []string
 		want int
 	}{
-		{"Claude's", []string{"❯ 1. Red", "2. Green", "  3. Type something."}, 3},
 		{"OpenCode's", []string{"1. Red", "4. Type your own answer"}, 4},
 		{"Codex's, selected", []string{"1. Red", "› 4. Other"}, 4},
 		{"agy's write-in", []string{"> 1. Red", "4. Write-in..."}, 0},
 		{"a typed text", []string{"1. Red", "❯ 3. Keep them for now"}, 0},
-		{"a label in prose", []string{"Other", "Type something."}, 0},
+		{"a label in prose", []string{"Other", "Type your own answer"}, 0},
 		{"a number past 9", []string{"12. Other"}, 0},
 	} {
 		if got := agents.FreeChoice(c.rows); got != c.want {

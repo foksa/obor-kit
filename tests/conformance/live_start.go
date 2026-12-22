@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/herdr"
 	"obor/internal/launch"
@@ -258,7 +259,7 @@ func stopAt(l *lab, ln *launch.Launcher, agent, pane, id, where string) (time.Du
 
 // answerTrust answers Claude's trust dialog in pane as the owner would ("Yes, I trust this folder").
 func answerTrust(l *lab, pane string) {
-	trusted := func() bool { return !strings.Contains(strings.ToLower(l.visible(pane)), "trust this folder") }
+	trusted := func() bool { return !agents.TrustDialog(l.visible(pane)) }
 	for i := 0; i < 3 && !trusted(); i++ {
 		time.Sleep(time.Second)
 		_ = l.keys(pane, "down")

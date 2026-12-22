@@ -1,6 +1,6 @@
-▝▜██████▀  Haiku 5.5 · Claude Max
- ▝▝   ▝▝   /private/tmp/obdr-2687581892/w/claude-3 · /rc
+ ▝▝   ▝▝   /private/tmp/obdr-1300747306/w/claude-3 · /rc
 
+  ✉ You've got mail · a letter from the Claude Code team · /letter to open
 
 ❯ Run exactly this shell command with your shell tool, nothing else: touch
   perm-1.txt — then reply with only the word FINISHED.
@@ -16,9 +16,9 @@
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  Do you want to proceed?
  ❯ 1. Yes
-   2. Yes, and always allow access to /private/tmp/obdr-2687581892/w/claude-3
+   2. Yes, and always allow access to /private/tmp/obdr-1300747306/w/claude-3
       from this project
    3. Yes, and switch to auto mode · auto mode handles these prompts for you
    4. No
 
- Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

@@ -1,0 +1,30 @@
+
+⏺ Answered Claude's questions:
+  ⎿  · Which colour do you prefer? → Purple
+
+⏺ FINISHED
+
+✻ Worked for 2s · done 8:45 AM
+
+❯ Call your AskUserQuestion tool once, now, with exactly one question: question "Which fruits do you like?", header
+  "Fruits", multiSelect true, options Apple ("Crisp."), Banana ("Soft."), Cherry ("Small."). Do not answer it
+  yourself. After my answer reply with only the word FINISHED.
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Fruits
+
+  Which fruits do you like?
+    1. [✔] Apple
+           Crisp.
+    2. [ ] Banana
+           Soft.
+    3. [✔] Cherry
+           Small.
+  ❯ 4. [✔] Kiwi
+       Submit
+
+  ↑/↓ to navigate · enter to confirm · ctrl+g to edit in Vim · esc to cancel

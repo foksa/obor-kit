@@ -1,0 +1,13 @@
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Trust this repository?
+
+ /private/tmp/obc-t2324-1279648210/r0/proj
+ Opened from /private/tmp/obc-t2324-1279648210/r0/wt
+
+ Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions
+
+ ❯ No, exit
+   Yes, I trust this repository
+
+ enter to confirm · esc to cancel

@@ -127,7 +127,7 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // form is -p / --print. Inbox: the session's messaging socket and token, as Claude Code sets them in its hooks'
 // environment (inbox_socket: a record that names its socket). MCP: the kit's plugin manifest, or on a strict start
 // obor's --mcp-config (mcp-lane reads the start's args). Dialog: a digit answers its permission and question dialogs,
-// and text with Enter its question's "Type something." once that choice's digit selected it (keyed); its trust dialog
+// and text with Enter its question's "Type something else" once that choice's digit selected it (keyed); its trust dialog
 // is unnumbered (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows
 // (Dialog). session_delete: a session's own files removed by id (DeleteSession).
 func describe() map[string]any {

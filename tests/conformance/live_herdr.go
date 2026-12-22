@@ -650,7 +650,7 @@ func hL12(l *lab, pane string) {
 			readyAfterPending = readyAfterPending || sawPending && err == nil && !a.LaunchPending && a.Ready
 			// down, enter: "Yes, I trust this folder" (the default is "No, exit"); once per scratch dir, again every 2 s
 			// while the dialog shows (keys sent while it renders are lost, and the start then never comes up).
-			if time.Since(trusted) > 2*time.Second && strings.Contains(strings.ToLower(l.visible(pane)), "trust this folder") {
+			if time.Since(trusted) > 2*time.Second && agents.TrustDialog(l.visible(pane)) {
 				fact0 = "trust dialog: " + tail(l.visible(pane), 6)
 				_, _ = l.call("pane.send_input", map[string]any{"pane_id": pane, "keys": []string{"down", "enter"}}, 10*time.Second)
 				trusted = time.Now()
@@ -820,7 +820,7 @@ func hL14(l *lab, kind, pane string, argv []string, turn bool) {
 			// Claude's trust dialog of this start (its kind listed after the call, the dialog on screen), answered as H-L12
 			// does ("Yes, I trust this folder"), again every 2 s while it shows: keys sent while it renders are lost.
 			if err == nil && a.Agent == kind && time.Since(trusted) > 2*time.Second &&
-				strings.Contains(strings.ToLower(l.visible(pane)), "trust this folder") {
+				agents.TrustDialog(l.visible(pane)) {
 				_, kerr := l.call("pane.send_input", map[string]any{"pane_id": pane, "keys": []string{"down", "enter"}}, 10*time.Second)
 				trusted = time.Now()
 				seen = append(seen, fmt.Sprintf("%.1fs trust dialog answered (%s)", time.Since(t0).Seconds(), orOK(kerr)))

@@ -23,8 +23,8 @@
 
  Do you want to proceed?
  ❯ 1. Yes
-   2. Yes, and always allow access to /private/tmp/obd-619655915/w/claude-3 from this project
+   2. Yes, and always allow access to /private/tmp/obd-2231559238/w/claude-3 from this project
    3. Yes, and switch to auto mode · auto mode handles these prompts for you
    4. No
 
- Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt
+ tab to amend · ctrl+x r to report unwanted prompt · esc to cancel

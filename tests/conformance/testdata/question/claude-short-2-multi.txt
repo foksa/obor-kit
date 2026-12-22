@@ -1,0 +1,14 @@
+
+
+────────────────────────────────────────────────────────────
+  Ask  Colour ✔   Fruits ✔   Submit
+
+  Which fruits do you like?
+  ↑ 2. [ ] Banana
+           Soft.
+    3. [ ] Cherry
+           Small.
+  ❯ 4. [✔] Kiwi
+       Next
+  +1 more option · Option 4 selected
+  enter to confirm · ctrl+g to edit in Vim · esc to cancel

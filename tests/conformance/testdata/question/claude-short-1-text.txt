@@ -1,0 +1,14 @@
+  colour of the sky."). Do not answer it yourself. After my
+  answer reply with only the word FINISHED.
+
+────────────────────────────────────────────────────────────
+  Ask · Colour
+
+  Which colour do you prefer?
+  ↑ 2. Green
+       The colour of leaves.
+    3. Blue
+       The colour of the sky.
+  ❯ 4. Purple
+  +1 more option
+  enter to submit · ctrl+g to edit in Vim · esc to cancel

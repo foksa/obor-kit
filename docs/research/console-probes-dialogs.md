@@ -232,7 +232,9 @@ dialog, as it showed when first up. A Codex trust line is cut at the screen's wi
 |---|---|
 | `claude-{herdr,hc,rex}-trust.txt` | Claude's trust dialog: unnumbered, cursor on "No, exit" |
 | `claude-{herdr,hc,rex}-permission.txt` | Claude's Bash permission: 4 numbered choices |
-| `claude-{herdr,hc,rex}-question.txt` | AskUserQuestion: 5 numbered choices with descriptions, "Type something." |
+| `claude-herdr-trust-worktree.txt` | Claude's trust dialog in a git worktree: "Trust this repository?" |
+| `claude-herdr-permission-narrow.txt` | Claude's file permission on a 47-column pane |
+| `claude-{herdr,hc,rex}-question.txt` | AskUserQuestion: 4 numbered choices with descriptions, "Type something else" |
 | `codex-{herdr,hc,rex}-trust.txt` | Codex's trust dialog: 2 numbered choices |
 | `codex-{herdr,hc,rex}-permission.txt` | Codex's shell approval: 3 numbered choices with letter shortcuts |
 | `codex-herdr-question.txt` | Codex's question held behind "⇧← to answer" (herdr said `blocked`; no choices on screen) |
@@ -279,3 +281,27 @@ line at the screen's bottom under a dialog's hint. Both Claude versions are in t
   make it a question.
 - Test data: `kinds/claude/kind/testdata/screens/claude-{box-working,question-tabs,question-typing,question-last}.txt`
   (the screen API on the lead's pane).
+
+## Claude Code 2.1.355's dialogs (2026-12-22)
+
+Claude Code 2.1.355 draws its three dialogs anew, the same on herdr, hc and Rex. This section replaces the Claude rows
+above on how a dialog looks; the rule (`kinds/claude/kind/dialog.go`) reads this form alone. The keys are the same: a
+digit answers a single choice and ticks a multi-select's row.
+
+- Hint, every dialog: lowercase, its parts in this order, `esc to cancel` always last. A narrow pane drops some
+  (`enter to select · esc to cancel` at 47 columns), then wraps the hint after a `·`.
+- Question: under a rule, the title `Ask · Colour`; several questions are the tabs `Ask  Colour ✔   Fruits   Submit`, `✔` on
+  an answered one. A question's text of more than one row stands behind a `│` gutter. The last choice is always the free
+  one, `Type something else`; typed text takes the label's place. There is no `Chat about this`.
+- The free choice's digit selects its row and answers nothing; text typed then lands in that row.
+- Multi-select: the free choice is `4. [ ] Type something else`, then an unnumbered `Submit` (`Next` before another tab).
+  Alone it has no review tab: Enter on `Submit` submits.
+- Review tab: `Colour:  Green` per question, `1. Submit answers`, `2. Cancel`, and a hint.
+- A short pane scrolls the choices: `↑` and `↓` mark the first and last one shown, and `+1 more option` counts the hidden.
+- Permission: the title and choices as before, the hint `tab to amend · ctrl+x r to report unwanted prompt · esc to
+  cancel`. Trust: `Trust this folder?`, the same two choices, `enter to confirm · esc to cancel`. In a
+  git worktree (a lane) it reads `Trust this repository?`, the main checkout, `Opened from <worktree>` and `Yes, I trust
+  this repository`.
+- herdr 0.9.5 reads many of these question screens as `idle`: there obor's own rule is what sees the dialog.
+- Test data: the `claude-*` files of `web/src/lib/testdata/{dialogs,questions}` and `tests/conformance/testdata/question`
+  (`keys`: two questions; `multi`, `single`; `short`: a 14-row pane).

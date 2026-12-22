@@ -2,247 +2,169 @@ package kind
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"obor/internal/agents"
 )
 
-// dialogRows is how many non-blank rows at the screen's bottom the dialog rule reads: the hint row and the dialog's
-// title and choices above it (a permission's choices may wrap).
+// dialogRows is how many non-blank rows above its hint a permission or trust dialog is read from: its title and its
+// choices (a permission's choices may wrap).
 const dialogRows = 14
 
-// Dialog is the Claude dialog at the bottom of a screen's rows, from its hint row (the last row that is not blank, the
-// session's named rule at the screen's bottom aside: Claude draws it after the hint) and one row of the dialog above it
-// (docs/research/console-probes-dialogs.md, web/src/lib/testdata/dialogs/claude-*, web/src/lib/testdata/questions):
-//   - question (AskUserQuestion, claude-herdr-question.txt): the hint `Enter to select · ↑/↓ to navigate · Esc to
-//     cancel`, or `Enter to select · Tab/Arrow keys to navigate · Esc to cancel` (with `ctrl+g to edit in Vim` while
-//     the free choice holds text), and the free-text choice (free), whose digit it gives, typed when the choice holds
-//     text; the last tab of a several-question dialog (claude-question-last.txt) has no hint and no free-text choice:
-//     its choices `1. Submit answers` and `2. Cancel` are its last rows;
-//   - permission (claude-herdr-permission.txt): the hint `Esc to cancel · Tab to amend · …` and its title `Do you want
-//     to proceed?` (a file tool's `Do you want to make this edit to …?`);
-//   - trust (claude-herdr-trust.txt): the hint `Enter to confirm · Esc to cancel` and the choice `Yes, I trust this
-//     folder`.
+// Dialog is the Claude dialog at the bottom of a screen's rows, from its hint (hintRow) and the dialog above it
+// (web/src/lib/testdata/dialogs/claude-*, web/src/lib/testdata/questions,
+// tests/conformance/testdata/question/claude-*):
+//   - question (AskUserQuestion): its title row and choices (question);
+//   - permission: its title `Do you want to proceed?` (a file tool's `Do you want to create …?`), the hint `tab to
+//     amend · … · esc to cancel`;
+//   - trust: the choice `Yes, I trust this folder` (in a git worktree `… this repository`), the hint `enter to confirm ·
+//     esc to cancel`.
 //
-// Any other question frame read whole from its tab row (questionFrame: a multi-select tab, a question taller than these
-// rows) is a question too. ok false for any other bottom: the input box (its status rows), a question with no
-// free-text choice, a shell.
+// ok false for any other bottom: the input box (its status rows), another menu, a shell. The question is read first: its
+// text may start `Do you want to`.
 func Dialog(rows []string) (agents.ScreenDialog, bool) {
-	bottom := agents.BottomRows(rows, dialogRows+1)
-	if n := len(bottom); n > 0 && namedRule(bottom[n-1]) {
-		bottom = bottom[:n-1]
-	}
-	if len(bottom) > dialogRows {
-		bottom = bottom[len(bottom)-dialogRows:]
-	}
-	if len(bottom) < 2 {
+	hint, top := hintRow(rows)
+	if len(hint) == 0 {
 		return agents.ScreenDialog{}, false
 	}
-	hint, above := bottom[len(bottom)-1], bottom[:len(bottom)-1]
-	if questionHint(hint) {
-		if n, typed := free(above); n > 0 {
-			return agents.ScreenDialog{Type: agents.DialogQuestion, Free: n, Typed: typed}, true
-		}
+	if d, ok := question(rows[:top], hint); ok {
+		return d, true
 	}
+	above := agents.BottomRows(rows[:top], dialogRows)
 	switch {
-	case reviewTab(bottom):
-		return agents.ScreenDialog{Type: agents.DialogQuestion}, true
-	case strings.HasPrefix(hint, "Esc to cancel") && slices.ContainsFunc(above, func(r string) bool {
-		return strings.HasPrefix(r, "Do you want to ")
-	}):
+	case slices.ContainsFunc(above, func(r string) bool { return strings.HasPrefix(r, "Do you want to ") }):
 		return agents.ScreenDialog{Type: agents.DialogPermission}, true
-	case strings.HasPrefix(hint, "Enter to confirm · Esc to cancel") && slices.ContainsFunc(above, func(r string) bool {
-		return strings.HasSuffix(r, "Yes, I trust this folder")
+	case slices.Contains(hint, "enter to confirm") && slices.ContainsFunc(above, func(r string) bool {
+		return strings.Contains(r, "Yes, I trust this ")
 	}):
 		return agents.ScreenDialog{Type: agents.DialogTrust}, true
 	}
-	return questionFrame(rows)
+	return agents.ScreenDialog{}, false
 }
 
-// questionHint is the question's hint row, in either wording of its navigation.
-func questionHint(r string) bool {
-	return strings.HasPrefix(r, "Enter to select · ↑/↓ to navigate") ||
-		strings.HasPrefix(r, "Enter to select · Tab/Arrow keys to navigate")
-}
-
-// placeholder is the free-text choice's label while it holds no text.
-const placeholder = "Type something."
-
-// free is the digit of the question's free-text choice and whether it holds typed text, 0 for none: found by its place
-// (the numbered choice just above the rule that sits over `N+1. Chat about this`), typed unless its text is the
-// placeholder (`❯ 3. Keep them for now`), else by the placeholder alone (`4. Type something.`, a question drawn
-// without the chat choice). rows are the dialog's rows with blank ones dropped.
-func free(rows []string) (int, bool) {
-	for i := 0; i+2 < len(rows); i++ {
-		n, text, ok := numbered(rows[i])
-		chat, chatText, chatOK := numbered(rows[i+2])
-		if ok && rule(rows[i+1]) && chatOK && chat == n+1 && chatText == "Chat about this" {
-			return n, text != placeholder
-		}
-	}
-	for _, r := range rows {
-		if n, text, ok := numbered(r); ok && text == placeholder {
-			return n, false
-		}
-	}
-	return 0, false
-}
-
-// reviewTab is the last tab of a several-question dialog: its last two rows are the choices `1. Submit answers` and
-// `2. Cancel`, the selection mark on either; it has no hint row.
-func reviewTab(rows []string) bool {
-	n := len(rows)
-	one, submit, ok1 := numbered(rows[n-2])
-	two, cancel, ok2 := numbered(rows[n-1])
-	return ok1 && ok2 && one == 1 && two == 2 && submit == "Submit answers" && cancel == "Cancel"
-}
-
-// numbered is the number and the text of a numbered choice row (`❯ 3. Keep them`, `  4. Type something.`), its selection
-// mark aside.
-func numbered(r string) (int, string, bool) {
-	r = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(r), "❯"))
-	i, n := 0, 0
-	for i < len(r) && r[i] >= '0' && r[i] <= '9' && n < 1000 {
-		n = n*10 + int(r[i]-'0')
-		i++
-	}
-	if i == 0 || !strings.HasPrefix(r[i:], ". ") {
-		return 0, "", false
-	}
-	return n, strings.TrimSpace(r[i+2:]), true
-}
-
-// questionFrame is Claude's question dialog (AskUserQuestion) on a screen's rows, read whole as a dialog
-// (tests/conformance/testdata/question/claude-*, web/src/lib/testdata/questions): from its bottom (the last row that is
-// not blank, the session's named rule aside) up to its tab row (`←  ☐ Colour  ☒ Fruits  ✔ Submit  →`; a single
-// question's ` ☐ Colour`). The bottom is one of:
-//   - the question's hint (questionHint; on a narrow pane it wraps onto one more row, `cancel` on an 80-column Rex once
-//     the hint names `ctrl+g to edit in Vim`): the numbered rows under the tab row at the first one's indent (a `│`
-//     gutter's title rows aside) down to the rule over `N+1. Chat about this`; the free row is the last of them when
-//     that chat row follows (else the row labelled `Type something.`, or `[ ] Type something` in a multi-select),
-//     typed unless its text is the placeholder; a single choice answered before draws its chosen row with a trailing
-//     `✔` (`❯ 2. Green ✔`): its label without the mark. A single choice gives its free row, typed or not; a
-//     multi-select (its rows carry tick boxes, `[ ]`, `[✔]`) gives none to a typed answer (text with Enter there is
-//     not one answer);
-//   - the review tab: `Review your answers` and its last rows `1. Submit answers` and `2. Cancel`: a question with no
-//     free row.
-//
-// ok false for any other bottom, and for a question with no free row.
-func questionFrame(rows []string) (agents.ScreenDialog, bool) {
+// hintRow is the parts of a dialog's hint (`↑/↓ to navigate · enter to select · esc to cancel`) and the index of its
+// first row: the screen's last row that is not blank, the session's named rule aside (Claude draws it after the hint).
+// Claude drops parts of the hint on a narrow pane, then wraps it after a `·`; `esc to cancel` is always its last part. No
+// parts for any other bottom row.
+func hintRow(rows []string) ([]string, int) {
 	end := lastFilled(rows, len(rows))
 	if end >= 0 && namedRule(rows[end]) {
 		end = lastFilled(rows, end)
 	}
-	if end < 1 {
-		return agents.ScreenDialog{}, false
+	if end < 0 {
+		return nil, 0
 	}
-	tab := -1
-	for i := end - 1; i >= 0; i-- {
-		if tabRow(rows[i]) {
-			tab = i
-			break
-		}
+	hint, top := strings.TrimSpace(rows[end]), end
+	for top > 0 && strings.HasSuffix(strings.TrimSpace(rows[top-1]), " ·") {
+		top--
+		hint = strings.TrimSpace(rows[top]) + " " + hint
 	}
-	if tab < 0 {
-		return agents.ScreenDialog{}, false
+	parts := strings.Split(hint, " · ")
+	if parts[len(parts)-1] != "esc to cancel" {
+		return nil, 0
 	}
-	if !questionHint(strings.TrimSpace(rows[end])) && end-1 > tab && questionHint(strings.TrimSpace(rows[end-1])) {
-		end-- // the hint wrapped onto one more row
-	}
-	if !questionHint(strings.TrimSpace(rows[end])) {
-		if !reviewFrame(rows[:end+1], tab+1) {
-			return agents.ScreenDialog{}, false
-		}
-		return agents.ScreenDialog{Type: agents.DialogQuestion}, true
-	}
-	body := rows[tab+1 : end]
-	cut := len(body)
-	for i, r := range body {
-		if rule(r) {
-			cut = i
-			break
-		}
-	}
-	var choices []agents.ChoiceLine
-	multi := false
-	col := -1
-	for _, r := range body[:cut] {
-		c, ok := agents.ParseChoice(r, "❯")
-		if strings.TrimSpace(r) == "" || !ok || (col >= 0 && c.Col != col) {
+	return parts, top
+}
+
+// placeholder is the free-text choice's label while it holds no text.
+const placeholder = "Type something else"
+
+// question is Claude's question dialog (AskUserQuestion) in rows, the screen's rows above its hint. The dialog starts
+// under the last rule: its title row (titleRow), the question's text (behind a `│` gutter when it takes more than one
+// row), then the numbered choices, each with its description under it. The free-text choice is always the last one, typed
+// when its label is not the placeholder. None is given for a multi-select (its choices carry tick boxes: text with Enter
+// there is not one answer) and for the last tab of a several-question dialog, whose choices are `1. Submit answers` and
+// `2. Cancel`.
+//
+// A pane too short for the choices scrolls them: the first and the last one shown carry `↑` and `↓`, and a row
+// `+1 more option` counts the hidden ones, so the free-text choice's digit is the number of all of them.
+//
+// A dialog taller than the rows read has no rule in them: it is a question when it shows the placeholder or its hint says
+// the free-text choice is being edited.
+func question(rows []string, hint []string) (agents.ScreenDialog, bool) {
+	body, titled := rows, false
+	for i := len(rows) - 1; i >= 0 && !titled; i-- {
+		if !rule(rows[i]) {
 			continue
 		}
-		col = c.Col
-		if label, chosen := strings.CutSuffix(c.Label, " ✔"); chosen && !c.Boxed {
-			c.Label = strings.TrimSpace(label) // an answered single choice's chosen row
+		body = rows[i+1:]
+		title := nextFilled(body, 0)
+		if title == len(body) || !titleRow(body[title]) {
+			return agents.ScreenDialog{}, false
+		}
+		// The row under the title is the question's text, never a choice, whatever it starts with.
+		body = body[min(nextFilled(body, title+1)+1, len(body)):]
+		titled = true
+	}
+	var choices []agents.ChoiceLine
+	hidden := 0
+	for _, r := range body {
+		hidden = max(hidden, moreOptions(r))
+		c, ok := agents.ParseChoice(unscrolled(r), "❯")
+		if !ok || len(choices) > 0 && c.Col != choices[0].Col { // a description may start with a number too
+			continue
 		}
 		choices = append(choices, c)
-		multi = multi || c.Boxed
 	}
 	if len(choices) == 0 {
 		return agents.ScreenDialog{}, false
 	}
-	free, typed := 0, false
 	last := choices[len(choices)-1]
-	if chatAfter(rows, tab+1+cut, end, last.Digit) {
-		free, typed = last.Digit, !freePlaceholder(last.Label)
-	} else {
-		for _, c := range choices {
-			if freePlaceholder(c.Label) {
-				free = c.Digit
-			}
-		}
-	}
-	switch {
-	case free == 0:
+	if !titled && last.Label != placeholder && !slices.Contains(hint, "ctrl+g to edit in Vim") {
 		return agents.ScreenDialog{}, false
-	case multi:
-		return agents.ScreenDialog{Type: agents.DialogQuestion}, true
 	}
-	return agents.ScreenDialog{Type: agents.DialogQuestion, Free: free, Typed: typed}, true
+	d := agents.ScreenDialog{Type: agents.DialogQuestion}
+	review := len(choices) == 2 && choices[0].Label == "Submit answers" && last.Label == "Cancel"
+	if review || last.Boxed {
+		return d, true
+	}
+	d.Free = last.Digit
+	if titled {
+		d.Free = len(choices) + hidden
+	}
+	d.Typed = d.Free == last.Digit && last.Label != placeholder
+	return d, true
 }
 
-// freePlaceholder is the free row's label while it holds no text: `Type something.` in a single choice, `Type
-// something` (its box aside) in a multi-select.
-func freePlaceholder(label string) bool { return label == placeholder || label == "Type something" }
+// titleRow is a question dialog's title: `Ask · Colour`, or a several-question dialog's tabs `Ask  Colour ✔   Fruits
+// Submit`.
+func titleRow(r string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(r), "Ask")
+	return ok && (strings.HasPrefix(rest, " · ") || strings.HasPrefix(rest, "  "))
+}
 
-// chatAfter: rows[from:end] are the rule under the choices and then the exit row `N. Chat about this`, numbered after
-// the last choice's digit.
-func chatAfter(rows []string, from, end, last int) bool {
-	if end-from < 2 || !rule(rows[from]) {
-		return false
-	}
-	for i := from + 1; i < end; i++ {
-		if strings.TrimSpace(rows[i]) != "" {
-			c, ok := agents.ParseChoice(rows[i], "❯")
-			return ok && c.Label == "Chat about this" && c.Digit == last+1
+// unscrolled is a choice's row without its scroll mark (`  ↓ 3. Blue`), its columns kept.
+func unscrolled(r string) string {
+	t := strings.TrimLeft(r, " ")
+	for _, mark := range []string{"↑ ", "↓ "} {
+		if rest, ok := strings.CutPrefix(t, mark); ok {
+			return r[:len(r)-len(t)] + "  " + rest
 		}
 	}
-	return false
+	return r
 }
 
-// reviewFrame: rows[from:] (the tab row's next rows to the bottom) are the review tab: `Review your answers` among them
-// and its last two filled rows the choices `1. Submit answers` and `2. Cancel`.
-func reviewFrame(rows []string, from int) bool {
-	var filled []int
+// moreOptions is the count of the row under scrolled choices (`+1 more option`, `+2 more options · Option 4 selected`);
+// 0 for any other row.
+func moreOptions(r string) int {
+	count, rest, ok := strings.Cut(strings.TrimSpace(r), " ")
+	digits, plus := strings.CutPrefix(count, "+")
+	n, err := strconv.Atoi(digits)
+	if !ok || !plus || err != nil || n < 0 || !strings.HasPrefix(rest, "more option") {
+		return 0
+	}
+	return n
+}
+
+// nextFilled is the index of the first row from from on that is not blank; len(rows) for none.
+func nextFilled(rows []string, from int) int {
 	for i := from; i < len(rows); i++ {
 		if strings.TrimSpace(rows[i]) != "" {
-			filled = append(filled, i)
+			return i
 		}
 	}
-	n := len(filled)
-	if n < 3 || !slices.ContainsFunc(rows[from:], func(r string) bool { return strings.TrimSpace(r) == "Review your answers" }) {
-		return false
-	}
-	submit, ok1 := agents.ParseChoice(rows[filled[n-2]], "❯")
-	cancel, ok2 := agents.ParseChoice(rows[filled[n-1]], "❯")
-	return ok1 && ok2 && submit.Digit == 1 && cancel.Digit == 2 && submit.Label == "Submit answers" && cancel.Label == "Cancel"
-}
-
-// tabRow is the question dialog's tab row: `←  ☐ Colour  ☒ Fruits  ✔ Submit  →`, or a single question's ` ☐ Colour`.
-func tabRow(r string) bool {
-	t := strings.TrimSpace(r)
-	return (strings.HasPrefix(t, "←") || strings.HasPrefix(t, "☐ ") || strings.HasPrefix(t, "☒ ")) &&
-		strings.ContainsAny(t, "☐☒")
+	return len(rows)
 }
 
 // lastFilled is the index of the last row before end that is not blank; -1 for none.

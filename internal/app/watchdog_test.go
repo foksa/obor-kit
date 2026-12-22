@@ -540,8 +540,8 @@ func TestBlockedNeedsYouCarriesTheQuestion(t *testing.T) {
 }
 
 // claudeQuestionScreen is a Claude question dialog's bottom as its kind's rule reads it: its free-text choice and hint.
-const claudeQuestionScreen = "Which colour do you prefer?\n❯ 1. Red\n  2. Green\n  3. Blue\n  4. Type something.\n\n" +
-	"Enter to select · ↑/↓ to navigate · Esc to cancel"
+const claudeQuestionScreen = "  Which colour do you prefer?\n  ❯ 1. Red\n    2. Green\n    3. Blue\n    4. Type something else\n\n" +
+	"  ↑/↓ to navigate · enter to select · esc to cancel"
 
 // A blocked worker at a question dialog (its note's type, or its kind's rule on its screen) raises the needs-you line
 // and the owner's toast all the same, worded from the dialog's type (describe.AtQuestion) without the question's text;
