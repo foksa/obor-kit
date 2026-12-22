@@ -1537,12 +1537,13 @@ follows the agent role's subagents switch (`agents.roles.<role>.subagents`, else
 the drive agent and the integrator, on for the rest): no opinion where it is on, agy's reason as a deny where it is
 off. Without the field (an agy that does not set it) a child cannot be told from the agent, so `invoke_subagent`
 goes as `unguarded` and is denied whatever the switch says (fail-closed: no minimum agy version is checked); the
-rest only read or talk and get no opinion. The agent's own bookkeeping tools and its read-only web search, the
-transport's `quietTool` rows (agy's step checklist `update_steps`, `manage_task`, `schedule`, `send_message` to its own
-subagents, `finish`, `define_subagent`, `manage_subagents`, `search_web`), get no opinion as no output at all: agy then runs them with no
+rest only read or talk and get no opinion. The agent's own bookkeeping tools, its read-only web search and its question
+tool, the transport's `quietTool` rows (agy's step checklist `update_steps`, `manage_task`, `schedule`, `send_message` to its own
+subagents, `finish`, `define_subagent`, `manage_subagents`, `search_web`, `ask_question`), get no opinion as no output at all: agy then runs them with no
 confirmation, where the answer `ask` makes it prompt for each one on every start (and neither a `permissions.allow`
-rule nor the dialog's "always" answer stops that prompt) and the answer `{}` denies them; another PreToolUse hook
-that answers `ask` (the user's own) brings the prompt back. `ask_question` (its dialog is the owner's to see) and `read_file` keep `ask`. A stopped project
+rule nor the dialog's "always" answer stops that prompt) and the answer `{}` denies them; an `ask` on `ask_question`
+shows its dialog over `Waiting...` with no choices on agy 1.6.2 (`docs/research/dialog-waits-by-hook.md` P3); another
+PreToolUse hook that answers `ask` (the user's own) brings the prompt back. `read_file` keeps `ask`. A stopped project
 runs none of it. `obor kind agy hook` runs the first obor that has `kind` (no kind binary beside it is needed) and
 never fetches; with none it answers by event: PreToolUse in a running
 project is the deny naming the repair, PreToolUse anywhere else `ask` (agy's own check decides), and SessionStart,

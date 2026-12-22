@@ -1292,8 +1292,8 @@ unknown (that probe would write the user's saved settings and was not run).
 Decides: no `permissions.allow` rule covers these tools; the transport answers no opinion for the bookkeeping tools and
 the read-only web search, as no output at all (P18: `{}` denies them) (the `quietTool` rows of
 `kinds/agy/kind/hook.go`'s table: `update_steps`, `manage_task`, `schedule`, `send_message`, `finish`,
-`define_subagent`, `manage_subagents`, `search_web`) and keeps `ask` for `ask_question` (its dialog is the owner's) and
-`read_file` (agy asks only outside the workspace, where the kit's and the probe dir's rules answer). The live row
+`define_subagent`, `manage_subagents`, `search_web`) and keeps `ask` for `read_file` (agy asks only outside the
+workspace, where the kit's and the probe dir's rules answer). The live row
 AG-L20's probe-dir turn also calls `update_steps` and fails when agy asks or the call's result is not `DONE` (P18).
 Footprint: the lab removed its dirs and throwaway session; the user's saved settings were not written.
 
@@ -1360,8 +1360,7 @@ The other rows, obor's own transport (no output), default mode, one start each:
 - The wrapper's log showed each case's answer given to the call it was meant for, and the "real" cases passed each
   call on to obor's transport.
 
-Decides: the `quietTool` rows answer nothing (exit 0) — `kinds/agy/kind/hook.go`; `ask_question` and `read_file` keep
-`ask`. AG-L20 checks that its `update_steps` call completed (the result `DONE`), and AG-L21's `conf-root` hook prints
+Decides: the `quietTool` rows answer nothing (exit 0) — `kinds/agy/kind/hook.go`; `read_file` keeps `ask`. AG-L20 checks that its `update_steps` call completed (the result `DONE`), and AG-L21's `conf-root` hook prints
 nothing on PreToolUse. Footprint: the lab removed its dirs and throwaway sessions; the user's saved settings were not
 written; the `schedule` case's timer ended with its agent.
 
