@@ -7,8 +7,8 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-22 15:30. **v0.65.0 is built again at b0693ebac and held for the owner's `! make ship`.** Nothing is in flight. Until the
-ship merge only docs (not v0.65.0's notes or guide, nothing under `skills/` or `templates/`).
+State, 2026-12-22 evening. **v0.65.0 is shipped** (tag v0.65.0, main 44c9e4368), installed here, every project's serve is up. In flight:
+T-2350 (a prompt typed into a fresh OpenCode is never lost; opus, reviewed on merge).
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.
@@ -21,7 +21,7 @@ ship merge only docs (not v0.65.0's notes or guide, nothing under `skills/` or `
   agy 1.6.2 question T-2329, OpenCode 2.6.6 T-2313/T-2314/T-2316); cmd/obor's git budget back under its cap (557/645: T-2317,
   T-2319, T-2322, T-2323).
 - **Next steps, in order:**
-  1. The owner's `! make ship`, then the task for a prompt lost on a fresh OpenCode (Later candidates, T-2349).
+  1. T-2350: at its merge update `docs/design.md` with the lines its report names, then its review.
   2. After the ship: the screen rules of the hook kinds' questions and permissions go one release later (D3, plan task 10).
   3. The trial defaults to put to the owner after some use, each keep or drop: the plugin system's (12-18); fewer lines (T-2320,
      T-2321, 12-22); waits by hook D2, D3, D5, D6 and Codex's hook trust by hash (12-22).
@@ -79,14 +79,6 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
-- **(12-22, T-2349) A prompt obor types into a fresh OpenCode can be lost.** After v0.65.0; evidence, every path with its file:line and
-  the fix: `obor spec show T-2349 --report` (copy it into the spec: the prune keeps a report 30 days).
-  - herdr says `idle` at 3.5-3.8 s whether OpenCode is drawn or not (normally drawn at 0.3-2.5 s). Text typed before the draw is gone,
-    and herdr still answers success. Seen only with a delayed start, never at normal speed.
-  - Exposed: the owner prompt (`ownerprompt.go:113`, answers PROMPTED, never sent again: the worst) and the wake after a resume
-    (`launch.go:689`). Fresh starts pass `--prompt` and are safe; job wakes are sent again after 5 minutes.
-  - Smallest fix: the one guard for typed prompts (`internal/app/port/terminal.go:240`, `:250`) refuses before any byte until the kind's
-    screen rule says it takes input. Same spec: OpenCode's "What's new" dialog on the first start after an update probably eats a prompt.
 - (12-22, T-2349) Flake, once, with two live sessions on the machine: `OP-L3` opencode, 2048 and 8192 bytes "not whole", 16384 whole; it
   passed on the next three runs. A second failure → a task.
 - (12-22, T-2346) Codex lists `request_user_input` in Default mode too and refuses the call: serve then holds an open wait with no
