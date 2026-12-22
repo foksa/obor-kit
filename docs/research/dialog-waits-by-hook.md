@@ -402,7 +402,8 @@ can register and trust them by itself, with `-c` options: no file of the user's,
 ### Which question tool Codex has
 
 - It differs by model. `gpt-6-luna` had `request_user_input_async` in default mode and in Plan mode; `gpt-5.6-luna` had
-  `request_user_input` in Plan mode (**live**), which Codex offers in no other mode by default (**binary**).
+  `request_user_input` in Plan mode (**live**). Codex 0.177.1 lists it in Default mode too and refuses the call there
+  (**live**, T-2346).
 - The likely sign is the model's `experimental_supported_tools` (`codex debug models`): `gpt-6.2-sol` lists
   `request_user_input_async`, `gpt-6.1-terra` and `gpt-6-luna` list `send_user_message_async`, `gpt-5.6-luna` lists
   nothing. Not run: terra and sol. So all of obor's starter models probably ask the async way.
