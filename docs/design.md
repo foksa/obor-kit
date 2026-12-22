@@ -427,7 +427,8 @@ goes through `internal/herdr`, and `pane` / `role` start the agent through `laun
 start `obor restart` uses too. That start is two parts. launch does the work any terminal needs: it waits for the
 pane's shell, types the env and cwd line (its echoed mark read on the pane's screen), labels the pane and, after a
 failed start, looks at the screen for a startup dialog. The terminal starts the agent (`port.PaneOps.Start`, part of
-the pane operations every terminal implements; `port.Control` builds the `PaneControl` in front of `Prompt`;
+the pane operations every terminal implements; `port.Control` builds the `PaneControl` in front of `Prompt`: no text
+to a pane with no agent, one at a dialog, or one whose kind says its screen takes no input yet (`no-input`, OpenCode);
 `AgentStart` carries the pane, the agent's name, kind, argv, the env and cwd, the first prompt and the bound): it
 returns once the agent runs, or an error matching `PaneBusy` (launch waits for the shell and starts
 again within the same bound), `NotReady`, `TimedOut`, `NameHeld` (a race lost: Locate's refusal) or `Accepted` (the
@@ -1411,8 +1412,8 @@ wait back when the owner did not type it; it has no time limit; a plain `obor id
   commands that answer it>` to the lead (row 47).
 - **The owner's own prompt is the one text obor types untagged:** `obor prompt <agent> "<text>"` (serve request
   `owner_prompt`, source `cli` or `web`) types it into the lead's, a role agent's or a drive agent's pane as the owner
-  wrote it, a draft kept, refused before any key at a dialog, never cut (longer than the terminal's `PromptMax`:
-  `too_long`); recorded as fact `owner.prompt`; to the lead it ends the owner-wait; a lane worker or the integrator
+  wrote it, a draft kept, refused before any key at a dialog or while the agent's CLI takes no input yet, never cut
+  (longer than the terminal's `PromptMax`: `too_long`); recorded as fact `owner.prompt`; to the lead it ends the owner-wait; a lane worker or the integrator
   gets `obor resume`; agents are denied it. **`obor interrupt <agent>`** (request `interrupt`) sends the kind's
   interrupt keys without the quit; an interrupted lane worker waits on the owner (no stall) until its next turn start,
   `obor resume` or the task's end; the integrator is refused.
@@ -1576,8 +1577,11 @@ their model. Gated on opencode 2 with `switchModel` (else one line, nothing). Th
 session, prefers the variant it remembers in its `model.json`; it switches the session to its pick just before it
 submits, and the prompt hook runs after that switch, so the start's model wins from the first turn (a
 switch on `session.created` loses). opencode runs on the owner's own state and config, which obor never writes.
-The start's prompt: a fresh start runs it as `--prompt <p>`; a start with a session id runs `--session <id>` and, with
-a prompt, that prompt as a new turn on top of the resumed history.
+The start's prompt: a fresh start runs it as `--prompt <p>`; a start with a session id runs `--session <id>` alone, for
+opencode leaves a `--prompt` beside it unsent in the input box: launch types the wake once opencode takes input, for at
+most 30 s, then prints it to be typed by hand. herdr reads opencode idle before its input box is drawn, and again at its
+"What's new" dialog; the kind's rule (`kinds/opencode/kind/input.go`) knows those screens and a text typed there is
+refused. A screen it does not know takes the text, and so does a working agent.
 The context size of an opencode session: the plugin appends one line per root session's step (`session.step.ended`) to
 `${HOME}/.obor/opencode/<session>.jsonl` — the step's `input + cache.read + cache.write`, and its time — and reports
 that file as the session's `transcript_path`; the kind's manifest names the same glob as its `transcript`, and `turn
