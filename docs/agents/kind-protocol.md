@@ -97,7 +97,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 - The reply must have `"version": 1`. `"error": "<why>"` in a reply makes the call fail with that text.
 - The command runs in its own process group with obor's environment, under a timeout: `describe` 10 s, `install`
   30 s, `start` and `turn` 5 s, `turn` `what: context` 1 s (it runs inside a lead's hook and under serve's lock),
-  `deliver` 3 s, `not-ready`, `install-check`, `mcp-lane` and `dialog` 2 s, `efforts` 10 s. A kit kind answered in process runs under no
+  `deliver` 3 s, `not-ready`, `install-check`, `mcp-lane`, `dialog` and `no-input` 2 s, `efforts` 10 s. A kit kind answered in process runs under no
   timeout: it runs no process. A timeout, a non-zero exit (its stderr's first line is quoted), a reply that does not
   parse or names another version is an error naming the kind and the call:
   `kind mykind: start: no reply within 5s`, `kind mykind: turn: exit 3: boom`, `kind mykind: deliver: malformed reply: …`.
@@ -117,6 +117,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder, a stop on an error |
 | `deliver` | `text`, `record` | `ok`, `why` (ok false: why the record is no inbox), `delivery: {typed, socket, lines, sent}` | `Deliver` | per line delivered, unless the manifest says `typed: true`; `sent`: the kind delivered the text itself (agy's `agentapi send-message`), no socket; a send it tried and was refused answers `error` (the reason: nothing delivered); an empty `text` checks the record and sends nothing |
 | `dialog` | `rows` (a screen's text split at `\n`, a `\r` dropped: row i is the page's row i) | `ok` (a dialog of the kind's found), `dialog` (`permission`, `question` or `trust`), `free` (a question's free-text choice's digit, 1-9; 0 or absent: none), `typed` (that choice holds text typed in the terminal) | `Dialog` (`agents.DialogOnScreen`) | serve's answer with a text, for an agent blocked at a dialog, under any note (the note may name the type, never the free-text choice), and the screen correction of a terminal's idle or done at a dialog (`port.AtDialog`, a stop's look at its pane), when the manifest says `dialog_call: true` |
+| `no-input` | `rows` (as `dialog`'s) | `why` (why the agent takes no typed input on this screen; "" it does, or the rule does not know the screen) | `NoInput` (the function `agents.NoInput`) | in front of every prompt typed into a pane whose agent is not working (`port.InputRule`, the pane's whole screen), when the manifest says `no_input_call: true`: a `why` refuses the prompt before any key |
 | `project-warnings` | `dir` | `warnings: ["<file>: <why>", …]` | `agents.ProjectChecker` | `obor config validate`, when the manifest says `project_warnings: true` (the kind reads the project's CLI files in `dir` itself) |
 | `mcp-lane` | `kit`, `args` (a lane's whole start argv, obor's own additions in it) | `how`, `registered`, `static` | `MCPRegistration.Lane` | `obor setup mcp --model`, when the manifest says `mcp_lane: {call: true}`; a failed call is its error, nothing registered |
 | `delete-session` | `env`, `id` (a session obor recorded and is done with), `transcript` (the path the session reported, "" none) | `said` (what it removed, one line; "" nothing to say) | `DeleteSession` (`agents.SessionDeleter`) | serve's session delete, when the manifest says `session_delete: true`: once the agent's process is confirmed gone and nothing of obor resumes the session (a lane's task merged or dropped, a stopped role agent with no work open, a session a newer one replaced; never the lead's). A session already gone is a success (a delete runs again after a crash); an id that is empty, a flag or a path is refused. A failed call is said in serve's log and never fails the stop, merge or drop |
@@ -160,6 +161,11 @@ for the type; the screen still names the free-text choice (none without a screen
 recognise answers `ok: false`: no type, so no text and no digits (fail closed); a reply naming another word is no type
 too, and a `free` on any dialog but a question, or past 9, is none. A kind whose manifest does not say
 `dialog_call: true` is never asked; a failed call is no type, logged.
+
+`no-input` names only the screens the kind knows lose a typed text: OpenCode's before it has drawn, its input box with no
+loaded model, its "What's new" dialog. A screen it does not know answers `""` and the text is typed. It is no `not-ready`:
+that one says the start failed, this one that the same agent takes the text later (a resumed session's wake is tried again
+until then, an owner prompt is refused). A failed call is `""`, logged.
 
 ### start: the closures as data
 
@@ -258,6 +264,7 @@ What the CLI has no switch for stays visible.
   "mcp_lane": {"how": "MYKIND_CONFIG (the start's generated config: {kit}/bin/obor mcp)", "registered": true, "static": false, "call": false},
   "project_warnings": false,
   "dialog_call": false,
+  "no_input_call": false,
   "project_config": ".mykind/settings.json",
   "mcp_project_file": ".mykind/mcp.json",
   "job_note": "You run in mykind, not in a sandbox: obor's extension enforces the role text's denials.",
@@ -290,6 +297,7 @@ What the CLI has no switch for stays visible.
 | `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks); `call: true`: run `mcp-lane` with the start's argv instead |
 | `project_warnings` | the kind answers `project-warnings` |
 | `dialog_call` | the kind answers `dialog`, the type of the dialog on a screen (`Caps.DialogCall`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and agy kinds say true; pi has no dialogs) |
+| `no_input_call` | the kind answers `no-input`, why its agent takes no typed input on a screen (`Caps.NoInputCall`); absent: false, and it is never asked (of the kit's kinds OpenCode says true) |
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
 | `mcp_project_file` | the file of a project its MCP server definitions belong in when it is not `project_config` (`agents.MCPProjectFile`, Claude's `.mcp.json`), relative to the root; absent: `project_config` |
 | `model_flags` | the spellings of the flag a model id goes on the args with (`agents.ModelEditor`, `config.Model`): one of them in the args takes the id in place, else the first is appended; absent: `--model` |

@@ -149,6 +149,8 @@ func Handle(call string, req []byte) ([]byte, error) {
 	case "dialog":
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
+	case "no-input":
+		reply = map[string]any{"why": NoInput(in.Rows)}
 	case "deliver":
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the plugin turns it into the session's prompt
 		// (a turn when idle; when busy, read at the next model step).
@@ -192,7 +194,7 @@ func Handle(call string, req []byte) ([]byte, error) {
 // sandbox, enforces the role text's denials. Dialog: a digit and text with Enter answer its question (its free row
 // opens a text box by its digit: keyed); its permission dialog is one row (left, right, Enter) that takes neither, and
 // it has no trust dialog (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's
-// rows (Dialog).
+// rows (Dialog); no_input_call: the screens on which it takes no typed input (NoInput).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -221,6 +223,7 @@ func describe() map[string]any {
 		"project_config":   ProjectConfig,
 		"job_note":         JobNote,
 		"dialog_call":      true,
+		"no_input_call":    true,
 	}
 }
 
@@ -231,7 +234,8 @@ var FixedArgs = []string{"--standalone"}
 
 // start: FixedArgs, then the type's args but their --model/-m (OpenCode's TUI takes none: the env carries the model to
 // obor's plugin) and but a FixedArgs flag they repeat, then --session <id> for a resume and --prompt <prompt> when the
-// start has one (a resume opens the session with its history and runs the prompt as a new turn on top of it). Env:
+// start has one (a fresh session runs it as its first turn; a resumed one only puts it in its input box, unsent, OpenCode
+// 2.6.7: launch types a resume's wake instead). Env:
 // ResumeVar the resumed session's id, else "" (unset, the same way), ConfigVar, the path of the start's generated config
 // (startConfig), and ModelVar <provider>/<model>[#<effort>] when the args name a
 // model (the effort replaces a #variant the model names), else ModelVar "" (unset: the pane's shell may hold an

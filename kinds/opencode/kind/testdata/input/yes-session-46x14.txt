@@ -1,0 +1,11 @@
+     OK
+
+     Build · DeepSeek V4.1 Flash 1214 · 2.0s
+     · 134.5 tok/s
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 1214
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /…/obc-opencode-1…/proj:main  9.7K (1%)

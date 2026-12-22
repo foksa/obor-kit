@@ -332,7 +332,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
   every terminal's `Prompt` and its name registry (`cmd/obor` builds each kind through `ControlAt`; `Blocked` reads its
   refusal), its reverse, `Answerer`'s one read of a blocked pane before an answer's keys (`AnswerKey`, `NotBlocked`),
   and `AtDialog`, an idle or done agent read as blocked (it has an open hook wait, or its screen shows its kind's dialog,
-  `DialogSeen`), which `ControlAt`'s reads (the waits through `WithWaits`) and serve's observation apply.
+  `DialogSeen`), which `ControlAt`'s reads (the waits through `WithWaits`) and serve's observation apply; `InputRule`, a
+  kind's own word that its agent takes no typed input yet (`agents.NoInput`), refuses a prompt as `NoInput` before any key.
   Adapters import it instead of `app`.
 - `app/layout` (core, a leaf below `app`): the one placement decision of every terminal adapter, pure: `Place` (an
   `Ask`: the new pane's kind, `Group`/`In`, the group's `Tab`s with their `Pane`s' kinds → an `Answer`: which tab, a new

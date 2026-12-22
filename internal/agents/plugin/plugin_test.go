@@ -419,6 +419,37 @@ func TestDialog(t *testing.T) {
 	}
 }
 
+// NoInput is the no-input call: the request carries the rows, the reply's why comes back; a failed call is no why, so
+// the text is typed. The manifest's no_input_call is Caps.NoInputCall (absent: false).
+func TestNoInput(t *testing.T) {
+	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"why":"nothing drawn"}`))
+	if k.Caps().NoInputCall {
+		t.Error("a manifest without no_input_call: Caps.NoInputCall true")
+	}
+	if why := k.NoInput([]string{"a", "b"}); why != "nothing drawn" {
+		t.Errorf("NoInput = %q, want the reply's why", why)
+	}
+	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Call string   `json:"call"`
+		Rows []string `json:"rows"`
+	}
+	if err := json.Unmarshal(b, &req); err != nil || req.Call != "no-input" || !slices.Equal(req.Rows, []string{"a", "b"}) {
+		t.Errorf("request %s (%v): want no-input {rows: [a, b]}", b, err)
+	}
+	k, _ = kind(t, "exit 1")
+	if why := k.NoInput([]string{"a"}); why != "" {
+		t.Errorf("a failed call: NoInput = %q, want none", why)
+	}
+	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","no_input_call":true}`), "exit 1")
+	if k, err := plugin.Cache("stub", stubCmd, t.TempDir()); err != nil || !k.Caps().NoInputCall {
+		t.Errorf("a manifest with no_input_call: true: Caps.NoInputCall false (%v)", err)
+	}
+}
+
 // The manifest's question facts (digits, text, keyed) are DialogFacts'; a question_call, which the protocol does not
 // define, is ignored like any unknown field: the manifest loads.
 func TestQuestionFacts(t *testing.T) {

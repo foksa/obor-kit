@@ -457,10 +457,16 @@ func (r *loopRig) launch() {
 	}
 	at := r.adapter()
 	var c port.Prompter = r.tt
-	if r.guarded { // cmd/obor's build: the port's Control with the project's kinds' dialog rule
+	if r.guarded { // cmd/obor's build: the port's Control with the project's kinds' screen rules
 		c = port.ControlAt(r.tt.Control(), func(kind, screen string) bool {
 			cfg, err := r.cfg.load(r.p.Root)
 			return err == nil && agents.DialogShown(cfg.Kinds(), kind, screen)
+		}, func(kind string, screen func() (string, error)) string {
+			cfg, err := r.cfg.load(r.p.Root)
+			if err != nil {
+				return ""
+			}
+			return agents.NoInput(cfg.Kinds(), kind, screen)
 		})
 	}
 	r.out = &syncBuf{}

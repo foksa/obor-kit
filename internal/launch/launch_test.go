@@ -1384,6 +1384,36 @@ func TestRestartLaneWorkerWithItsJob(t *testing.T) {
 		eqInt(t, len(x.calls("Write text=[obor job")), 0, "wakes sent through send_input")
 		restarted(t, last(out), "pj-l-01", "w1:p3", "sid-1")
 	})
+	t.Run("resumed, no input yet: the wake typed once the agent takes it, a warning past the bound", func(t *testing.T) {
+		t.Parallel()
+		for _, c := range []struct{ refusals, typed int }{{2, 1}, {1 << 30, 0}} {
+			x := setup(t)
+			x.up = shortWait
+			x.sid("pj-l-01", "sid-1")
+			x.shell("w1:p3", "pj-l-01", "")
+			asked := 0
+			x.wrap = func(h control) control {
+				return port.ControlAt(h, nil, func(string, func() (string, error)) string {
+					if asked++; asked <= c.refusals {
+						return "nothing drawn"
+					}
+					return ""
+				})
+			}
+			out, _ := restart(x, "T-1/1/work", launch.Request{Agent: "pj-l-01"})
+			contains(t, x.startCall(), "--resume sid-1", "precondition: resumed")
+			if asked < 2 {
+				t.Fatalf("precondition: the refused wake tried again: asked %d times", asked)
+			}
+			eqInt(t, len(typed(x)), c.typed, "wakes typed")
+			if c.typed == 1 {
+				contains(t, out, "job T-1/1/work: its wake typed", "said")
+			} else {
+				contains(t, out, "warning: job T-1/1/work's wake not typed into pane w1:p3", "said")
+				contains(t, out, "takes no input yet (nothing drawn)", "the reason")
+			}
+		}
+	})
 	t.Run("no job: no wake", func(t *testing.T) {
 		t.Parallel()
 		x := setup(t)

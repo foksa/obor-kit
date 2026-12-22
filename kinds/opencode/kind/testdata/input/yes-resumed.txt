@@ -1,0 +1,39 @@
+
+     Switched model to DeepSeek V4.1 Flash 1214
+
+  ┃
+  ┃  [obor conf] Reply with exactly OK
+  ┃
+
+     + 1 thought
+
+     OK
+
+     Build · DeepSeek V4.1 Flash 1214 · 1.7s · 178.0 tok/s
+
+  ┃
+  ┃  a draft here [obor conf] then run the shell command `sleep 12` and reply DONE. Run nothing else.
+  ┃
+
+     + 1 command, 1 thought
+
+  ┃
+  ┃  [obor conf] MARKWORK reply OK
+  ┃
+
+     + 1 thought
+
+     OK
+
+     Build · DeepSeek V4.1 Flash 1214 · 15.9s · 204.1 tok/s
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 1214 OpenCode Go
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /private/tmp/obc-opencode-1/proj:main                                9.9K (1%) · 96% cache  ctrl+p commands

@@ -1,0 +1,17 @@
+
+
+    What's new in 2.6.7                              esc
+
+
+    Persistent mode on more models
+    The Persistent variant is now available on Responses
+    API models that support it, keeping the agent
+    working through a task to a verified result.
+
+    Export sessions as Markdown
+    Export full transcripts as Markdown or JSON from the
+    Export menu or command palette on Desktop and
+
+
+
+                                                ok enter

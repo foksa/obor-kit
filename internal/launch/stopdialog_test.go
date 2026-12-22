@@ -85,7 +85,7 @@ func dialogFx(t *testing.T, kind, status, screen string, steps ...step) *fx {
 	a := x.agent("w1:p3", "pj-l-01", kind, status)
 	x.f.Set(a.ID, func(p *mpane) { p.Screen, p.OnEsc = screen, "ignore" })
 	x.wrap = func(h control) control {
-		return port.ControlAt(&escSteps{control: h, f: x.f, steps: steps}, seen)
+		return port.ControlAt(&escSteps{control: h, f: x.f, steps: steps}, seen, nil)
 	}
 	x.f.Before(func(call string) {
 		quitKey := strings.HasPrefix(call, "Write pane=w1:p3") || hasParts(call, "SendKeys pane=w1:p3 keys=[ctrl+c]") ||

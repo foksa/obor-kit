@@ -53,7 +53,7 @@ var terminalRows = []terminalKind{{
 	Build: func(root string, env project.Env, kinds func() agents.Kinds) port.Terminal {
 		s := &herdr.Socket{Path: herdr.SocketPath(env), Root: root}
 		p := herdr.Panes{S: s}
-		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
+		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds), inputRule(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
 			Note: port.NoteOf(p), Stream: s, Size: s}
 	},
 	// serve's copy starts a server when none runs (herdr.Server). macOS only: systemd ends every process of serve's unit
@@ -74,7 +74,7 @@ var terminalRows = []terminalKind{{
 		cl := hc.New(env)
 		cl.Kinds = kinds
 		p := hc.Panes{C: cl}
-		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
+		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds), inputRule(kinds)), Setup: cl, Check: cl.Check,
 			Note: port.NoteOf(p), Stream: cl, Size: cl}
 	},
 	// serve's copy holds the core: each subscribe first starts a core that is down from serve's own environment
@@ -97,7 +97,7 @@ func rexBuild(noAutostart bool) func(string, project.Env, func() agents.Kinds) p
 	return func(_ string, _ project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := &rex.Client{Kinds: kinds, NoAutostart: noAutostart}
 		p := rex.Panes{C: cl}
-		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
+		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds), inputRule(kinds)), Setup: cl, Check: cl.Check,
 			Note: p.Note, Stream: cl, Size: cl}
 	}
 }
@@ -188,6 +188,12 @@ func runNotifyChain(backends []notifyBackend, ctx context.Context, n osnotify.No
 // the named kind's own rule on the screen (agents.DialogShown).
 func dialogSeen(kinds func() agents.Kinds) port.DialogSeen {
 	return func(kind, screen string) bool { return agents.DialogShown(kinds(), kind, screen) }
+}
+
+// inputRule is the rule of kinds (read at each use) for an agent that takes no typed input yet, as the port asks it
+// before a prompt (port.ControlAt): the named kind's own (agents.NoInput).
+func inputRule(kinds func() agents.Kinds) port.InputRule {
+	return func(kind string, screen func() (string, error)) string { return agents.NoInput(kinds(), kind, screen) }
 }
 
 // kindOf is the row of cfg's terminal kind (nil cfg: the default's); ok is false for a kind obor does not know.

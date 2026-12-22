@@ -26,7 +26,7 @@ var Timeouts = map[string]time.Duration{
 	"describe": 10 * time.Second, "install": 30 * time.Second,
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
 	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
-	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second, "dialog": 2 * time.Second,
+	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second, "dialog": 2 * time.Second, "no-input": 2 * time.Second,
 	"release-claims": 15 * time.Second, "release-orphan-claims": 15 * time.Second, "delete-session": 30 * time.Second,
 }
 
@@ -662,6 +662,22 @@ func (k *Kind) Dialog(rows []string) (agents.ScreenDialog, bool) {
 		return agents.ScreenDialog{}, false
 	}
 	return agents.ScreenDialog{Type: r.Dialog, Free: r.Free, Typed: r.Typed}, true
+}
+
+// NoInput runs no-input {rows}: the reply's why. A failed call is none, its error to Log.
+func (k *Kind) NoInput(rows []string) string {
+	var r struct {
+		Why string `json:"why"`
+	}
+	_, err := k.manifest()
+	if err == nil {
+		err = k.run("no-input", map[string]any{"rows": rows}, &r)
+	}
+	if err != nil {
+		fmt.Fprintf(Log, "obor: %v\n", err)
+		return ""
+	}
+	return r.Why
 }
 
 // Reset runs turn {what: reset, error, details, at}.

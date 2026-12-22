@@ -89,19 +89,21 @@ type PaneControl interface {
 }
 
 // Control is c as the port's PaneControl: obor's rule in front of Prompt and of ReplaceInput (a pane that runs no
-// agent is refused as NotFound, a blocked one as Blocked with its Note in the message, before any key; else c's own
-// keys and Prompt type, as its terminal does) and the name registry (c's own Named when it has one, else the live pane
+// agent is refused as NotFound, a blocked one as Blocked with its Note in the message, one that takes no input yet as
+// NoInput (ControlAt's rule), before any key; else c's own keys and Prompt type, as its terminal does) and the name registry (c's own Named when it has one, else the live pane
 // labelled name whose program reports an agent). The rule is applied where the terminal is built, so every prompt of
 // the core passes it on every terminal kind; Answer (Answerer) is its reverse there, for the owner's answer at a
 // dialog. Its pane reads are c's own, the terminal's word on the status (ControlAt corrects it by the screen).
-func Control(c PaneOps) PaneControl { return ControlAt(c, nil) }
+func Control(c PaneOps) PaneControl { return ControlAt(c, nil, nil) }
 
 // ControlAt is Control whose every pane read (Pane, and the one read in front of Prompt, ReplaceInput and Answer) is
 // the pane as its screen shows it (AtDialog by seen): an agent its terminal reads idle or done at its kind's dialog
-// reads blocked, so a prompt is refused and an answer's keys go out. cmd/obor builds each terminal kind through it with
-// the project's kinds' rule; seen nil is Control.
-func ControlAt(c PaneOps, seen DialogSeen) PaneControl {
-	g := guarded{PaneOps: c, seen: seen}
+// reads blocked, so a prompt is refused and an answer's keys go out. noInput is the rule in front of Prompt and
+// ReplaceInput for an agent that takes no typed input yet: its terminal may read it idle before it has drawn its input
+// box, and would answer success for a text that is lost. cmd/obor builds each terminal kind through it with the
+// project's kinds' rules; both nil is Control.
+func ControlAt(c PaneOps, seen DialogSeen, noInput InputRule) PaneControl {
+	g := guarded{PaneOps: c, seen: seen, noInput: noInput}
 	if n, ok := c.(Namer); ok {
 		return controlled{guarded: g, Namer: n}
 	}
@@ -199,11 +201,13 @@ func (e *noName) Error() string  { return "no live agent is labelled " + e.name 
 func (e *noName) NotFound() bool { return true }
 
 // guarded is c's pane operations with the rule in front of Prompt and ReplaceInput, its pane reads corrected by the
-// open waits (waits, by pane id; nil: none known) and by the screen through seen (nil: no screen rule).
+// open waits (waits, by pane id; nil: none known) and by the screen through seen (nil: no screen rule). noInput is the
+// kinds' rule for an agent that takes no input yet (nil: none).
 type guarded struct {
 	PaneOps
-	seen  DialogSeen
-	waits func(pane string) bool
+	seen    DialogSeen
+	noInput InputRule
+	waits   func(pane string) bool
 }
 
 // Pane is c's own read of pane as its screen shows it (look).
@@ -291,7 +295,9 @@ func (g guarded) Answer(ctx context.Context, pane string, send AnswerSend, check
 }
 
 // rule is obor's rule in front of any key to an agent: one read of the pane (its agent, its blocked status, the
-// screen's correction of it, and Note), so a dialog is never answered and a pane that runs no agent gets nothing.
+// screen's correction of it, and Note), so a dialog is never answered and a pane that runs no agent gets nothing; then
+// the kind's word on whether it takes input yet (noInput, by the whole screen), so a text is never typed where it would
+// be lost. A working agent took its input already: it is not asked.
 func (g guarded) rule(ctx context.Context, pane string) error {
 	p, _, err := g.look(ctx, pane)
 	switch {
@@ -301,6 +307,12 @@ func (g guarded) rule(ctx context.Context, pane string) error {
 		return &noAgent{pane}
 	case p.Status == "blocked":
 		return &blockedPane{pane: pane, note: p.Note}
+	case g.noInput == nil || p.Status == "working":
+		return nil
+	}
+	screen := func() (string, error) { return g.PaneOps.Screen(ctx, pane, InputScreen) }
+	if why := g.noInput(p.Agent, screen); why != "" {
+		return &noInput{pane: pane, agent: p.Agent, why: why}
 	}
 	return nil
 }
@@ -323,6 +335,16 @@ func (e *blockedPane) Error() string {
 }
 
 func (e *blockedPane) Blocked() bool { return true }
+
+// noInput is the guard's refusal of a pane whose agent takes no typed input yet (NoInput): the text would be lost. why
+// is the kind's reason.
+type noInput struct{ pane, agent, why string }
+
+func (e *noInput) Error() string {
+	return e.agent + " in " + e.pane + " takes no input yet (" + e.why + "): the text would be lost"
+}
+
+func (e *noInput) NoInput() bool { return true }
 
 // notBlocked is the answer's refusal of a pane whose agent waits at no dialog (NotBlocked): a key would type into its
 // input. status is the terminal's word for the agent's status then ("" none).
@@ -384,6 +406,13 @@ func NotReady(err error) bool {
 func Blocked(err error) bool {
 	var e interface{ Blocked() bool }
 	return errors.As(err, &e) && e.Blocked()
+}
+
+// NoInput: err says the agent in the pane does not take typed input yet, nothing typed; the same prompt may go later (an
+// error in the chain with NoInput() true).
+func NoInput(err error) bool {
+	var e interface{ NoInput() bool }
+	return errors.As(err, &e) && e.NoInput()
 }
 
 // NotBlocked: err says the agent in the pane waits at no dialog, so an answer's key would type into its input (an

@@ -134,6 +134,22 @@ func DialogShown(kinds Kinds, kind, text string) bool {
 	return ok && DialogOnScreen(k, text).Type != ""
 }
 
+// NoInput is why the agent of the kind named kind among kinds takes no typed input, by the kind's own rule on its
+// screen (Kind.NoInput); "": it takes input, or nothing says it does not (a kind kinds does not hold or one without
+// Caps.NoInputCall, its screen never read; a read that failed). It is the rule the port reads before it types a prompt
+// (port.InputRule).
+func NoInput(kinds Kinds, kind string, screen func() (string, error)) (why string) {
+	k, ok := kinds.Lookup(kind)
+	if !ok || !k.Caps().NoInputCall {
+		return ""
+	}
+	text, err := screen()
+	if err != nil {
+		return ""
+	}
+	return k.NoInput(ScreenRows(text))
+}
+
 // DialogAt is the dialog a blocked agent of kind k waits at: its type is the one its terminal's note names (DialogOf),
 // else the one k's rule finds on the pane's screen (DialogOnScreen); its free-text choice is always the screen's (the
 // note names a type, never a choice), kept only on a question. The screen is read once through screen, also under a note that names the type

@@ -174,6 +174,7 @@ func TestOwnerPromptClearSendsTheKindsKeysFirst(t *testing.T) {
 			bubble(t, func(t *testing.T) {
 				r := promptRig(t, func(r *loopRig) {
 					r.setPane(pane, func(p *port.Pane) { p.Agent = c.kind })
+					r.tt.SetScreen(pane, "┃ a draft\n┃\n┃ Kimi K3.2\n╹▀▀▀▀▀▀▀▀▀▀\n") // OpenCode's box, ready
 				})
 				const text = "replace what is there"
 				const want = "PROMPTED pj-rev (typed into pane w1:p6)"
@@ -297,7 +298,7 @@ func TestOwnerPromptClearThenFailedTextIsPartial(t *testing.T) {
 
 // Each refusal carries its code and types nothing: the rule's refusals, one row each (admit's: a lane worker;
 // whereRefusal's: a role agent no pane runs; their texts are TestAdmit's and TestWhereRefusal's), one at a dialog (its
-// note named), and a text longer than herdr types in one prompt (the rig's terminal is the default, herdr). A caller
+// note named), one whose CLI takes no input yet (no code), and a text longer than herdr types in one prompt (the rig's terminal is the default, herdr). A caller
 // that is an agent is refused too.
 func TestOwnerPromptRefusals(t *testing.T) {
 	t.Parallel()
@@ -313,6 +314,11 @@ func TestOwnerPromptRefusals(t *testing.T) {
 			r.setPane("w1:p6", func(p *port.Pane) { p.Status, p.Note = "blocked", "permission: approve Bash: ls" })
 		}, wire.PromptBlocked,
 			"prompt: pj-rev is blocked (permission: approve Bash: ls): typing would answer its dialog (obor read pj-rev shows it)"},
+		{"takes no input yet", "pj-rev", "hi", func(r *loopRig) {
+			r.setPane("w1:p6", func(p *port.Pane) { p.Agent = "opencode" })
+			r.tt.SetScreen("w1:p6", "user@host proj % opencode --standalone\n")
+		}, "", "prompt: nothing typed into pj-rev's pane: opencode in w1:p6 takes no input yet (it has not drawn its " +
+			"screen): the text would be lost"},
 		{"too long", "pj-rev", long, nil, wire.PromptTooLong,
 			"prompt: 16385 bytes; herdr types at most 16384 in one prompt: shorten it, or put the rest in a file and name it"},
 	} {

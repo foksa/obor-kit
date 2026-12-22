@@ -686,7 +686,7 @@ func (l *Launcher) launch(ctx context.Context, req Request) (port.Started, error
 	}
 	switch {
 	case first.wake != "" && sid != "":
-		if _, err := l.H.Prompt(ctx, t.pane, first.wake, false); err != nil {
+		if err := l.typeWake(ctx, t.pane, first.wake); err != nil {
 			l.say("warning: %s's wake not typed into pane %s: %v (type it there: %s)", first.what, t.pane, err, first.wake)
 		} else {
 			l.say("%s: its wake typed", first.what)
@@ -709,6 +709,18 @@ func (l *Launcher) launch(ctx context.Context, req Request) (port.Started, error
 		return started, trust
 	}
 	return started, nil
+}
+
+// typeWake types wake into the resumed agent in pane, once it takes input: a refusal that says it does not yet
+// (port.NoInput: nothing was typed) is tried again each Poll, for at most Up; the last one is the error. Any other
+// answer of the terminal's stands at once.
+func (l *Launcher) typeWake(ctx context.Context, pane, wake string) error {
+	var err error
+	l.until(ctx, l.upWait(), func() bool {
+		_, err = l.H.Prompt(ctx, pane, wake, false)
+		return !port.NoInput(err)
+	})
+	return err
 }
 
 // panesOnly is a NoAgent launch (obor setup's pane without --start): the agent's pane labelled and its env typed, no

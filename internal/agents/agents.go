@@ -67,6 +67,11 @@ type Kind interface {
 	// holds typed text (ScreenDialog); ok false: none of the kind's dialogs is there (an input box, a shell, a screen its
 	// rule does not know). Callers use DialogOnScreen, which asks only a kind with Caps.DialogCall.
 	Dialog(rows []string) (d ScreenDialog, ok bool)
+	// NoInput is why a running agent does not take typed input at this moment, from its screen's rows (ScreenRows): a
+	// screen the kind knows takes none (a CLI that has not drawn its input box); "" for every other screen, one the rule
+	// does not know included. Unlike NotReady it is no failed start: the same agent takes the text later. Callers use
+	// the function NoInput, which asks only a kind with Caps.NoInputCall.
+	NoInput(rows []string) (why string)
 	// Session is the session a transcript's first line names (launch finds a new session's transcript by it);
 	// ok false: this kind's transcripts name none there, or the line is not such a record.
 	Session(first []byte) (s Session, ok bool)
@@ -608,6 +613,9 @@ type Caps struct {
 	Sessions bool // Session reads the session a transcript begins with: launch reports a fresh start's
 	// DialogCall: Dialog reads the type of the dialog on a screen (DialogOnScreen asks no other kind)
 	DialogCall bool
+	// NoInputCall: NoInput tells the screens on which the agent takes no typed input (the function NoInput asks no
+	// other kind)
+	NoInputCall bool
 	// NamedSession: a fresh start names its session id (Start.Session: obor's choice, recorded before the start) and
 	// its transcript is the path the session itself reports: obor is the only source of its session ids, so herdr's
 	// agent_session is never adopted for a resume.

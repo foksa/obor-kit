@@ -74,6 +74,9 @@ type Manifest struct {
 	SessionDelete bool `json:"session_delete,omitempty"`
 	// DialogCall: the kind answers dialog, the type of the dialog on a screen's rows (agents.Caps.DialogCall).
 	DialogCall bool `json:"dialog_call,omitempty"`
+	// NoInputCall: the kind answers no-input, why the agent takes no typed input on a screen's rows
+	// (agents.Caps.NoInputCall).
+	NoInputCall bool `json:"no_input_call,omitempty"`
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
 	// project's root; "": none.
 	ProjectConfig string `json:"project_config,omitempty"`
@@ -509,7 +512,7 @@ func (k *Kind) Uncached() error {
 }
 
 // Caps are the manifest's: Status its status, Transcript whether it names a transcript glob, DialogCall its
-// dialog_call.
+// dialog_call, NoInputCall its no_input_call.
 func (k *Kind) Caps() agents.Caps {
 	m := k.cached()
 	if m == nil {
@@ -527,7 +530,7 @@ func (k *Kind) Caps() agents.Caps {
 	return agents.Caps{Hooks: hookTransports[c.Hooks], AfterInterrupt: after, WhileWorking: working, Dialog: c.Dialog.facts(), Inbox: c.Inbox,
 		HookAnswers: c.HookAnswers, TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills,
 		Transcript: m.Transcript != "", Status: agents.Status(m.Status), Sessions: c.Sessions,
-		DialogCall: m.DialogCall, NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin,
+		DialogCall: m.DialogCall, NoInputCall: m.NoInputCall, NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin,
 		ModelArg: c.ModelArg, VersionVar: c.VersionVar, App: c.App}
 }
 

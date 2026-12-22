@@ -296,11 +296,11 @@ func TestControlAt(t *testing.T) {
 	const frame = "❯ 4. [✔] Kiwi"
 	seen := func(kind, screen string) bool { return kind == "claude" && screen == frame }
 	done := Pane{ID: "t1", Agent: "claude", Status: "done"}
-	if p, err := ControlAt(&fakeOps{pane: done, screen: frame}, seen).Pane(ctx, "t1"); err != nil || p.Status != "blocked" {
+	if p, err := ControlAt(&fakeOps{pane: done, screen: frame}, seen, nil).Pane(ctx, "t1"); err != nil || p.Status != "blocked" {
 		t.Errorf("Pane at the dialog = %+v, %v; want blocked", p, err)
 	}
 	prompted := &fakeOps{pane: done, screen: frame}
-	if began, err := ControlAt(prompted, seen).Prompt(ctx, "t1", "wake", false); began || !Blocked(err) || len(prompted.typed) != 0 {
+	if began, err := ControlAt(prompted, seen, nil).Prompt(ctx, "t1", "wake", false); began || !Blocked(err) || len(prompted.typed) != 0 {
 		t.Errorf("Prompt at the dialog = began %v, %v, typed %q; want Blocked, nothing typed", began, err, prompted.typed)
 	}
 	answered := &fakeOps{pane: done, screen: frame}
@@ -310,19 +310,52 @@ func TestControlAt(t *testing.T) {
 		}
 		return nil
 	}
-	sent, err := ControlAt(answered, seen).(Answerer).Answer(ctx, "t1", AnswerSend{Keys: []string{KeyDown}}, check)
+	sent, err := ControlAt(answered, seen, nil).(Answerer).Answer(ctx, "t1", AnswerSend{Keys: []string{KeyDown}}, check)
 	if !sent || err != nil || strings.Join(answered.sent, " | ") != "read | screen 40 | keys down" {
 		t.Errorf("Answer at the dialog = sent %v, %v, calls %q; want read, one screen read, keys down", sent, err, answered.sent)
 	}
 	working := &fakeOps{pane: Pane{ID: "t1", Agent: "claude", Status: "working"}, screen: frame}
-	if sent, err := ControlAt(working, seen).(Answerer).Answer(ctx, "t1", AnswerSend{Keys: []string{KeyDown}}, nil); sent ||
+	if sent, err := ControlAt(working, seen, nil).(Answerer).Answer(ctx, "t1", AnswerSend{Keys: []string{KeyDown}}, nil); sent ||
 		!NotBlocked(err) || strings.Join(working.sent, " | ") != "read" {
 		t.Errorf("Answer working at the dialog = sent %v, %v, calls %q; want NotBlocked after the read alone", sent, err,
 			working.sent)
 	}
 	idle := &fakeOps{pane: Pane{ID: "t1", Agent: "claude", Status: "idle"}, screen: "❯ "}
-	if began, err := ControlAt(idle, seen).Prompt(ctx, "t1", "wake", false); !began || err != nil {
+	if began, err := ControlAt(idle, seen, nil).Prompt(ctx, "t1", "wake", false); !began || err != nil {
 		t.Errorf("Prompt idle with no dialog = began %v, %v; want it typed", began, err)
+	}
+}
+
+// An agent whose kind says it takes no input yet gets no byte: Prompt and ReplaceInput are refused as NoInput, its why
+// in the message, after one read of its whole screen. The same agent working is not asked, and one the rule has nothing
+// against takes the prompt.
+func TestControlAtNoInput(t *testing.T) {
+	t.Parallel()
+	const blank, box = "", "┃ ready"
+	rule := func(kind string, screen func() (string, error)) string {
+		if text, err := screen(); kind != "opencode" || err != nil || text != blank {
+			return ""
+		}
+		return "nothing drawn"
+	}
+	ops := func(status, screen string) *fakeOps {
+		return &fakeOps{pane: Pane{ID: "t1", Agent: "opencode", Status: status}, screen: screen}
+	}
+	const why = "opencode in t1 takes no input yet (nothing drawn): the text would be lost"
+	early := ops("idle", blank)
+	if began, err := ControlAt(early, nil, rule).Prompt(ctx, "t1", "wake", true); began || !NoInput(err) || err.Error() != why ||
+		strings.Join(early.sent, " | ") != "read | screen 200" {
+		t.Errorf("Prompt before the draw = began %v, %v, calls %q; want NoInput %q after the reads alone", began, err, early.sent, why)
+	}
+	early = ops("idle", blank)
+	cleared, began, err := ControlAt(early, nil, rule).(InputReplacer).ReplaceInput(ctx, "t1", []string{KeyCtrlU}, "wake")
+	if cleared || began || !NoInput(err) || strings.Join(early.sent, " | ") != "read | screen 200" {
+		t.Errorf("ReplaceInput before the draw = cleared %v, began %v, %v, calls %q; want NoInput, no key", cleared, began, err, early.sent)
+	}
+	for _, c := range []*fakeOps{ops("idle", box), ops("working", blank)} {
+		if began, err := ControlAt(c, nil, rule).Prompt(ctx, "t1", "wake", false); !began || err != nil || len(c.typed) != 1 {
+			t.Errorf("Prompt to a %s agent showing %q = began %v, %v; want it typed", c.pane.Status, c.screen, began, err)
+		}
 	}
 }
 
@@ -332,7 +365,7 @@ func TestWithWaits(t *testing.T) {
 	t.Parallel()
 	for _, open := range []string{"t1", "t2"} {
 		ops := &fakeOps{pane: Pane{ID: "t1", Agent: "claude", Status: "idle"}, screen: "❯ "}
-		c := WithWaits(ControlAt(ops, func(string, string) bool { return false }), func(pane string) bool { return pane == open })
+		c := WithWaits(ControlAt(ops, func(string, string) bool { return false }, nil), func(pane string) bool { return pane == open })
 		began, err := c.Prompt(ctx, "t1", "wake", false)
 		if waits := open == "t1"; began == waits || Blocked(err) != waits || (len(ops.typed) == 0) != waits {
 			t.Errorf("a wait open in %s: Prompt = began %v, %v, typed %q", open, began, err, ops.typed)

@@ -1,0 +1,4 @@
+user@host proj % export PATH="/private/tmp/obc-opencode-1/late:$PATH"; hash -r; echo
+"OC$((40+2))_125=$?"
+OC42_125=0
+user@host proj % opencode --standalone

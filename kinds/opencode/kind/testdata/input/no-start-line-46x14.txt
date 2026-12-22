@@ -1,0 +1,11 @@
+  ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+
+  Session   Obor conf reply instruction
+  Continue  opencode -s ses_d6100923dffecsJez
+SlXOq8sRJ
+
+user@host proj % ech
+o "OC$((40+2))_370=$?"
+OC42_370=0
+user@host proj % ope
+ncode --standalone
