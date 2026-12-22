@@ -101,6 +101,9 @@ with the owner; nothing is removed until he says so.
   - A live row that a call inside `execute` (Code Mode) reaches the guard. Read in 2.6.6's binary, not run: inner calls trigger
     `execute.before` with `codemode: true`. Its durable and background scripts are new: check that a resumed one is judged too.
   pi 1.10.0: 17 pass, 0 fail (the first start writes `lastChangelogVersion` to `~/.pi/agent/settings.json`, so PI-L6 fails once per update).
+- **(12-22) Codex hooks** (owner 12-22: all five kinds report waits by hook, Codex too; deferred 12-06 to BACKLOG, the line was
+  never written here, so it was lost): Codex runs no obor hook (`kinds/codex/kind/kind.go:141`); giving it hooks brings the guard and
+  the lead's lines too, behind Codex's hook trust review. The probe is T-2327; the tasks follow `docs/research/dialog-waits-by-hook.md`.
 - (RV-442 design concern) opencode's media jobs run in the background and may write several files the host names (a changed
   extension, a `-1` name), while the guard checks the one `path` asked for before the job starts. If it matters: check every
   real destination, or refuse what cannot be known.
