@@ -2,7 +2,7 @@
 // scratch kit as bin/obor-stub, behind a bin/obor shell wrapper, so a driver's real start argv (claude, codex, opencode)
 // starts it where it would start obor. It writes what it saw and, as an MCP server, answers enough to come up:
 //
-//	obor-stub mcp [label…]   record {pid, ppid, cwd, argv, env}; then a stdio MCP server: initialize, tools/list, ping
+//	obor-stub mcp [label…]   record {pid, ppid, cwd, argv, env}; then a stdio MCP server: initialize, tools/list, tools/call (pong), ping
 //	obor-stub hook <name>    record the same plus the hook's stdin; exit 0, no output
 //
 // Records go to <the binary's dir>/../out/<mode>-<name>-<pid>.json: a Codex MCP server gets a stripped environment, so
@@ -139,6 +139,8 @@ func reply(line []byte) []byte {
 			"description": "conformance stub: answers pong",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 		}}}
+	case "tools/call":
+		resp["result"] = map[string]any{"content": []any{map[string]any{"type": "text", "text": "pong"}}}
 	case "ping":
 		resp["result"] = map[string]any{}
 	default:

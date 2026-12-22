@@ -11,8 +11,11 @@ import (
 
 // waitWanted are those of steps the run asks for: none when WAITS is unset (the normal tier runs no matrix), all of
 // them for WAITS=1, else the named ones.
-func waitWanted(steps ...string) []string {
-	v := os.Getenv("WAITS")
+func waitWanted(steps ...string) []string { return wanted("WAITS", steps...) }
+
+// wanted is waitWanted for the variable name.
+func wanted(name string, steps ...string) []string {
+	v := os.Getenv(name)
 	if v == "" {
 		return nil
 	}

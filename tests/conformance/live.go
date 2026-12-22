@@ -73,6 +73,8 @@ func live(kinds []string, turn bool) {
 		name := kind
 		if os.Getenv("WAITS") != "" { // its own session: a second run on obor-conf-<kind> deletes the first one's
 			name = kind + "-waits"
+		} else if kind == "codex" && os.Getenv("GUARDS") != "" {
+			name = kind + "-guards"
 		}
 		l, err := newLab(name, herdrBin)
 		if err != nil {

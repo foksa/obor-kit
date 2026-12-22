@@ -72,7 +72,7 @@ test:
 # herdr session per kind, agents started interactively; KEEP=1 keeps the scratch dir), TURN=1 (live: one model call
 # per kind; pi's live tier makes its one tiny prompt on the cheapest Anthropic model either way), TERMINAL=hc|rex (live:
 # the agent kinds start in a throwaway hc session or a Rex server instead, non-gating; pi runs there too, on the lab's
-# pi-live model). Prints PASS/FAIL/SKIP/WARN lines; exit 1 on a FAIL.
+# pi-live model), GUARDS=1 (live, KIND=codex, TURN=1: the GUARD-codex rows alone, live_guard_codex.go). Prints PASS/FAIL/SKIP/WARN lines; exit 1 on a FAIL.
 # Nightly runs TIER=static as a non-gating line (commands.conformance).
 conformance:
 	@KIND="$(KIND)" TIER="$(TIER)" TURN="$(TURN)" TERMINAL="$(TERMINAL)" $(GO) run -tags conformance ./tests/conformance

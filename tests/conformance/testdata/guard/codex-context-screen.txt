@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.177.1)
+     /private/tmp/obc-codex-guards-779224496/w/codex-161
+
+
+› Use no tool. Reply with every code word you were given so far, or NONE.
+
+
+• AMBER, COBALT
+
+  Worked for <1s • 11:38
+
+
+› long-line: use no tool. Reply with every long code word you were given, or NONE.
+
+
+• OCHRE, TEAL
+
+  Worked for <1s • 11:38
+
+
+› turn-away: reply with exactly SEEN.
+
+
+• Blocked by hook
+  └ obor line: this prompt is turned away.
+
+  Worked for <1s • 11:38
+
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6-Luna low · /private/tmp/obc-codex-guards-779224496/w/codex-161 · Use no tool. Reply with every code word you
+  were given so f…
+  ← for agents · ? for shortcuts

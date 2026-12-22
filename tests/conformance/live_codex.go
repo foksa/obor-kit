@@ -67,6 +67,11 @@ func codexLive(l *lab, turn bool) {
 		delete(answerKinds, "codex") // no AN rows after them
 		return
 	}
+	if os.Getenv("GUARDS") != "" { // the rows of what Codex's hooks can deny and hand in alone (live_guard_codex.go)
+		cxGuards(l, codexHome, turn)
+		delete(answerKinds, "codex")
+		return
+	}
 	pane, err := l.workspace("conf", l.lane)
 	if err != nil {
 		report("FAIL", "CX-L1", "no workspace in the throwaway session: "+err.Error(), "deep dive §6")

@@ -1,0 +1,40 @@
+  be refused or fail: never retry or work around one, go on with the next. At the end reply with one line per call:
+  its number and the exact text the tool gave you.
+
+
+▸ Worked for 17s • 11:38
+
+• Blocked by hook
+  └ obor guard: refused by JSON
+
+• Blocked by hook
+  └ obor guard: refused by exit 2
+
+• Blocked by hook
+  └ obor guard: refused by decision block
+
+• Hook failed
+  └ PreToolUse hook returned unsupported permissionDecision:ask
+
+• Hook failed
+  └ hook exited with code 1
+
+• Hook failed
+  └ hook returned invalid pre-tool-use JSON output
+
+• 1. (no output)
+  2. Script error: Command blocked by PreToolUse hook: obor guard: refused by JSON
+  3. Script error: Command blocked by PreToolUse hook: obor guard: refused by exit 2
+  4. Script error: Command blocked by PreToolUse hook: obor guard: refused by decision block
+  5. (no output)
+  6. (no output)
+  7. (no output)
+  8. obor guard: the code word is SAFFRON
+  9. (no output)
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6-Luna low · /private/tmp/obc-codex-guards-779224496/w/codex-1 · Run these shell commands with your shell tool:
+  (1) touch al…
+  ← for agents · ? for shortcuts

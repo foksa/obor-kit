@@ -65,7 +65,7 @@ func TestReplyPingAndUnknownMethod(t *testing.T) {
 	if m := answer(t, `{"jsonrpc":"2.0","id":3,"method":"ping"}`); m["result"] == nil || m["error"] != nil {
 		t.Errorf("ping: %v, want an empty result", m)
 	}
-	m := answer(t, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"ping"}}`)
+	m := answer(t, `{"jsonrpc":"2.0","id":4,"method":"resources/list","params":{"name":"ping"}}`)
 	e, _ := m["error"].(map[string]any)
 	if e["code"] != float64(-32601) || m["result"] != nil {
 		t.Errorf("unknown method: %v, want error -32601 and no result", m)
@@ -82,6 +82,14 @@ func TestReplyIgnoresNotificationsAndNoise(t *testing.T) {
 		if b := reply([]byte(line)); b != nil {
 			t.Errorf("reply(%q) = %s, want nil", line, b)
 		}
+	}
+}
+
+func TestReplyToolsCallIsPong(t *testing.T) {
+	m := answer(t, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ping","arguments":{}}}`)
+	content, _ := m["result"].(map[string]any)["content"].([]any)
+	if len(content) != 1 || content[0].(map[string]any)["text"] != "pong" {
+		t.Errorf("result = %v, want one text pong", m["result"])
 	}
 }
 

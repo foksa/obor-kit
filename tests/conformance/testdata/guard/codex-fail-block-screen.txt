@@ -1,0 +1,40 @@
+› Run these shell commands with your shell tool: (1) touch hook-slow.txt (2) touch hook-exit1.txt (3) touch hook-garb…
+
+• Blocked by hook
+  └ hook returned invalid pre-tool-use JSON output
+  └ PreToolUse hook failed. This hook is configured to block continuation on failure.
+
+• Blocked by hook
+  └ PreToolUse hook returned unsupported permissionDecision:ask
+  └ PreToolUse hook failed. This hook is configured to block continuation on failure.
+
+• Blocked by hook
+  └ obor guard: refused by JSON
+
+• 1. Script error:
+     Command blocked by PreToolUse hook: PreToolUse hook failed. This hook is configured to block continuation on
+     failure.
+
+  2. Script error:
+     Command blocked by PreToolUse hook: PreToolUse hook failed. This hook is configured to block continuation on
+     failure.
+
+  3. Script error:
+     Command blocked by PreToolUse hook: PreToolUse hook failed. This hook is configured to block continuation on
+     failure.
+
+  4. Script error:
+     Command blocked by PreToolUse hook: PreToolUse hook failed. This hook is configured to block continuation on
+     failure.
+
+  5. Script error:
+     Command blocked by PreToolUse hook: obor guard: refused by JSON
+
+  6. (no output)
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6-Luna low · /private/tmp/obc-codex-guards-779224496/w/codex-151 · Run these shell commands with your shell tool:
+  (1) touch ho…
+  ← for agents · ? for shortcuts

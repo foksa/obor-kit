@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.177.1)
+     /private/tmp/obc-codex-guards-779224496/w/codex-91
+
+
+› Search the web once, with your web search tool and not the shell, for exactly: codex hooks deny-json. Then reply
+  with the title of one result.
+
+
+• Blocked by hook
+  └ obor guard: refused by JSON
+
+• The web search was blocked by a JSON guard, so I can’t provide a result title.
+
+  Worked for 2s • 11:38
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+› Ask Codex to do anything
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  GPT-6-Luna low · /private/tmp/obc-codex-guards-779224496/w/codex-91 · Search the web once, with your web search tool
+  and not the…
+  ← for agents · ? for shortcuts

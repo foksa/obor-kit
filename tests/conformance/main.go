@@ -32,6 +32,9 @@
 //
 // WAITS=1 with KIND=opencode, agy or pi and TURN=1 runs the WAIT-<kind> rows alone: the kind's own events for a wait on
 // the owner (live_waits.go); without WAITS no matrix runs.
+//
+// GUARDS=1 with KIND=codex and TURN=1 runs the GUARD-codex rows alone: what Codex's hooks can deny and hand the model
+// (live_guard_codex.go); GUARDS=shell,mcp the named steps.
 package main
 
 import (
