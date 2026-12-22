@@ -43,10 +43,14 @@ func (g *internetRig) start(listen string) (*Server, func()) {
 			return g.reach
 		},
 		Notify: func(_ context.Context, n osnotify.Note) (string, error) {
+			g.mu.Lock()
 			g.did, g.notes = append(g.did, "note "+n.Key), append(g.notes, n)
+			g.mu.Unlock()
 			return "app", g.show
 		},
 		Withdraw: func(_ context.Context, key string) error {
+			g.mu.Lock()
+			defer g.mu.Unlock()
 			g.did = append(g.did, "withdraw "+key)
 			return nil
 		}}
@@ -57,17 +61,38 @@ func (g *internetRig) start(listen string) (*Server, func()) {
 	return s, func() { cancel(); <-done }
 }
 
+// setReach makes the way in answer r.
+func (g *internetRig) setReach(r Reach) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.reach = r
+}
+
+// askedCount is how many times obor web asked its way in.
+func (g *internetRig) askedCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.asked
+}
+
+// noted is the notes the desktop was handed, in order.
+func (g *internetRig) noted() []osnotify.Note {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.notes)
+}
+
 // is makes the way in r and lets one interval pass.
 func (g *internetRig) is(r Reach) {
-	g.mu.Lock()
-	g.reach = r
-	g.mu.Unlock()
+	g.setReach(r)
 	time.Sleep(internetEvery)
 	synctest.Wait()
 }
 
 func (g *internetRig) want(when string, did ...string) {
 	g.t.Helper()
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	if !slices.Equal(g.did, did) {
 		g.t.Errorf("%s: the desktop got %q, want %q", when, g.did, did)
 	}
@@ -93,7 +118,7 @@ func TestInternetNoteOnceAcrossRestart(t *testing.T) {
 		g.want("a serve rule alone")
 		g.is(funnelOpen)
 		g.want("the Funnel rule found", internetNoted)
-		if n := g.notes[0]; n.Kind != osnotify.KindInternetOpen || n.Title != "obor: open to the internet" ||
+		if n := g.noted()[0]; n.Kind != osnotify.KindInternetOpen || n.Title != "obor: open to the internet" ||
 			!strings.Contains(n.Body, "Anyone on the internet can open https://"+rvName+"/ and has full control") {
 			t.Errorf("the note = %+v, want its kind and the Funnel rule's address", n)
 		}
@@ -180,12 +205,12 @@ func TestInternetNoteFollowsSettings(t *testing.T) {
 				file(t, g, c.settings)
 				_, stop := g.start("")
 				defer stop()
-				if len(g.notes) != c.first {
-					t.Errorf("at the start: %d notes, want %d", len(g.notes), c.first)
+				if n := len(g.noted()); n != c.first {
+					t.Errorf("at the start: %d notes, want %d", n, c.first)
 				}
 				g.is(funnelOpen)
-				if len(g.notes) != c.second {
-					t.Errorf("at the next check: %d notes, want %d", len(g.notes), c.second)
+				if n := len(g.noted()); n != c.second {
+					t.Errorf("at the next check: %d notes, want %d", n, c.second)
 				}
 				if c.first == 0 {
 					if !strings.Contains(g.log.String(), "the internet note is not shown: off in settings") {
@@ -207,11 +232,11 @@ func TestWatchInternetAsksWhenNothingElseDoes(t *testing.T) {
 		g := &internetRig{t: t, home: t.TempDir(), reach: Reach{State: ReachNoRule}}
 		s, stop := g.start("")
 		defer stop()
-		if g.asked != 1 {
-			t.Fatalf("the precondition: asked %d times at the start, want once", g.asked)
+		if n := g.askedCount(); n != 1 {
+			t.Fatalf("the precondition: asked %d times at the start, want once", n)
 		}
 		time.Sleep(internetEvery - time.Minute)
-		g.reach = funnelOpen
+		g.setReach(funnelOpen)
 		if r := get(t, s.Handler(), "/api/reach"); r.Code != http.StatusOK {
 			t.Fatalf("GET /api/reach: %d", r.Code)
 		}
@@ -219,13 +244,13 @@ func TestWatchInternetAsksWhenNothingElseDoes(t *testing.T) {
 		g.want("the page's read found the rule", internetNoted)
 		time.Sleep(internetEvery - time.Second)
 		synctest.Wait()
-		if g.asked != 2 {
-			t.Errorf("asked %d times within %s of the page's read, want its own question put off (2)", g.asked, internetEvery)
+		if n := g.askedCount(); n != 2 {
+			t.Errorf("asked %d times within %s of the page's read, want its own question put off (2)", n, internetEvery)
 		}
 		time.Sleep(time.Second)
 		synctest.Wait()
-		if g.asked != 3 {
-			t.Errorf("asked %d times %s after the page's read, want 3", g.asked, internetEvery)
+		if n := g.askedCount(); n != 3 {
+			t.Errorf("asked %d times %s after the page's read, want 3", n, internetEvery)
 		}
 	})
 }
@@ -246,7 +271,7 @@ func TestInternetNotePerListenAddress(t *testing.T) {
 				_, stop := g.start("")
 				stop()
 				g.want("the precondition", internetNoted)
-				g.reach = c.closed
+				g.setReach(c.closed)
 				_, stop = g.start(c.listen)
 				defer stop()
 				g.is(c.closed)
