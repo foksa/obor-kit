@@ -7,41 +7,38 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-19 morning. **v0.64.0 (the plugin system) is shipped**: signed, published, installed; main and the tag are pushed;
-every project's serve and obor web were restarted by the install. No task and no review is open, and the release hold is over.
+State, 2026-12-22 afternoon. **v0.64.0 is shipped and tested** (the restart test done, owner 12-22). **v0.65.0 is being prepared**:
+every review is closed (RV-442..RV-450); in flight T-2343 (release notes + `docs/UPGRADE-v0.65.md`, gemini) and T-2344 (Codex smoke,
+terra), with a watch: when both merge, `obor review start` for the release, close it, then `make release V=0.65.0`; then the owner's
+`! make ship` (only the owner runs it).
+- **What v0.65.0 carries** (decisions 12-19..12-22 in `docs/decisions.md`): waits on the owner from the agent tools' own hooks for all
+  five kinds (plan `docs/research/dialog-waits-by-hook.md` with probes P1-P5; serve's record T-2330/T-2338; Claude T-2331, OpenCode
+  T-2332, agy T-2333, pi T-2334, Codex T-2336; the terminal's `working` always wins, no exception, T-2342); Codex's guard and lead
+  lines by hook (T-2341, probe `docs/research/codex-guard-by-hook.md`; tty sessions off); only the lead pushes to the phone (T-2328,
+  T-2335 for the live tests); fewer lead lines (T-2320 tool updates tested by the nightly, `obor status` lists `untested:`; T-2321 the
+  owner-wait has no 12 h end, needs-you repeats twice); tool-update fixes (Claude 2.1.355 dialogs T-2324, pi 1.11.0 paths T-2318,
+  agy 1.6.2 question T-2329, OpenCode 2.6.6 T-2313/T-2314/T-2316); cmd/obor's git budget back under its cap (557/645: T-2317,
+  T-2319, T-2322, T-2323).
 - **Next steps, in order:**
-  1. The restart test is done (owner 12-22): the power cut of 12-19 brought every serve, obor web, herdr's server and the leads
-     back after the login (FileVault: nothing runs before a login), and the plugin's send and answer passed 12-22. Left, at the
-     next restart for any reason: Settings → Plugins shows `needs-you-telegram running`.
-  2. The trial defaults of 12-18 the plugin system rests on (`docs/decisions.md`), each to keep or drop.
-  3. Nothing queued: opencode 2.6.6, pi 1.11.0, the git budget and the `docs/accepted.md` sweep are done (12-22).
-- **The fix wave** (T-2297..T-2311, RV-437..RV-441 closed): the plan is `docs/research/v0.64.0-fix-plan.md`, what it leaves is under
-  "Later candidates" and in `docs/accepted.md`.
-- **The owner's restart test:** in a plain terminal tab (not `!`: a command in the lead's session carries the lead's role and
-  is refused) `obor plugin add ~/.obor/kit/mods/needs-you-telegram`, its settings, restart the Mac, open no terminal, an agent
-  waits → a Telegram message whose link opens obor web. Also: herdr's projects are back with no herdr window; the herdr
-  app attaches to that server; a herdr pane reads a file under ~/Documents (macOS may tie its permissions to obor: inferred).
-- **Merged since v0.63.2** (decisions 12-18 in `docs/decisions.md`): the nightly and the rules run with no terminal, and a
-  note after 5 minutes without one (T-2276, T-2278); the Linux checks start `container` (T-2277); serve starts herdr's
-  server (T-2286); the plugin system (T-2279..T-2285, T-2289, T-2291..T-2296; design `docs/research/plugin-system-advice.md`,
-  `docs/ui/plugins.md`); Tailscale's state on the Settings page and `OBOR_WEB_URL` (T-2287, T-2288, T-2290). RV-431..RV-436
-  closed. Why it started: the Mac was restarted by hand on 12-17 15:21 and herdr's projects waited 21 hours.
+  1. The release above. Before the owner ships: `obor status`'s `untested:` line should be empty or explained (tonight's nightly runs
+     every changed tool's live tier, the new `WAIT-<kind>` rows included).
+  2. After the ship: the screen rules of the hook kinds' questions and permissions go one release later (D3, plan task 10).
+  3. The trial defaults to put to the owner after some use, each keep or drop: the plugin system's (12-18); fewer lines (T-2320,
+     T-2321, 12-22); waits by hook D2, D3, D5, D6 and Codex's hook trust by hash (12-22).
+  4. At the next restart for any reason: Settings → Plugins shows `needs-you-telegram running`.
 - **Practice from this session:**
-  - The lead is refused `obor plugin add` and the other changing verbs, rightly: test the page with `obor web --listen
-    127.0.0.1:<port>` on a throwaway `OBOR_STATE_HOME` and a hand-written `plugins.json`, its notifications off.
-  - The reviewer's sandbox cannot bind localhost or run `ps`: run those tests here (`make web-e2e`, the notifier's
-    `bun test`).
-  - In zsh `log` is a builtin (`/usr/bin/log`), and `$VAR` is not split into words.
-  - Docs tasks carry `Model: gemini:high` and name the `writing-docs` skill. Three findings of one kind on deepseek → a
-    class rule in the spec, and `obor dispatch --model opus:high`.
-- **After the owner has opened obor web from the phone through the `tailscale serve` rule** (Tailscale runs since 12-18
-  afternoon): delete `obor web --listen` on a Tailscale address (README, `ListenAddr`, the card's state from T-2290): the rule
-  is the one way in.
-- **Later, the owner's:** moving herdr's projects to hc or Rex (exit the agents, `obor lead` in the other terminal; no
-  study needed); a notification channel as a plugin sort, so the phone follows quiet hours; the settings trial (v0.60);
-  phone image paste; `obor doctor`; the Docs page's shape.
-- **Watch:** the reader test's cost (RV-430 needed 21 readers): if a docs task still costs that much, propose it as
-  reviewer-only. Claude Code 2.1.352 and agy 1.6.0 ran this wave without trouble.
+  - Owner 12-21: the chat got hard to follow. One line per `[obor]` notice; when the owner returns, open with "where we stand".
+  - A deferral written only in `docs/decisions.md` ("deferred to BACKLOG") gets lost: write the BACKLOG line in the same commit
+    (Codex hooks was lost from 12-06 to 12-22).
+  - Before building on a rule, ask whether it applies: the 3-day retention was stretched to wait texts by the advisor's plan; the
+    owner said no (T-2340 dropped after two sendbacks).
+  - The lead runs one plain `go test` only (a hook denies `-count` > 1). Measure git calls with a counting wrapper (`writeGitWrapper`'s
+    form) around one `go test -count=1 -tags integration`, `TMPDIR` short under /tmp.
+  - Docs tasks: `Model: gemini:high`. Live probes in agent panes: `--model opus:high`. A `--model` dispatch with no free lane fails;
+    a plain dispatch queues.
+- **Later, the owner's:** moving herdr's projects to hc or Rex; a notification channel as a plugin sort; the settings trial (v0.60);
+  phone image paste; `obor doctor`; the Docs page's shape. After the owner has opened obor web from the phone through the
+  `tailscale serve` rule: delete `obor web --listen` on a Tailscale address.
 - **Ask the owner first:** agents and their credentials in the Linux guest. Rex's server licence: none found online.
 - **Disk:** another `needs-you disk` → `make -s trim-go-cache` and stale `container image list` tags, and tell the owner.
 - Unchanged: never probe launchd/sfltool; cleanup list B open (B11 decided: reset); foksa.dev post with foksa-dev's lead.
