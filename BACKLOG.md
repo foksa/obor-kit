@@ -76,6 +76,11 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Concerns (12-09)
+- (12-23, seen by the owner in tunnel-game on Rex; next small fix) **A lane's first pane comes a minute late:** `waitPane`
+  (`internal/app/workerstart.go`) waits `opt.Gone` for a missing pane before it reads the panes again and places one, also when the lane never
+  had a pane, and nothing says so (`dispatching`, 15:14:08 → 15:15:22). The owner took it for a lead that made no lanes. Fix: read again at the
+  first pass and place at once when no pane is there; keep the wait only where a pane was just lost. Every terminal, any project with more
+  than two lanes or whose terminal was moved.
 - (12-13, trial default: leave it) **macOS names obor for what serve's commands do:** since obor is signed, a gate,
   nightly job or git hook that changes an app shows "obor was prevented from modifying apps" (seen 12-13 02:14: the
   web test's Chrome updater; T-2152 moved our tests to Playwright's Chromium). Fix if a user sees it:
