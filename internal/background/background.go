@@ -208,12 +208,25 @@ func oborMCP(command string) bool {
 	return false
 }
 
-// helper: p is one of agent's own helpers, as far as p's command, parent and start tell: obor's MCP server anywhere, a
-// direct child of the agent that is no shell (an agent runs commands through a shell; what it starts itself is its MCP
-// servers, language servers, Claude Code's caffeinate per turn), or a direct child that started with the agent (within
+// fsmonitor: command runs git's file-watch daemon (`git fsmonitor--daemon run`); the shell that wraps it holds the
+// word in its arguments too.
+func fsmonitor(command string) bool {
+	for _, f := range strings.Fields(command) {
+		if f == "fsmonitor--daemon" {
+			return true
+		}
+	}
+	return false
+}
+
+// helper: p is one of agent's own helpers, as far as p's command, parent and start tell: obor's MCP server anywhere,
+// git's file-watch daemon anywhere (its wrapping shell too: its command holds the word fsmonitor--daemon), a direct
+// child of the agent that is no shell (an agent runs commands through a shell; what it starts itself is its MCP
+// servers, language servers, its per-turn caffeinate), or a direct child that started with the agent (within
 // helperSlack of its own start: an MCP server wrapped in a shell). What a helper starts is its business.
 func helper(agent, p Proc) bool {
-	return oborMCP(p.Command) || p.PPID == agent.PID && (!shells[program(p.Command)] || p.Age >= agent.Age-helperSlack)
+	return oborMCP(p.Command) || fsmonitor(p.Command) ||
+		p.PPID == agent.PID && (!shells[program(p.Command)] || p.Age >= agent.Age-helperSlack)
 }
 
 // ProcIndex is a process table indexed for Descendants: each process's children and each pid's row. Built once per
@@ -235,19 +248,21 @@ func NewProcIndex(procs []Proc) *ProcIndex {
 
 // Descendants is the long-running processes of the agent with pid agent in x: walking down from it, a shell with
 // children is passed through and any other process is one entry (its own children are its business), kept when it has
-// run longer than min (a negative min: every one). Left out, with all they started — the agent's own helpers: a direct child of the agent that is
-// no shell (an agent runs commands through a shell; what it starts itself is its MCP servers, language servers, Claude
-// Code's caffeinate per turn), a direct child that started with the agent (within helperSlack of its own start: an MCP
-// server wrapped in a shell) and obor's own MCP server anywhere. Each entry's ancestors up to the agent (the shell that
-// wraps a Bash tool call) come with it, to match a recorded call against. None when agent is not in procs.
+// run longer than min (a negative min: every one). Left out, with all they started — the agent's own helpers: a
+// direct child of the agent that is no shell (an agent runs commands through a shell; what it starts itself is its
+// MCP servers, language servers, its per-turn caffeinate), a direct child that started with the agent (within
+// helperSlack of its own start: an MCP server wrapped in a shell), obor's own MCP server anywhere and git's
+// file-watch daemon anywhere (its wrapping shells too: the word fsmonitor--daemon). Each entry's ancestors up to the
+// agent (the shell that wraps a Bash tool call) come with it, to match a recorded call against. None when agent is
+// not in procs.
 func (x *ProcIndex) Descendants(agent int, min time.Duration) []Found {
 	return x.walk(agent, min, true)
 }
 
 // ChildOutsideGroup: a descendant of the process agent in x runs in a process group of its own. An agent's long-lived
-// helpers (MCP servers, caffeinate) lead its group, a detached helper a group of its own; the commands it runs, a
-// background job too, get one of their own (Claude's Bash tool). known is false when agent is not in the table: no
-// child seen there is no evidence of quiet.
+// helpers (MCP servers, caffeinate, git's file-watch daemon) lead its group, a detached helper a group of its own; the
+// commands it runs, a background job too, get one of their own (an agent's Bash tool). known is false when agent is not
+// in the table: no child seen there is no evidence of quiet.
 func (x *ProcIndex) ChildOutsideGroup(agent int) (busy, known bool) {
 	a, ok := x.byPID[agent]
 	if !ok || agent <= 1 {

@@ -17,7 +17,8 @@ import (
 
 // fakeTable is an agent (pid 100, up an hour) with: an MCP server started with it, and that server's own long child, a
 // shell-wrapped MCP server started with it, a caffeinate it started later (helpers: left out); obor's MCP server
-// restarted later (left out); a background Bash shell running a long python
+// restarted later (left out); git's file-watch daemon wrapped in a shell and its subshell (helpers in a group of
+// their own: left out); a background Bash shell running a long python
 // (shown, the shell passed through); a shell running a short sleep (too young); a long process that is no descendant.
 func fakeTable() []Proc {
 	s := time.Second
@@ -33,6 +34,9 @@ func fakeTable() []Proc {
 		proc(109, 108, 3599*s, "node some-mcp"),
 		proc(110, 101, 3000*s, "node /opt/mcp/worker.js"),
 		proc(102, 100, 1000*s, "/bin/bash /kit/bin/obor mcp"),
+		proc(111, 100, 1200*s, `/bin/sh -c 'exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) &' sh /usr/bin/git -c core.fsmonitor=true fsmonitor--daemon run`),
+		proc(112, 111, 1200*s, "/usr/bin/git -c core.fsmonitor=true fsmonitor--daemon run"),
+		proc(113, 111, 1200*s, "/bin/sh -c 'read -r _ <&3; kill 0'"),
 		proc(103, 100, 900*s, `/bin/zsh -c -l source /tmp/snap.sh && eval 'python convert.py --name '\''a b'\''' < /dev/null`),
 		proc(104, 103, 899*s, "python3 convert.py --name a b"),
 		proc(105, 100, 10*s, "/bin/zsh -c eval 'sleep 5'"),
@@ -59,11 +63,32 @@ func TestDescendants(t *testing.T) {
 	for _, f := range NewProcIndex(fakeTable()).Descendants(100, 0) {
 		pids[f.PID] = true
 	}
-	if !pids[104] || !pids[106] || pids[101] || pids[110] || pids[102] || pids[107] || pids[108] || pids[109] || pids[200] {
+	if !pids[104] || !pids[106] || pids[101] || pids[110] || pids[102] || pids[107] || pids[108] || pids[109] ||
+		pids[111] || pids[112] || pids[113] || pids[200] {
 		t.Errorf("no threshold: pids %v, want 104 and 106 only", pids)
 	}
 	if got := NewProcIndex(fakeTable()).Descendants(999, 0); got != nil {
 		t.Errorf("an agent not in the table: %+v, want none", got)
+	}
+	// git's file-watch daemon (its wrapping shell and what it starts) is a helper in any group: no entry; the same
+	// agent's real command in a group of its own beside it is the one entry.
+	agent := Proc{PID: 400, PPID: 1, PGID: 400, Age: 3600 * time.Second, Command: "claude"}
+	fsmon := []Proc{
+		{PID: 410, PPID: 400, PGID: 410, Age: 2400 * time.Second,
+			Command: `/bin/sh -c 'exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) &' sh /usr/bin/git -c core.fsmonitor=true fsmonitor--daemon run`},
+		{PID: 411, PPID: 410, PGID: 410, Age: 2400 * time.Second,
+			Command: "/usr/bin/git -c core.fsmonitor=true fsmonitor--daemon run"},
+		{PID: 412, PPID: 410, PGID: 410, Age: 2400 * time.Second, Command: "/bin/sh -c 'read -r _ <&3; kill 0'"},
+	}
+	table := append([]Proc{agent}, fsmon...)
+	if got := NewProcIndex(table).Descendants(400, BackgroundMin); len(got) != 0 {
+		t.Errorf("git's file-watch daemon: %+v, want no entry", got)
+	}
+	table = append(table,
+		Proc{PID: 420, PPID: 400, PGID: 420, Age: 2400 * time.Second, Command: "/bin/zsh -c eval 'go test ./...'"},
+		Proc{PID: 421, PPID: 420, PGID: 420, Age: 2400 * time.Second, Command: "go test ./..."})
+	if got := NewProcIndex(table).Descendants(400, BackgroundMin); len(got) != 1 || got[0].PID != 421 {
+		t.Errorf("beside git's file-watch daemon: %+v, want only the real command (pid 421)", got)
 	}
 }
 

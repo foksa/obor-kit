@@ -161,6 +161,22 @@ func TestChildOutsideGroup(t *testing.T) {
 		{"shell child with a child outside the group", []Proc{agent,
 			{PID: 700, PPID: 500, PGID: 700, Age: 5 * time.Minute, Command: "/bin/bash -c 'sleep 3'"},
 			{PID: 701, PPID: 700, PGID: 701, Age: 5 * time.Minute, Command: "sleep 3"}}, true},
+		{"git fsmonitor daemon", []Proc{agent,
+			{PID: 700, PPID: 500, PGID: 700, Age: 5 * time.Minute,
+				Command: `/bin/sh -c 'exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) &' sh /usr/bin/git -c core.fsmonitor=true fsmonitor--daemon run`},
+			{PID: 701, PPID: 700, PGID: 700, Age: 5 * time.Minute,
+				Command: "/usr/bin/git -c core.fsmonitor=true fsmonitor--daemon run"},
+			{PID: 702, PPID: 700, PGID: 700, Age: 5 * time.Minute,
+				Command: "/bin/sh -c 'read -r _ <&3; kill 0'"}}, false},
+		{"git fsmonitor daemon beside a real command", []Proc{agent,
+			{PID: 700, PPID: 500, PGID: 700, Age: 5 * time.Minute,
+				Command: `/bin/sh -c 'exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) &' sh /usr/bin/git -c core.fsmonitor=true fsmonitor--daemon run`},
+			{PID: 701, PPID: 700, PGID: 700, Age: 5 * time.Minute,
+				Command: "/usr/bin/git -c core.fsmonitor=true fsmonitor--daemon run"},
+			{PID: 702, PPID: 700, PGID: 700, Age: 5 * time.Minute,
+				Command: "/bin/sh -c 'read -r _ <&3; kill 0'"},
+			{PID: 710, PPID: 500, PGID: 710, Age: 5 * time.Minute, Command: "/bin/bash -c 'sleep 3'"},
+			{PID: 711, PPID: 710, PGID: 711, Age: 5 * time.Minute, Command: "sleep 3"}}, true},
 	}
 	for _, r := range rows {
 		busy, known := NewProcIndex(r.procs).ChildOutsideGroup(500)
