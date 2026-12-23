@@ -96,14 +96,15 @@ func (a *App) projectPanes() int {
 }
 
 // observe stores pane as serve reads it now (word: the terminal's own status when atDialog corrected it; "": none); its
-// timer restarts when its status or agent changed, and its hook wait closes when the pane ends it (waitsAtPane).
+// timer restarts when its status or agent changed, and its hook wait closes when the terminal's word ends it
+// (waitsAtPane).
 func (a *App) observe(pane port.Pane, word string, now time.Time) {
-	since := now
-	if o := a.obs[pane.ID]; o != nil && o.pane.Agent == pane.Agent && o.pane.Status == pane.Status {
-		since = o.since
+	before, o := a.obs[pane.ID], &seen{pane: pane, since: now, word: word}
+	if before != nil && before.pane.Agent == pane.Agent && before.pane.Status == pane.Status {
+		o.since = before.since
 	}
-	a.obs[pane.ID] = &seen{pane: pane, since: since, word: word}
-	a.waitsAtPane(pane)
+	a.obs[pane.ID] = o
+	a.waitsAtPane(before, o)
 }
 
 // rereadPanes reads herdr's panes again, as a list: a pane's cwd changes with no event (a cd in its shell, obor setup

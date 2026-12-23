@@ -75,6 +75,9 @@ func TestHookWaitOpensAndCloses(t *testing.T) {
 	}
 	restart := func(t *testing.T, h *harness) { // serve's load and first snapshot again, with no rule pass before them
 		reloadRig(t, h)
+		h.a.mu.Lock()
+		h.a.obs = map[string]*seen{} // no pane observed yet
+		h.a.mu.Unlock()
 		h.connect()
 	}
 	for _, c := range []struct {
@@ -94,11 +97,10 @@ func TestHookWaitOpensAndCloses(t *testing.T) {
 		{"a turn event of its session", steps{start("s1", "q1"), turn("s1")}, "-"},
 		{"a child session's, its parent's turn event", steps{start("child", "q1"), turn("s1")}, "q1"},
 		{"a child session's, its own turn event", steps{start("child", "q1"), turn("s1"), turn("child")}, "-"},
-		{"Codex: the prompt that carries its id", steps{start("s1", "call_1"), status("working"), status("idle"),
+		{"Codex: the prompt that carries its id", steps{background("s1", "call_1"), status("working"), status("idle"),
 			end("s1", "call_1")}, "-"},
 		{"Codex: a prompt that carries an older ask's id", steps{start("s1", "call_1"), start("s1", "call_2"),
 			end("s1", "call_1")}, "call_2"},
-		{"its pane reads working, then idle", steps{start("s1", "q1"), status("working"), status("idle")}, "q1"},
 		{"its pane closes", steps{start("s1", "q1"), func(_ *testing.T, h *harness) {
 			h.remove("w1:p1", port.EventClosed)
 		}}, "-"},
@@ -113,7 +115,6 @@ func TestHookWaitOpensAndCloses(t *testing.T) {
 		{"a restart of serve", steps{start("s1", "q1"), restart}, "q1"},
 		{"a restart, then the end of its id", steps{start("s1", "q1"), restart, end("s1", "q1")}, "-"},
 		{"a restart, then a turn event of its session", steps{start("s1", "q1"), restart, turn("s1")}, "-"},
-		{"a restart, then its pane reads working", steps{start("s1", "q1"), restart, status("working"), status("idle")}, "-"},
 		{"a restart, then its working pane: a background question stays", steps{background("s1", "q1"), status("working"),
 			restart, status("working")}, "q1"},
 		{"a restart, then a background question's turn event", steps{background("s1", "q1"), status("working"), restart,
@@ -257,8 +258,8 @@ func TestHookWaitChangesWhileBlocked(t *testing.T) {
 			wire.WaitReq{Event: wire.WaitStart, Session: "s1", ID: "q2", Type: "question", Text: "Second?"},
 			event.Waiting{Source: event.WaitingByHook, Session: "s1", ID: "q2", Dialog: "question", Note: "Second?"}},
 		{"replaced by another session's, no ids", &wire.WaitReq{Event: wire.WaitStart, Session: "s1", Type: "question", Text: "First?"},
-			wire.WaitReq{Event: wire.WaitStart, Session: "child", Type: "permission", Text: "Bash: ls"},
-			event.Waiting{Source: event.WaitingByHook, Session: "child", Dialog: "permission", Note: "Bash: ls"}},
+			wire.WaitReq{Event: wire.WaitStart, Session: "child", Type: "question", Text: "Second?"},
+			event.Waiting{Source: event.WaitingByHook, Session: "child", Dialog: "question", Note: "Second?"}},
 		{"ended", &first, wire.WaitReq{Event: wire.WaitEnd, Session: "s1", ID: "q1"},
 			event.Waiting{Dialog: "permission", Note: "permission: approve Bash"}},
 		{"started after the terminal's own", nil, first,

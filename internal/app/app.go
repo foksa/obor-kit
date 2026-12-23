@@ -9,6 +9,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -406,4 +407,12 @@ type seen struct {
 	// word is the terminal's own status when serve reads the pane blocked against it (atDialog: idle or done with an
 	// open hook wait or at its kind's dialog), "" when the status is the terminal's: recheckDialogs reads it again.
 	word string
+}
+
+// terminal is the pane's status as its terminal gives it, whatever serve reads; "" for a pane not observed (nil).
+func (o *seen) terminal() string {
+	if o == nil {
+		return ""
+	}
+	return cmp.Or(o.word, o.pane.Status)
 }

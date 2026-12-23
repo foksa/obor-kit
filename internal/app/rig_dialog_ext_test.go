@@ -1,13 +1,17 @@
 package app_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/settings"
 )
 
 // A worker at agy's file-access dialog (a read outside the workspace: the frame tests/conformance KIND=access captured,
@@ -101,6 +105,176 @@ func TestHookWaitCorrectsTheStatus(t *testing.T) {
 		status("working") // the skip capture: no stale blocked once the pane reads working
 		wait(wire.WaitEnd, "q3")
 		status("working")
+	})
+}
+
+// hookWait posts agent's hook event ev as its hook does: a start of a wait of type dialog with id ("" none) and text,
+// or a turn event.
+func (r *loopRig) hookWait(agent, ev, dialog, id, text string) {
+	r.t.Helper()
+	c := &wire.WaitReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: agent, CallID: wire.NewCallID()}, Event: ev,
+		Session: "s1", ID: id, Type: dialog, Text: text}
+	if _, err := r.ask(c); err != nil {
+		r.t.Fatalf("%s's hook event %s: %v", agent, ev, err)
+	}
+}
+
+// When the terminal's own word ends an open hook wait, step by step: each step is a hook event (permission,
+// permission#id and question start a wait, turn is a turn event), a restart of serve whose first observation is the
+// status it names, or a status event of the terminal; then whether the wait is open and what the pane reads. The
+// "recorded" rows are the order of P6's captures (docs/research/dialog-waits-by-hook.md, tests/conformance/testdata/waits):
+// the hook events obor registers and the terminal's status events.
+func TestTerminalsWordEndsAHookWait(t *testing.T) {
+	t.Parallel()
+	const open, none = true, false
+	type step struct {
+		do    string
+		open  bool
+		reads string
+	}
+	for _, c := range []struct {
+		name  string
+		steps []step
+	}{
+		{"a permission, blocked then idle", []step{{"permission", open, "blocked"}, {"blocked", open, "blocked"},
+			{"idle", none, "idle"}}},
+		{"a permission, blocked then done", []step{{"permission", open, "blocked"}, {"blocked", open, "blocked"},
+			{"done", none, "done"}}},
+		{"a permission the terminal reads idle throughout", []step{{"permission", open, "blocked"},
+			{"idle", open, "blocked"}}},
+		{"a permission with an id, blocked then idle", []step{{"permission#p1", open, "blocked"},
+			{"blocked", open, "blocked"}, {"idle", open, "blocked"}}},
+		{"a question, blocked then idle", []step{{"question", open, "blocked"}, {"blocked", open, "blocked"},
+			{"idle", open, "blocked"}}},
+		{"a question, then working", []step{{"question", open, "blocked"}, {"working", none, "working"},
+			{"idle", none, "idle"}}},
+		{"a start while working, blocked, then working", []step{{"working", none, "working"}, {"permission", open, "working"},
+			{"blocked", open, "blocked"}, {"working", none, "working"}}},
+		{"working throughout", []step{{"working", none, "working"}, {"permission", open, "working"},
+			{"working", open, "working"}, {"idle", open, "blocked"}}},
+		{"a restart, first seen working", []step{{"permission", open, "blocked"}, {"restart working", none, "working"}}},
+		{"a restart, first seen idle", []step{{"permission", open, "blocked"}, {"blocked", open, "blocked"},
+			{"restart idle", open, "blocked"}}},
+		{"a restart, first seen blocked, then idle", []step{{"permission", open, "blocked"},
+			{"restart blocked", open, "blocked"}, {"idle", none, "idle"}}},
+		{"recorded codex-sub-yes", []step{{"turn", none, "idle"}, {"working", none, "working"}, {"turn", none, "working"},
+			{"idle", none, "idle"}, {"permission", open, "blocked"}, {"blocked", open, "blocked"}, {"idle", none, "idle"},
+			{"turn", none, "idle"}, {"working", none, "working"}, {"turn", none, "working"}, {"idle", none, "idle"}}},
+		{"recorded codex-sub-no", []step{{"turn", none, "idle"}, {"working", none, "working"}, {"turn", none, "working"},
+			{"idle", none, "idle"}, {"permission", open, "blocked"}, {"blocked", open, "blocked"}, {"idle", none, "idle"},
+			{"turn", none, "idle"}, {"working", none, "working"}, {"turn", none, "working"}, {"idle", none, "idle"}}},
+		{"recorded claude-sub-yes", []step{{"turn", none, "idle"}, {"working", none, "working"}, {"turn", none, "working"},
+			{"permission", open, "working"}, {"turn", none, "working"}, {"turn", none, "working"}, {"idle", none, "idle"},
+			{"turn", none, "idle"}, {"working", none, "working"}, {"turn", none, "working"}, {"idle", none, "idle"}}},
+		{"recorded claude-own-yes", []step{{"turn", none, "idle"}, {"working", none, "working"},
+			{"permission", open, "working"}, {"blocked", open, "blocked"}, {"working", none, "working"},
+			{"turn", none, "working"}, {"idle", none, "idle"}, {"turn", none, "idle"}, {"working", none, "working"},
+			{"turn", none, "working"}, {"idle", none, "idle"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				const agent, pane = "pj-l-01", "w1:p1"
+				r := newLoopRig(t, started())
+				if got := agentStatus(r, agent); got != "idle" || r.app.WaitAt(pane) {
+					t.Fatalf("precondition: the pane reads %q, a wait open: %v; want idle, none", got, r.app.WaitAt(pane))
+				}
+				for i, s := range c.steps {
+					word, id, _ := strings.Cut(s.do, "#")
+					first, restarted := strings.CutPrefix(word, "restart ")
+					switch {
+					case restarted:
+						r.stop()
+						r.setPane(pane, func(p *port.Pane) { p.Status = first })
+						r.start()
+					case word == "turn":
+						r.hookWait(agent, wire.WaitTurn, "", "", "")
+					case word == agents.DialogPermission || word == agents.DialogQuestion:
+						r.hookWait(agent, wire.WaitStart, word, id, "Bash: touch a")
+					default:
+						r.statusEvent(pane, word, "claude")
+					}
+					synctest.Wait() // serve has handled the step and read the panes again
+					if got, reads := r.app.WaitAt(pane), agentStatus(r, agent); got != s.open || reads != s.reads {
+						t.Fatalf("step %d, %s: a wait open: %v, the pane reads %q; want %v, %q", i+1, s.do, got, reads, s.open, s.reads)
+					}
+				}
+			})
+		})
+	}
+}
+
+// roleDialog has pj-rev's hook report a permission with no id for text and its terminal read blocked, then moves the
+// clock past the dialog's floor.
+func roleDialog(r *loopRig, text string) {
+	r.t.Helper()
+	r.hookWait("pj-rev", wire.WaitStart, agents.DialogPermission, "", text)
+	r.statusEvent("w1:p6", "blocked", "claude")
+	synctest.Wait()
+	if got := agentStatus(r, "pj-rev"); got != "blocked" || !r.app.WaitAt("w1:p6") {
+		r.t.Fatalf("precondition: at %q pj-rev reads %q, a wait open: %v; want blocked, open", text, got, r.app.WaitAt("w1:p6"))
+	}
+	r.advance(5 * time.Second)
+}
+
+// A role agent's permission approved in its terminal, blocked then idle with no turn event after it: the pane reads
+// idle and an owner prompt, refused while the dialog was up, is typed.
+func TestApprovedPermissionFreesTheRoleAgent(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		roleDialog(r, "Bash: touch a")
+		if reply, err := r.ownerPrompt("o1", "pj-rev", "go on"); err == nil {
+			t.Fatalf("precondition: a prompt at the dialog: %q, want a refusal", reply)
+		}
+		r.statusEvent("w1:p6", "idle", "claude")
+		synctest.Wait()
+		if got := agentStatus(r, "pj-rev"); got != "idle" {
+			t.Errorf("pj-rev reads %q after the approval, want idle", got)
+		}
+		if reply, err := r.ownerPrompt("o2", "pj-rev", "go on"); err != nil || len(r.typedInto("w1:p6")) != 1 {
+			t.Errorf("a prompt after the approval: %q, %v, typed %+v; want it typed once", reply, err, r.typedInto("w1:p6"))
+		}
+	})
+}
+
+// A role agent's second permission, ten minutes after the first was approved with no turn event, is a wait of its own:
+// its own note to the owner and its own line to the lead, each with its text.
+func TestSecondPermissionGetsItsOwnNoteAndLine(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, func(r *loopRig) {
+			secs := 60
+			r.settings = func() (settings.Settings, []string, error) {
+				return settings.Settings{Notifications: settings.Notifications{WaitDelay: &secs}}, nil, nil
+			}
+		})
+		told := func(want ...string) {
+			t.Helper()
+			var notes, lines []string
+			for _, n := range r.notifications() {
+				if n.Title == "obor: proj: pj-rev waits on you" {
+					notes = append(notes, n.Body)
+				}
+			}
+			for _, l := range r.inbox.posted() {
+				if _, rest, ok := strings.Cut(l, "pj-rev waits on the owner: "); ok {
+					text, _, _ := strings.Cut(rest, " → ")
+					lines = append(lines, text)
+				}
+			}
+			if !slices.Equal(notes, want) || !slices.Equal(lines, want) {
+				t.Fatalf("notes %q, lead lines %q; want %q each", notes, lines, want)
+			}
+		}
+		told()
+		roleDialog(r, "Bash: touch a")
+		told("Bash: touch a")
+		r.statusEvent("w1:p6", "idle", "claude")
+		synctest.Wait()
+		r.advance(10 * time.Minute)
+		roleDialog(r, "Bash: touch b")
+		told("Bash: touch a", "Bash: touch b")
 	})
 }
 

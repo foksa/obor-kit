@@ -1,8 +1,8 @@
 // hookwait.go: the open waits on the owner that the agents' own hooks report (obor hook wait): one per agent, opened by
-// a start, closed by an end, a turn event or its pane going. The log owns them: each change is a hook.wait or
-// hook.wait.ended fact as it happens, whatever the pane's status, and the open ones are the facts' fold
-// (folded.hookWaits), live and after a restart. An idle or done pane with an open one reads blocked, and its text words
-// the wait's notes.
+// a start, closed by an end, a turn event, its pane going or the terminal's own word that the pane moved on (endedBy).
+// The log owns them: each change is a hook.wait or hook.wait.ended fact as it happens, whatever the pane's status, and
+// the open ones are the facts' fold (folded.hookWaits), live and after a restart. An idle or done pane with an open one
+// reads blocked, and its text words the wait's notes.
 package app
 
 import (
@@ -151,18 +151,37 @@ func (p *proj) hookWaitAt(pane string) (hookWait, bool) {
 	return hookWait{}, false
 }
 
-// waitsAtPane closes the hook wait at pane when the pane, as observed now, ends it: it runs no agent, or it reads
-// working and the wait is replayed and is not a background question (the agent works on beside it: that wait stays
-// until its end or a turn event), since its end may have come while no serve ran. Under mu.
-func (a *App) waitsAtPane(pane port.Pane) {
+// waitsAtPane closes the hook wait at the pane observed as now when the terminal's own word ends it (endedBy; before:
+// the pane's observation before this one, nil the first). A pane the wait had serve read blocked against that word is
+// read again without it (dialogsChanged). Under mu.
+func (a *App) waitsAtPane(before, now *seen) {
 	if a.p == nil {
 		return
 	}
 	for _, w := range a.p.folded.hookWaits {
-		if w.Pane == pane.ID && (pane.Agent == "" || w.seq <= a.p.replaySeq && pane.Status == "working" && !w.Background) {
-			a.endHookWait(a.p, w)
+		if w.Pane == now.pane.ID && w.endedBy(before, now) && a.endHookWait(a.p, w) && now.word != "" {
+			a.dialogsChanged()
 		}
 	}
+}
+
+// endedBy: the pane of w, observed as before (nil: not yet) and then as now, has moved on from w: it runs no agent; or
+// its terminal begins working (one that worked before w and works on says nothing of w), unless w is a background
+// question, which the agent works on beside; or its terminal leaves its own blocked for idle or done and w is a
+// permission with no id. A question stays then: its dialog can be up with the terminal reading idle (a text in its free
+// row).
+func (w hookWait) endedBy(before, now *seen) bool {
+	if now.pane.Agent == "" {
+		return true
+	}
+	was := before.terminal()
+	switch now.terminal() {
+	case "working":
+		return was != "working" && !w.Background
+	case "idle", "done":
+		return was == "blocked" && w.Dialog == agents.DialogPermission && w.ID == ""
+	}
+	return false
 }
 
 // dropGoneWaits closes every hook wait whose pane is not among the panes known (under mu).
