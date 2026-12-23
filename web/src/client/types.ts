@@ -86,6 +86,7 @@ export interface Lane {
   free: boolean;
   column: string;
   since?: number;
+  read_age?: number; // seconds since git last answered for the lane, when its read failed (reason: the error)
   background?: Background[];
 }
 

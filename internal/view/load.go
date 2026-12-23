@@ -18,10 +18,11 @@ import (
 // the agents' one ps and their panes' process info. Zero fields are the real things but info, which the caller
 // supplies (the read model has no terminal); a test sets them to count what a read spawns.
 type reading struct {
-	ask   func(ctx context.Context, path string) (wire.Status, error)
-	git   func(ctx context.Context, dir string, args ...string) (string, error)
-	procs func(ctx context.Context) ([]Proc, error)
-	info  func(ctx context.Context, pane string) (port.ProcessInfo, error)
+	ask    func(ctx context.Context, path string) (wire.Status, error)
+	git    func(ctx context.Context, dir string, args ...string) (string, error)
+	procs  func(ctx context.Context) ([]Proc, error)
+	info   func(ctx context.Context, pane string) (port.ProcessInfo, error)
+	memory *LaneMemory // the last good lane rows (nil: none kept)
 }
 
 // inputs is what the reads share: one config snapshot (cfg; warn is its line for a key this binary does not know), the
@@ -54,10 +55,11 @@ func (r reading) open(ctx context.Context, root string) inputs {
 
 // Load is reading{}.load: the project's whole view, built as `obor status --json` builds it. `obor web` builds every
 // project of the machine this way; the CLI builds the same Input itself, since it also needs the config for serve's
-// and web's service lines. info is the terminal's process info of one pane (ScanBackground; nil: no background processes read).
+// and web's service lines. info is the terminal's process info of one pane (ScanBackground; nil: no background processes read);
+// lanes keeps each lane's last good row between loads.
 func Load(ctx context.Context, root string, now time.Time, events int,
-	info func(ctx context.Context, pane string) (port.ProcessInfo, error)) (Project, error) {
-	return reading{info: info}.load(ctx, root, now, events)
+	info func(ctx context.Context, pane string) (port.ProcessInfo, error), lanes *LaneMemory) (Project, error) {
+	return reading{info: info, memory: lanes}.load(ctx, root, now, events)
 }
 
 // load is Load: serve is asked (down: its error, not an error here), the lane table is read from git and the store
@@ -70,7 +72,7 @@ func (r reading) load(ctx context.Context, root string, now time.Time, events in
 		return Project{}, in.err
 	}
 	return Build(Input{Status: in.ss, Err: in.serr, Lanes: in.p, DB: in.db, Now: now, Events: events,
-		Notes: Notes(in.cfg.Root, in.warn), Background: r.background(ctx, in.cfg.Root, in.ss, in.serr)}), nil
+		Notes: Notes(in.cfg.Root, in.warn), Background: r.background(ctx, in.cfg.Root, in.ss, in.serr), Memory: r.memory}), nil
 }
 
 // LoadTask is the task pages' read, narrow: serve's answer, one config read and the store's lane rows and

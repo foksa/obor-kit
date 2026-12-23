@@ -111,6 +111,12 @@
   }
 </script>
 
+<!-- What git alone tells of a lane, when its read failed: how old the shown row is, or that no row is known yet. The error is the title. -->
+{#snippet laneRead(l: Lane)}
+  {#if l.read_age !== undefined}<span class="small muted lread" title={l.reason || undefined}>read {dur(l.read_age)} ago</span>
+  {:else if l.state === "reading"}<span class="small muted lread" title={l.reason || undefined}>reading…</span>{/if}
+{/snippet}
+
 <div class="page">
   {#if !v}
     <p class={live.error ? "failed" : "loading"}>{live.error ? "Could not load this project: " + live.error : "loading…"}</p>
@@ -288,7 +294,8 @@
           <article class="card lane busy t-{st.tone}">
             <div class="lhead">
               <span class="mono lname">{l.lane}</span>
-              <Pill state={l.column} />
+              {#if l.column !== "reading"}<Pill state={l.column} />{/if}
+              {@render laneRead(l)}
               <span class="mono small muted ell">{[l.type, tk.spec_rev ? "spec r" + tk.spec_rev : "", tk.attempt && tk.attempt > 1 ? "attempt " + tk.attempt : "", tk.effort ? "effort " + tk.effort : ""].filter(Boolean).join(" · ")}</span>
               <span class="mono elapsed"><Rel at={l.since} mode="for" /></span>
             </div>
@@ -301,7 +308,7 @@
               {#if tk.job}<span>job <a class="mono" href={href.job(project, tk.job.id)}>{jobStep(tk.job.id)}</a>{#if !tk.job.delivered} <Pill state="not fetched" />{/if}</span>{/if}
               {#if l.branch}<span class="muted">branch <span class="mono">{l.branch}</span>{#if l.dirty}<span class="dirty"> · dirty</span>{/if}</span>{/if}
               {#if l.op}<span class="muted">{l.op}</span>{/if}
-              {#if l.reason}<Pill state="fail" text={l.reason} />{/if}
+              {#if l.reason && l.read_age === undefined && l.state !== "reading"}<Pill state="fail" text={l.reason} />{/if}
               {#if l.warning}<Pill state="fail" text={l.warning} />{/if}
             </div>
             <Background list={l.background} />
@@ -312,6 +319,7 @@
             <div class="lhead">
               <span class="mono lname">{l.lane}</span>
               <Pill state={l.state} text={l.state === "dirty-free" ? "free · dirty" : "free"} />
+              {@render laneRead(l)}
               <span class="mono small muted" style="margin-left: auto">{l.type || "pooled"}</span>
             </div>
             <span class="small muted ell">
@@ -464,6 +472,7 @@
   @media (max-width: 700px) { .lane.busy { grid-column: auto; } }
   .lhead { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .lname { font-weight: 600; }
+  .lread { flex: none; }
   .elapsed { margin-left: auto; font-size: 13px; color: var(--fg-2); flex: none; }
   .ltitle { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
   .title { color: var(--fg); font-weight: 500; line-height: 1.4; }

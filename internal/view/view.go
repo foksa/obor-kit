@@ -150,6 +150,9 @@ type Lane struct {
 	// no task): the needs-you's fact, the gate or publish running on the task, the task_done's record (submitted), the
 	// lane row's dispatch (a task working). obor web's fleet page shows it.
 	Since *int64 `json:"since,omitempty"`
+	// ReadAge is how old git's part of the row is, in seconds, when the lane's git read failed and the row is the last
+	// good one (LaneMemory; Reason is the error). nil: git answered, or no good row is known.
+	ReadAge *int64 `json:"read_age,omitempty"`
 	// Background is the lane agent's long-running background processes (Input.Background).
 	Background []Background `json:"background,omitempty"`
 }
@@ -238,6 +241,8 @@ type Input struct {
 	Notes  []string // the project's own lines (Notes)
 	// Background is each agent's long-running background processes by agent name (ScanBackground; nil: none read).
 	Background map[string][]Background
+	// Memory is obor web's last good lane rows (nil: none kept; obor status shows a failed read as unknown).
+	Memory *LaneMemory
 }
 
 // Notes is the project's own lines for Input.Notes: warn (config.LoadReader's, "" for none), then
@@ -266,11 +271,12 @@ func Build(in Input) Project {
 		Events: []Event{}, Notes: in.Notes}
 	ps := serveOf(&v, in.Status, in.Err, p, in.Background)
 	specs, starts := readSpecs(in.DB), startsOf(ps)
-	states := p.States()
+	states, ages := in.Memory.recall(p, in.Now)
 	rows, _ := p.Rows()
 	v.Tasks = tasks(ps, states, specs)
-	for _, s := range states {
+	for i, s := range states {
 		l := lane(p, s, &v, ps, rows[s.Name], starts)
+		l.ReadAge = ages[i]
 		if l.Agent != "" {
 			l.Background = in.Background[l.Agent]
 		}

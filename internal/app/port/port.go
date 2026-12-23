@@ -156,6 +156,9 @@ type Lane struct {
 	Paths   []string `json:"paths,omitempty"`
 	Warning string   `json:"warning"`
 	Agent   string   `json:"agent,omitempty"`
+	// GitErr is why git did not say all of the row (nil: it did): a read that failed, or the end of the reads' time
+	// (it wraps the context's error). Only obor web's lane memory reads it (view.LaneMemory).
+	GitErr error `json:"-"`
 }
 
 // Dirty: the lane has uncommitted work (Paths). obor status --json writes it as the lane's "dirty" (view.Lane).

@@ -1,6 +1,6 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import type { AgentRow, ProjectView, ProjectsEntry } from "../client/types";
+import type { AgentRow, Lane, ProjectView, ProjectsEntry } from "../client/types";
 import Project from "./Project.svelte";
 import { can, flush, json, shownPage, stubBrowser } from "../ui/testkit";
 
@@ -126,6 +126,40 @@ describe("the project page", () => {
     expect(btn!.textContent?.trim()).toBe("Lead");
     expect(btn!.getAttribute("href"), "the lead's console").toBe("#/a/pj/pj-lead");
     expect(btn!.querySelector(".dot")?.getAttribute("title"), "its status dot").toBe("working");
+  });
+
+  const timedOut = "git status: context deadline exceeded";
+  const laneOf = (over: Partial<Lane>): Lane => ({
+    lane: "L-01", type: "", dir: "/w/L-01", branch: "task/T-01", task: "T-01", state: "working", reason: null, done_age: null,
+    dirty: false, warning: null, free: false, column: "working", ...over,
+  });
+  test.each<[string, Partial<Lane>, { read: string | undefined; red: string[] }]>([
+    ["a remembered busy row: its state and its age", { read_age: 40, reason: timedOut }, { read: "read 40s ago", red: [] }],
+    ["a remembered free row: its state and its age", { read_age: 125, reason: timedOut, state: "free", column: "free", free: true },
+      { read: "read 2m ago", red: [] }],
+    ["a row read just now, remembered already", { read_age: 0, reason: timedOut }, { read: "read 0s ago", red: [] }],
+    ["no row yet: reading…", { state: "reading", column: "reading", reason: timedOut }, { read: "reading…", red: [] }],
+    ["no row yet, serve's phase known: the phase and reading…", { state: "reading", column: "gating", reason: timedOut },
+      { read: "reading…", red: [] }],
+    ["another error and no row: the red unknown with its reason", { state: "unknown", column: "unknown", reason: "git status: not a git repository" },
+      { read: undefined, red: ["unknown", "git status: not a git repository"] }],
+    ["read now: no age", {}, { read: undefined, red: [] }],
+  ])("a lane's card, %s", async (_, over, want) => {
+    const l = laneOf(over);
+    web(view({ lanes: [l] }), [entry({})], strip);
+    const t = await render();
+    const card = section(t, "Lanes")?.querySelector(".lane");
+    expect(card, "precondition: the lane's card").toBeTruthy();
+    const read = card!.querySelector(".lread");
+    expect(read?.textContent).toBe(want.read);
+    if (want.read) {
+      expect(read!.classList.contains("muted"), "muted").toBe(true);
+      expect(read!.getAttribute("title"), "the error is its title").toBe(timedOut);
+      expect(card!.textContent, "and is no text of the card").not.toContain(timedOut);
+    }
+    expect([...card!.querySelectorAll(".pill.t-bad")].map((p) => p.textContent)).toEqual(want.red);
+    const pill = card!.querySelector(".lhead .pill")?.textContent;
+    expect(pill, "the state column").toBe(l.column === "reading" ? undefined : l.column);
   });
 
   const unseen = (id: string) => shownPage({ id, title: "Page " + id, seen_rev: 0 });

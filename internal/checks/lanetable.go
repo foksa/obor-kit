@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -101,7 +102,7 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 		// --symbolic-full-name applies to the names after it: HEAD's sha first, then its ref.
 		out, err := p.git(l.Dir, "rev-parse", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD")
 		if err != nil {
-			return unknown(s, "git rev-parse: "+err.Error())
+			return p.unread(s, "rev-parse", err)
 		}
 		f := strings.Split(strings.TrimSpace(out), "\n")
 		if len(f) != 3 || (f[0] != l.Dir && f[0] != project.Physical(l.Dir)) {
@@ -117,7 +118,7 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 	s.Task = p.Cfg.TaskFromBranch(s.Branch)
 	paths, err := project.LaneDirt(p.Cfg, l.Dir, p.git)
 	if err != nil {
-		return unknown(s, "git status: "+err.Error())
+		return p.unread(s, "status", err)
 	}
 	s.Paths = paths
 	// An unreadable store cannot tell whether a task holds the lane: unknown, never free. A fresh project has
@@ -128,12 +129,31 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 	}
 	row := rows[l.Name]
 	s.State = port.FreeState(&row, head, s.Dirty(), func() bool { return p.headMerged(l.Dir, head) })
+	if end := p.ctx.Err(); end != nil { // a read whose failure is no error here (headMerged, the link set) may be cut off
+		s.GitErr = fmt.Errorf("git: %w", end)
+	}
+	return p.Stored(s)
+}
+
+// Stored is s with what the store says of its task: how long ago its task_done was recorded and the model it runs.
+func (p *LaneTable) Stored(s port.Lane) port.Lane {
+	s.DoneAge = nil
 	if fin := p.finished(s.Task); fin != 0 {
 		age := max(p.Now-fin, 0)
 		s.DoneAge = &age
 	}
-	s.Type = p.taskType(l, s)
+	s.Type = p.taskType(s)
 	return s
+}
+
+// unread is s as a lane whose git read (git <verb>) failed with err: unknown, its GitErr the reason. The context's
+// error stands for err once the reads' time is over: a git it ended says only which signal ended it.
+func (p *LaneTable) unread(s port.Lane, verb string, err error) port.Lane {
+	if end := p.ctx.Err(); end != nil {
+		err = end
+	}
+	s.GitErr = fmt.Errorf("git %s: %w", verb, err)
+	return unknown(s, s.GitErr.Error())
 }
 
 // headMerged: head (the lane's HEAD read for this check) is in the target branch's history (merge.target_branch), read
@@ -151,12 +171,12 @@ func unknown(s port.Lane, why string) port.Lane {
 	return s
 }
 
-// taskType is the model lane l runs in state s, without its effort: project.RowModel's answer for
+// taskType is the model lane s runs, without its effort: project.RowModel's answer for
 // the lane's row, kept only while git says the lane works on the row's task (a free lane whose row keeps its last
 // task runs none).
-func (p *LaneTable) taskType(l config.Lane, s port.Lane) string {
+func (p *LaneTable) taskType(s port.Lane) string {
 	rows, _ := p.Rows()
-	row := rows[l.Name]
+	row := rows[s.Name]
 	if s.State != port.LaneWorking || s.Task == "" || row.Task != s.Task {
 		return ""
 	}
