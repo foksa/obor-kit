@@ -152,8 +152,9 @@ func TestPutRefusals(t *testing.T) {
 	}
 }
 
-// The secret rule table: the folder rules of advice §4 (as written and through a symlink), the settings file, the
-// allowed .env examples and ordinary files outside the secret folders. The name rules are rows of TestPutRefusals.
+// The secret rule table: every name rule, the folder rules (as written and through a symlink), the files, the
+// allowed .env examples and ordinary files outside the secret folders. TestPutRefusals also checks the refusal of
+// the name rules it names.
 func TestSecretRules(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -197,6 +198,24 @@ func TestSecretRules(t *testing.T) {
 		{"symlinked settings", realSettings, "file ~/.obor/settings.json", true},
 		{"obor other", filepath.Join(home, ".obor", "settings.json.bak"), "", false},
 		{"ordinary", filepath.Join(home, "work", "notes.txt"), "", false},
+		{"prod.env", filepath.Join(home, "work", "prod.env"), "name *.env", true},
+		{".envrc", filepath.Join(home, "work", ".envrc"), "name .envrc", true},
+		{".dev.vars", filepath.Join(home, "work", ".dev.vars"), "name .dev.vars", true},
+		{".npmrc", filepath.Join(home, "work", ".npmrc"), "name .npmrc", true},
+		{".pypirc", filepath.Join(home, "work", ".pypirc"), "name .pypirc", true},
+		{".git-credentials", filepath.Join(home, "work", ".git-credentials"), "name .git-credentials", true},
+		{".pgpass", filepath.Join(home, "work", ".pgpass"), "name .pgpass", true},
+		{"id_ecdsa", filepath.Join(home, "work", "id_ecdsa"), "name id_ecdsa*", true},
+		{"id_dsa", filepath.Join(home, "work", "id_dsa"), "name id_dsa*", true},
+		{"cert.p12", filepath.Join(home, "work", "cert.p12"), "name *.p12", true},
+		{"cert.pfx", filepath.Join(home, "work", "cert.pfx"), "name *.pfx", true},
+		{"prod.tfstate", filepath.Join(home, "work", "prod.tfstate"), "name *.tfstate", true},
+		{"client_secret.json", filepath.Join(home, "work", "client_secret.json"), "name client_secret*", true},
+		{"service-account.json", filepath.Join(home, "work", "service-account.json"), "name service-account*", true},
+		{"docker folder", filepath.Join(home, ".docker", "config.json"), "folder ~/.docker", true},
+		{"kube folder", filepath.Join(home, ".kube", "config"), "folder ~/.kube", true},
+		{"gemini folder", filepath.Join(home, ".gemini", "settings.json"), "folder ~/.gemini", true},
+		{"claude json file", filepath.Join(home, ".claude.json"), "file ~/.claude.json", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rule, got := secretRule(c.path, home)

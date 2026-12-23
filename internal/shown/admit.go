@@ -172,35 +172,53 @@ func checkKind(kind, file string, data []byte) error {
 	return nil
 }
 
+// secretNames are the rules refused by file name, in order: each matches the lower-cased base name and prints its
+// rule. The .env examples stay allowed.
+var secretNames = []struct {
+	rule  string
+	match func(base string) bool
+}{
+	{"name .env", func(base string) bool { return base == ".env" }},
+	{"name .env.*", func(base string) bool {
+		return strings.HasPrefix(base, ".env.") && !slices.Contains([]string{".env.example", ".env.sample", ".env.template"}, base)
+	}},
+	{"name *.env", func(base string) bool { return strings.HasSuffix(base, ".env") }},
+	{"name .envrc", func(base string) bool { return base == ".envrc" }},
+	{"name .dev.vars", func(base string) bool { return base == ".dev.vars" }},
+	{"name .npmrc", func(base string) bool { return base == ".npmrc" }},
+	{"name .pypirc", func(base string) bool { return base == ".pypirc" }},
+	{"name .git-credentials", func(base string) bool { return base == ".git-credentials" }},
+	{"name .pgpass", func(base string) bool { return base == ".pgpass" }},
+	{"name *.pem", func(base string) bool { return strings.HasSuffix(base, ".pem") }},
+	{"name *.key", func(base string) bool { return strings.HasSuffix(base, ".key") }},
+	{"name .netrc", func(base string) bool { return base == ".netrc" }},
+	{"name id_rsa*", func(base string) bool { return strings.HasPrefix(base, "id_rsa") }},
+	{"name id_ed25519*", func(base string) bool { return strings.HasPrefix(base, "id_ed25519") }},
+	{"name id_ecdsa*", func(base string) bool { return strings.HasPrefix(base, "id_ecdsa") }},
+	{"name id_dsa*", func(base string) bool { return strings.HasPrefix(base, "id_dsa") }},
+	{"name *.p12", func(base string) bool { return strings.HasSuffix(base, ".p12") }},
+	{"name *.pfx", func(base string) bool { return strings.HasSuffix(base, ".pfx") }},
+	{"name *.tfstate", func(base string) bool { return strings.HasSuffix(base, ".tfstate") }},
+	{"name auth.json", func(base string) bool { return base == "auth.json" }},
+	{"name credentials*", func(base string) bool { return strings.HasPrefix(base, "credentials") }},
+	{"name client_secret*", func(base string) bool { return strings.HasPrefix(base, "client_secret") }},
+	{"name service-account*", func(base string) bool { return strings.HasPrefix(base, "service-account") }},
+}
+
 // secretRule is why path is refused as a secret file, by name or by folder: the accident guard of §4. path is
 // resolved; a listed folder and the settings file are matched as written and with their own symlinks resolved; home
 // "" skips the folder rules.
 func secretRule(path, home string) (rule string, secret bool) {
 	base := strings.ToLower(filepath.Base(path))
-	switch {
-	case base == ".env":
-		return "name .env", true
-	case strings.HasPrefix(base, ".env.") && !slices.Contains([]string{".env.example", ".env.sample", ".env.template"}, base):
-		return "name .env.*", true
-	case strings.HasSuffix(base, ".pem"):
-		return "name *.pem", true
-	case strings.HasSuffix(base, ".key"):
-		return "name *.key", true
-	case base == ".netrc":
-		return "name .netrc", true
-	case strings.HasPrefix(base, "id_rsa"):
-		return "name id_rsa*", true
-	case strings.HasPrefix(base, "id_ed25519"):
-		return "name id_ed25519*", true
-	case base == "auth.json":
-		return "name auth.json", true
-	case strings.HasPrefix(base, "credentials"):
-		return "name credentials*", true
+	for _, name := range secretNames {
+		if name.match(base) {
+			return name.rule, true
+		}
 	}
 	if home == "" {
 		return "", false
 	}
-	for _, dir := range []string{".ssh", ".aws", ".gnupg", ".config", ".codex", ".claude", filepath.Join(".obor", "plugins")} {
+	for _, dir := range []string{".ssh", ".aws", ".gnupg", ".config", ".codex", ".claude", filepath.Join(".obor", "plugins"), ".docker", ".kube", ".gemini"} {
 		written := filepath.Join(home, dir)
 		if under(path, written) {
 			return "folder ~/" + filepath.ToSlash(dir), true
@@ -209,12 +227,14 @@ func secretRule(path, home string) (rule string, secret bool) {
 			return "folder ~/" + filepath.ToSlash(dir), true
 		}
 	}
-	settings := filepath.Join(home, ".obor", "settings.json")
-	if path == settings {
-		return "file ~/.obor/settings.json", true
-	}
-	if resolved, err := filepath.EvalSymlinks(settings); err == nil && resolved != settings && path == resolved {
-		return "file ~/.obor/settings.json", true
+	for _, file := range []string{filepath.Join(".obor", "settings.json"), ".claude.json"} {
+		written := filepath.Join(home, file)
+		if path == written {
+			return "file ~/" + filepath.ToSlash(file), true
+		}
+		if resolved, err := filepath.EvalSymlinks(written); err == nil && resolved != written && path == resolved {
+			return "file ~/" + filepath.ToSlash(file), true
+		}
 	}
 	return "", false
 }
