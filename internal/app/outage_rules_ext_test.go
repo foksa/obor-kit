@@ -178,17 +178,17 @@ func TestQuietSummaryWaitsForTheTerminal(t *testing.T) {
 		want string
 	}{
 		{"a dialog observed before the outage", true, func(t *testing.T, r *loopRig) {
-			r.clock.Add(59*time.Minute + 30*time.Second) // 12:59:30
+			r.clock.Add(time.Hour + 10*time.Second) // 13:00:10, in the period
 			r.start()
 			r.statusEvent("w1:p1", "blocked", "")
 			r.waitFor("the worker's blocked needs-you", func() bool { return len(blockedFacts(r)) == 1 })
-			r.clock.Add(time.Minute) // 13:00:30, the dialog note's due time
+			r.clock.Add(5 * time.Second) // 13:00:15, the dialog note's due time
 			r.waitFor("the dialog note held by quiet hours", func() bool {
 				return strings.Contains(r.out.String(), "not shown: quiet hours")
 			})
 			r.terminalGone()
 			r.waitFor("disconnected", func() bool { return !r.app.Status().Connected })
-			r.laterGone(15 * time.Second)
+			r.laterGone(30 * time.Second) // 13:00:45
 		}, "T-1 (L-01): blocked"},
 		{"a period only seen with no terminal", false, func(t *testing.T, r *loopRig) {
 			seedQuietNeeds(t, r, false)

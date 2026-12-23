@@ -119,17 +119,16 @@ func TestQuietSummary(t *testing.T) {
 		t.Parallel()
 		bubble(t, func(t *testing.T) {
 			r := quietRig(t, true)
-			r.clock.Add(59*time.Minute + 30*time.Second) // 12:59:30, before the period
+			r.clock.Add(time.Hour + 10*time.Second) // 13:00:10, in the period
 			r.start()
 			r.statusEvent("w1:p1", "blocked", "")
 			r.waitFor("the worker's blocked needs-you", func() bool { return len(blockedFacts(r)) == 1 })
-			r.clock.Add(40 * time.Second) // 13:00:10, in the period
-			r.kickPass()                  // a pass in the period: it remembers the 13:01 end and arms the wake timer
+			r.kickPass() // a pass in the period: it remembers the 13:01 end and arms the wake timer
 			noNotes(t, r, "in the quiet period")
-			r.clock.Add(20 * time.Second) // 13:00:30, the dialog note's due time (the fact at 12:59:30 plus the minute's delay)
+			r.clock.Add(5 * time.Second) // 13:00:15, the dialog note's due time (the fact plus the floor)
 			r.kickPass()
 			r.waitFor("the dialog note held by quiet hours", func() bool { return strings.Contains(r.out.String(), "not shown: quiet hours") })
-			r.clock.Add(30 * time.Second) // 13:01:00, the period's end
+			r.clock.Add(45 * time.Second) // 13:01:00, the period's end
 			r.waitFor("the morning summary", func() bool { return len(r.notifications()) == 1 })
 			got := r.notifications()[0]
 			want := notification{"obor: proj needs you", "T-1 (L-01): blocked"}

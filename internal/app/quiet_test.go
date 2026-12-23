@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
 
 	"obor/internal/osnotify"
+	"obor/internal/settings"
 )
 
 // TestQuietMember is the morning summary's membership table: an eligible candidate (settings.Eligible,
@@ -49,6 +51,40 @@ func TestQuietMember(t *testing.T) {
 				t.Errorf("quietMember(%+v) = %v, want %v", it, got, c.want)
 			}
 		})
+	}
+}
+
+// TestQuietLaneWorkerDialogMember: a lane worker's dialog that began 30 s before the period's
+// end is in the summary: its item takes the note's own dialogFloor delay, not wait_delay.
+func TestQuietLaneWorkerDialogMember(t *testing.T) {
+	t.Parallel()
+	h := ruleHarness(t)
+	putBlocked(t, h, "lane")
+	waitSecs := 60
+	s := settings.Settings{Notifications: settings.Notifications{WaitDelay: &waitSecs}}
+	cfg := loadCfg(t, h.root)
+	h.a.mu.Lock()
+	p := h.a.p
+	h.a.mu.Unlock()
+	var dialog *quietItem
+	for _, it := range h.a.quietItems(context.Background(), p, s, cfg, h.clock.now()) {
+		if it.kind == osnotify.KindDialog && it.text == "T-1 (L-01): blocked" {
+			it := it
+			dialog = &it
+		}
+	}
+	if dialog == nil {
+		t.Fatal("quietItems has no dialog item for T-1 (L-01): blocked")
+	}
+	if dialog.began.IsZero() {
+		t.Fatal("precondition: the lane worker's dialog item has no start time")
+	}
+	if dialog.delay != dialogFloor {
+		t.Errorf("lane worker dialog item delay = %s, want %s", dialog.delay, dialogFloor)
+	}
+	end := dialog.began.Add(30 * time.Second)
+	if !quietMember(*dialog, end.Add(-time.Hour), end) {
+		t.Errorf("lane worker dialog that began 30 s before the period's end is not in the summary: %+v", *dialog)
 	}
 }
 

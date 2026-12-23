@@ -194,12 +194,6 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, cfg 
 	leadRuns = a.leadRunning(p)
 	fs := p.needsYou()
 	sort.Slice(fs, func(i, j int) bool { return fs[i].Seq < fs[j].Seq })
-	roleAgents := map[string]bool{} // by fact agent: a role agent's dialog takes dialogFloor here too
-	for _, r := range fs {
-		if agent := r.Fact().Agent; agent != "" {
-			roleAgents[agent] = p.roleAgent(cfg, agent)
-		}
-	}
 	waits := map[int64]dialogWait{}
 	for _, d := range a.dialogWaits(p) {
 		waits[d.r.Seq] = d
@@ -228,8 +222,8 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, cfg 
 		if d, ok := waits[r.Seq]; ok {
 			it.kind = osnotify.KindDialog
 			it.delay = delay
-			if roleAgents[r.Fact().Agent] {
-				it.delay = dialogDelay(cfg, r.Fact().Agent, delay)
+			if floored(cfg, r, delay) {
+				it.delay = dialogFloor
 			}
 			it.began = d.w.began
 			switch {

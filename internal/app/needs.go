@@ -269,10 +269,14 @@ func needsNoteRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time
 	}
 	delay := a.waitDelay()
 	looked := map[string]bool{} // by pane: the owner looks at it, asked at most once this pass
+	var cfg *config.Config
+	if fx != nil {
+		cfg = fx.Cfg
+	}
 	var pick *dialogWait
 	for i, c := range cands {
 		due, st := waitDue(c.w.began, delay, false, a.since, now)
-		if st == noteWaits && floored(fx, c.r, delay) {
+		if st == noteWaits && floored(cfg, c.r, delay) {
 			due = c.w.began.Add(dialogFloor)
 			if !now.Before(due) {
 				st = noteGoes
@@ -355,15 +359,16 @@ func dialogDelay(cfg *config.Config, agent string, delay time.Duration) time.Dur
 
 // floored: needs-you fact r's dialog note is due at dialogFloor, not at the settings' delay: a worker's or role
 // agent's dialog (the watchdog's reason blocked with its lane, or a trust dialog), with a delay longer than the floor.
-func floored(fx *Loop, r event.Record, delay time.Duration) bool {
+// cfg nil names no agent by config.
+func floored(cfg *config.Config, r event.Record, delay time.Duration) bool {
 	if delay <= dialogFloor {
 		return false
 	}
 	d := r.Fact()
 	if r.Task != event.TrustTask {
-		return d.Lane != "" || fx != nil && dialogFloored(fx.Cfg, d.Agent)
+		return d.Lane != "" || dialogFloored(cfg, d.Agent)
 	}
-	return fx != nil && dialogFloored(fx.Cfg, d.Agent)
+	return dialogFloored(cfg, d.Agent)
 }
 
 // seenFreshFor is how long a seen report from obor web counts as the owner looking at its agent: the page reports
