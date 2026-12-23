@@ -7,8 +7,8 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-23 12:45. **v0.65.0 is shipped and installed everywhere; v0.66.0 (`obor show`, the Shown feature) is merged, reviewed and
-being built.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
+State, 2026-12-23 13:20. **v0.65.0 is shipped and installed everywhere; v0.66.0 (`obor show`, the Shown feature) is reviewed, built
+and held for the owner's `! make ship`; nothing is tagged.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
 - **All of it is reviewed** (RV-453..RV-457 closed): T-2350..T-2362, and T-2365 (Codex's own `SessionStart` hook brings the `obor show` line,
   so an idle start and a resumed session get it; live codex 27 pass, 0 fail). Notes and guide T-2363, checked against the code; Codex smoke
   T-2364 passed.
@@ -16,8 +16,9 @@ being built.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reaso
   agent and task pages; the hostile page in Chrome and in real Safari: nothing got out. Not tried: a tap on a link on a real phone.
   `qexg` in this project's list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **The installed obor web is v0.65.0 and has no Shown pages,** while obor-kit's agents are told to use `obor show`: their links open only after
-  v0.66.0 is installed. In order: the nightly by hand GREEN on the head, `make release V=0.66.0`, then the owner checks the iPad and runs
-  `! make ship`. **During the hold merge only docs, dispatch nothing.**
+  v0.66.0 is installed. The nightly by hand is GREEN on e137da0 (claude 2.1.357 and agy 1.6.3 live, 0 fail).
+  **During the hold merge only docs, dispatch nothing.** After the ship: the owner opens obor web on the iPad's Home Screen (Terminal, Full
+  screen: the toolbar sharp) and taps an `obor show` link on the phone; ask how both went.
 - **Asked the owner 12-23, no answer yet:** v0.66.0 without the two pre-release deep dives (`docs/agents/lead.md`; none found recorded for
   v0.65.0 either). The lead's recommendation: without.
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
