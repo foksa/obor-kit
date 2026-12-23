@@ -10,6 +10,7 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/review"
 	"obor/internal/app/wire"
+	"obor/internal/spec"
 )
 
 // The states of a task on the tasks page (TaskRow.State).
@@ -132,7 +133,7 @@ func (d Detail) TaskList() []TaskRow {
 		if f == nil {
 			f = &taskFacts{}
 		}
-		row := TaskRow{Task: id, Title: s.Spec.Title, Rev: s.Rev, Difficulty: s.Spec.Level,
+		row := TaskRow{Task: id, Title: s.Spec.Title, Rev: s.Rev, Difficulty: rowDifficulty(s.Spec.Level),
 			Model: strings.Join(s.Spec.Models, ", "), Ran: f.ran, Lane: t.Lane, Attempts: t.Attempt,
 			MergeSHA: f.sha, Review: covered[id]}
 		if row.Lane == "" {
@@ -171,6 +172,18 @@ func (d Detail) TaskList() []TaskRow {
 		return 0
 	})
 	return out
+}
+
+// rowDifficulty is a task row's difficulty on the tasks page: a known level (spec.Levels). The line's text when it is
+// one, else its first word when that is one, else "" (counted under none); a stored spec's raw level stays in Spec.Level.
+func rowDifficulty(level string) string {
+	if slices.Contains(spec.Levels, level) {
+		return level
+	}
+	if fields := strings.Fields(level); len(fields) > 0 && slices.Contains(spec.Levels, fields[0]) {
+		return fields[0]
+	}
+	return ""
 }
 
 // listState is a task's state on the tasks page: needs-you when one is in force; serve's phase while serve has it in

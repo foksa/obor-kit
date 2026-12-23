@@ -23,12 +23,12 @@
   onValueChange={change}>
   <SegmentedControlIndicator />
   {#each opts as [v, text] (v)}
-    <SegmentedControlItem value={v}>{text}</SegmentedControlItem>
+    <SegmentedControlItem value={v}><span class="txt">{text}</span></SegmentedControlItem>
   {/each}
 </SegmentedControl>
 
 <style>
-  :global(.ui-seg) { flex-wrap: wrap; padding: 3px; background: var(--sunk); }
+  :global(.ui-seg) { flex-wrap: wrap; max-width: 100%; min-width: 0; padding: 3px; background: var(--sunk); }
   :global(.ui-seg [data-slot="segmented-control-indicator"]) {
     border: 0; border-radius: 6px; background: var(--ui-muted); transition-property: top, left, width, height;
     transition-duration: 150ms;
@@ -36,7 +36,11 @@
   :global(.ui-seg [data-slot="segmented-control-indicator"]:not([data-visible])) { display: none; }
   :global(.ui-seg [data-slot="segmented-control-indicator"][data-activation-direction="none"]) { transition: none; }
   @media (prefers-reduced-motion: reduce) { :global(.ui-seg [data-slot="segmented-control-indicator"]) { transition: none; } }
-  :global(.ui-seg [data-slot="segmented-control-item"]) { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
+  :global(.ui-seg [data-slot="segmented-control-item"]) {
+    flex: none; min-width: 0; max-width: 100%; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px;
+    overflow: hidden;
+  }
+  :global(.ui-seg .txt) { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   :global(.ui-seg[data-disabled] [data-slot="segmented-control-item"]) { opacity: 1; } /* the group's 0.5 dims it once */
   :global(.ui-seg.compact) { flex-wrap: nowrap; gap: 0; }
   :global(.ui-seg.compact [data-slot="segmented-control-item"]) { padding: 0 7px; flex: 1 1 auto; }
