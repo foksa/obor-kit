@@ -956,7 +956,8 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   A role agent's wait also reaches the lead, once per wait, at the moment its note is due ("Owner notifications", the
   delay): the line `[obor] <agent> waits on the owner: <what it waits on> → obor read <agent>`. The lead cannot answer
   it; it knows why the agent stands still, and that Claude Code refuses an unanswered permission by itself after about
-  2 minutes. Settings do not hold the line back; a wait that ended before it goes sends none.
+  2 minutes. Settings do not hold the line back; a wait that ended before it is due sends none. A role agent's trust
+  dialog is a needs-you, so its line goes at once.
 - **Dispatch:** refuses a lane with uncommitted leftovers (`dirty-free` → FAIL unless `--force`).
 - **Low disk** (`internal/app/disk.go`): free space on the project volume below 5 GiB (`diskLow`, checked every 3
   minutes and before starting a gate or nightly) raises `needs-you{disk low: <N> GiB free on <root>}` (task key `disk`)
