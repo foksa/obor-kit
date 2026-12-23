@@ -926,7 +926,11 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   its `session` and `hook_wait`, the seq of its `hook.wait` fact; recorded again when that wait changes) and
   `agent.waiting.ended` when the wait ends: the feed's record of a
   wait on the owner's input, for consumers such as the Telegram plugin (`mods/needs-you-telegram`, which pushes a wait still
-  open after `push_after_min` minutes); status, the web and the lead's lines ignore them.
+  open after `push_after_min` minutes); status and the web ignore them.
+  A role agent's wait also reaches the lead, once per wait, at the moment its note is due ("Owner notifications", the
+  delay): the line `[obor] <agent> waits on the owner: <what it waits on> → obor read <agent>`. The lead cannot answer
+  it; it knows why the agent stands still, and that Claude Code refuses an unanswered permission by itself after about
+  2 minutes. Settings do not hold the line back; a wait that ended before it goes sends none.
 - **Dispatch:** refuses a lane with uncommitted leftovers (`dirty-free` → FAIL unless `--force`).
 - **Low disk** (`internal/app/disk.go`): free space on the project volume below 5 GiB (`diskLow`, checked every 3
   minutes and before starting a gate or nightly) raises `needs-you{disk low: <N> GiB free on <root>}` (task key `disk`)
@@ -1296,8 +1300,8 @@ macOS the note's terminal pane (the click, below).
   project muted → dropped; quiet hours → held (not `restart_failed` or `internet_open`); else shown. Settings change what the owner is
   shown, never what the lead is told.
 - **The delay:** a `dialog` or `lead_asks` note goes only once its wait has lasted its delay and still holds; answering
-  sooner means no note. A worker's dialog (a lane agent's: the watchdog's `blocked`, a trust dialog) uses the shorter
-  of 5 s and `wait_delay`; other agents' dialogs and lead asks use `wait_delay` (default 60 s). No dialog note goes
+  sooner means no note. A worker's or a role agent's dialog (a lane agent's: the watchdog's `blocked`, a trust dialog)
+  uses the shorter of 5 s and `wait_delay`; the lead's own dialogs and lead asks use `wait_delay` (default 60 s). No dialog note goes
   while you are looking at the agent's pane, for every agent (the terminal's focused pane in front, or its obor web
   view seen within 15 s): serve asks once the note is due, and again at each rule pass while you look (the watchdog's
   30 s tick, or the web view's expiry); once you look away with the dialog still open, the note goes at that pass.

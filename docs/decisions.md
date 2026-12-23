@@ -9,6 +9,12 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-23 (owner: "why do you not get notified that advisor had permission prompt"): **a role agent's dialog reaches the lead as a line**,
+  as a worker's does. Trial default: its note to the owner goes after 5 s, as a worker's, no longer after 60 s: Claude Code refuses an
+  unanswered permission by itself after 2 minutes (seen on ob-advisor 10:33:59 to 10:35:59, the note at 10:34:59).
+- 2026-12-23 (owner, "It looks ok"): **the Shown design is approved** (`docs/ui/shown.md`). Trial defaults, its open questions as recommended:
+  "seen" is one state for all devices; a shown HTML page has no internet access; a tap opens nothing while the agent's program takes the
+  mouse; the phone keeps the sheet; pages stay until deleted, unless the advice on the disk says otherwise.
 - 2026-12-23 (owner): **agents show the owner a file in obor web** (`obor show <file>`: an image, markdown, text or code, an HTML
   page), "similar to Claude artifacts", in place of a file link that does not open well. **It arrives as a link in the agent's chat and an
   entry in the project's list: no desktop note, no browser opened** (owner, against the recommended note). Trial defaults: HTML pages are in
