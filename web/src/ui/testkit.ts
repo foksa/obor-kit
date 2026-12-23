@@ -4,7 +4,7 @@ import { settle } from "@ui-sdk/core/testing";
 import { flushSync } from "svelte";
 import { expect, vi } from "vitest";
 import { applyEvent, emptySession, refusalText, type Session } from "../client/session";
-import type { AgentRow, Can } from "../client/types";
+import type { AgentRow, Can, Shown } from "../client/types";
 
 // jsdom loads no css: ownCSS is a component's own rules from its source, to put in by hand (:global() unwrapped; an
 // @media block dropped, or its rules kept when media names its query), and withCSS puts css on the page until the
@@ -70,6 +70,12 @@ export const lead = (c: Partial<Can>, status = "idle"): AgentRow =>
 export const worker = (c: Partial<Can>, task: string | null = "T-01"): AgentRow =>
   ({ name: "pj-l1", role: "worker", task: task ?? undefined, status: task ? "working" : "idle", can: can(c) });
 export const workerOn = (task: string | null) => worker({ interrupt: true, resume: true }, task);
+
+// shownPage is a page an agent showed the owner, opened as it is unless over says otherwise.
+export const shownPage = (over: Partial<Shown>): Shown => ({
+  id: "k7m2", kind: "image", title: "A page", path: "/w/other/a.png", agent: "pj-l1", task: "", shown: 1000, updated: 1000, rev: 1,
+  seen_rev: 1, bytes: 10, ...over,
+});
 
 export function sessionOf(row: AgentRow): Session {
   let s = applyEvent(emptySession(), { event: "status", data: row }, 0);

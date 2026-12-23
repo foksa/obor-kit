@@ -153,6 +153,7 @@ code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-3)
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .lbl { font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 0; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+ul.rows { list-style: none; margin: 0; padding: 0; overflow: hidden; } /* ShownRow's list */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 32px; padding: 0 12px;
   border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--fg);

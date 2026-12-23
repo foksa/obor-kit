@@ -10,7 +10,7 @@ import promptSource from "../ui/Prompt.svelte?raw";
 import foldedSource from "../ui/Folded.svelte?raw";
 import sentRowSource from "../ui/SentRow.svelte?raw";
 import { writesKey } from "../lib/writes.svelte";
-import { BLOCKED, button, can, click, flush, json, lead, lost, ok, outcomes, ownCSS, stubBrowser, type Answer, typeAndSend, type, withCSS, workerOn, area } from "../ui/testkit";
+import { BLOCKED, button, can, click, flush, json, lead, lost, ok, outcomes, ownCSS, shownPage, stubBrowser, type Answer, typeAndSend, type, withCSS, workerOn, area } from "../ui/testkit";
 
 // The console page in jsdom on a stubbed obor web (the agent's detail, its v1 stream, the writes): its regions in
 // order with only the view scrolling, the route's view selecting the panel without a remount, the stream asked for the
@@ -62,7 +62,7 @@ function countViewport() {
 
 // obor web answers GETs by route (the stream stays open after its events until the page goes; streamCode refuses it)
 // and the writes in order; push sends one more stream event.
-function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[]; detail?: AgentDetail } = {}) {
+function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[]; detail?: AgentDetail; shown?: () => Response } = {}) {
   const sent: { url: string; body: Record<string, string> }[] = [];
   const streams: string[] = [];
   const answers = [...(opts.writes || [])];
@@ -76,6 +76,7 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
       return a();
     }
     if (url.startsWith("/api/agent?")) return json(200, opts.detail || detail());
+    if (url.startsWith("/api/shown?")) return opts.shown ? opts.shown() : json(200, []);
     if (url.startsWith("/api/v1/agent/stream")) {
       streams.push(url);
       if (opts.streamCode) return json(503, { error: "serve is down", code: opts.streamCode });
@@ -435,6 +436,48 @@ describe("the agent console", () => {
     web({ ...workerOn("T-09"), can: can({ resume: true, interrupt: true }) });
     const { target } = await render("pj-l1");
     expect(target.querySelector(".switch a.spec")?.getAttribute("href")).toBe("#/t/pj/T-09");
+  });
+
+  test("what the agent showed: first in History, every page of its own; the switch row links the newest not opened, on both views", async () => {
+    const list = [
+      shownPage({ id: "aaaa", agent: "pj-l2", seen_rev: 0 }), shownPage({ id: "bbbb", title: "Opened" }),
+      shownPage({ id: "cccc", title: "Again", rev: 2, seen_rev: 1 }), shownPage({ id: "dddd", title: "Older", seen_rev: 0 }),
+    ];
+    web(workerOn("T-09"), { detail: detail({ agent: "pj-l1" }), shown: () => json(200, list) });
+    const { target, props } = await render("pj-l1", "history");
+    const link = () => {
+      const a = target.querySelector(".switch .shown a");
+      return [a?.textContent, a?.getAttribute("href")];
+    };
+    const first = panel(target, "history")!.querySelector("section");
+    expect(first?.getAttribute("aria-label")).toBe("Shown");
+    expect([...first!.querySelectorAll("li .title")].map((a) => a.getAttribute("href"))).toEqual(["#/x/pj/bbbb", "#/x/pj/cccc", "#/x/pj/dddd"]);
+    expect(link()).toEqual(["Shown: Again →", "#/x/pj/cccc"]);
+    props.view = undefined;
+    await settled();
+    expect(visible(panel(target, "term")), "precondition: the Terminal").toBe(true);
+    expect(link()).toEqual(["Shown: Again →", "#/x/pj/cccc"]);
+  });
+
+  test("every page the agent showed was opened: no link on the switch row, its rows in History", async () => {
+    web(lead({}), { shown: () => json(200, [shownPage({ agent: "pj-lead" })]) });
+    const { target } = await render("pj-lead", "history");
+    expect(target.querySelectorAll("section[aria-label='Shown'] li")).toHaveLength(1);
+    expect(target.querySelector(".switch .shown")).toBeNull();
+  });
+
+  test.each<[string, () => Response]>([
+    ["the agent showed nothing", () => json(200, [shownPage({ agent: "pj-l2", seen_rev: 0 })])],
+    ["the read of them failed", () => json(500, { error: "no store" })],
+  ])("no Shown section and no link, the rest of the console as it is: %s", async (_, answer) => {
+    const asked = vi.fn(answer);
+    web(lead({}), { shown: asked });
+    const { target } = await render("pj-lead", "history");
+    expect(asked, "precondition: the page read what was shown").toHaveBeenCalled();
+    expect(target.querySelector("section[aria-label='Shown']")).toBeNull();
+    expect(target.querySelector(".switch .shown")).toBeNull();
+    expect(panel(target, "history")!.textContent).toContain("a line for the lead");
+    expect(target.textContent).not.toContain("no store");
   });
 
   test("a draft survives a remount and a switch of agent", async () => {

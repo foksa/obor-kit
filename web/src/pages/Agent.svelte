@@ -1,16 +1,17 @@
 <script lang="ts">
   // An agent's console: a viewport-tall grid of its header, the view switch, strips (only while true), the view and
   // the docked control slot; the page never scrolls, only the views scroll inside. The view comes from the route:
-  // the Terminal (the default: the pane in a terminal emulator, typed into directly) or History (what it is on, its
-  // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
+  // the Terminal (the default: the pane in a terminal emulator, typed into directly) or History (what it showed the
+  // owner, what it is on, its long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
   // sends to it from every source, and its kept drafts: resume drafts whose task ended, each with Copy and Discard), and
   // switching it never remounts the console. A dialog is answered in the Terminal (keys typed or
   // clicked there). On the Terminal the slot shows only what the terminal cannot do: a stopped agent's Start and a
   // worker's Resume (whenever its row has one), else its status line alone while a send is pending, refused or
   // unanswered. The page follows the agent's stream for its status alone. The Terminal's Full screen
-  // shows that view alone (data-full: no header, view switch, strips or slot, nor App's bars). On a phone, while a box
-  // has the focus (its keyboard is open), the header is one line (the agent's name and status) and the view switch
-  // hides.
+  // shows that view alone (data-full: no header, view switch, strips or slot, nor App's bars). The view switch's row links
+  // the agent's newest page that the owner has not opened: a tap on a link in the terminal opens nothing while the
+  // agent's program takes the mouse. On a phone, while a box has the focus (its keyboard is open), the header is one
+  // line (the agent's name and status) and the view switch hides, but for that link.
   import { onDestroy, onMount } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
@@ -27,19 +28,28 @@
   import { href, type AgentView } from "../lib/route";
   import { followViewport } from "../lib/viewport";
   import { human, unixOf } from "../lib/format";
-  import type { AgentDetail } from "../client/types";
+  import { news } from "../lib/shown";
+  import type { AgentDetail, Shown } from "../client/types";
   import Section from "../ui/Section.svelte";
   import Linked from "../ui/Linked.svelte";
   import Rel from "../ui/Rel.svelte";
   import Prompt from "../ui/Prompt.svelte";
   import Background from "../ui/Background.svelte";
   import SentRow from "../ui/SentRow.svelte";
+  import ShownRow from "../ui/ShownRow.svelte";
 
   let { project, id, view = undefined }: { project: string; id: string; view?: AgentView } = $props();
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent: another is a new page)
   const live = new Live<AgentDetail>((s) => api.agent(project, id, s), project);
   live.start();
   const a = $derived(live.data);
+  // What the agent showed, last shown first; a failed read leaves the section and the link as they were (absent at
+  // first).
+  // svelte-ignore state_referenced_locally (keyed by its project and agent, as above)
+  const shownLive = new Live<Shown[]>((s) => api.shown(project, s));
+  shownLive.start();
+  const pages = $derived((shownLive.data || []).filter((p) => p.agent === id));
+  const unseen = $derived(pages.find((p) => news(p)));
 
   let session = $state<Session>(emptySession());
   const stream = new AbortController();
@@ -60,6 +70,7 @@
   });
   onDestroy(() => {
     live.stop();
+    shownLive.stop();
     stream.abort();
     page.unsubscribe(id);
   });
@@ -110,6 +121,11 @@
       <TabsTab value="term">Terminal</TabsTab>
       <TabsTab value="history">History{#if count}<span class="count">{count}</span>{/if}</TabsTab>
     </TabsList>
+    {#if unseen}
+      <!-- the mousedown keeps the focus: a phone's keyboard closing would move the link from under the tap -->
+      <span class="shown small"><a class="ell" href={href.shownPage(project, unseen.id)} title={unseen.title}
+        onmousedown={(e) => e.preventDefault()}>Shown: {unseen.title} →</a></span>
+    {/if}
     {#if row?.role === "worker" && row.task}<a class="small spec" href={href.task(project, row.task)}>{row.task} spec →</a>{/if}
   </div>
 
@@ -122,6 +138,11 @@
       {#if tab === "term"}<TermView {project} agent={id} {row} bind:full={termFull} />{/if}
     </TabsPanel>
     <TabsPanel value="history" class="pane history-pane">
+      {#if pages.length}
+        <Section title="Shown" count={pages.length}>
+          <ul class="card rows">{#each pages as p (p.id)}<ShownRow {project} page={p} />{/each}</ul>
+        </Section>
+      {/if}
       {#if unsent.length}
         <Section title="Kept drafts" count={unsent.length}>
           <div class="card">
@@ -192,7 +213,7 @@
             </div>
           </Section>
         {/if}
-        {#if !a.jobs.length && !a.briefs.length && !a.lines.length && !a.sessions.length && !sent.length}
+        {#if !a.jobs.length && !a.briefs.length && !a.lines.length && !a.sessions.length && !sent.length && !pages.length}
           <p class="muted">Nothing recorded for this agent yet.</p>
         {/if}
       {/if}
@@ -221,6 +242,8 @@
   }
   .switch :global([data-slot="tabs-tab"][data-selected]) { color: var(--fg); border-bottom-color: var(--accent); }
   .count { margin-left: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .shown { flex: 1 1 96px; min-width: 0; display: flex; justify-content: flex-end; }
+  .shown a { padding-block: 9px; }
   .spec { margin-left: auto; white-space: nowrap; }
   .strips { display: flex; flex-direction: column; min-width: 0; }
   .strip {
@@ -259,10 +282,15 @@
   @media (max-width: 700px) {
     .sess { grid-template-columns: 70px minmax(0, 1fr); }
     .body { padding: 6px 8px; }
-    /* the keyboard is open (a box has the focus): the view switch gives its row to the view, and the header is one
+    /* no room for the tabs, the link to an unseen page and the spec's: the spec's takes a second line */
+    .switch { flex-wrap: wrap; row-gap: 0; }
+    .switch .spec { padding-block: 9px; }
+    /* the keyboard is open (a box has the focus): the view switch gives its row to the view, but for the link to an
+       unseen page (a tap on a link in the terminal focuses it while the program takes the mouse), and the header is one
        line, the agent's name and its status (App's shell hides its own bar, so the header is the top: it keeps below
        the status bar, the top safe-area inset; Full screen hides it and pads by the inset itself) */
-    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus)) .switch { display: none; }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus)) .switch:not(:has(.shown)) { display: none; }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus)) .switch > :global(:not(.shown)) { display: none; }
     :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead) {
       min-height: 0; padding: calc(4px + var(--sat)) 12px 4px;
     }

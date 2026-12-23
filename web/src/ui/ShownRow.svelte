@@ -1,7 +1,8 @@
 <script lang="ts">
   // ShownRow is one shown page as a list item (its parent is a <ul>): the kind's icon, the title, whether the owner has
   // opened it (a word and a bold title, no colour), its agent, task and path, and when it was last shown. The title is
-  // the link and covers the row; the agent and the task keep theirs above it. A narrow screen drops the path.
+  // the link and covers the row; the agent and the task keep theirs above it. A narrow screen drops the path; brief (a
+  // task's card) drops the task and the path.
   import { news, repoPath } from "../lib/shown";
   import { rootOf } from "../lib/projects.svelte";
   import { href } from "../lib/route";
@@ -11,7 +12,7 @@
   import ShownIcon from "./ShownIcon.svelte";
   import TaskLink from "./TaskLink.svelte";
 
-  let { project, page }: { project: string; page: Shown } = $props();
+  let { project, page, brief = false }: { project: string; page: Shown; brief?: boolean } = $props();
   const word = $derived(news(page));
 </script>
 
@@ -24,8 +25,8 @@
     </span>
     <span class="from">
       <AgentLink {project} agent={page.agent} />
-      {#if page.task}<TaskLink {project} task={page.task} chip />{/if}
-      <span class="path mono ell" title={page.path}>{repoPath(page.path, rootOf(project))}</span>
+      {#if page.task && !brief}<TaskLink {project} task={page.task} chip />{/if}
+      {#if !brief}<span class="path mono ell" title={page.path}>{repoPath(page.path, rootOf(project))}</span>{/if}
     </span>
   </div>
   <span class="when"><Rel at={page.updated} /></span>

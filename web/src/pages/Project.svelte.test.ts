@@ -2,7 +2,7 @@ import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentRow, ProjectView, ProjectsEntry } from "../client/types";
 import Project from "./Project.svelte";
-import { can, flush, json, stubBrowser } from "../ui/testkit";
+import { can, flush, json, shownPage, stubBrowser } from "../ui/testkit";
 
 // The project page in jsdom on a stubbed obor web: the projects list's blocked agents are rows of "Needs you" beside
 // its records, counted with them, its recorded waits rows of "Waiting for you", and /api/v1/agents' running agents
@@ -28,8 +28,8 @@ const entry = (over: Partial<ProjectsEntry>): ProjectsEntry => ({
   waiting: [], background: 0, lanes: [], muted: false, mute_until: 0, zone: "CET", offset: 3600, events: [], ...over,
 });
 
-// web answers the page's reads by route; the list feed stays open, sending nothing, until the page goes.
-function web(v: ProjectView, list: ProjectsEntry[], agents: AgentRow[]) {
+// web answers the page's reads by route (shown: /api/shown's answer); the list feed stays open, sending nothing, until the page goes.
+function web(v: ProjectView, list: ProjectsEntry[], agents: AgentRow[], shown: () => Response = () => json(200, [])) {
   vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => {
     if (url.startsWith("/api/cursor?")) return Promise.resolve(json(200, { seq: 1 }));
     if (url === "/api/v1/feed/stream") {
@@ -38,6 +38,7 @@ function web(v: ProjectView, list: ProjectsEntry[], agents: AgentRow[]) {
     if (url.startsWith("/api/view?")) return Promise.resolve(json(200, v));
     if (url === "/api/projects") return Promise.resolve(json(200, list));
     if (url === "/api/v1/agents?project=pj") return Promise.resolve(json(200, agents));
+    if (url === "/api/shown?project=pj") return Promise.resolve(shown());
     return Promise.reject(new Error("unexpected " + url));
   }));
 }
@@ -125,5 +126,43 @@ describe("the project page", () => {
     expect(btn!.textContent?.trim()).toBe("Lead");
     expect(btn!.getAttribute("href"), "the lead's console").toBe("#/a/pj/pj-lead");
     expect(btn!.querySelector(".dot")?.getAttribute("title"), "its status dot").toBe("working");
+  });
+
+  const unseen = (id: string) => shownPage({ id, title: "Page " + id, seen_rev: 0 });
+  const strip = [{ name: "pj-lead", role: "lead", status: "idle", can: can({}) }];
+
+  test("Shown to you: under Agents, the pages not opened as they are, with a link to all of them", async () => {
+    web(view(), [entry({})], strip, () => json(200, [shownPage({ id: "aaaa", title: "Opened" }), unseen("bbbb")]));
+    const t = await render();
+    const shown = section(t, "Shown to you");
+    expect(shown, "precondition: the section").not.toBeNull();
+    expect(section(t, "Agents")!.nextElementSibling, "right under Agents").toBe(shown);
+    expect(shown!.querySelector(".count")?.textContent).toBe("1 new");
+    expect([...shown!.querySelectorAll("li .title")].map((a) => a.getAttribute("href"))).toEqual(["#/x/pj/bbbb"]);
+    const all = shown!.querySelector(".actions a");
+    expect([all?.textContent, all?.getAttribute("href")]).toEqual(["all 2 →", "#/shown/pj"]);
+  });
+
+  test("Shown to you holds three rows at most, the last shown, and counts every one", async () => {
+    web(view(), [entry({})], strip, () => json(200, ["aaaa", "bbbb", "cccc", "dddd"].map(unseen)));
+    const t = await render();
+    const shown = section(t, "Shown to you");
+    expect([...shown!.querySelectorAll("li .title")].map((a) => a.textContent)).toEqual(["Page aaaa", "Page bbbb", "Page cccc"]);
+    expect(shown!.querySelector(".count")?.textContent).toBe("4 new");
+    expect(shown!.querySelector(".actions a")?.textContent).toBe("all 4 →");
+  });
+
+  test.each<[string, () => Response]>([
+    ["every page was opened", () => json(200, [shownPage({})])],
+    ["the read of them failed", () => json(500, { error: "no store" })],
+  ])("no Shown to you, the rest of the page as it is: %s", async (_, answer) => {
+    const asked = vi.fn(answer);
+    web(view(), [entry({})], strip, asked);
+    const t = await render();
+    expect(asked, "precondition: the page read what was shown").toHaveBeenCalled();
+    expect(section(t, "Shown to you")).toBeNull();
+    expect(section(t, "Agents")!.querySelectorAll(".acard")).toHaveLength(1);
+    expect(t.querySelector(".failed"), "no error on the page").toBeNull();
+    expect(t.textContent).not.toContain("no store");
   });
 });

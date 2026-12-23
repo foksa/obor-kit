@@ -1,6 +1,6 @@
 <script lang="ts">
   // A task's page: its title and state, its seven steps, what needs you, and its spec, report, jobs and timeline as
-  // tabs beside where it runs and its last gate.
+  // tabs beside where it runs, its last gate and what agents showed for it.
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
@@ -9,7 +9,7 @@
   import { clock, human, unixOf } from "../lib/format";
   import { gateOf, milestone, stageOf } from "../lib/stages";
   import { md } from "../lib/md";
-  import type { TaskDetail } from "../client/types";
+  import type { Shown, TaskDetail } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Dot from "../ui/Dot.svelte";
   import Stepper from "../ui/Stepper.svelte";
@@ -18,12 +18,19 @@
   import Rel from "../ui/Rel.svelte";
   import Prompt from "../ui/Prompt.svelte";
   import Folded from "../ui/Folded.svelte";
+  import ShownRow from "../ui/ShownRow.svelte";
 
   let { project, id }: { project: string; id: string } = $props();
   // svelte-ignore state_referenced_locally (the page is keyed by its route: a new project or id is a new page)
   const live = new Live<TaskDetail>((s) => api.task(project, id, s), project);
   live.start();
   onDestroy(() => live.stop());
+  // What agents showed for the task, last shown first; a failed read leaves the card as it was (absent at first).
+  // svelte-ignore state_referenced_locally (keyed by its route, as above)
+  const shownLive = new Live<Shown[]>((s) => api.shown(project, s));
+  shownLive.start();
+  onDestroy(() => shownLive.stop());
+  const pages = $derived((shownLive.data || []).filter((p) => p.task === id));
 
   const t = $derived(live.data);
   const stage = $derived(t ? stageOf(t, t.records) : null);
@@ -125,6 +132,12 @@
             {/if}
           </section>
         {/if}
+        {#if pages.length}
+          <section class="card shown" aria-label="Shown">
+            <h2 class="lbl">Shown</h2>
+            <ul class="rows">{#each pages as p (p.id)}<ShownRow {project} page={p} brief />{/each}</ul>
+          </section>
+        {/if}
       </aside>
     </div>
   {/if}
@@ -164,4 +177,6 @@
   .gl { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
   .gate p { margin: 0; }
   .warn { color: var(--wait); }
+  .shown { padding-top: 16px; overflow: hidden; }
+  .shown h2 { padding: 0 16px 8px; }
 </style>

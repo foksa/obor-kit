@@ -331,7 +331,7 @@ describe("the sidebar's muted bell", () => {
 // others 404, and every other request (the two streams, and any request the page holds open) stays open until aborted.
 // A browser keeps six connections per host: a page holds at most two, and leaving it ends them all.
 
-const READS = ["/api/projects", "/api/agent?", "/api/view?", "/api/v1/agents?"];
+const READS = ["/api/projects", "/api/agent?", "/api/view?", "/api/v1/agents?", "/api/shown?"];
 
 interface Request { url: string; signal: AbortSignal; open: boolean }
 

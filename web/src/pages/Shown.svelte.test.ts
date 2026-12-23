@@ -1,7 +1,6 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import type { Shown } from "../client/types";
-import { flush, json, stubBrowser } from "../ui/testkit";
+import { flush, json, shownPage as page, stubBrowser } from "../ui/testkit";
 import ShownList from "./Shown.svelte";
 
 // The Shown list in jsdom on a stubbed obor web.
@@ -27,11 +26,6 @@ async function list(answer: () => Response) {
   expect(target.querySelector(".loading"), "precondition: the list was read").toBeNull();
   return target;
 }
-
-const page = (over: Partial<Shown>): Shown => ({
-  id: "k7m2", kind: "image", title: "A page", path: "/w/other/a.png", agent: "pj-l1", task: "", shown: 1000, updated: 1000, rev: 1,
-  seen_rev: 1, bytes: 10, ...over,
-});
 
 describe("the Shown list", () => {
   test("a row per page in the list's order: its link, its agent, task and path, and a word on the ones not opened as they are", async () => {

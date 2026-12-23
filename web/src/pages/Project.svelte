@@ -1,6 +1,6 @@
 <script lang="ts">
   // A project's dashboard: the Lead button beside its name (the lead's console), what needs you (the needs-you records, then the agents blocked at a dialog), what waits for you (the agents with a recorded wait on the owner), the running
-  // agents' strip, the open review, the briefed role agents, the status row, the pipeline, the lanes, then the lead's watches, the
+  // agents' strip, what agents showed that you have not opened, the open review, the briefed role agents, the status row, the pipeline, the lanes, then the lead's watches, the
   // queue and the role agents beside the events.
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
@@ -14,7 +14,8 @@
   import { stageOf, taskOf } from "../lib/stages";
   import { WAITS_NEVER, laneSteps, pipelineOf, queuedForLane, waitChips } from "../lib/pipeline";
   import { projects, holdProjects } from "../lib/projects.svelte";
-  import type { AgentRow, Lane, ProjectView, Role, WaitItem } from "../client/types";
+  import { news } from "../lib/shown";
+  import type { AgentRow, Lane, ProjectView, Role, Shown, WaitItem } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Note from "../ui/Note.svelte";
   import Dot from "../ui/Dot.svelte";
@@ -30,6 +31,7 @@
   import Background from "../ui/Background.svelte";
   import WaitRow from "../ui/WaitRow.svelte";
   import AgentStrip from "../ui/AgentStrip.svelte";
+  import ShownRow from "../ui/ShownRow.svelte";
 
   let { project }: { project: string } = $props();
   // svelte-ignore state_referenced_locally (the page is keyed by its route: a new project or id is a new page)
@@ -43,6 +45,12 @@
   const agentsLive = new Live<AgentRow[]>((s) => api.agents(project, s));
   agentsLive.start();
   onDestroy(() => agentsLive.stop());
+  // What the project's agents showed, last shown first; a failed read leaves the section as it was (absent at first).
+  // svelte-ignore state_referenced_locally (keyed by its route, as above)
+  const shownLive = new Live<Shown[]>((s) => api.shown(project, s));
+  shownLive.start();
+  onDestroy(() => shownLive.stop());
+  const unseen = $derived((shownLive.data || []).filter((p) => news(p)));
   const waitingAgents = $derived((projects.data || []).find((p) => p.name === project)?.waiting || []);
   // An agent blocked at a dialog needs you (one that also has a recorded wait too); a recorded wait alone waits for you.
   const blockedAgents = $derived(waitingAgents.filter((w) => w.blocked));
@@ -193,6 +201,15 @@
       {#if agentsLive.data}<AgentStrip {project} rows={agentsLive.data} />
       {:else}<p class={agentsLive.error ? "failed small" : "loading small"}>{agentsLive.error || "loading…"}</p>{/if}
     </Section>
+
+    {#if unseen.length}
+      <Section title="Shown to you" count="{unseen.length} new">
+        {#snippet actions()}<a class="small" href={href.shown(project)}>all {shownLive.data?.length} →</a>{/snippet}
+        <ul class="card rows">
+          {#each unseen.slice(0, 3) as p (p.id)}<ShownRow {project} page={p} />{/each}
+        </ul>
+      </Section>
+    {/if}
 
     {#if v.review_open}
       {@const r = v.review_open}

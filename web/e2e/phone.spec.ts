@@ -3,7 +3,7 @@
 // prompt box is on screen and takes a tap, the Terminal's Full screen gives it the whole screen (kept when a tap opens the keyboard), and a repaint of the
 // pane reads the terminal's cells once per frame. A soft keyboard's text comes as input events with no key event per
 // letter (insertText); its opening is the viewport shrinking to the screen above it.
-import { expect, insets, iosKeyboard, open, record, scripted, step, test, writesWhen } from "./kit";
+import { expect, insets, iosKeyboard, open, record, scripted, show, shownURL, step, test, writesWhen } from "./kit";
 import type { Locator, Page } from "@playwright/test";
 
 // keyboard is the height an iPhone's soft keyboard (its suggestion bar included) takes from the screen.
@@ -284,4 +284,34 @@ test("Terminal: a repaint of the pane reads the terminal's cells a few times, no
   const reads = await page.evaluate(() => (window as unknown as { cellReads: number }).cellReads) - before;
   expect(reads, "the repaint was drawn").toBeGreaterThan(0);
   expect(reads, `a repaint of ${rows} rows reads the cells once per frame drawn`).toBeLessThanOrEqual(6);
+});
+
+test("Terminal whose program takes the mouse: a tap on it opens the keyboard and no link; the agent's unseen page stays a link above it, on screen, that a tap opens", async ({ page, request }) => {
+  const s = await scripted(request, "chat");
+  const title = "A long title that the row of a phone cannot hold whole";
+  const { id } = await show(request, { project: s.project, agent: s.agent, file: "notes.txt", text: "what the agent wrote", title });
+  // the scripted terminal reports no mouse mode: the socket's own message says the program takes the mouse
+  await page.routeWebSocket(/.*/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => ws.send(m));
+    ws.onMessage((m) => {
+      server.send(m);
+      ws.send(JSON.stringify({ type: "mouse", on: true, motion: false }));
+    });
+  });
+  const input = await openTerm(page, s);
+  const link = page.getByRole("link", { name: "Shown: " + title });
+  await expect(link).toBeVisible();
+  expect(await onScreen(link), "on screen before the keyboard").toBe(true);
+  expect(await tappable(link), "tappable before the keyboard").toBe(true);
+
+  await page.tap(".term-view canvas", { position: { x: 40, y: 40 } });
+  await expect(input, "the precondition: the tap focused the terminal").toBeFocused();
+  await openKeyboard(page);
+  await expect(page.getByRole("tab", { name: "History" }), "the view switch gives its row to the view").toBeHidden();
+  expect(await onScreen(link), "on screen above the keyboard").toBe(true);
+  expect(await tappable(link), "tappable above the keyboard").toBe(true);
+  await link.tap();
+  await expect(page).toHaveURL(shownURL(s.project, id));
+  await expect(page.getByText("what the agent wrote")).toBeVisible();
 });
