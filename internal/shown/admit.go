@@ -34,11 +34,48 @@ const (
 
 var errTooLarge = errors.New("file over the limit")
 
+// imageTypes is the one table of image extensions and their types, by the name the agent gave.
+var imageTypes = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".svg":  "image/svg+xml",
+}
+
+// detectImageTypes are the image extensions whose bytes http.DetectContentType knows: a file with one of these names
+// must hold its table type. AVIF and SVG are not checked here.
+var detectImageTypes = map[string]bool{
+	".png":  true,
+	".jpg":  true,
+	".jpeg": true,
+	".gif":  true,
+	".webp": true,
+}
+
+// imageTypeOf is the image type for the name the agent gave, "" when its extension is not an image's.
+func imageTypeOf(name string) string {
+	return imageTypes[strings.ToLower(filepath.Ext(name))]
+}
+
+// validImageType: a type of the image table.
+func validImageType(typ string) bool {
+	for _, t := range imageTypes {
+		if t == typ {
+			return true
+		}
+	}
+	return false
+}
+
 // kindOf is the kind of a file by the name the agent gave: an image extension, .md, .html/.htm, else text.
 func kindOf(name string) string {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg":
+	if imageTypeOf(name) != "" {
 		return kindImage
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
 	case ".md":
 		return kindMarkdown
 	case ".html", ".htm":
@@ -53,64 +90,57 @@ func validKind(kind string) bool {
 	return kind == kindImage || kind == kindMarkdown || kind == kindText || kind == kindHTML
 }
 
-// imageTypes are the image extensions whose bytes http.DetectContentType knows: a file with one of these names must
-// hold that type. AVIF and SVG are not checked here.
-var imageTypes = map[string]string{
-	".png":  "image/png",
-	".jpg":  "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif":  "image/gif",
-	".webp": "image/webp",
-}
-
-// admit reads the file at file for a show: the bytes, the kind from the name the agent gave, and the resolved full
-// path. Every refusal is one line naming the limit, the kinds or the rule.
-func admit(file string) (data []byte, kind, path string, err error) {
+// admit reads the file at file for a show: the bytes, the kind and image type from the name the agent gave, and the
+// resolved full path. Every refusal is one line naming the limit, the kinds or the rule.
+func admit(file string) (data []byte, kind, imageType, path string, err error) {
 	if file == "" {
-		return nil, "", "", errors.New("refused: no file given")
+		return nil, "", "", "", errors.New("refused: no file given")
 	}
 	abs, err := filepath.Abs(file)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+		return nil, "", "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
 	}
 	path, err = filepath.EvalSymlinks(abs)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+		return nil, "", "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+		return nil, "", "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, "", "", fmt.Errorf("refused: not a regular file: %s", oneLine(file))
+		return nil, "", "", "", fmt.Errorf("refused: not a regular file: %s", oneLine(file))
 	}
 	kind = kindOf(file)
+	if kind == kindImage {
+		imageType = imageTypeOf(file)
+	}
 	limit := int64(maxText)
 	if kind == kindImage {
 		limit = maxImage
 	}
 	if fi.Size() > limit {
-		return nil, "", "", refuseSize(kind, file)
+		return nil, "", "", "", refuseSize(kind, file)
 	}
 	if rule, secret := secretRule(path, homeDir()); secret {
-		return nil, "", "", fmt.Errorf("refused: secret file (%s): %s", rule, oneLine(file))
+		return nil, "", "", "", fmt.Errorf("refused: secret file (%s): %s", rule, oneLine(file))
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+		return nil, "", "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
 	}
 	data, err = io.ReadAll(io.LimitReader(f, limit+1))
 	f.Close()
 	if err != nil {
-		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+		return nil, "", "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
 	}
 	if int64(len(data)) > limit {
-		return nil, "", "", refuseSize(kind, file)
+		return nil, "", "", "", refuseSize(kind, file)
 	}
 	if err := checkKind(kind, file, data); err != nil {
-		return nil, "", "", err
+		return nil, "", "", "", err
 	}
-	return data, kind, path, nil
+	return data, kind, imageType, path, nil
 }
 
 // refuseSize is the refusal for a file over its kind's size limit.
@@ -126,10 +156,11 @@ func refuseSize(kind, file string) error {
 func checkKind(kind, file string, data []byte) error {
 	base := oneLine(filepath.Base(file))
 	if kind == kindImage {
-		want, ok := imageTypes[strings.ToLower(filepath.Ext(file))]
-		if !ok {
+		ext := strings.ToLower(filepath.Ext(file))
+		if !detectImageTypes[ext] {
 			return nil
 		}
+		want := imageTypes[ext]
 		if got := http.DetectContentType(data); got != want {
 			return fmt.Errorf("refused: %s holds %s, but its name says %s", base, got, want)
 		}

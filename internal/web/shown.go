@@ -5,7 +5,7 @@ package web
 // /api/shown/seen and POST /api/shown/delete. The writes go through internal/shown, never serve. The list is cached
 // per project: the folder is read again only when its modification time changed or is under two seconds old, so the
 // page's 5 s polls cost one stat. No shown content leaves as a page or script: text and HTML are JSON, and an image
-// has a fixed Content-Type by the stored file's extension, a sandboxing policy and same-origin CORP.
+// has the Content-Type stored for it, a sandboxing policy and same-origin CORP.
 
 import (
 	"errors"
@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -30,17 +29,6 @@ const (
 	shownSeenPath   = "/api/shown/seen"
 	shownDeletePath = "/api/shown/delete"
 )
-
-// shownImageTypes is the fixed Content-Type table for an image page, by the stored file's extension.
-var shownImageTypes = map[string]string{
-	".png":  "image/png",
-	".jpg":  "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif":  "image/gif",
-	".webp": "image/webp",
-	".avif": "image/avif",
-	".svg":  "image/svg+xml",
-}
 
 // shownImagePolicy is the image route's policy: an image (an SVG included) has an opaque origin, runs no script and
 // loads nothing but data: images and fonts; no page may frame it.
@@ -171,10 +159,9 @@ func (s *Server) shownTextAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ShownText{Rev: sh.Rev, Text: string(b)})
 }
 
-// shownImageAPI is GET /api/shown/image?project=&id=&rev=: an image page's bytes. Its Content-Type comes from the
-// fixed table by the stored file's extension, never from the request and never detected; the response carries the
-// sandboxing policy and same-origin CORP, serves Range and If-Modified-Since, and is cached for good for one id and
-// revision.
+// shownImageAPI is GET /api/shown/image?project=&id=&rev=: an image page's bytes. Its Content-Type is the type
+// stored with the page, never from the request and never detected; the response carries the sandboxing policy and
+// same-origin CORP, serves Range and If-Modified-Since, and is cached for good for one id and revision.
 func (s *Server) shownImageAPI(w http.ResponseWriter, r *http.Request) {
 	p, id, rev, ok := s.shownOpenRequest(w, r)
 	if !ok {
@@ -190,17 +177,12 @@ func (s *Server) shownImageAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "shown page "+sh.ID+" is "+sh.Kind+", not an image")
 		return
 	}
-	ctype, ok := shownImageTypes[strings.ToLower(filepath.Ext(sh.Path))]
-	if !ok {
-		fail(w, http.StatusBadRequest, "shown page "+sh.ID+" has no image type for its stored extension")
-		return
-	}
 	fi, err := f.Stat()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Type", sh.ImageType)
 	w.Header().Set("Content-Security-Policy", shownImagePolicy)
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")

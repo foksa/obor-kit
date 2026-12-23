@@ -36,21 +36,22 @@ const (
 	loadTries  = 5
 )
 
-// Shown is one shown page: its content's kind (image, markdown, text or html), title, resolved path, the agent and
-// task it was shown for, when it was first shown and last updated (epoch seconds), its revision, the last revision
-// the owner opened (0: never) and the content's size in bytes.
+// Shown is one shown page: its content's kind (image, markdown, text or html), an image's type (absent for the
+// other kinds), title, resolved path, the agent and task it was shown for, when it was first shown and last updated
+// (epoch seconds), its revision, the last revision the owner opened (0: never) and the content's size in bytes.
 type Shown struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title"`
-	Path    string `json:"path"`
-	Agent   string `json:"agent"`
-	Task    string `json:"task"`
-	Shown   int64  `json:"shown"`
-	Updated int64  `json:"updated"`
-	Rev     int    `json:"rev"`
-	SeenRev int    `json:"seen_rev"`
-	Bytes   int64  `json:"bytes"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	ImageType string `json:"image_type,omitempty"`
+	Title     string `json:"title"`
+	Path      string `json:"path"`
+	Agent     string `json:"agent"`
+	Task      string `json:"task"`
+	Shown     int64  `json:"shown"`
+	Updated   int64  `json:"updated"`
+	Rev       int    `json:"rev"`
+	SeenRev   int    `json:"seen_rev"`
+	Bytes     int64  `json:"bytes"`
 }
 
 // Show is a Put's input: the file to show and the title, agent and task given for it.
@@ -63,16 +64,17 @@ type Show struct {
 
 // record is the on-disk <id>.json: the Shown record without seen_rev (the <id>.seen file holds that).
 type record struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title"`
-	Path    string `json:"path"`
-	Agent   string `json:"agent"`
-	Task    string `json:"task"`
-	Shown   int64  `json:"shown"`
-	Updated int64  `json:"updated"`
-	Rev     int    `json:"rev"`
-	Bytes   int64  `json:"bytes"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	ImageType string `json:"image_type,omitempty"`
+	Title     string `json:"title"`
+	Path      string `json:"path"`
+	Agent     string `json:"agent"`
+	Task      string `json:"task"`
+	Shown     int64  `json:"shown"`
+	Updated   int64  `json:"updated"`
+	Rev       int    `json:"rev"`
+	Bytes     int64  `json:"bytes"`
 }
 
 // Dir is the shown folder of the project at root: <root>/.obor/state/shown.
@@ -83,7 +85,7 @@ func Dir(root string) string { return filepath.Join(project.StateDir(root), "sho
 // kept when none is given) or a new page created. The content is written to a temp name and renamed to <id>.<rev>,
 // the record to a temp name and renamed to <id>.json (the commit), then the old content goes.
 func Put(root string, s Show, now time.Time) (Shown, error) {
-	data, kind, path, err := admit(s.File)
+	data, kind, imageType, path, err := admit(s.File)
 	if err != nil {
 		return Shown{}, err
 	}
@@ -112,7 +114,7 @@ func Put(root string, s Show, now time.Time) (Shown, error) {
 		if title == "" {
 			title = cleanTitle(filepath.Base(path))
 		}
-		rec := record{Kind: kind, Title: title, Path: path, Agent: s.Agent, Task: s.Task,
+		rec := record{Kind: kind, ImageType: imageType, Title: title, Path: path, Agent: s.Agent, Task: s.Task,
 			Shown: now.Unix(), Updated: now.Unix(), Rev: 1, Bytes: int64(len(data))}
 		seen := 0
 		oldContent := ""
@@ -142,7 +144,7 @@ func Put(root string, s Show, now time.Time) (Shown, error) {
 		if oldContent != "" {
 			_ = os.Remove(oldContent)
 		}
-		out = Shown{ID: rec.ID, Kind: rec.Kind, Title: rec.Title, Path: rec.Path, Agent: rec.Agent, Task: rec.Task,
+		out = Shown{ID: rec.ID, Kind: rec.Kind, ImageType: rec.ImageType, Title: rec.Title, Path: rec.Path, Agent: rec.Agent, Task: rec.Task,
 			Shown: rec.Shown, Updated: rec.Updated, Rev: rec.Rev, SeenRev: seen, Bytes: rec.Bytes}
 		return nil
 	})
@@ -188,8 +190,8 @@ func list(dir string) ([]Shown, error) {
 	return out, nil
 }
 
-// readRecord reads dir's record of id: a parsed record with a valid kind and revision. ok false: unreadable,
-// unparsable or invalid.
+// readRecord reads dir's record of id: a parsed record with a valid kind and revision, and an image type of the
+// table for an image. ok false: unreadable, unparsable or invalid.
 func readRecord(dir, id string) (record, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, id+".json"))
 	if err != nil {
@@ -200,6 +202,9 @@ func readRecord(dir, id string) (record, bool) {
 		return record{}, false
 	}
 	if !validKind(rec.Kind) || rec.Rev < 1 {
+		return record{}, false
+	}
+	if rec.Kind == kindImage && !validImageType(rec.ImageType) {
 		return record{}, false
 	}
 	return rec, true
@@ -217,7 +222,7 @@ func load(dir, id string) (Shown, bool) {
 		}
 		fi, err := os.Stat(filepath.Join(dir, fmt.Sprintf("%s.%d", id, rec.Rev)))
 		if err == nil && fi.Mode().IsRegular() {
-			return Shown{ID: id, Kind: rec.Kind, Title: rec.Title, Path: rec.Path, Agent: rec.Agent, Task: rec.Task,
+			return Shown{ID: id, Kind: rec.Kind, ImageType: rec.ImageType, Title: rec.Title, Path: rec.Path, Agent: rec.Agent, Task: rec.Task,
 				Shown: rec.Shown, Updated: rec.Updated, Rev: rec.Rev, SeenRev: readSeen(dir, id), Bytes: fi.Size()}, true
 		}
 		next, ok := readRecord(dir, id)

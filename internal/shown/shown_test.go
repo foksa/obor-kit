@@ -250,6 +250,96 @@ func TestPutTitles(t *testing.T) {
 	}
 }
 
+// An image keeps the type its given name had, not the resolved path's extension: a symlink to an extensionless file
+// and to a file with another image extension, a first show and an update of the same page; the resolved path stays
+// the path and the key of the same file; another kind stores no image type.
+func TestPutImageType(t *testing.T) {
+	t.Parallel()
+	t1 := time.Unix(1_700_000_000, 0)
+	diskRecord := func(t *testing.T, root, id string) map[string]any {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(Dir(root), id+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec map[string]any
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+
+	root := t.TempDir()
+	target := write(t, filepath.Join(root, "source", "image"), pngBytes)
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "diagram.png")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	first, err := Put(root, Show{File: link, Agent: "ag", Task: "T-01"}, t1)
+	if err != nil {
+		t.Fatalf("Put extensionless target: %v", err)
+	}
+	if first.Kind != "image" || first.ImageType != "image/png" || first.Path != resolved || first.Rev != 1 {
+		t.Errorf("first Put = %+v, want image/png at %s rev 1", first, resolved)
+	}
+	if rec := diskRecord(t, root, first.ID); rec["image_type"] != "image/png" {
+		t.Errorf("record image_type = %v, want image/png", rec["image_type"])
+	}
+	// The same resolved path shown by another image name updates the page and its type.
+	write(t, target, jpegBytes)
+	jpg := filepath.Join(root, "photo.jpg")
+	if err := os.Symlink(target, jpg); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Put(root, Show{File: jpg, Agent: "ag", Task: "T-01"}, t1.Add(time.Second))
+	if err != nil {
+		t.Fatalf("Put update: %v", err)
+	}
+	if second.ID != first.ID || second.Rev != 2 || second.Path != resolved || second.ImageType != "image/jpeg" {
+		t.Errorf("update Put = %+v, want page %s rev 2 image/jpeg at %s", second, first.ID, resolved)
+	}
+	if rec := diskRecord(t, root, second.ID); rec["image_type"] != "image/jpeg" {
+		t.Errorf("updated record image_type = %v, want image/jpeg", rec["image_type"])
+	}
+	list, err := List(root)
+	if err != nil || len(list) != 1 || list[0].Rev != 2 || list[0].ImageType != "image/jpeg" {
+		t.Errorf("List = %+v (err %v), want one page rev 2 image/jpeg", list, err)
+	}
+	f, open, err := Open(root, first.ID, 2)
+	if err != nil {
+		t.Fatalf("Open rev 2: %v", err)
+	}
+	f.Close()
+	if open.ImageType != "image/jpeg" {
+		t.Errorf("Open image type %q, want image/jpeg", open.ImageType)
+	}
+
+	other := t.TempDir()
+	otherTarget := write(t, filepath.Join(other, "source", "shot.jpg"), pngBytes)
+	otherResolved, err := filepath.EvalSymlinks(otherTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherLink := filepath.Join(other, "diagram.png")
+	if err := os.Symlink(otherTarget, otherLink); err != nil {
+		t.Fatal(err)
+	}
+	sh, err := Put(other, Show{File: otherLink, Agent: "ag", Task: "T-01"}, t1)
+	if err != nil {
+		t.Fatalf("Put another extension: %v", err)
+	}
+	if sh.Kind != "image" || sh.ImageType != "image/png" || sh.Path != otherResolved {
+		t.Errorf("Put another extension = %+v, want image/png at %s", sh, otherResolved)
+	}
+	if rec := diskRecord(t, other, sh.ID); rec["image_type"] != "image/png" {
+		t.Errorf("record image_type = %v, want image/png", rec["image_type"])
+	}
+}
+
 // The same resolved path and task update one page: rev + 1, shown kept, updated now, the previous title kept
 // without --title (a new --title replaces it); the same path in another task is another page; a symlink to the same
 // file is the same page; the old content goes; Open returns only the current revision.
@@ -294,6 +384,9 @@ func TestPutSameFileAndTask(t *testing.T) {
 		if _, ok := disk[key]; !ok {
 			t.Errorf("record on disk lacks %q: %s", key, raw)
 		}
+	}
+	if _, ok := disk["image_type"]; ok {
+		t.Errorf("non-image record on disk names image_type: %s", raw)
 	}
 
 	b, err := Put(root, Show{File: file, Agent: "ag2", Task: "T-01"}, t1.Add(10*time.Second))
@@ -550,6 +643,33 @@ func TestCrashPointsAndReadersTrustNoRecord(t *testing.T) {
 		r := rec("abcd", "Bad", 1, 3)
 		r.Kind = "pdf"
 		writeRecord(t, dir, "abcd", r, []byte("content"))
+		if list, err := List(root); err != nil || len(list) != 0 {
+			t.Errorf("List = %v (err %v), want none", list, err)
+		}
+		if _, _, err := Open(root, "abcd", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open: err %v, want ErrNone", err)
+		}
+	})
+
+	t.Run("image record with no type", func(t *testing.T) {
+		root, dir := dirOf(t)
+		r := rec("abcd", "Image", 1, int64(len(pngBytes)))
+		r.Kind = "image"
+		writeRecord(t, dir, "abcd", r, pngBytes)
+		if list, err := List(root); err != nil || len(list) != 0 {
+			t.Errorf("List = %v (err %v), want none", list, err)
+		}
+		if _, _, err := Open(root, "abcd", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open: err %v, want ErrNone", err)
+		}
+	})
+
+	t.Run("image record with another type", func(t *testing.T) {
+		root, dir := dirOf(t)
+		r := rec("abcd", "Image", 1, int64(len(pngBytes)))
+		r.Kind = "image"
+		r.ImageType = "image/tiff"
+		writeRecord(t, dir, "abcd", r, pngBytes)
 		if list, err := List(root); err != nil || len(list) != 0 {
 			t.Errorf("List = %v (err %v), want none", list, err)
 		}

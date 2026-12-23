@@ -188,15 +188,27 @@ func TestShownTextRoute(t *testing.T) {
 	}
 }
 
-// GET /api/shown/image serves the bytes with the fixed type from the stored extension (a PNG and an SVG checked), the
-// one sandboxing policy with frame-ancestors 'none', same-origin CORP, nosniff, an immutable cache, ServeContent's
-// range read, no gzip; a non-image, an unknown image extension and a bad id are refused.
+// GET /api/shown/image serves the bytes with the type stored for the page (a PNG, an SVG, and symlinks to an
+// extensionless file and to a file with another image extension checked), the one sandboxing policy with
+// frame-ancestors 'none', same-origin CORP, nosniff, an immutable cache, ServeContent's range read, no gzip; a
+// non-image, a record with an unknown type and a bad id are refused.
 func TestShownImageRoute(t *testing.T) {
 	p, _, s := fixture(t)
 	h := s.Handler()
 	t1 := time.Unix(1_700_000_000, 0)
 	png := putShown(t, p.Root, shownWrite(t, p.Root, "shot.png", shownTestPNG), "", t1)
 	svg := putShown(t, p.Root, shownWrite(t, p.Root, "diagram.svg", shownTestSVG), "", t1.Add(time.Second))
+	extensionlessTarget := shownWrite(t, p.Root, "image", shownTestPNG)
+	if err := os.Symlink(extensionlessTarget, filepath.Join(p.Root, "plain.png")); err != nil {
+		t.Fatal(err)
+	}
+	viaExtensionless := putShown(t, p.Root, filepath.Join(p.Root, "plain.png"), "", t1.Add(2*time.Second))
+	otherExtTarget := shownWrite(t, p.Root, "source.jpg", shownTestPNG)
+	if err := os.Symlink(otherExtTarget, filepath.Join(p.Root, "source.png")); err != nil {
+		t.Fatal(err)
+	}
+	viaOtherExt := putShown(t, p.Root, filepath.Join(p.Root, "source.png"), "", t1.Add(3*time.Second))
+
 	const policy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'"
 
 	for _, c := range []struct {
@@ -207,6 +219,8 @@ func TestShownImageRoute(t *testing.T) {
 	}{
 		{"png", png, shownTestPNG, "image/png"},
 		{"svg", svg, shownTestSVG, "image/svg+xml"},
+		{"symlink to extensionless", viaExtensionless, shownTestPNG, "image/png"},
+		{"symlink to another extension", viaOtherExt, shownTestPNG, "image/png"},
 	} {
 		r := httptest.NewRequest(http.MethodGet, shownImagePath+"?"+shownQuery(c.sh.ID, 1), nil)
 		r.Host = DefaultListen
@@ -249,13 +263,13 @@ func TestShownImageRoute(t *testing.T) {
 		t.Errorf("range read: %d %v, want 206 and %v", rangeRec.Code, rangeRec.Body.Bytes(), shownTestPNG[:4])
 	}
 
-	text := putShown(t, p.Root, shownWrite(t, p.Root, "notes.txt", []byte("hello")), "", t1.Add(2*time.Second))
-	// A record claiming an image with an extension outside the table is refused, never sent as that type.
+	text := putShown(t, p.Root, shownWrite(t, p.Root, "notes.txt", []byte("hello")), "", t1.Add(4*time.Second))
+	// A record claiming an image with a type outside the table is left out by the reader, so its route is 404.
 	dir := shown.Dir(p.Root)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rec, err := json.Marshal(shown.Shown{ID: "wxyz", Kind: "image", Path: filepath.Join(p.Root, "page.html"), Agent: "ag",
+	rec, err := json.Marshal(shown.Shown{ID: "wxyz", Kind: "image", ImageType: "image/tiff", Path: filepath.Join(p.Root, "page.html"), Agent: "ag",
 		Task: "T-01", Shown: 1, Updated: 1, Rev: 1, Bytes: 4})
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +287,7 @@ func TestShownImageRoute(t *testing.T) {
 		code int
 	}{
 		{"not an image", shownImagePath + "?" + shownQuery(text.ID, 1), http.StatusBadRequest},
-		{"unknown image type", shownImagePath + "?" + shownQuery("wxyz", 1), http.StatusBadRequest},
+		{"unknown image type", shownImagePath + "?" + shownQuery("wxyz", 1), http.StatusNotFound},
 		{"missing id", shownImagePath + "?project=pj&rev=1", http.StatusBadRequest},
 		{"missing rev", shownImagePath + "?project=pj&id=" + url.QueryEscape(png.ID), http.StatusBadRequest},
 		{"bad rev", shownImagePath + "?" + shownQuery(png.ID, 0), http.StatusBadRequest},
