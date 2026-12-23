@@ -24,7 +24,7 @@ its known issues are fixed first; nothing is tagged.** Contract `docs/design.md`
   T-2378 a subagent's permission is seen while the terminal reads `working` (the owner's yes, 12-23; the lead's line for it was not seen live: look
   at the first real one). A3 is dropped: a Codex subagent raises no turn event (P6).
   RV-461 closed (one P3 accepted), T-2380's Codex smoke passed. The nightly on 305b1d3 was RED on two faulty tests, repaired by T-2381;
-  the notes and guide are current (T-2379). Then: the nightly by hand GREEN on c9c1c0c or later,
+  the notes and guide are current (T-2379). The nightly by hand is GREEN on c9c1c0c. Then:
   `make release V=0.66.0`, the owner's `! make ship`.
   Then delete `docs/reviews/DD-v0.66.0-*.md`. Next release: the removal of the hook kinds' screen rules (the plan's list of what it must handle; Claude's
   permission rule stays, T-2378). Before it: capture `blocked`/`idle`/`working` around a permission on hc and Rex (RV-460), and a dialog in a
@@ -81,6 +81,8 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Concerns (12-09)
+- (12-23) **A flaky test on Linux:** `TestDropFreeFailsAfterTheRecord/three_failures` (`internal/app/verdict_test.go:377`) resumes while the drop still
+  runs and gets "retry when it settles" (the GREEN nightly on c9c1c0c, its Linux step). The test must wait for the drop to settle first.
 - (12-23) **The gate missed a red test:** T-2366 added files to `tests/conformance/testdata/waits`, which the kinds' tests read (`kinds/claude/kind`,
   `kinds/codex/kind`), and the gate ran neither package: it picks packages by Go imports. Only the nightly saw it. Let the gate add the packages
   whose tests read a changed `testdata` dir, or give each kind its own captures.
