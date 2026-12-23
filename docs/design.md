@@ -514,7 +514,7 @@ no opened browser. The pages' look: `docs/ui/shown.md`; the reasons: `docs/resea
 - **Kinds,** by the file's name: png, jpg, jpeg, gif, webp, avif, svg an image (20 MB); `.md` markdown, `.html` and `.htm` an HTML page, any
   other valid UTF-8 text (2 MB). An image whose bytes are another known type is refused.
 - **Refused, one line naming the rule:** not a regular file, too large, another kind, and secret files by name or folder, after symlinks are
-  resolved (`.env*` but its examples, keys, credentials, `~/.ssh`, the CLIs' own config folders). An accident guard: a renamed copy passes.
+  resolved (`.env*` and `*.env` but the examples, keys, credential and state files of common tools, `~/.ssh`, `~/.kube`, the CLIs' own config folders; the list: `internal/shown/admit.go`). An accident guard: a renamed copy passes.
   Any other file the process can read may be shown, outside the project too.
 - **An agent's page never reaches `obor web`:** HTML travels as JSON and runs only in `<iframe sandbox="allow-scripts" srcdoc>` with a policy
   that loads nothing; it is served at no address of its own. Writes and the terminal's socket want the page's own `Origin`, which such a
