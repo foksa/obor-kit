@@ -156,10 +156,15 @@ type Lane struct {
 	Paths   []string `json:"paths,omitempty"`
 	Warning string   `json:"warning"`
 	Agent   string   `json:"agent,omitempty"`
-	// GitErr is why git did not say all of the row (nil: it did): a read that failed, or the end of the reads' time
-	// (it wraps the context's error). Only obor web's lane memory reads it (view.LaneMemory).
-	GitErr error `json:"-"`
+	// Late is what the store and HEAD say of a lane whose changes git did not read in time (nil: it did, or another
+	// read failed). It is for showing only, and only obor web's view reads it (view.shownLanes): a free in it is never
+	// an authority for a dispatch, a restore or a drop, which read State.
+	Late *LateLane `json:"-"`
 }
+
+// LateLane is a lane's state by FreeState without what git did not read in time (no changes, no merge evidence), and
+// git's error.
+type LateLane struct{ State, Why string }
 
 // Dirty: the lane has uncommitted work (Paths). obor status --json writes it as the lane's "dirty" (view.Lane).
 func (l Lane) Dirty() bool { return len(l.Paths) > 0 }

@@ -98,6 +98,8 @@
     for (const n of v?.notes || []) w.push({ text: n, state: "pending" });
     return w;
   });
+  // Only an unknown or a missing lane has a reason of its own: on any other state it is why the changes were not read.
+  const changesUnread = (l: Lane) => !!l.reason && l.state !== "unknown" && l.state !== "missing";
   const laneStage = (l: Lane) => stageOf(task(l.task));
   const waitWhy = (w: WaitItem) => {
     if (w.waits_on === "after") return "after " + (w.after || []).join(", ") + (w.why ? " · " + w.why : "");
@@ -111,10 +113,9 @@
   }
 </script>
 
-<!-- What git alone tells of a lane, when its read failed: how old the shown row is, or that no row is known yet. The error is the title. -->
+<!-- A lane whose uncommitted changes git did not read in time: its state is current without them. The error is the title. -->
 {#snippet laneRead(l: Lane)}
-  {#if l.read_age !== undefined}<span class="small muted lread" title={l.reason || undefined}>read {dur(l.read_age)} ago</span>
-  {:else if l.state === "reading"}<span class="small muted lread" title={l.reason || undefined}>reading…</span>{/if}
+  {#if changesUnread(l)}<span class="small muted lread" title={l.reason}>changes not read</span>{/if}
 {/snippet}
 
 <div class="page">
@@ -294,7 +295,7 @@
           <article class="card lane busy t-{st.tone}">
             <div class="lhead">
               <span class="mono lname">{l.lane}</span>
-              {#if l.column !== "reading"}<Pill state={l.column} />{/if}
+              <Pill state={l.column} />
               {@render laneRead(l)}
               <span class="mono small muted ell">{[l.type, tk.spec_rev ? "spec r" + tk.spec_rev : "", tk.attempt && tk.attempt > 1 ? "attempt " + tk.attempt : "", tk.effort ? "effort " + tk.effort : ""].filter(Boolean).join(" · ")}</span>
               <span class="mono elapsed"><Rel at={l.since} mode="for" /></span>
@@ -308,7 +309,7 @@
               {#if tk.job}<span>job <a class="mono" href={href.job(project, tk.job.id)}>{jobStep(tk.job.id)}</a>{#if !tk.job.delivered} <Pill state="not fetched" />{/if}</span>{/if}
               {#if l.branch}<span class="muted">branch <span class="mono">{l.branch}</span>{#if l.dirty}<span class="dirty"> · dirty</span>{/if}</span>{/if}
               {#if l.op}<span class="muted">{l.op}</span>{/if}
-              {#if l.reason && l.read_age === undefined && l.state !== "reading"}<Pill state="fail" text={l.reason} />{/if}
+              {#if l.reason && !changesUnread(l)}<Pill state="fail" text={l.reason} />{/if}
               {#if l.warning}<Pill state="fail" text={l.warning} />{/if}
             </div>
             <Background list={l.background} />

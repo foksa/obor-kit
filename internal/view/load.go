@@ -18,11 +18,10 @@ import (
 // the agents' one ps and their panes' process info. Zero fields are the real things but info, which the caller
 // supplies (the read model has no terminal); a test sets them to count what a read spawns.
 type reading struct {
-	ask    func(ctx context.Context, path string) (wire.Status, error)
-	git    func(ctx context.Context, dir string, args ...string) (string, error)
-	procs  func(ctx context.Context) ([]Proc, error)
-	info   func(ctx context.Context, pane string) (port.ProcessInfo, error)
-	memory *LaneMemory // the last good lane rows (nil: none kept)
+	ask   func(ctx context.Context, path string) (wire.Status, error)
+	git   func(ctx context.Context, dir string, args ...string) (string, error)
+	procs func(ctx context.Context) ([]Proc, error)
+	info  func(ctx context.Context, pane string) (port.ProcessInfo, error)
 }
 
 // inputs is what the reads share: one config snapshot (cfg; warn is its line for a key this binary does not know), the
@@ -53,13 +52,13 @@ func (r reading) open(ctx context.Context, root string) inputs {
 	return in
 }
 
-// Load is reading{}.load: the project's whole view, built as `obor status --json` builds it. `obor web` builds every
-// project of the machine this way; the CLI builds the same Input itself, since it also needs the config for serve's
-// and web's service lines. info is the terminal's process info of one pane (ScanBackground; nil: no background processes read);
-// lanes keeps each lane's last good row between loads.
+// Load is reading{}.load: the project's whole view, built as `obor status --json` builds it but for a lane whose changes
+// git did not read in time (shownLanes). `obor web` builds every project of the machine this way; the CLI builds the
+// same Input itself, since it also needs the config for serve's and web's service lines. info is the terminal's process
+// info of one pane (ScanBackground; nil: no background processes read).
 func Load(ctx context.Context, root string, now time.Time, events int,
-	info func(ctx context.Context, pane string) (port.ProcessInfo, error), lanes *LaneMemory) (Project, error) {
-	return reading{info: info, memory: lanes}.load(ctx, root, now, events)
+	info func(ctx context.Context, pane string) (port.ProcessInfo, error)) (Project, error) {
+	return reading{info: info}.load(ctx, root, now, events)
 }
 
 // load is Load: serve is asked (down: its error, not an error here), the lane table is read from git and the store
@@ -72,7 +71,7 @@ func (r reading) load(ctx context.Context, root string, now time.Time, events in
 		return Project{}, in.err
 	}
 	return Build(Input{Status: in.ss, Err: in.serr, Lanes: in.p, DB: in.db, Now: now, Events: events,
-		Notes: Notes(in.cfg.Root, in.warn), Background: r.background(ctx, in.cfg.Root, in.ss, in.serr), Memory: r.memory}), nil
+		Notes: Notes(in.cfg.Root, in.warn), Background: r.background(ctx, in.cfg.Root, in.ss, in.serr), Page: true}), nil
 }
 
 // LoadTask is the task pages' read, narrow: serve's answer, one config read and the store's lane rows and
@@ -154,6 +153,19 @@ func (r reading) lanes(ctx context.Context, cfg *config.Config) *checks.LaneTabl
 	p := checks.NewLaneTable(ctx, cfg)
 	p.Git = r.git
 	return p
+}
+
+// shownLanes is p's lanes as obor web shows them: a lane whose changes git did not read in time has the state the store
+// and its HEAD give now (port.Lane.Late), with git's error as its reason, in place of unknown.
+func shownLanes(p *checks.LaneTable) []port.Lane {
+	out := slices.Clone(p.States())
+	for i, s := range out {
+		if s.Late != nil {
+			s.State, s.Reason = s.Late.State, s.Late.Why
+			out[i] = p.Stored(s)
+		}
+	}
+	return out
 }
 
 // storeAt is the project's store at root, read-only, and the func that closes it (no project root or no store yet: a

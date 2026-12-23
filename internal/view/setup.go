@@ -136,7 +136,7 @@ func (r reading) setup(ctx context.Context, root string) (Setup, error) {
 	}
 	v := Project{}
 	ps := serveOf(&v, in.ss, in.serr, in.p, nil)
-	return setup(in.cfg, in.p.States(), v, in.db, rev, ps.Free, time.Now()), nil
+	return setup(in.cfg, shownLanes(in.p), v, in.db, rev, ps.Free, time.Now()), nil
 }
 
 // configRev is .obor/config.json's revision under root (config.Rev; "": no file): the page's edits name it, and serve

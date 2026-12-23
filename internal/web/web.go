@@ -159,8 +159,6 @@ type Server struct {
 	// fits is the terminal view's Fit per pane (fit.go); recs the projects whose state records this obor web (fitoff.go).
 	fits fitBoard
 	recs recorded
-	// lanes is each lane's last good row, for a build whose git read fails.
-	lanes view.LaneMemory
 	// shown is the shown pages cached per project (shown.go).
 	shown shownCache
 	// tailscale is this Mac's Tailscale DNS name (Tailscale): an atomic, since reach sets it while requests run.
@@ -1145,7 +1143,7 @@ func (s *Server) build(ctx context.Context, root string) (view.Project, error) {
 	if s.Process != nil {
 		info = s.Process(root)
 	}
-	return view.Load(ctx, root, time.Now(), n, info, &s.lanes)
+	return view.Load(ctx, root, time.Now(), n, info)
 }
 
 // tailnet is Tailscale's address ranges: its CGNAT IPv4 block and its IPv6 ULA prefix (owner 12-07: obor web may

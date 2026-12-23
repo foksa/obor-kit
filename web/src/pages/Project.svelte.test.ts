@@ -134,16 +134,15 @@ describe("the project page", () => {
     dirty: false, warning: null, free: false, column: "working", ...over,
   });
   test.each<[string, Partial<Lane>, { read: string | undefined; red: string[] }]>([
-    ["a remembered busy row: its state and its age", { read_age: 40, reason: timedOut }, { read: "read 40s ago", red: [] }],
-    ["a remembered free row: its state and its age", { read_age: 125, reason: timedOut, state: "free", column: "free", free: true },
-      { read: "read 2m ago", red: [] }],
-    ["a row read just now, remembered already", { read_age: 0, reason: timedOut }, { read: "read 0s ago", red: [] }],
-    ["no row yet: reading…", { state: "reading", column: "reading", reason: timedOut }, { read: "reading…", red: [] }],
-    ["no row yet, serve's phase known: the phase and reading…", { state: "reading", column: "gating", reason: timedOut },
-      { read: "reading…", red: [] }],
-    ["another error and no row: the red unknown with its reason", { state: "unknown", column: "unknown", reason: "git status: not a git repository" },
+    ["a busy lane, its changes not read: its state and the muted text", { reason: timedOut }, { read: "changes not read", red: [] }],
+    ["a free lane, its changes not read", { reason: timedOut, state: "free", column: "free", free: true },
+      { read: "changes not read", red: [] }],
+    ["a gating lane, its changes not read: serve's phase", { reason: timedOut, column: "gating" }, { read: "changes not read", red: [] }],
+    ["another error: the red unknown with its reason", { state: "unknown", column: "unknown", reason: "git status: not a git repository" },
       { read: undefined, red: ["unknown", "git status: not a git repository"] }],
-    ["read now: no age", {}, { read: undefined, red: [] }],
+    ["missing with its reason: red too", { state: "missing", column: "missing", reason: "serve's add of the lane has not finished" },
+      { read: undefined, red: ["missing", "serve's add of the lane has not finished"] }],
+    ["read in time", {}, { read: undefined, red: [] }],
   ])("a lane's card, %s", async (_, over, want) => {
     const l = laneOf(over);
     web(view({ lanes: [l] }), [entry({})], strip);
@@ -159,7 +158,20 @@ describe("the project page", () => {
     }
     expect([...card!.querySelectorAll(".pill.t-bad")].map((p) => p.textContent)).toEqual(want.red);
     const pill = card!.querySelector(".lhead .pill")?.textContent;
-    expect(pill, "the state column").toBe(l.column === "reading" ? undefined : l.column);
+    expect(pill, "the state column").toBe(l.column);
+  });
+
+  test("a free lane whose changes were not read counts as free, and its merged task is not under Working", async () => {
+    const slow = laneOf({ reason: timedOut, state: "free", column: "free", free: true });
+    web(view({ lanes: [slow, laneOf({ lane: "L-02", task: "T-02", reason: timedOut })] }), [entry({})], strip);
+    const t = await render();
+    const lanes = section(t, "Lanes");
+    expect(lanes?.querySelectorAll(".lread").length, "precondition: both cards say so").toBe(2);
+    expect(lanes!.textContent).toContain("1 busy · 1 free");
+    const working = [...t.querySelectorAll(".stage")].find((s) => s.querySelector(".sname")?.textContent === "Working");
+    expect(working?.querySelector(".n")?.textContent).toBe("1");
+    expect(working!.textContent).toContain("T-02");
+    expect(working!.textContent).not.toContain("T-01");
   });
 
   const unseen = (id: string) => shownPage({ id, title: "Page " + id, seen_rev: 0 });

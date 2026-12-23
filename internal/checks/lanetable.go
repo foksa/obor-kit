@@ -2,7 +2,7 @@ package checks
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"strings"
 	"sync"
@@ -74,7 +74,7 @@ func (p *LaneTable) States() []port.Lane {
 // obor's own links out). Its git reads run in the lane dir (status; headMerged's only for a landed row whose HEAD is
 // not its recorded head); the one read of the main checkout is the link set's, only when an untracked entry is a link;
 // what serve does for its task is the task's phase. Unknown: git or the store could not tell (Reason says why), never
-// free.
+// free. A status or merge-base that ran out of time leaves the row's Late beside that answer, for obor web to show.
 func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 	// The agent is derived from the lane (no row stores it).
 	s := port.Lane{Name: l.Name, Dir: l.Dir, State: port.LaneMissing, Agent: p.Cfg.AgentName("worker", l.Name)}
@@ -102,7 +102,7 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 		// --symbolic-full-name applies to the names after it: HEAD's sha first, then its ref.
 		out, err := p.git(l.Dir, "rev-parse", "--show-toplevel", "HEAD", "--symbolic-full-name", "HEAD")
 		if err != nil {
-			return p.unread(s, "rev-parse", err)
+			return unknown(s, "git rev-parse: "+p.cause(err).Error())
 		}
 		f := strings.Split(strings.TrimSpace(out), "\n")
 		if len(f) != 3 || (f[0] != l.Dir && f[0] != project.Physical(l.Dir)) {
@@ -118,7 +118,13 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 	s.Task = p.Cfg.TaskFromBranch(s.Branch)
 	paths, err := project.LaneDirt(p.Cfg, l.Dir, p.git)
 	if err != nil {
-		return p.unread(s, "status", err)
+		err = p.cause(err)
+		s = unknown(s, "git status: "+err.Error())
+		if rows, rowsErr := p.Rows(); rowsErr == nil && errors.Is(err, context.DeadlineExceeded) {
+			row := rows[l.Name]
+			s.Late = &port.LateLane{State: port.FreeState(&row, head, false, nil), Why: s.Reason}
+		}
+		return s
 	}
 	s.Paths = paths
 	// An unreadable store cannot tell whether a task holds the lane: unknown, never free. A fresh project has
@@ -129,8 +135,9 @@ func (p *LaneTable) LaneState(l config.Lane) port.Lane {
 	}
 	row := rows[l.Name]
 	s.State = port.FreeState(&row, head, s.Dirty(), func() bool { return p.headMerged(l.Dir, head) })
-	if end := p.ctx.Err(); end != nil { // a read whose failure is no error here (headMerged, the link set) may be cut off
-		s.GitErr = fmt.Errorf("git: %w", end)
+	// a read whose failure is no error here (headMerged, the link set) may be cut off
+	if end := p.ctx.Err(); errors.Is(end, context.DeadlineExceeded) {
+		s.Late = &port.LateLane{State: s.State, Why: "git: " + end.Error()}
 	}
 	return p.Stored(s)
 }
@@ -146,14 +153,13 @@ func (p *LaneTable) Stored(s port.Lane) port.Lane {
 	return s
 }
 
-// unread is s as a lane whose git read (git <verb>) failed with err: unknown, its GitErr the reason. The context's
-// error stands for err once the reads' time is over: a git it ended says only which signal ended it.
-func (p *LaneTable) unread(s port.Lane, verb string, err error) port.Lane {
+// cause is why a git read failed with err: the context's error once the reads' time is over (a git it ended says only
+// which signal ended it), else err.
+func (p *LaneTable) cause(err error) error {
 	if end := p.ctx.Err(); end != nil {
-		err = end
+		return end
 	}
-	s.GitErr = fmt.Errorf("git %s: %w", verb, err)
-	return unknown(s, s.GitErr.Error())
+	return err
 }
 
 // headMerged: head (the lane's HEAD read for this check) is in the target branch's history (merge.target_branch), read

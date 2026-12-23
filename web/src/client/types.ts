@@ -74,7 +74,7 @@ export interface Lane {
   branch: string | null;
   task: string | null;
   state: string;
-  reason: string | null;
+  reason: string | null; // why it is unknown or missing; on any other state: git's error, its changes were not read in time
   done_age: number | null;
   dirty: boolean;
   paths?: string[]; // the uncommitted paths a dirty lane holds, when known: what a wait names
@@ -86,7 +86,6 @@ export interface Lane {
   free: boolean;
   column: string;
   since?: number;
-  read_age?: number; // seconds since git last answered for the lane, when its read failed (reason: the error)
   background?: Background[];
 }
 
