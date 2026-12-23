@@ -172,7 +172,7 @@ func codexLive(l *lab, turn bool) {
 
 	// 7: GUARD-codex: obor's guard refuses a worker's calls, and its start keeps the shell from taking typed text.
 	cxGuardOwn(l, codexHome, turn)
-	cxGuards(l, codexHome, turn, []string{"stdin-no-tty"})
+	cxGuards(l, codexHome, turn, []string{"stdin-no-tty", "fail-block"})
 }
 
 // cxWaitRow is WAIT-codex: the shipped worker start (launchOf: the real kit, so its wait hooks and their hashes) asks one

@@ -7,8 +7,8 @@
 // probe's own, trusted by hash: one sh script that logs each event with its time, stdin and the cwd's files, then
 // answers by the mark in a call's input (cxGuardHook). The steps run cxGuardAtOnce at a time.
 // `make conformance KIND=codex TIER=live TURN=1 GUARDS=1` runs these rows without the rest of codexLive, GUARDS=shell,mcp
-// the named steps (own and lead: the two on obor's hooks), GUARDS unset GUARD-codex and stdin-no-tty, after codexLive's
-// other rows; GUARD_CAPTURES=<dir> writes each step's hook log, last screen and what
+// the named steps (own and lead: the two on obor's hooks), GUARDS unset GUARD-codex, stdin-no-tty and fail-block, after
+// codexLive's other rows; GUARD_CAPTURES=<dir> writes each step's hook log, last screen and what
 // the model read there, scrubbed (testdata/guard).
 package main
 
