@@ -21,7 +21,8 @@
 // a worker edits is not checked (placement is checked at accept). An MCP tool call (tool_name "mcp",
 // tool_input.mcp_server; a kind's transport maps its CLI's MCP tool to it) is denied for a lane-bound role (a worker,
 // the owner's drive agent) when it names a server the project's committed MCP config (agents.ProjectMCPFile) does not
-// declare; obor's own is always allowed. An agent CLI run headless (codex exec,
+// declare; obor's own is always allowed. The deny line names agents.ProjectMCPFile, or the file tool_input.mcp_file
+// names: a kind whose declared servers live in another file (Codex's .codex/config.toml) sends it. An agent CLI run headless (codex exec,
 // claude -p, opencode run) is denied for every role: agents run in the terminal's panes. An agent's shell command that
 // names one of obor web's write routes at its loopback address is denied for every role (the lead included): the page's
 // writes are the owner's (their shell, obor web). A shell command running `agy agentapi new-conversation` is denied to
@@ -151,15 +152,16 @@ type event struct {
 		RunInBackground bool   `json:"run_in_background"`
 		Description     string `json:"description"`
 		MCPServer       string `json:"mcp_server"`
-		Tool            string `json:"tool"` // an unguarded or subagent call's: the CLI's tool
-		Why             string `json:"why"`  // an unguarded or subagent call's: the transport's reason for its deny
+		MCPFile         string `json:"mcp_file"` // an mcp call's: the config file its servers are declared in
+		Tool            string `json:"tool"`     // an unguarded or subagent call's: the CLI's tool
+		Why             string `json:"why"`      // an unguarded or subagent call's: the transport's reason for its deny
 	} `json:"tool_input"`
 }
 
 type guard struct {
 	env                    project.Env
 	tool, cwd, cmd, target string
-	mcpServer              string // an mcp call's server name (tool_input.mcp_server)
+	mcpServer, mcpFile     string // an mcp call's server name and its config file (tool_input.mcp_server, .mcp_file)
 	cliTool, why           string // an unguarded or subagent call's CLI tool and the transport's reason (tool_input.tool, .why)
 	background             bool   // a Bash call run in the background (run_in_background)
 	description, session   string // the Bash call's description, the hook's session id
@@ -240,8 +242,8 @@ func load(input []byte, env project.Env) *guard {
 		return nil
 	}
 	g := &guard{env: env, tool: ev.ToolName, cwd: ev.Cwd, cmd: ev.ToolInput.Command, target: ev.ToolInput.FilePath,
-		mcpServer: ev.ToolInput.MCPServer, background: ev.ToolInput.RunInBackground, description: ev.ToolInput.Description,
-		session: ev.SessionID, cliTool: ev.ToolInput.Tool, why: ev.ToolInput.Why}
+		mcpServer: ev.ToolInput.MCPServer, mcpFile: ev.ToolInput.MCPFile, background: ev.ToolInput.RunInBackground,
+		description: ev.ToolInput.Description, session: ev.SessionID, cliTool: ev.ToolInput.Tool, why: ev.ToolInput.Why}
 	if g.target == "" {
 		g.target = ev.ToolInput.NotebookPath
 	}
@@ -605,8 +607,15 @@ func listDenial(role string, list []string, r string) string {
 // always a lane-bound role's to call, even while the project declares no server at all.
 const oborServer = "obor"
 
-// mcpOnly is the line every MCP call a lane-bound role may not make gets (owner 11-22).
-const mcpOnly = "obor lanes use the project's MCP servers only (" + agents.ProjectMCPFile + "; owner 11-22)"
+// mcpOnly is the line every MCP call a lane-bound role may not make gets (owner 11-22), naming file: the config file the
+// project's servers are declared in (the event's mcp_file when its kind's servers live elsewhere, else
+// agents.ProjectMCPFile).
+func mcpOnly(file string) string {
+	if file == "" {
+		file = agents.ProjectMCPFile
+	}
+	return "obor lanes use the project's MCP servers only (" + file + "; owner 11-22)"
+}
 
 // mcp guards an MCP tool call (tool_name "mcp", tool_input.mcp_server the server it names): a lane-bound role (the
 // worker, the owner's drive agent) calls the servers the project declares and obor's; the user's own servers and an
@@ -616,10 +625,10 @@ func (g *guard) mcp() {
 		return
 	}
 	if g.mcpServer == "" {
-		deny("an MCP call naming no server — " + mcpOnly)
+		deny("an MCP call naming no server — " + mcpOnly(g.mcpFile))
 	}
 	if !g.projectServers()[g.mcpServer] {
-		deny("MCP server " + g.mcpServer + " — " + mcpOnly)
+		deny("MCP server " + g.mcpServer + " — " + mcpOnly(g.mcpFile))
 	}
 }
 

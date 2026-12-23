@@ -45,6 +45,9 @@ func TestMCPServersProjectOnlyForLaneBound(t *testing.T) {
 		mcp("-", L, "OBOR", rule),    // a server's name is exact: a look-alike is another server
 		mcp("-", L, "", "an MCP call naming no server — "+rule),
 		mcp("lead", P, "probe-b", ""),
+		// A kind whose servers are declared in another file sends its name: the line names that file.
+		mcpIn("-", L, "probe-b", ".codex/config.toml",
+			"MCP server probe-b — obor lanes use the project's MCP servers only (.codex/config.toml; owner 11-22)"),
 	})
 	// A file that does not parse declares nothing.
 	f.Write(agents.ProjectMCPFile, `{"mcpServers": `)

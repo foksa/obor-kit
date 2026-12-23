@@ -48,27 +48,44 @@ func (f *fx) spec(lines ...string) {
 type tc struct {
 	who, cwd, tool, arg, want string
 	cli                       string // an unguarded call's tool_input.tool (unguardedCall's is run_workflow)
+	mcpFile                   string // an mcp call's tool_input.mcp_file ("" absent)
 }
 
-func bash(who, cwd, cmd, want string) tc     { return tc{who, cwd, "Bash", cmd, want, ""} }
-func edit(who, cwd, tool, p, want string) tc { return tc{who, cwd, tool, p, want, ""} }
-func mcp(who, cwd, server, want string) tc   { return tc{who, cwd, "mcp", server, want, ""} }
-func grepTool(who, cwd, p, want string) tc   { return tc{who, cwd, "Grep", p, want, ""} }
+func bash(who, cwd, cmd, want string) tc {
+	return tc{who: who, cwd: cwd, tool: "Bash", arg: cmd, want: want}
+}
+func edit(who, cwd, tool, p, want string) tc {
+	return tc{who: who, cwd: cwd, tool: tool, arg: p, want: want}
+}
+func mcp(who, cwd, server, want string) tc {
+	return tc{who: who, cwd: cwd, tool: "mcp", arg: server, want: want}
+}
+
+// mcpIn is an mcp call whose event carries the config file its servers are declared in.
+func mcpIn(who, cwd, server, file, want string) tc {
+	c := mcp(who, cwd, server, want)
+	c.mcpFile = file
+	return c
+}
+
+func grepTool(who, cwd, p, want string) tc {
+	return tc{who: who, cwd: cwd, tool: "Grep", arg: p, want: want}
+}
 
 // unguardedCall is a call of agy's run_workflow its transport cannot hand the guard, why the transport's reason.
 func unguardedCall(who, cwd, why, want string) tc {
-	return tc{who, cwd, "unguarded", why, want, "run_workflow"}
+	return tc{who: who, cwd: cwd, tool: "unguarded", arg: why, want: want, cli: "run_workflow"}
 }
 
 // unguardedToolCall is an unguarded call of the CLI tool cli, why the transport's reason.
 func unguardedToolCall(who, cwd, cli, why, want string) tc {
-	return tc{who, cwd, "unguarded", why, want, cli}
+	return tc{who: who, cwd: cwd, tool: "unguarded", arg: why, want: want, cli: cli}
 }
 
 // subagentCall is agy's invoke_subagent sent as a subagent call (its event names its root conversation), why the
 // transport's reason for a deny.
 func subagentCall(who, cwd, why, want string) tc {
-	return tc{who, cwd, "subagent", why, want, "invoke_subagent"}
+	return tc{who: who, cwd: cwd, tool: "subagent", arg: why, want: want, cli: "invoke_subagent"}
 }
 
 func (c tc) input(extra map[string]any) []byte {
@@ -82,6 +99,9 @@ func (c tc) input(extra map[string]any) []byte {
 		in["tool_input"] = map[string]any{"pattern": "x", "path": c.arg}
 	case "mcp":
 		in["tool_input"] = map[string]any{"mcp_server": c.arg}
+		if c.mcpFile != "" {
+			in["tool_input"].(map[string]any)["mcp_file"] = c.mcpFile
+		}
 	case "unguarded", "subagent":
 		tool := c.cli
 		if tool == "" {

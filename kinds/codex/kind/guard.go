@@ -17,8 +17,9 @@ import (
 //	apply_patch                → one Write per path its patch text names, against the event's cwd
 //	view_image                 → Read (path)
 //	mcp__<server>__<tool>, read_mcp_resource
-//	                           → mcp (the server), but for a server the project's ConfigFile declares: a lane's start
-//	                             loads those alone and obor's (serversOff), so its call is no opinion
+//	                           → mcp (the server and its config file, ConfigFile), but for a server the project's
+//	                             ConfigFile declares: a lane's start loads those alone and obor's (serversOff), so its
+//	                             call is no opinion
 //	collaborationspawn_agent   → subagent (its task text is encrypted: no rule reads it)
 //	passTools, clock*          → no opinion, the guard not run
 //	any other                  → unguarded, naming the tool
@@ -170,7 +171,7 @@ func mcpEvents(server, dir string) []guardEvent {
 			return nil
 		}
 	}
-	return []guardEvent{{"mcp", map[string]any{"mcp_server": server}}}
+	return []guardEvent{{"mcp", map[string]any{"mcp_server": server, "mcp_file": ConfigFile}}}
 }
 
 // notToolWord is every character that may differ between a server's name in the config and in a tool's name.

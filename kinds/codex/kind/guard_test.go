@@ -55,6 +55,9 @@ func TestGuardTable(t *testing.T) {
 	dir := lane(t, "[mcp_servers.my-tools]\ncommand = \"x\"\n")
 	sub := filepath.Join(dir, "it's")
 	one := func(tool string, input map[string]any) []call { return []call{{tool, dir, input}} }
+	mcpEvent := func(server string) map[string]any {
+		return map[string]any{"mcp_server": server, "mcp_file": kind.ConfigFile}
+	}
 	unguarded := func(tool string) []call {
 		return one("unguarded", map[string]any{"tool": tool, "why": "obor has no rule for Codex tool " + tool + ": update obor"})
 	}
@@ -74,12 +77,13 @@ func TestGuardTable(t *testing.T) {
 			{"Write", dir, map[string]any{"file_path": "/out/c.txt"}}, {"Write", dir, map[string]any{"file_path": sub + "/d.txt"}}}},
 		{"a patch naming no file", dir, "apply_patch", map[string]any{"command": "x"}, one("Write", map[string]any{"file_path": ""})},
 		{"an image", sub, "view_image", map[string]any{"path": "dot.png"}, one("Read", map[string]any{"file_path": sub + "/dot.png"})},
-		{"obor's own MCP tool", dir, "mcp__obor__job_next", nil, one("mcp", map[string]any{"mcp_server": "obor"})},
-		{"a server the project's config does not declare", dir, "mcp__other__a__b", nil, one("mcp", map[string]any{"mcp_server": "other"})},
+		{"obor's own MCP tool", dir, "mcp__obor__job_next", nil, one("mcp", mcpEvent("obor"))},
+		{"a server the project's config does not declare", dir, "mcp__other__a__b", nil, one("mcp", mcpEvent("other"))},
 		{"a server it declares, as a tool's name spells it", dir, "mcp__my_tools__run", nil, nil},
 		{"a resource of a server it does not declare", dir, "read_mcp_resource", map[string]any{"server": "other"},
-			one("mcp", map[string]any{"mcp_server": "other"})},
-		{"a resource naming no server", dir, "read_mcp_resource", nil, one("mcp", map[string]any{"mcp_server": ""})},
+			one("mcp", mcpEvent("other"))},
+		{"a resource of a server it declares, by its config name", dir, "read_mcp_resource", map[string]any{"server": "my-tools"}, nil},
+		{"a resource naming no server", dir, "read_mcp_resource", nil, one("mcp", mcpEvent(""))},
 		{"a subagent", dir, "collaborationspawn_agent", map[string]any{"task_name": "x", "message": "gAAAA"},
 			one("subagent", map[string]any{"tool": "collaborationspawn_agent",
 				"why": "the role's subagents switch is off (agents.roles.<role>.subagents): this agent starts no Codex subagent"})},
