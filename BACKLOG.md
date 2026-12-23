@@ -7,9 +7,18 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-22 20:00. **v0.65.0 is shipped** (tag v0.65.0, main 44c9e4368), installed here, every project's serve is up. Nothing is in
-flight. Merged since, for the next release: T-2350 (a prompt typed into a fresh OpenCode is refused, not lost) and T-2351 (that refusal
-is not a counted failure in a start's first 30 s); RV-453 closed, one unlikely case accepted.
+State, 2026-12-23 12:05. **v0.65.0 is shipped and installed everywhere; `obor show` (the Shown feature) is nearly complete for the next
+release.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
+- **Merged and reviewed** (RV-454..RV-456 closed): T-2352 (a role agent's dialog is lined to the lead, the owner's note after 5 s), T-2353
+  store and command, T-2354 own links, T-2355 routes, T-2357 the 30-day sweep, T-2358 the pages, T-2359 where else, T-2360, T-2361; before
+  them T-2350, T-2351 (RV-453).
+- **In flight:** T-2356 (the line that teaches agents the command, Codex's writable folder, a live run per kind) and T-2362 (a derived title
+  follows the file). T-2356's live row wrote a page of `/etc/hosts` into this project's own list (`qexg`): at its review check that the row uses
+  a scratch project.
+- **Tried by the lead 12-23** on the new build at port 6299: every kind, refusals, live update, delete, the phone's width, project and agent
+  pages; the hostile page in Chrome and in real Safari: nothing got out. Not tried: a tap on a link on a real phone.
+- **The installed obor web is v0.65.0 and has no Shown pages.** Once T-2356 merges, obor-kit's agents print links that open only after the
+  next release is installed. So release soon: review T-2356 and T-2362, then `make release V=0.66.0` (notes, guide), then the owner's `make ship`.
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.
