@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-23 (trial default: the owner took the recommendation, for v0.66.0, after probe T-2366): **one exception to "the terminal's `working`
+  always wins"**: a subagent's permission reads `blocked` while its dialog is on the agent's screen, since herdr reads a named Claude session
+  `working` through it (T-2378). It ends with the dialog, so a gone question holds nothing: the owner's reason for the rule on 12-22. Claude's
+  permission screen rule therefore stays when the other screen rules go (D3).
 - 2026-12-23 (owner: "why would we release with known issues?"; against the advisor's and the lead's "ship as built"): **a release's deep dives'
   confirmed issues are fixed before the ship**, also those the shipped version has already. For v0.66.0: the plan's N1 to N5, the stale waits
   (A1 to A3, `docs/research/v0.66.0-fix-plan.md`) and a lane's late first pane. The lead's reading of its edge: what the plan accepts as
