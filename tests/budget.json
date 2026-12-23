@@ -156,6 +156,10 @@
       "full_s": 36.3,
       "git_procs": 709
     },
+    "obor/internal/shown": {
+      "full_s": 0.7,
+      "git_procs": 0
+    },
     "obor/internal/spec": {
       "full_s": 0.4,
       "git_procs": 0

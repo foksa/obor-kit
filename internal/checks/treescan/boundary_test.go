@@ -42,6 +42,7 @@ var layerOf = map[string]string{
 	"internal/sysproc": base, "internal/plugins": base,
 	"internal/help": base, "internal/background": base, "internal/progstatus": base, "internal/linestream": base,
 	"internal/osnotify": base, "internal/inbox": base, "internal/terminal": base, "internal/sessions": base,
+	"internal/shown": base,
 	// a plugin kind runs its command as a process group (project.Group) and caches its manifest: no bridge
 	// (data and pure functions); the config builds it through agents.Plugins, setup caches it
 	"internal/agents/plugin": base,

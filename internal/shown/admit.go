@@ -1,0 +1,293 @@
+package shown
+
+// The files a show admits: resolve symlinks, a regular file only, the size limit, the secret names and folders of
+// docs/research/obor-show-advice.md §4, the kind by the name the agent gave (png, jpg, jpeg, gif, webp, avif, svg an
+// image; .md markdown; .html and .htm HTML; any other file that is valid UTF-8 text), then the title.
+
+import (
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// The size limits, by kind: an image 20 MB, the rest 2 MB.
+const (
+	maxImage = 20 << 20
+	maxText  = 2 << 20
+)
+
+// The four kinds a page names.
+const (
+	kindImage    = "image"
+	kindMarkdown = "markdown"
+	kindText     = "text"
+	kindHTML     = "html"
+)
+
+var errTooLarge = errors.New("file over the limit")
+
+// kindOf is the kind of a file by the name the agent gave: an image extension, .md, .html/.htm, else text.
+func kindOf(name string) string {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg":
+		return kindImage
+	case ".md":
+		return kindMarkdown
+	case ".html", ".htm":
+		return kindHTML
+	default:
+		return kindText
+	}
+}
+
+// validKind: one of the four kinds.
+func validKind(kind string) bool {
+	return kind == kindImage || kind == kindMarkdown || kind == kindText || kind == kindHTML
+}
+
+// imageTypes are the image extensions whose bytes http.DetectContentType knows: a file with one of these names must
+// hold that type. AVIF and SVG are not checked here.
+var imageTypes = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+}
+
+// admit reads the file at file for a show: the bytes, the kind from the name the agent gave, and the resolved full
+// path. Every refusal is one line naming the limit, the kinds or the rule.
+func admit(file string) (data []byte, kind, path string, err error) {
+	if file == "" {
+		return nil, "", "", errors.New("refused: no file given")
+	}
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+	}
+	path, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, "", "", fmt.Errorf("refused: not a regular file: %s", oneLine(file))
+	}
+	kind = kindOf(file)
+	limit := int64(maxText)
+	if kind == kindImage {
+		limit = maxImage
+	}
+	if fi.Size() > limit {
+		return nil, "", "", refuseSize(kind, file)
+	}
+	if rule, secret := secretRule(path, homeDir()); secret {
+		return nil, "", "", fmt.Errorf("refused: secret file (%s): %s", rule, oneLine(file))
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+	}
+	data, err = io.ReadAll(io.LimitReader(f, limit+1))
+	f.Close()
+	if err != nil {
+		return nil, "", "", fmt.Errorf("refused: %s: %s", oneLine(file), oneLine(err.Error()))
+	}
+	if int64(len(data)) > limit {
+		return nil, "", "", refuseSize(kind, file)
+	}
+	if err := checkKind(kind, file, data); err != nil {
+		return nil, "", "", err
+	}
+	return data, kind, path, nil
+}
+
+// refuseSize is the refusal for a file over its kind's size limit.
+func refuseSize(kind, file string) error {
+	if kind == kindImage {
+		return fmt.Errorf("refused: image over the 20 MB limit: %s", oneLine(file))
+	}
+	return fmt.Errorf("refused: %s over the 2 MB limit: %s", kind, oneLine(file))
+}
+
+// checkKind refuses an image whose known bytes are another type, and a markdown, HTML or text file that is not
+// UTF-8 text.
+func checkKind(kind, file string, data []byte) error {
+	base := oneLine(filepath.Base(file))
+	if kind == kindImage {
+		want, ok := imageTypes[strings.ToLower(filepath.Ext(file))]
+		if !ok {
+			return nil
+		}
+		if got := http.DetectContentType(data); got != want {
+			return fmt.Errorf("refused: %s holds %s, but its name says %s", base, got, want)
+		}
+		return nil
+	}
+	if !utf8.Valid(data) {
+		return fmt.Errorf("refused: %s is not UTF-8 text (a page is an image, markdown, HTML or UTF-8 text)", base)
+	}
+	return nil
+}
+
+// secretRule is why path is refused as a secret file, by name or by folder: the accident guard of §4. path is
+// resolved; a listed folder and the settings file are matched as written and with their own symlinks resolved; home
+// "" skips the folder rules.
+func secretRule(path, home string) (rule string, secret bool) {
+	base := strings.ToLower(filepath.Base(path))
+	switch {
+	case base == ".env":
+		return "name .env", true
+	case strings.HasPrefix(base, ".env.") && !slices.Contains([]string{".env.example", ".env.sample", ".env.template"}, base):
+		return "name .env.*", true
+	case strings.HasSuffix(base, ".pem"):
+		return "name *.pem", true
+	case strings.HasSuffix(base, ".key"):
+		return "name *.key", true
+	case base == ".netrc":
+		return "name .netrc", true
+	case strings.HasPrefix(base, "id_rsa"):
+		return "name id_rsa*", true
+	case strings.HasPrefix(base, "id_ed25519"):
+		return "name id_ed25519*", true
+	case base == "auth.json":
+		return "name auth.json", true
+	case strings.HasPrefix(base, "credentials"):
+		return "name credentials*", true
+	}
+	if home == "" {
+		return "", false
+	}
+	for _, dir := range []string{".ssh", ".aws", ".gnupg", ".config", ".codex", ".claude", filepath.Join(".obor", "plugins")} {
+		written := filepath.Join(home, dir)
+		if under(path, written) {
+			return "folder ~/" + filepath.ToSlash(dir), true
+		}
+		if resolved, err := filepath.EvalSymlinks(written); err == nil && resolved != written && under(path, resolved) {
+			return "folder ~/" + filepath.ToSlash(dir), true
+		}
+	}
+	settings := filepath.Join(home, ".obor", "settings.json")
+	if path == settings {
+		return "file ~/.obor/settings.json", true
+	}
+	if resolved, err := filepath.EvalSymlinks(settings); err == nil && resolved != settings && path == resolved {
+		return "file ~/.obor/settings.json", true
+	}
+	return "", false
+}
+
+// under is path inside dir (both clean absolute paths).
+func under(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// homeDir is the user's home with symlinks resolved; "" when it cannot be read.
+func homeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		return resolved
+	}
+	return filepath.Clean(home)
+}
+
+// oneLine is s without control characters, so a refusal or a message stays one line.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// titleMax is the longest title kept, in characters.
+const titleMax = 200
+
+// cleanTitle is a title as a page keeps it: control characters out, trimmed, at most 200 characters.
+func cleanTitle(s string) string {
+	out := strings.TrimSpace(oneLine(s))
+	if r := []rune(out); len(r) > titleMax {
+		out = strings.TrimSpace(string(r[:titleMax]))
+	}
+	return out
+}
+
+// deriveTitle is a page's title when none was given: a markdown file's first "#" heading, an HTML file's <title>,
+// else the file name the agent gave.
+func deriveTitle(kind string, data []byte, name string) string {
+	var title string
+	switch kind {
+	case kindMarkdown:
+		title = markdownTitle(string(data))
+	case kindHTML:
+		title = htmlTitle(string(data))
+	}
+	if title = cleanTitle(title); title == "" {
+		title = cleanTitle(name)
+	}
+	return title
+}
+
+// markdownTitle is the first level-1 ATX heading of markdown, outside fenced code blocks.
+func markdownTitle(text string) string {
+	fence := false
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimRight(line, "\r")
+		trimmed := strings.TrimLeft(line, " ")
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = !fence
+			continue
+		}
+		if fence {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "# ") {
+			if title := strings.TrimSpace(trimmed[2:]); title != "" {
+				return title
+			}
+		}
+	}
+	return ""
+}
+
+// htmlTitle is the text of an HTML file's first <title> element.
+func htmlTitle(text string) string {
+	lower := strings.ToLower(text)
+	i := strings.Index(lower, "<title")
+	if i < 0 {
+		return ""
+	}
+	rest := text[i+len("<title"):]
+	if rest == "" {
+		return ""
+	}
+	if c := rest[0]; c != '>' && c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '/' {
+		return ""
+	}
+	open := strings.IndexByte(rest, '>')
+	if open < 0 {
+		return ""
+	}
+	body := rest[open+1:]
+	end := strings.Index(strings.ToLower(body), "</title>")
+	if end < 0 {
+		return ""
+	}
+	return html.UnescapeString(body[:end])
+}

@@ -62,6 +62,8 @@ var Commands = []Command{
 	{"tell-lead", `obor tell-lead "<text>"`, "post a line to this project's lead (from a drive)", "agents"},
 	{"prompt", `obor prompt <agent> "<text>" [--clear]`, "type your own prompt into the lead's, a role agent's or a drive agent's pane, as if you typed it there (a draft in its input stays; --clear replaces it first; a lane worker or the integrator gets obor resume)", "agents"},
 	{"whoami", "obor whoami [--json]", "this session's role, agent, lane, task and the protected files it may edit", "agents"},
+	{"show", `obor show <file> [--title "<text>"]`,
+		"keep a copy of a file (an image, markdown, text or a self-contained HTML page) and print its link in obor web for the owner", "agents"},
 	{"status", "obor status [--facts] [--json] [--short]",
 		"serve, lanes, agents, what needs you, the last full check", "project"},
 	{"fit", "obor fit [off [<agent>]]",

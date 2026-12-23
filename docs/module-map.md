@@ -146,6 +146,14 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `obor help` and shown by obor web's Help page, and README's "First steps", "Requirements", "Install" and "Set up a project" sections (`Sections`).
 - `selfexec`: a long-running obor process follows a new obor binary: `Candidate` (the binary the kit's shim
   would run now), `Watch.Changed`, `Exec` (the shim, in place). Callers: serve, web.
+- `shown`: the files agents show the owner (`obor show`, `<root>/.obor/state/shown/`): `<id>.json` (the record),
+  `<id>.<rev>` (the content) and `<id>.seen` (the last revision the owner opened), no serve, event log or database
+  involved. `Dir(root)`, `Put(root, Show{File, Title, Agent, Task}, now)` (resolve symlinks, a regular file only,
+  image 20 MB and the rest 2 MB, the secret names and folders, the kind by name, an image's bytes and UTF-8 text
+  checked, the title), `List(root)`
+  (last shown first), `Open(root, id, rev)` (`ErrNone` for no such page or revision), `Seen(root, id, rev)` and
+  `Delete(root, id)`. A reader trusts no record: the id is the file's name and its alphabet, the kind is one of the
+  four, the size is the content's, and a record that does not parse is left out.
 - `store`: the project's SQLite database (`.obor/state/obor.db`) and the rules of one writer: `store.OpenRW` for
   serve (WAL, `synchronous=FULL`, one connection, schema version in `meta`), `store.OpenRO` for hooks and CLIs
   (read-only, short `busy_timeout`), `store.Backup`/`BackupDaily` (`VACUUM INTO`; a daily backup is gzip'd,

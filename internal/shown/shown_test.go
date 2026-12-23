@@ -1,0 +1,675 @@
+package shown
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func write(t *testing.T, path string, data []byte) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func sized(t *testing.T, path string, size int64, head []byte) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(head) > 0 {
+		if _, err := f.Write(head); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+var (
+	pngBytes  = append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...)
+	jpegBytes = append([]byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00"), make([]byte, 32)...)
+)
+
+// Every refusal is one line naming the rule, limit or kind, and leaves no record: each name rule, a symlink to a
+// secret, a folder, a FIFO, one byte over each limit, a PNG name with JPEG bytes, a binary file and a missing file.
+func TestPutRefusals(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, want string
+		make       func(t *testing.T, root string) string
+	}{
+		{".env", "name .env", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, ".env"), []byte("SECRET=1\n"))
+		}},
+		{".env.local", "name .env.*", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, ".env.local"), []byte("SECRET=1\n"))
+		}},
+		{".pem", "name *.pem", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "cert.pem"), []byte("pem"))
+		}},
+		{".key", "name *.key", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "server.key"), []byte("key"))
+		}},
+		{".netrc", "name .netrc", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, ".netrc"), []byte("machine x\n"))
+		}},
+		{"id_rsa", "name id_rsa*", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "id_rsa"), []byte("key"))
+		}},
+		{"id_rsa.pub", "name id_rsa*", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "id_rsa.pub"), []byte("key"))
+		}},
+		{"id_ed25519", "name id_ed25519*", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "id_ed25519"), []byte("key"))
+		}},
+		{"auth.json", "name auth.json", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "auth.json"), []byte("{}"))
+		}},
+		{"credentials", "name credentials*", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "credentials.json"), []byte("{}"))
+		}},
+		{"symlink to .env", "name .env", func(t *testing.T, root string) string {
+			secret := write(t, filepath.Join(root, ".env"), []byte("SECRET=1\n"))
+			link := filepath.Join(root, "notes.txt")
+			if err := os.Symlink(secret, link); err != nil {
+				t.Fatal(err)
+			}
+			return link
+		}},
+		{"folder", "not a regular file", func(t *testing.T, root string) string {
+			dir := filepath.Join(root, "folder")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return dir
+		}},
+		{"fifo", "not a regular file", func(t *testing.T, root string) string {
+			path := filepath.Join(root, "pipe")
+			if err := syscall.Mkfifo(path, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return path
+		}},
+		{"image over 20 MB", "20 MB", func(t *testing.T, root string) string {
+			return sized(t, filepath.Join(root, "big.png"), maxImage+1, []byte("\x89PNG\r\n\x1a\n"))
+		}},
+		{"text over 2 MB", "2 MB", func(t *testing.T, root string) string {
+			return sized(t, filepath.Join(root, "big.txt"), maxText+1, []byte("text"))
+		}},
+		{"markdown over 2 MB", "2 MB", func(t *testing.T, root string) string {
+			return sized(t, filepath.Join(root, "big.md"), maxText+1, []byte("# big\n"))
+		}},
+		{"PNG name with JPEG bytes", "image/jpeg", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "shot.png"), jpegBytes)
+		}},
+		{"binary file", "UTF-8", func(t *testing.T, root string) string {
+			return write(t, filepath.Join(root, "blob.txt"), []byte{0xff, 0xfe, 0xfd, 0x00})
+		}},
+		{"missing file", "no such file", func(t *testing.T, root string) string {
+			return filepath.Join(root, "missing.txt")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			file := c.make(t, root)
+			_, err := Put(root, Show{File: file, Agent: "ag", Task: "T-01"}, time.Unix(1_700_000_000, 0))
+			if err == nil {
+				t.Fatal("Put accepted a file it must refuse")
+			}
+			if strings.Contains(err.Error(), "\n") {
+				t.Errorf("refusal is not one line: %q", err.Error())
+			}
+			if !strings.Contains(err.Error(), c.want) {
+				t.Errorf("refusal %q lacks %q", err.Error(), c.want)
+			}
+			if list, lerr := List(root); lerr != nil || len(list) != 0 {
+				t.Errorf("a refused show left pages %v (err %v)", list, lerr)
+			}
+		})
+	}
+}
+
+// The secret rule table: the folder rules of advice §4 (as written and through a symlink), the settings file, the
+// allowed .env examples and ordinary files outside the secret folders. The name rules are rows of TestPutRefusals.
+func TestSecretRules(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		home = resolved
+	}
+	dotfiles := filepath.Join(home, "dotfiles")
+	realAws := filepath.Join(dotfiles, "aws")
+	if err := os.MkdirAll(realAws, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realAws, filepath.Join(home, ".aws")); err != nil {
+		t.Fatal(err)
+	}
+	realSettings := filepath.Join(dotfiles, "settings.json")
+	write(t, realSettings, []byte("{}"))
+	if err := os.MkdirAll(filepath.Join(home, ".obor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realSettings, filepath.Join(home, ".obor", "settings.json")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name   string
+		path   string
+		want   string
+		secret bool
+	}{
+		{".env.example", filepath.Join(home, "work", ".env.example"), "", false},
+		{".env.sample", filepath.Join(home, "work", ".env.sample"), "", false},
+		{".env.template", filepath.Join(home, "work", ".env.template"), "", false},
+		{"ssh folder", filepath.Join(home, ".ssh", "config"), "folder ~/.ssh", true},
+		{"aws folder", filepath.Join(home, ".aws", "config"), "folder ~/.aws", true},
+		{"symlinked secret folder", filepath.Join(realAws, "config"), "folder ~/.aws", true},
+		{"gnupg folder", filepath.Join(home, ".gnupg", "pubring.kbx"), "folder ~/.gnupg", true},
+		{"config folder", filepath.Join(home, ".config", "app", "settings.json"), "folder ~/.config", true},
+		{"codex folder", filepath.Join(home, ".codex", "config.toml"), "folder ~/.codex", true},
+		{"claude folder", filepath.Join(home, ".claude", "settings.json"), "folder ~/.claude", true},
+		{"plugins folder", filepath.Join(home, ".obor", "plugins", "x.json"), "folder ~/.obor/plugins", true},
+		{"obor settings", filepath.Join(home, ".obor", "settings.json"), "file ~/.obor/settings.json", true},
+		{"symlinked settings", realSettings, "file ~/.obor/settings.json", true},
+		{"obor other", filepath.Join(home, ".obor", "settings.json.bak"), "", false},
+		{"ordinary", filepath.Join(home, "work", "notes.txt"), "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rule, got := secretRule(c.path, home)
+			if got != c.secret || rule != c.want {
+				t.Errorf("secretRule(%s, %s) = %q, %v; want %q, %v", c.path, home, rule, got, c.want, c.secret)
+			}
+		})
+	}
+}
+
+// The title: --title wins, else markdown's first "#" heading (outside code fences) or HTML's <title>, else the file
+// name the agent gave; control characters out and at most 200 characters.
+func TestPutTitles(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, file, content, title, want, kind string
+		data                                   []byte
+	}{
+		{"title flag wins", "draft.md", "# Heading\n", "Given", "Given", "markdown", nil},
+		{"markdown heading", "draft.md", "intro\n# First heading\n# Second\n", "", "First heading", "markdown", nil},
+		{"markdown fence ignored", "draft.md", "```\n# not a heading\n```\n# real\n", "", "real", "markdown", nil},
+		{"markdown no heading", "draft.md", "just text\n", "", "draft.md", "markdown", nil},
+		{"html title", "page.html", "<html><head><title> My &amp; Page </title></head></html>", "", "My & Page", "html", nil},
+		{"html htm no title", "page.htm", "<p>hi</p>", "", "page.htm", "html", nil},
+		{"text file name", "notes.txt", "hello", "", "notes.txt", "text", nil},
+		{"image file name", "shot.png", "", "", "shot.png", "image", pngBytes},
+		{"control chars out", "notes.txt", "hello", " a\x00b\nc ", "abc", "text", nil},
+		{"long title capped", "notes.txt", "hello", strings.Repeat("x", 250), strings.Repeat("x", 200), "text", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			data := c.data
+			if data == nil {
+				data = []byte(c.content)
+			}
+			file := write(t, filepath.Join(root, c.file), data)
+			sh, err := Put(root, Show{File: file, Title: c.title, Agent: "ag", Task: "T-01"}, time.Unix(1_700_000_000, 0))
+			if err != nil {
+				t.Fatalf("Put: %v", err)
+			}
+			if sh.Title != c.want {
+				t.Errorf("title %q, want %q", sh.Title, c.want)
+			}
+			if sh.Kind != c.kind {
+				t.Errorf("kind %q, want %q", sh.Kind, c.kind)
+			}
+			if list, err := List(root); err != nil || len(list) != 1 || list[0].Title != c.want {
+				t.Errorf("List = %v (err %v), want one page titled %q", list, err, c.want)
+			}
+		})
+	}
+}
+
+// The same resolved path and task update one page: rev + 1, shown kept, updated now, the previous title kept
+// without --title (a new --title replaces it); the same path in another task is another page; a symlink to the same
+// file is the same page; the old content goes; Open returns only the current revision.
+func TestPutSameFileAndTask(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	file := write(t, filepath.Join(root, "draft.md"), []byte("# Heading\nbody\n"))
+	resolved, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t1 := time.Unix(1_700_000_000, 0)
+	a, err := Put(root, Show{File: file, Title: "Given", Agent: "ag1", Task: "T-01"}, t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Rev != 1 || a.Title != "Given" || a.Path != resolved || a.Kind != "markdown" || a.Bytes != int64(len("# Heading\nbody\n")) {
+		t.Fatalf("first Put = %+v", a)
+	}
+	if a.Shown != t1.Unix() || a.Updated != t1.Unix() || a.SeenRev != 0 {
+		t.Errorf("first Put times/seen = %d/%d/%d, want %d", a.Shown, a.Updated, a.SeenRev, t1.Unix())
+	}
+	if !validID(a.ID) {
+		t.Errorf("id %q is not 4 characters of the alphabet", a.ID)
+	}
+	if err := Seen(root, a.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	// The record on disk holds no seen_rev (the .seen file does) and names the content's size.
+	raw, err := os.ReadFile(filepath.Join(Dir(root), a.ID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk map[string]any
+	if err := json.Unmarshal(raw, &disk); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := disk["seen_rev"]; ok {
+		t.Errorf("record on disk names seen_rev: %s", raw)
+	}
+	for _, key := range []string{"id", "kind", "title", "path", "agent", "task", "shown", "updated", "rev", "bytes"} {
+		if _, ok := disk[key]; !ok {
+			t.Errorf("record on disk lacks %q: %s", key, raw)
+		}
+	}
+
+	b, err := Put(root, Show{File: file, Agent: "ag2", Task: "T-01"}, t1.Add(10*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.ID != a.ID || b.Rev != 2 || b.Title != "Given" || b.Shown != a.Shown ||
+		b.Updated != t1.Add(10*time.Second).Unix() || b.Agent != "ag2" {
+		t.Errorf("second Put = %+v, want the same page rev 2 with the title kept", b)
+	}
+	dir := Dir(root)
+	if _, err := os.Stat(filepath.Join(dir, a.ID+".1")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("old content %s.1 still exists (err %v)", a.ID, err)
+	}
+	f, sh, err := Open(root, a.ID, 2)
+	if err != nil {
+		t.Fatalf("Open rev 2: %v", err)
+	}
+	got := make([]byte, 64)
+	n, _ := f.Read(got)
+	f.Close()
+	if string(got[:n]) != "# Heading\nbody\n" || sh.Rev != 2 || sh.Title != "Given" || sh.SeenRev != 1 {
+		t.Errorf("Open rev 2 = %+v content %q", sh, got[:n])
+	}
+	if _, _, err := Open(root, a.ID, 1); !errors.Is(err, ErrNone) {
+		t.Errorf("Open rev 1: err %v, want ErrNone", err)
+	}
+
+	c, err := Put(root, Show{File: file, Title: "New title", Agent: "ag1", Task: "T-01"}, t1.Add(20*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ID != a.ID || c.Rev != 3 || c.Title != "New title" {
+		t.Errorf("third Put = %+v, want same page rev 3 with the new title", c)
+	}
+
+	// Another task is another page for the same path, with its own derived title.
+	d, err := Put(root, Show{File: file, Agent: "ag1", Task: "T-02"}, t1.Add(30*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.ID == a.ID || d.Rev != 1 || d.Title != "Heading" || d.Task != "T-02" {
+		t.Errorf("another task Put = %+v, want a new page rev 1 titled Heading", d)
+	}
+
+	// A symlink to the same file resolves to the same page.
+	alias := filepath.Join(root, "alias.md")
+	if err := os.Symlink(file, alias); err != nil {
+		t.Fatal(err)
+	}
+	e, err := Put(root, Show{File: alias, Agent: "ag1", Task: "T-01"}, t1.Add(40*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != a.ID || e.Rev != 4 || e.Path != resolved {
+		t.Errorf("symlink Put = %+v, want page %s rev 4 at the resolved path", e, a.ID)
+	}
+
+	list, err := List(root)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("List = %v (err %v), want 2 pages", list, err)
+	}
+	if list[0].ID != a.ID || list[0].Updated != t1.Add(40*time.Second).Unix() || list[1].ID != d.ID {
+		t.Errorf("List = %+v, want the last shown first", list)
+	}
+}
+
+// Two Put at once serialize on the folder's lock: the same file gets rev 1 and rev 2 of one page, two files get two
+// pages and two ids.
+func TestPutConcurrent(t *testing.T) {
+	t.Parallel()
+	t.Run("same file", func(t *testing.T) {
+		root := t.TempDir()
+		file := write(t, filepath.Join(root, "a.txt"), []byte("hello"))
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		res := make([]Shown, 2)
+		errs := make([]error, 2)
+		for i := range res {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				<-start
+				res[i], errs[i] = Put(root, Show{File: file, Agent: "ag", Task: "T-01"}, time.Unix(1_700_000_000, 0))
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("Put %d: %v", i, err)
+			}
+		}
+		if res[0].ID != res[1].ID {
+			t.Fatalf("two ids for one file: %q and %q", res[0].ID, res[1].ID)
+		}
+		revs := []int{res[0].Rev, res[1].Rev}
+		slices.Sort(revs)
+		if !slices.Equal(revs, []int{1, 2}) {
+			t.Errorf("revs %v, want 1 and 2", revs)
+		}
+		list, err := List(root)
+		if err != nil || len(list) != 1 || list[0].Rev != 2 {
+			t.Errorf("List = %v (err %v), want one page rev 2", list, err)
+		}
+		f, _, err := Open(root, res[0].ID, 2)
+		if err != nil {
+			t.Fatalf("Open rev 2: %v", err)
+		}
+		f.Close()
+	})
+	t.Run("different files", func(t *testing.T) {
+		root := t.TempDir()
+		files := []string{
+			write(t, filepath.Join(root, "a.txt"), []byte("a")),
+			write(t, filepath.Join(root, "b.txt"), []byte("b")),
+		}
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		res := make([]Shown, 2)
+		errs := make([]error, 2)
+		for i := range res {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				<-start
+				res[i], errs[i] = Put(root, Show{File: files[i], Agent: "ag", Task: "T-01"}, time.Unix(1_700_000_000, 0))
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("Put %d: %v", i, err)
+			}
+		}
+		if res[0].ID == res[1].ID {
+			t.Errorf("two files share id %q", res[0].ID)
+		}
+		if list, err := List(root); err != nil || len(list) != 2 {
+			t.Errorf("List = %v (err %v), want 2 pages", list, err)
+		}
+	})
+}
+
+// What each crash point leaves: before the content rename (a temp file only), after it (content no record names),
+// after the record rename (the old content still there) and after a record that does not parse or names nothing;
+// List and Open still answer right at each point.
+func TestCrashPointsAndReadersTrustNoRecord(t *testing.T) {
+	t.Parallel()
+	dirOf := func(t *testing.T) (root, dir string) {
+		root = t.TempDir()
+		dir = Dir(root)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return root, dir
+	}
+	writeRecord := func(t *testing.T, dir, id string, rec record, content []byte) {
+		t.Helper()
+		b, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, id+".json"), b)
+		if content != nil {
+			write(t, filepath.Join(dir, id+"."+strconv.Itoa(rec.Rev)), content)
+		}
+	}
+	rec := func(id, title string, rev int, bytes int64) record {
+		return record{ID: id, Kind: "text", Title: title, Path: "/tmp/x.txt", Agent: "ag", Task: "T-01",
+			Shown: 100, Updated: 100 + int64(rev), Rev: rev, Bytes: bytes}
+	}
+	openData := func(t *testing.T, root, id string, rev int) string {
+		t.Helper()
+		f, _, err := Open(root, id, rev)
+		if err != nil {
+			t.Fatalf("Open(%s, %d): %v", id, rev, err)
+		}
+		defer f.Close()
+		b := make([]byte, 64)
+		n, _ := f.Read(b)
+		return string(b[:n])
+	}
+
+	t.Run("temp file only", func(t *testing.T) {
+		root, dir := dirOf(t)
+		write(t, filepath.Join(dir, ".obor-tmp-abc"), []byte("new content"))
+		if list, err := List(root); err != nil || len(list) != 0 {
+			t.Errorf("List = %v (err %v), want none", list, err)
+		}
+		if _, _, err := Open(root, "abcd", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open: err %v, want ErrNone", err)
+		}
+	})
+
+	t.Run("content renamed, no record", func(t *testing.T) {
+		root, dir := dirOf(t)
+		write(t, filepath.Join(dir, "abcd.1"), []byte("content"))
+		if list, err := List(root); err != nil || len(list) != 0 {
+			t.Errorf("List = %v (err %v), want none", list, err)
+		}
+		if _, _, err := Open(root, "abcd", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open: err %v, want ErrNone", err)
+		}
+	})
+
+	t.Run("new content before the record commit", func(t *testing.T) {
+		root, dir := dirOf(t)
+		writeRecord(t, dir, "abcd", rec("abcd", "Old", 1, 3), []byte("old"))
+		write(t, filepath.Join(dir, "abcd.2"), []byte("new"))
+		list, err := List(root)
+		if err != nil || len(list) != 1 || list[0].Rev != 1 || list[0].Title != "Old" || list[0].Bytes != 3 {
+			t.Fatalf("List = %+v (err %v), want the old rev 1", list, err)
+		}
+		if got := openData(t, root, "abcd", 1); got != "old" {
+			t.Errorf("Open rev 1 = %q, want old", got)
+		}
+		if _, _, err := Open(root, "abcd", 2); !errors.Is(err, ErrNone) {
+			t.Errorf("Open rev 2: err %v, want ErrNone (the record names rev 1)", err)
+		}
+	})
+
+	t.Run("record committed, old content not removed", func(t *testing.T) {
+		root, dir := dirOf(t)
+		writeRecord(t, dir, "abcd", rec("abcd", "New", 2, 3), []byte("new"))
+		write(t, filepath.Join(dir, "abcd.1"), []byte("old"))
+		list, err := List(root)
+		if err != nil || len(list) != 1 || list[0].Rev != 2 || list[0].Title != "New" || list[0].Bytes != 3 {
+			t.Fatalf("List = %+v (err %v), want the new rev 2", list, err)
+		}
+		if got := openData(t, root, "abcd", 2); got != "new" {
+			t.Errorf("Open rev 2 = %q, want new", got)
+		}
+		if _, _, err := Open(root, "abcd", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open rev 1: err %v, want ErrNone (the record names rev 2 only)", err)
+		}
+	})
+
+	t.Run("record that does not parse", func(t *testing.T) {
+		root, dir := dirOf(t)
+		write(t, filepath.Join(dir, "abcd.1"), []byte("content"))
+		write(t, filepath.Join(dir, "abcd.json"), []byte("{not json"))
+		if list, err := List(root); err != nil || len(list) != 0 {
+			t.Errorf("List = %v (err %v), want none", list, err)
+		}
+		if _, _, err := Open(root, "abcd", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open: err %v, want ErrNone", err)
+		}
+	})
+
+	t.Run("record with another kind", func(t *testing.T) {
+		root, dir := dirOf(t)
+		r := rec("abcd", "Bad", 1, 3)
+		r.Kind = "pdf"
+		writeRecord(t, dir, "abcd", r, []byte("content"))
+		if list, err := List(root); err != nil || len(list) != 0 {
+			t.Errorf("List = %v (err %v), want none", list, err)
+		}
+		if _, _, err := Open(root, "abcd", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open: err %v, want ErrNone", err)
+		}
+	})
+
+	t.Run("record naming missing content", func(t *testing.T) {
+		root, dir := dirOf(t)
+		writeRecord(t, dir, "abcd", rec("abcd", "Gone", 3, 3), nil)
+		if list, err := List(root); err != nil || len(list) != 0 {
+			t.Errorf("List = %v (err %v), want none", list, err)
+		}
+		if _, _, err := Open(root, "abcd", 3); !errors.Is(err, ErrNone) {
+			t.Errorf("Open: err %v, want ErrNone", err)
+		}
+	})
+
+	t.Run("size is the content's", func(t *testing.T) {
+		root, dir := dirOf(t)
+		writeRecord(t, dir, "abcd", rec("abcd", "Sized", 4, 99999), []byte("hello"))
+		list, err := List(root)
+		if err != nil || len(list) != 1 || list[0].Bytes != 5 {
+			t.Fatalf("List = %+v (err %v), want bytes 5 from the content", list, err)
+		}
+		f, sh, err := Open(root, "abcd", 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if sh.Bytes != 5 {
+			t.Errorf("Open bytes %d, want 5", sh.Bytes)
+		}
+	})
+
+	t.Run("id is the file name", func(t *testing.T) {
+		root, dir := dirOf(t)
+		r := rec("zzzz", "Misnamed", 1, 5)
+		writeRecord(t, dir, "wxyz", r, []byte("hello"))
+		write(t, filepath.Join(dir, "ABCD.1"), []byte("hello"))
+		write(t, filepath.Join(dir, "ABCD.json"), []byte(`{"kind":"text","rev":1}`))
+		list, err := List(root)
+		if err != nil || len(list) != 1 || list[0].ID != "wxyz" {
+			t.Fatalf("List = %+v (err %v), want only the id wxyz", list, err)
+		}
+		if got := openData(t, root, "wxyz", 1); got != "hello" {
+			t.Errorf("Open(wxyz, 1) = %q, want hello", got)
+		}
+		if _, _, err := Open(root, "zzzz", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open(zzzz, 1): err %v, want ErrNone", err)
+		}
+		if _, _, err := Open(root, "ABCD", 1); !errors.Is(err, ErrNone) {
+			t.Errorf("Open(ABCD, 1): err %v, want ErrNone (not its alphabet)", err)
+		}
+	})
+}
+
+// Seen records the last revision opened (never backwards, ErrNone for an unknown page); Delete removes the record,
+// its content and its seen file, and leaves no page.
+func TestSeenAndDelete(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	file := write(t, filepath.Join(root, "a.txt"), []byte("hello"))
+	sh, err := Put(root, Show{File: file, Agent: "ag", Task: "T-01"}, time.Unix(1_700_000_000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Seen(root, sh.ID, 1); err != nil {
+		t.Fatalf("Seen 1: %v", err)
+	}
+	if list, err := List(root); err != nil || len(list) != 1 || list[0].SeenRev != 1 {
+		t.Errorf("List after Seen 1 = %+v (err %v), want seen_rev 1", list, err)
+	}
+	if err := Seen(root, sh.ID, 1); err != nil {
+		t.Fatalf("Seen 1 again: %v", err)
+	}
+	if err := Seen(root, sh.ID, 999); !errors.Is(err, ErrNone) {
+		t.Errorf("Seen rev 999 on a rev 1 page: err %v, want ErrNone", err)
+	}
+	if list, err := List(root); err != nil || len(list) != 1 || list[0].SeenRev != 1 {
+		t.Errorf("List after Seen 999 = %+v (err %v), want seen_rev still 1", list, err)
+	}
+	if err := Seen(root, "wxyz", 1); !errors.Is(err, ErrNone) {
+		t.Errorf("Seen unknown: err %v, want ErrNone", err)
+	}
+	if err := Seen(root, sh.ID, 0); !errors.Is(err, ErrNone) {
+		t.Errorf("Seen rev 0: err %v, want ErrNone", err)
+	}
+	if err := Delete(root, sh.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if list, err := List(root); err != nil || len(list) != 0 {
+		t.Errorf("List after Delete = %v (err %v), want none", list, err)
+	}
+	if _, _, err := Open(root, sh.ID, 1); !errors.Is(err, ErrNone) {
+		t.Errorf("Open after Delete: err %v, want ErrNone", err)
+	}
+	ents, err := os.ReadDir(Dir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), sh.ID+".") {
+			t.Errorf("Delete left %s", e.Name())
+		}
+	}
+	if err := Delete(root, sh.ID); err != nil {
+		t.Errorf("Delete again: %v", err)
+	}
+	if err := Delete(root, "bad!"); !errors.Is(err, ErrNone) {
+		t.Errorf("Delete bad id: err %v, want ErrNone", err)
+	}
+}
+
+// Dir is the project's shown folder.
+func TestDir(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	if got, want := Dir(root), filepath.Join(root, ".obor", "state", "shown"); got != want {
+		t.Errorf("Dir = %q, want %q", got, want)
+	}
+}

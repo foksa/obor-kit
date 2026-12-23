@@ -22,7 +22,7 @@ package setup
 //	projects   the project out of the machine's list.
 //	stopped    obor stop's marker removed, so obor init runs again.
 //	config     kept: .obor/config.json and every committed file.
-//	state      kept: .obor/state; --purge removes it and the other gitignored obor files.
+//	state      kept: .obor/state (store, logs, backups, shown pages); --purge removes it and the other gitignored obor files.
 //
 // --dry-run prints the same list and changes nothing.
 
@@ -545,7 +545,7 @@ func (s *Setup) uninstallFiles(o uninstallOpts, add func(name, state, format str
 	extra := []string{filepath.Join(s.root, ".obor", "drafts"), filepath.Join(s.root, ".obor", "local.json"),
 		filepath.Join(s.root, ".task-run")}
 	if !o.purge {
-		add("state", "kept", "%s (store, logs, backups): --purge removes it", state)
+		add("state", "kept", "%s (store, logs, backups, shown pages): --purge removes it", state)
 		return
 	}
 	var gone []string
