@@ -23,7 +23,8 @@ its known issues are fixed first; nothing is tagged.** Contract `docs/design.md`
   Dispatched: T-2366 the live probe of a subagent's permission (A1), T-2367 the quiet summary, T-2368 `obor show`'s secret names, T-2369 links to
   obor web in markdown, T-2370 a lane's first pane at once, T-2371 the MCP deny line, T-2372 `fail-block` in the nightly,
   T-2373 (after T-2369) a slow git read never turns a lane red on the page (the owner, tunnel-game).
-  All seven merged 12-23; RV-458 asks for changes, all in T-2373: T-2374 deletes its memory and derives the state (serve briefs the verify). After T-2366: write
+  All seven merged 12-23; RV-458 asks for changes, all in T-2373: T-2374 deleted its memory and derives the state (RV-458 approved, closed).
+  Found on the way: T-2375 git's file-watch daemon makes Claude agents look busy for ever, T-2376 the Tasks page is too wide on a phone. After T-2366: write
   and dispatch A2 (the terminal's word ends a wait, hard; clause (b) only as the probe allows) and A3 if the probe says so. Then: review and
   verify, `docs/accepted.md` (RV-455 #2 goes with T-2369, RV-449 #1 shortens with A2), design.md (Hook waits, "Shown" refused names), the
   notes and guide (the fixes, the secret names, `[::1]` again), a Codex smoke, the nightly by hand, `make release V=0.66.0`, the owner's `! make ship`.
