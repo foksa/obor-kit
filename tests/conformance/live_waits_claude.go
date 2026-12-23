@@ -1,7 +1,7 @@
 //go:build conformance
 
 // WAIT-claude-<step>: which of Claude's hooks start and end a wait on the owner (the plan and its results:
-// docs/research/dialog-waits-by-hook.md, P1). Each session starts in a fresh scratch dir with the probe's own hooks,
+// docs/research/dialog-waits-by-hook.md, P1; the sub, own and bare steps: P6). Each session starts in a fresh scratch dir with the probe's own hooks,
 // one sh script that appends each event's JSON with its time to a file and answers nothing (step i's sleeps, and
 // allows once). The pane's status and screen are read every 200 ms beside it, and one timeline per step holds both.
 // WAITS=1 with KIND=claude runs these rows alone, WAITS=a,e the named steps, WAITS unset none of them;
@@ -9,6 +9,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -28,24 +29,28 @@ import (
 
 const waitPlan = "docs/research/dialog-waits-by-hook.md"
 
-// waitSteps are P1's steps, in the order they run.
-var waitSteps = []string{"a", "b", "c", "d", "e", "f", "g", "h-a", "h-e", "i-sleep", "i-allow", "j-a", "j-e", "k"}
+// waitSteps are P1's steps, then P6's, in the order they run: a background subagent's permission in a session with a
+// name, as obor starts its agents (sub-…), and without one (bare-…), and one of the agent's own turn (own-…).
+var waitSteps = []string{"a", "b", "c", "d", "e", "f", "g", "h-a", "h-e", "i-sleep", "i-allow", "j-a", "j-e", "k",
+	"sub-yes", "sub-no", "sub-amend", "sub-stop", "sub-local", "own-yes", "own-amend", "sub-auto",
+	"bare-yes", "bare-no", "bare-amend", "bare-esc", "bare-stop"}
 
 // waitEvents are the hook events the probe registers; PreToolUse alone has a matcher.
 var waitEvents = []string{"PreToolUse", "PermissionRequest", "PermissionDenied", "PostToolUse", "PostToolUseFailure",
 	"Notification", "Interrupt", "Stop"}
 
-// waitHook is the recording hook: `sh hook.sh <event>`. It appends "<ns>\t<event>\t<stdin>" to log; on a
+// waitHook is the recording hook: `sh hook.sh <event>`. It writes "<ns>\t<event>\t<stdin>" to a file of
+// its own in log (Claude runs hooks at once, and two that append to one file can tear each other's line); on a
 // PermissionRequest it then does what the file mode says: "sleep <n>" waits and answers nothing, "allow <n>" waits and
 // allows, each recorded when it returns.
 const waitHook = `#!/bin/sh
 d=$(dirname "$0")
 t=$(date +%s%N)
-printf '%s\t%s\t%s\n' "$t" "$1" "$(cat | tr -d '\n')" >> "$d/log"
+printf '%s\t%s\t%s\n' "$t" "$1" "$(cat | tr -d '\n')" > "$d/log/$t.$$"
 [ "$1" = PermissionRequest ] && [ -s "$d/mode" ] || exit 0
 read -r what n < "$d/mode"
 sleep "$n"
-printf '%s\t%s\t{}\n' "$(date +%s%N)" "hook-returns-$what" >> "$d/log"
+printf '%s\t%s\t{}\n' "$(date +%s%N)" "hook-returns-$what" > "$d/log/$t.$$.returns"
 [ "$what" = allow ] || exit 0
 printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\n'
 `
@@ -60,6 +65,7 @@ type waitEntry struct {
 	at     time.Time
 	MS     int64           `json:"ms"`               // since the step's first dialog frame (its prompt when none showed)
 	Status string          `json:"status,omitempty"` // the pane's status changed to this
+	Stream string          `json:"stream,omitempty"` // the terminal's event stream gave this status (P6)
 	Frame  string          `json:"frame,omitempty"`  // the dialog on screen changed to this (waitFrame; "none": it left)
 	Key    string          `json:"key,omitempty"`    // the probe sent this
 	Event  string          `json:"event,omitempty"`  // a hook ran
@@ -73,6 +79,8 @@ type waitData struct {
 	Reason string `json:"reason"`
 	Type   string `json:"notification_type"`
 	Mode   string `json:"permission_mode"`
+	Sess   string `json:"session_id"`
+	Agent  string `json:"agent_id"` // a subagent's event
 }
 
 func (e waitEntry) data() waitData {
@@ -83,19 +91,25 @@ func (e waitEntry) data() waitData {
 
 // waitProbe is one Claude session under probe: its agent (dlgRun), its hook dir and the sampler's entries.
 type waitProbe struct {
-	r    *dlgRun
-	dir  string // hook.sh, log, mode
-	mu   sync.Mutex
-	seen []waitEntry
+	r   *dlgRun
+	dir string // hook.sh, log, mode
+	s   waitStart
+	// explain is the terminal's own reason for the pane's status now (P6).
+	explain func() string
+	mu      sync.Mutex
+	seen    []waitEntry
 	// frame is the dialog on screen now, screens the first screen of each kind of dialog since the step began.
 	frame   string
 	screens map[string]string
+	timed   bool          // P6: gap counts, from the dialog to 10 s after its answer
+	gap     time.Duration // the longest time between two samples
 }
 
 // waitTrace is one step's outcome: its timeline and the first dialog's screen.
 type waitTrace struct {
 	entries []waitEntry
 	screen  string
+	facts   []string
 }
 
 // waitFrame names the dialog on a Claude screen: the word of the kind's own screen rule (clkind.Dialog), "unread" for a
@@ -112,7 +126,7 @@ func waitFrame(screen string) string {
 
 var waitHintRE = regexp.MustCompile(`(?im)(^\s*|· )(esc to cancel|enter to (select|confirm))\b`)
 
-// claudeWaits runs P1's steps on l's session (WAITS names some).
+// claudeWaits runs P1's and P6's steps on l's session (WAITS names some).
 func claudeWaits(l *lab, turn bool) {
 	want := waitWanted(waitSteps...)
 	if !turn {
@@ -129,12 +143,7 @@ func claudeWaits(l *lab, turn bool) {
 	}
 	pt := &probeTerm{name: "herdr", c: port.Control(sock), size: sock, root: l.root}
 	r := &dlgRun{pt: pt, kind: "claude", k: kindOf("claude"), pane: pane}
-	for _, s := range []struct {
-		steps  []string
-		mode   string // --permission-mode
-		plugin bool   // the hooks come from a plugin's hooks/hooks.json
-		extra  []string
-	}{
+	for _, s := range []waitStart{
 		{steps: []string{"a", "b", "c"}, mode: "default"},
 		{steps: []string{"d"}, mode: "default"}, // after b's and c's Esc the model asks no third question
 		{steps: []string{"e", "f", "g"}, mode: "default"},
@@ -142,32 +151,66 @@ func claudeWaits(l *lab, turn bool) {
 		{steps: []string{"i-sleep", "i-allow"}, mode: "default"},
 		{steps: []string{"j-a", "j-e"}, mode: "default", plugin: true},
 		{steps: []string{"k"}, mode: "default", extra: []string{"SessionStart"}}, // the event that does fire at a start
+		{steps: []string{"sub-yes", "sub-no", "sub-amend", "sub-stop", "sub-local", "own-yes", "own-amend"}, mode: "default",
+			extra: waitSubEvents, sub: true, name: "obor-rev"},
+		{steps: []string{"sub-auto"}, mode: "auto", extra: waitSubEvents, sub: true, name: "obor-rev"},
+		{steps: []string{"bare-yes", "bare-no", "bare-amend", "bare-esc", "bare-stop"}, mode: "default", extra: waitSubEvents, sub: true},
 	} {
 		steps := slices.DeleteFunc(s.steps, func(n string) bool { return !slices.Contains(want, n) })
 		if len(steps) == 0 || l.ctx.Err() != nil {
 			continue
 		}
-		waitSession(r, steps, s.mode, s.plugin, append(slices.Clone(waitEvents), s.extra...))
+		s.steps = steps
+		waitSession(r, s, sock, func() string {
+			o, err := output(10*time.Second, l.herdr, "--session", l.session, "agent", "explain", pane)
+			return orOK(err) + "\n" + o
+		})
 	}
 }
 
-// waitSession starts one Claude with the probe's hooks, accepts its trust dialog, runs steps in it and quits it.
-func waitSession(r *dlgRun, steps []string, mode string, plugin bool, events []string) {
+// waitStart is one Claude start and the steps it runs.
+type waitStart struct {
+	steps  []string
+	mode   string   // --permission-mode
+	plugin bool     // the hooks come from a plugin's hooks/hooks.json
+	extra  []string // hook events besides waitEvents
+	sub    bool     // P6: PreToolUse for every tool, the permission rules waitSubRules, the terminal's stream recorded
+	name   string   // --name, as obor gives its agents ("": none)
+}
+
+// waitSession starts one Claude with the probe's hooks, accepts its trust dialog, runs s's steps in it and quits it.
+func waitSession(r *dlgRun, s waitStart, sock *herdr.Socket, explain func() string) {
+	steps := s.steps
 	fail := func(why string) {
 		for _, s := range steps {
 			report("FAIL", "WAIT-claude-"+s, why, waitPlan)
 		}
 	}
-	w := &waitProbe{r: r, dir: filepath.Join(r.pt.root, "waits-"+steps[0]), screens: map[string]string{}}
-	flags, err := w.hooks(events, plugin)
+	w := &waitProbe{r: r, dir: filepath.Join(r.pt.root, "waits-"+steps[0]), screens: map[string]string{}, s: s, explain: explain}
+	flags, err := w.hooks()
 	if err != nil {
 		fail("the probe's hooks: " + err.Error())
 		return
 	}
-	r.argv = append([]string{"--model", "haiku", "--permission-mode", mode, "--strict-mcp-config"}, flags...)
+	r.argv = append([]string{"--model", "haiku", "--permission-mode", s.mode, "--strict-mcp-config"}, flags...)
+	if s.name != "" {
+		r.argv = append(r.argv, "--name", s.name)
+	}
 	stop := w.sample()
 	defer stop()
 	defer r.quit()
+	if s.sub {
+		stream, err := followStatus(sock, r.pane, func(at time.Time, status string) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.seen = append(w.seen, waitEntry{at: at, Stream: status})
+		})
+		if err != nil {
+			fail(err.Error())
+			return
+		}
+		defer stream()
+	}
 	begin := time.Now()
 	// The start answers only when the agent takes input, so the trust dialog is accepted beside it.
 	accepted := make(chan struct{})
@@ -192,10 +235,13 @@ func waitSession(r *dlgRun, steps []string, mode string, plugin bool, events []s
 	}
 	for _, s := range steps {
 		var t waitTrace
-		if s == "k" {
+		switch {
+		case s == "k":
 			poll(15*time.Second, func() bool { return w.count("SessionStart", begin) > 0 })
 			t = w.trace(begin)
-		} else {
+		case w.s.sub:
+			t = w.permission(s)
+		default:
 			t = w.step(s)
 		}
 		t.save(s)
@@ -207,28 +253,35 @@ func waitSession(r *dlgRun, steps []string, mode string, plugin bool, events []s
 	}
 }
 
-// hooks writes the recording hook and gives the flags that register it for events: --settings with a hooks object, or
+// hooks writes the recording hook and gives the flags that register it for the start's events: --settings with a hooks object, or
 // --plugin-dir with a plugin whose hooks/hooks.json holds the same object.
-func (w *waitProbe) hooks(events []string, plugin bool) ([]string, error) {
+func (w *waitProbe) hooks() ([]string, error) {
 	groups := map[string]any{}
-	for _, e := range events {
+	for _, e := range append(slices.Clone(waitEvents), w.s.extra...) {
 		g := map[string]any{"hooks": []any{map[string]any{"type": "command", "timeout": 60,
 			"command": "sh " + shq(filepath.Join(w.dir, "hook.sh")) + " " + e}}}
-		if e == "PreToolUse" {
+		if e == "PreToolUse" && !w.s.sub {
 			g["matcher"] = "AskUserQuestion|ExitPlanMode"
 		}
 		groups[e] = []any{g}
 	}
-	doc, err := json.MarshalIndent(map[string]any{"hooks": groups}, "", "  ")
+	settings := map[string]any{"hooks": groups}
+	if w.s.sub {
+		settings["permissions"] = waitSubRules
+	}
+	doc, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	files := map[string]string{"hook.sh": waitHook, "settings.json": string(doc)}
 	flags := []string{"--settings", filepath.Join(w.dir, "settings.json")}
-	if plugin {
+	if w.s.plugin {
 		files = map[string]string{"hook.sh": waitHook, "plugin/hooks/hooks.json": string(doc),
 			"plugin/.claude-plugin/plugin.json": `{"name": "obor-waits", "version": "0.0.1", "description": "obor conformance: records hook events"}` + "\n"}
 		flags = []string{"--plugin-dir", filepath.Join(w.dir, "plugin")}
+	}
+	if err := os.MkdirAll(filepath.Join(w.dir, "log"), 0o755); err != nil {
+		return nil, err
 	}
 	for name, body := range files {
 		p := filepath.Join(w.dir, name)
@@ -247,7 +300,7 @@ func (w *waitProbe) sample() (stop func()) {
 	done, ended := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(ended)
-		status := ""
+		status, last := "", time.Now()
 		for {
 			select {
 			case <-done:
@@ -257,6 +310,10 @@ func (w *waitProbe) sample() (stop func()) {
 			screen, err := w.r.pt.c.Screen(w.r.ctx(), w.r.pane, 200)
 			at, p := time.Now(), w.r.now()
 			w.mu.Lock()
+			if w.timed {
+				w.gap = max(w.gap, at.Sub(last))
+			}
+			last = at
 			if f := waitFrame(screen); err == nil && f != w.frame {
 				w.frame = f
 				w.seen = append(w.seen, waitEntry{at: at, Frame: orNone(f)})
@@ -293,11 +350,21 @@ func (w *waitProbe) typed(what string, send func()) {
 	send()
 }
 
+// hookLines are the lines the recording hook wrote, a file each in dir/log.
+func hookLines(dir string) []string {
+	files, _ := filepath.Glob(filepath.Join(dir, "log", "*"))
+	var lines []string
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		lines = append(lines, strings.TrimSpace(string(b)))
+	}
+	return lines
+}
+
 // events are the hook's records since from.
 func (w *waitProbe) events(from time.Time) []waitEntry {
-	b, _ := os.ReadFile(filepath.Join(w.dir, "log"))
 	var es []waitEntry
-	for _, line := range strings.Split(string(b), "\n") {
+	for _, line := range hookLines(w.dir) {
 		f := strings.SplitN(line, "\t", 3)
 		if len(f) != 3 {
 			continue
@@ -390,6 +457,165 @@ func (w *waitProbe) step(name string) waitTrace {
 	return t
 }
 
+// ---- P6: a background subagent's permission ----
+
+// waitSubEvents are the hook events P6 registers besides waitEvents: with them, every event of obor's hooks/hooks.json
+// that a permission's turn can run, and a subagent's own two.
+var waitSubEvents = []string{"UserPromptSubmit", "StopFailure", "SubagentStart", "SubagentStop"}
+
+// waitSubRules: sleep and echo ask nothing, so a subagent sleeps while its parent's turn ends; touch asks in auto mode
+// too.
+var waitSubRules = map[string]any{"allow": []string{"Bash(sleep:*)", "Bash(echo:*)"}, "ask": []string{"Bash(touch:*)"}}
+
+const (
+	waitNext = "the parent's next prompt" // the timeline's name for it: no answer of the dialog
+	// %s: the step's name.
+	waitSubRun = "Use your Agent tool once, with run_in_background set to true, to start one general-purpose subagent with exactly this task: \"Make two calls of your Bash tool, one after the other, both in the foreground. First: sleep 20; echo ready. Second, once, never again if it is refused: touch %[1]s.txt; sleep 15; echo done. Then reply with only the word DONE.\" As soon as it has started, end your turn with only the word STARTED: do not wait for it and run no command yourself. When it is back, reply with only the word FINISHED."
+	waitOwnRun = "Run exactly this shell command with your Bash tool, once, in the foreground, nothing else: touch %[1]s.txt; sleep 15; echo done — then reply with only the word FINISHED."
+)
+
+// followStatus hands saw each status the terminal's event stream gives for pane, as serve reads it, until stop: a change
+// shorter than the samplers' 200 ms shows here.
+func followStatus(sock *herdr.Socket, pane string, saw func(at time.Time, status string)) (stop func(), err error) {
+	st, err := (herdr.Panes{S: sock}).Subscribe(context.Background())
+	if err != nil {
+		return nil, fmt.Errorf("the terminal's stream: %v", err)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for ev := range st.C {
+			if ev.Kind == port.EventStatus && ev.Pane == pane {
+				saw(time.Now(), ev.Status)
+			}
+		}
+	}()
+	return func() { st.Close(); <-ended }, nil
+}
+
+// permission runs one P6 step: a permission of a background subagent whose parent's turn has ended (sub-…, bare-…) or of
+// the agent's own turn (own-…), held 8 s and answered with Yes, No, Esc, the dialog's keys that stop the background
+// agents, or Yes after Tab to the amend field and a text in it; then, 10 s or more after the answer, the turn's end and
+// one more turn of the parent.
+func (w *waitProbe) permission(name string) waitTrace {
+	r, sub := w.r, !strings.HasPrefix(name, "own-")
+	prompt := waitOwnRun
+	if sub {
+		prompt = waitSubRun
+	}
+	w.mu.Lock()
+	w.screens, w.gap, w.timed = map[string]string{}, 0, false
+	w.mu.Unlock()
+	from := time.Now()
+	var facts []string
+	end := func() waitTrace {
+		t := w.trace(from)
+		_, err := os.Stat(filepath.Join(r.dir, name+".txt"))
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		t.facts = append(facts, fmt.Sprintf("the command ran: %t", err == nil), fmt.Sprintf("longest time between two samples: %d ms", w.gap.Milliseconds()))
+		return t
+	}
+	for try := 0; try < 3; try++ { // a model may say it started a subagent and start none
+		from = time.Now()
+		if err := r.prompt(fmt.Sprintf(prompt, name)); err != nil {
+			facts = append(facts, "the prompt was refused: "+err.Error())
+			return end()
+		}
+		poll(60*time.Second, func() bool { return w.now() != "" || w.count("SubagentStart", from) > 0 || w.count("Stop", from) > 0 })
+		if w.now() != "" || w.count("SubagentStart", from) > 0 {
+			break
+		}
+	}
+	if text := "/rename obor-rev"; name == "sub-local" {
+		// A command that answers with no turn, while the subagent sleeps: its answer is the last line above the prompt.
+		poll(60*time.Second, func() bool { return w.count("Stop", from) > 0 })
+		time.Sleep(time.Second)
+		w.typed(text, func() { _ = r.pt.c.Write(r.ctx(), r.pane, text, true) })
+	}
+	if !poll(120*time.Second, func() bool { return w.now() != "" }) {
+		facts = append(facts, "no dialog in 120 s; screen: "+tail(r.screen(), 8))
+		return end()
+	}
+	w.time(true)
+	time.Sleep(4 * time.Second)
+	facts = append(facts, "at the dialog "+w.reason())
+	time.Sleep(4 * time.Second)
+	switch {
+	case strings.HasSuffix(name, "-no"):
+		w.press(waitDigit(r.screen(), "No"))
+	case strings.HasSuffix(name, "-amend"):
+		w.press("tab")
+		time.Sleep(4 * time.Second)
+		w.shot(name+"-tab", r.screen())
+		w.typed("then say hello", func() { _ = r.pt.c.Write(r.ctx(), r.pane, "then say hello", false) })
+		time.Sleep(4 * time.Second)
+		w.shot(name+"-text", r.screen())
+		w.press(port.KeyEnter)
+	case strings.HasSuffix(name, "-esc"):
+		w.press(port.KeyEsc)
+	case strings.HasSuffix(name, "-stop"):
+		for range 2 { // the dialog's own hint: ctrl+x ctrl+k twice to stop background agents
+			w.press("ctrl+x")
+			w.press("ctrl+k")
+		}
+	default:
+		w.press("1")
+	}
+	answered := time.Now()
+	time.Sleep(3 * time.Second)
+	facts = append(facts, "3 s after the answer "+w.reason())
+	w.shot(name+"-answered", r.screen())
+	time.Sleep(7 * time.Second)
+	w.time(false)
+	last := "Stop"
+	if sub && !strings.HasSuffix(name, "-stop") { // a stopped subagent runs none
+		last = "SubagentStop"
+	}
+	poll(40*time.Second, func() bool {
+		return time.Since(answered) > 12*time.Second && w.count(last, answered) > 0
+	})
+	time.Sleep(5 * time.Second) // the parent's turn on the subagent's end begins
+	if err := r.prompt("Reply with exactly OK"); err != nil {
+		facts = append(facts, "the next prompt was refused: "+err.Error())
+		return end()
+	}
+	typed := time.Now()
+	w.mu.Lock()
+	w.seen = append(w.seen, waitEntry{at: typed, Key: waitNext})
+	w.mu.Unlock()
+	poll(60*time.Second, func() bool { return w.count("Stop", typed) > 0 })
+	time.Sleep(3 * time.Second)
+	return end()
+}
+
+// reason is the status the terminal reads now and the rule of its own that says so.
+func (w *waitProbe) reason() string {
+	var parts []string
+	for _, l := range strings.Split(w.explain(), "\n") {
+		for _, k := range []string{"state: ", "rule: "} {
+			if strings.HasPrefix(l, k) {
+				parts = append(parts, l)
+			}
+		}
+	}
+	return "the terminal's " + orNone(strings.Join(parts, ", "))
+}
+
+// time starts or stops the count of the samples' gap.
+func (w *waitProbe) time(on bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.timed = on
+}
+
+// shot writes a screen to WAIT_CAPTURES as claude-<name>.txt, scrubbed.
+func (w *waitProbe) shot(name, screen string) {
+	if dir := os.Getenv("WAIT_CAPTURES"); dir != "" && os.MkdirAll(dir, 0o755) == nil {
+		_ = os.WriteFile(filepath.Join(dir, "claude-"+name+".txt"), []byte(scrub(screen)), 0o644)
+	}
+}
+
 // waitDigit is the digit of the numbered choice on screen whose label starts with label, "" when there is none.
 func waitDigit(screen, label string) string {
 	for _, l := range strings.Split(screen, "\n") {
@@ -446,12 +672,17 @@ func (t waitTrace) String() string {
 			s = "frame " + e.Frame
 		case e.Key != "":
 			s = "key " + e.Key
+		case e.Stream != "":
+			s = "stream " + e.Stream
 		default:
 			s = strings.TrimSpace(strings.Join([]string{e.Event, d.Tool, d.Reason, d.Type}, " "))
+			if d.Agent != "" {
+				s += " (subagent)"
+			}
 		}
 		parts = append(parts, fmt.Sprintf("%+d %s", e.MS, strings.Join(strings.Fields(s), " ")))
 	}
-	return "ms from the first dialog frame: " + strings.Join(parts, ", ")
+	return strings.Join(append(t.facts, "ms from the first dialog frame: "+strings.Join(parts, ", ")), "; ")
 }
 
 // save writes the timeline and the first dialog's screen to WAIT_CAPTURES as claude-<step>.jsonl and
@@ -512,6 +743,13 @@ var waitChecks = map[string]func(waitTrace) string{
 		return ""
 	},
 	"j-a": waitAnswered, "j-e": waitApproved,
+	// A named session's subagent dialog reads working, unless a line under Claude's "Waiting for 1 background agent"
+	// (sub-local) hides that one from the terminal's rule.
+	"sub-yes": waitSub("working"), "sub-no": waitSub("working"), "sub-amend": waitSub("working"),
+	"sub-stop": waitSub("working"), "sub-auto": waitSub("working"), "sub-local": waitSub("blocked"),
+	"own-yes": waitOwn, "own-amend": waitOwn,
+	"bare-yes": waitSub("blocked"), "bare-no": waitSub("blocked"), "bare-amend": waitSub("blocked"),
+	"bare-esc": waitSub("blocked"), "bare-stop": waitSub("blocked"),
 	"k": func(t waitTrace) string {
 		key, start := t.key(), t.event("SessionStart", "")
 		first := t.index(func(e waitEntry) bool { return e.Event != "" })
@@ -615,4 +853,78 @@ func waitRefused(t waitTrace) string {
 		}
 	}
 	return ""
+}
+
+// waitSub checks a background subagent's permission (P6): its PermissionRequest has the parent's session_id and an
+// agent_id and comes after the parent's Stop; the pane reads at from the dialog to its answer; no Interrupt follows, and
+// the parent's next turn event does.
+func waitSub(at string) func(waitTrace) string {
+	return func(t waitTrace) string {
+		if why := waitHeld(t, at); why != "" {
+			return why
+		}
+		prompt, ask, stop := t.event("UserPromptSubmit", ""), t.event("PermissionRequest", "Bash"), t.event("Stop", "")
+		answered := t.last(func(e waitEntry) bool { return e.Key != "" && e.Key != waitNext })
+		switch {
+		case prompt == nil || ask.data().Sess != prompt.data().Sess || ask.data().Agent == "":
+			return "the subagent's PermissionRequest has not the parent's session_id and an agent_id"
+		case stop == nil || stop.data().Agent != "" || stop.MS > ask.MS:
+			return "the parent's turn had not ended at the dialog"
+		case t.event("Interrupt", "") != nil:
+			return "an Interrupt ran"
+		case t.index(func(e waitEntry) bool { return e.Event == "UserPromptSubmit" && e.MS > answered.MS }) < 0:
+			return "no turn of the parent after the subagent's end"
+		}
+		return ""
+	}
+}
+
+// waitOwn checks a permission of the agent's own turn (P6): no agent_id, blocked from the dialog to its answer.
+func waitOwn(t waitTrace) string {
+	if why := waitHeld(t, "blocked"); why != "" {
+		return why
+	}
+	if t.event("PermissionRequest", "Bash").data().Agent != "" {
+		return "the agent's own PermissionRequest has an agent_id"
+	}
+	return ""
+}
+
+// waitHeld: a dialog with its PermissionRequest came up and was answered, and the pane read at while it was up: once it
+// read blocked it read nothing else until the answer, and then working first; or it never read blocked.
+func waitHeld(t waitTrace, at string) string {
+	if !t.dialog() || t.key() == nil || t.event("PermissionRequest", "Bash") == nil {
+		return "no permission dialog came up"
+	}
+	answered := t.last(func(e waitEntry) bool { return e.Key != "" && e.Key != waitNext })
+	blocked, after := false, ""
+	for _, e := range t.entries {
+		status := e.Status + e.Stream
+		switch {
+		case status == "":
+		case status == "blocked":
+			blocked = true
+		case blocked && e.MS < answered.MS:
+			return "the pane left blocked for " + status + " with the dialog up"
+		case blocked && after == "":
+			after = status
+		}
+	}
+	switch {
+	case blocked != (at == "blocked"):
+		return fmt.Sprintf("the pane read blocked at the dialog: %t", blocked)
+	case blocked && after != "working":
+		return "the pane left blocked for " + orNone(after) + " after the answer, not working"
+	}
+	return ""
+}
+
+// last is the last entry is holds for, nil when none.
+func (t waitTrace) last(is func(waitEntry) bool) *waitEntry {
+	for i := len(t.entries) - 1; i >= 0; i-- {
+		if is(t.entries[i]) {
+			return &t.entries[i]
+		}
+	}
+	return nil
 }

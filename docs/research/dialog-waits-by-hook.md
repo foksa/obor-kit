@@ -461,3 +461,88 @@ can register and trust them by itself, with `-c` options: no file of the user's,
   obor's seed args carry `-a never` (`internal/config/models.go`): such an agent has no permission dialog.
 - **Trust dialogs** (the folder's, the hooks') stay with the screen rule: no hook runs before them. The hooks' review
   reads `idle` on herdr, so a start with a wrong hash looks ready while it waits.
+
+## Results (P6 subagents, 2026-12-23)
+
+Claude Code 2.1.357 (Haiku 5.5), codex-cli 0.177.1 (`gpt-6-luna`), herdr 0.9.5 (its Claude rules 2026.10.11.1), macOS.
+Rows `WAIT-claude-{sub,own,bare}-*` and `WAIT-codex-sub-*` (`tests/conformance/live_waits_claude.go`,
+`live_waits_codex.go`), 16 pass; timelines `tests/conformance/testdata/waits/{claude,codex}-{sub,own,bare}-*.jsonl`. Times
+are ms from the first screen read that shows the dialog. Each dialog was held 8 s before its first key. The status is read
+every 200 ms (longest gap on Claude, from the dialog to 10 s after its answer: 317 ms) and taken from herdr's event stream
+beside it, which shows a shorter change too.
+
+**A2's clause (b) is safe as written:** in no step did herdr leave `blocked` while a permission dialog was up, Claude's amend
+field with and without a text and Codex's thread view included. **Codex needs it; no Claude step reached it.**
+
+**What changes in the plan**
+
+1. **V1 did not occur on Claude.** herdr reads `working` for as long as a background subagent runs, the parent's prompt
+   idle or not, so an approval gives `working`, never `idle`. The subagent's end starts a turn of the parent, whose
+   `UserPromptSubmit` comes before the pane reads `idle` in every step.
+2. **V1 is real on Codex.** herdr reads `idle` while a subagent runs, so the pane goes `blocked` to `idle` at the answer, and
+   no event obor registers follows until the parent's next prompt: a subagent's end does not wake the parent.
+3. **A named Claude session hides a background subagent's dialog: herdr reads `working` from its first frame to its
+   answer.** obor names every session it starts (`--name`, `internal/launch/launch.go:1386`). The hook's wait is open, but
+   `working` is never overridden (D2), so by reading nobody is told. Neither clause of A2 changes that.
+4. **V4 does not occur** on 0.177.1: a Codex subagent raises neither `Stop` nor `UserPromptSubmit`. A3 has no trigger.
+
+### 1. Claude: which events fire
+
+The parent's `Stop` ran 22 s before each dialog. The dialog shows in the parent's pane, headed `Bash command · from the
+general-purpose agent`. Every event has the parent's `session_id`; "sub" marks one with the subagent's `agent_id` and
+`agent_type`.
+
+| Moment | Events | obor registers |
+|---|---|---|
+| the dialog | `PreToolUse` sub, `PermissionRequest` sub, -240 to -75; `Notification` (`permission_prompt`, no `agent_id`) at about +5900 | `PermissionRequest` |
+| approval (`sub-yes`, `sub-amend`, `bare-yes`) | none; `PostToolUse` sub when the command ends, 15 s later | none |
+| refusal, No or Esc (`sub-no`, `bare-no`, `bare-esc`) | none: **no `Interrupt`**, unlike the agent's own turn (P1 f, g). The subagent goes on, and ended 1.5 to 2.2 s later | none |
+| the subagent's end | `SubagentStop` sub, then the parent's turn: `UserPromptSubmit` (its prompt a `<task-notification>`) 23 to 98 ms later, `Stop` | `UserPromptSubmit`, `Stop` |
+| background agents stopped from the dialog, `ctrl+x ctrl+k` twice (`sub-stop`, `bare-stop`) | no `SubagentStop`; the parent's `UserPromptSubmit` about 100 ms after the keys, `Stop` | both |
+| the parent's next prompt | `UserPromptSubmit`, `Stop` | both |
+
+- **Permission mode:** auto raises the dialog too when a permission rule says `ask` (`sub-auto`), with the same events. The
+  other steps ran in default mode. All sessions had the rules allow `sleep` and `echo`, ask `touch`.
+
+### 2. Claude: herdr's status for a background subagent's dialog
+
+| Session | Before | At the dialog | After the answer | At the end |
+|---|---|---|---|---|
+| named, as obor starts one (`sub-yes`, `sub-no`, `sub-amend`, `sub-stop`, `sub-auto`) | `working` | **`working` throughout**, Tab and a text in the amend field too | `working` | `idle` after the parent's turn |
+| named, a local command's output under the waiting line (`sub-local`) | `working` | `blocked` at +121 | `working` within 0.2 s of the key | the same |
+| no name (`bare-yes`, `bare-no`, `bare-amend`, `bare-esc`, `bare-stop`) | `working` | `blocked` within 0.2 s, until the answer; Tab and a text in the amend field change nothing | `working` within 0.3 s of the key | the same |
+
+- **Why a name matters:** a named session keeps the prompt box's titled border under the dialog. herdr then finds Claude's
+  line `✻ Waiting for 1 background agent to finish` right above a prompt box, and that rule (`background_agents_working`,
+  priority 965) outranks the dialog's (`bash_permission_prompt`, 850). From `herdr agent explain` in each step.
+- After an approval herdr reads `working` from the terminal's title (`osc_title_working`), whatever the last line is.
+- obor's own screen rule read a `permission` in every Claude step, the named ones included.
+
+### 3. Claude: a permission of the agent's own turn
+
+| Step | At the dialog | After the answer |
+|---|---|---|
+| `own-yes` | `blocked` at +1 | `working` 375 ms after the key |
+| `own-amend`: Tab, a text, Enter | `blocked` at +123, through Tab and the text | `working` 161 ms after Enter |
+
+So yes: `blocked`, then `working`, in a named session too. `PermissionRequest` has no `agent_id`.
+
+### 4. Codex: a subagent's events
+
+| Moment | Events (all with the parent's `session_id`) | herdr |
+|---|---|---|
+| the subagent starts, the parent's turn ends | `SubagentStart` with `agent_id`; the parent's `Stop` | `idle` while the subagent works |
+| its permission | `PreToolUse`, `PermissionRequest`, both with `agent_id` | `blocked` within 0.2 s, until the answer |
+| approval (`sub-yes`) | none; `PostToolUse` with `agent_id` when the command ends | **`idle`** 0.3 s after the key |
+| refusal (`sub-no`) | **none**: no `Interrupt` and no `SubagentStop` in the 68 s until the next prompt | `idle` 0.2 s after the key |
+| its end | `SubagentStop` with `agent_id`; no `Stop`, and no turn of the parent | `idle` |
+| more work for it (`followup_task`) | no `UserPromptSubmit` of its own; `SubagentStop` again | the parent's turn |
+
+- **So no:** `Stop` and `UserPromptSubmit` reach obor's hooks from the parent alone, without an `agent_id`. A prompt typed
+  while the pane shows the subagent's thread is refused (`Direct input is disabled`) and raises no event (`sub-thread`).
+- In `sub-thread`, `o` in the dialog opens the subagent's thread with the dialog still up: herdr stays `blocked`, then
+  reads `working`, not `idle`, after the answer, since the pane shows the subagent's own turn.
+- obor's Codex screen rule does not read this dialog in the parent's view, whose last row ends in `or o to open thread`; it
+  reads it in the thread view.
+
+**Not captured:** a subagent interrupted from its own thread; two dialogs at once; a terminal other than herdr.

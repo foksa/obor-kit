@@ -21,11 +21,12 @@ const (
 	cxReview       = "hooks-review" // the start's "Hooks need review"
 )
 
-// cxWaitLine is one line of a step's timeline: exactly one of Status, Frame, Key and Event says what happened then.
+// cxWaitLine is one line of a step's timeline: exactly one of Status, Stream, Frame, Key and Event says what happened then.
 type cxWaitLine struct {
 	at     time.Time
 	MS     int64           `json:"ms"`               // since the step's first dialog frame (its start when none showed)
 	Status string          `json:"status,omitempty"` // the pane's status changed to this
+	Stream string          `json:"stream,omitempty"` // the terminal's event stream gave this status (the sub steps)
 	Frame  string          `json:"frame,omitempty"`  // the dialog on screen changed to this ("none": it left)
 	Key    string          `json:"key,omitempty"`    // the probe sent this
 	Event  string          `json:"event,omitempty"`  // a hook ran
@@ -40,6 +41,15 @@ func (e cxWaitLine) tool() (name, id string) {
 	}
 	_ = json.Unmarshal(e.Data, &d)
 	return d.Tool, d.ID
+}
+
+// subagent is the agent_id of a subagent's event, "" for the main agent's.
+func (e cxWaitLine) subagent() string {
+	var d struct {
+		Agent string `json:"agent_id"`
+	}
+	_ = json.Unmarshal(e.Data, &d)
+	return d.Agent
 }
 
 // cxWaitTrace is one step's outcome: its timeline, the first screen of each dialog, and what else the step read.
