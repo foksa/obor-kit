@@ -6,7 +6,7 @@ import type { ProjectsEntry, Waiting } from "../client/types";
 
 // project is one /api/projects row: up, free and quiet unless a test says otherwise.
 const project = (over: Partial<ProjectsEntry> = {}): ProjectsEntry => ({
-  name: "pj", root: "/work/pj", up: true, busy: 0, working: 0, free: 2, needs_you: 0, queue: 0, running: [],
+  name: "pj", root: "/work/pj", up: true, busy: 0, working: 0, free: 2, needs_you: 0, queue: 0, shown_new: 0, running: [],
   roles: [], waiting: [], background: 0, lanes: [], muted: false, mute_until: 0, zone: "CET", offset: 3600, events: [], ...over,
 });
 

@@ -353,10 +353,6 @@ func validID(id string) bool {
 	return true
 }
 
-// storeAPI lists the entry points obor web's routes call (List, Open, Seen and Delete); holding them in a package
-// variable keeps them reachable from the command's binary until those routes exist.
-var storeAPI = []any{List, Open, Seen, Delete}
-
 // newID draws a random id no record in dir has.
 func newID(dir string) (string, error) {
 	var b [idLen]byte

@@ -24,7 +24,7 @@ const view = (over: Partial<ProjectView> = {}): ProjectView => ({
 });
 
 const entry = (over: Partial<ProjectsEntry>): ProjectsEntry => ({
-  name: "pj", root: "/w/pj", up: true, busy: 0, working: 0, free: 2, needs_you: 0, queue: 0, running: [], roles: [],
+  name: "pj", root: "/w/pj", up: true, busy: 0, working: 0, free: 2, needs_you: 0, queue: 0, shown_new: 0, running: [], roles: [],
   waiting: [], background: 0, lanes: [], muted: false, mute_until: 0, zone: "CET", offset: 3600, events: [], ...over,
 });
 

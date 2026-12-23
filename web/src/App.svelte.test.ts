@@ -139,7 +139,7 @@ describe("the shell on an agent's console", () => {
 // project is one /api/projects row: its needs-you facts, its agents blocked at a dialog and its agents with a recorded
 // wait on the owner.
 const project = (name: string, needs_you: number, blocked: string[], waits: string[] = []): ProjectsEntry => ({
-  name, root: "/x/" + name, up: true, busy: 0, working: 0, free: 1, needs_you, queue: 0, running: [], roles: [],
+  name, root: "/x/" + name, up: true, busy: 0, working: 0, free: 1, needs_you, queue: 0, shown_new: 0, running: [], roles: [],
   waiting: [...blocked.map((agent) => ({ agent, role: "worker", blocked: true })),
     ...waits.map((agent) => ({ agent, role: "lead", waits: "owner", waits_why: "pick a layout" }))],
   background: 0, lanes: [], muted: false, mute_until: 0, zone: "CET", offset: 3600, events: [],

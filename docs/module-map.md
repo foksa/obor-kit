@@ -573,16 +573,19 @@ every subcommand `cmd/obor` dispatches is listed in `help.Commands` (`internal/h
   `fitoff.go`: `GET /api/v1/fits` and the state record each obor web leaves, so `obor fit off` finds it), and the
   page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into `internal/web/dist`
   (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build). Loopback or the Mac's
-  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its eleven write routes, one table
+  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its thirteen write routes, one table
   (`writeRoutes`, which the guard's list of web writes matches): `POST /api/config` (a list of changes and the config
   revision they were made on, one commit), `POST /api/pause`, the four agent-session writes,
   `POST /api/v1/fits/release` (obor web's own Fit state, `fitoff.go`) and the Settings page's
   `POST /api/settings/save` and `POST /api/settings/test` (`settings.go`, beside the read
   `GET /api/settings`), `POST /api/plugins/save` and `POST /api/plugins/enable` (`plugins.go`, beside the reads
-  `GET /api/plugins` and `GET /api/plugins/log`), taken only from the page's own origin: all but the release, the settings
-  writes and the plugin writes are requests on the project's app socket (`wire`), where serve writes; the plugin writes
+  `GET /api/plugins` and `GET /api/plugins/log`), and the Shown pages' `POST /api/shown/seen` and
+  `POST /api/shown/delete` (`shown.go`, beside the reads `GET /api/shown`, `GET /api/shown/text` and
+  `GET /api/shown/image`), taken only from the page's own origin: all but the release, the settings writes, the plugin
+  writes and the shown writes are requests on the project's app socket (`wire`), where serve writes; the plugin writes
   change `internal/plugins`' files under their locks, no answer holds a stored secret, and the plugin's supervisor acts on
-  the changed files; the release ends a hold
+  the changed files; the shown writes change `internal/shown`'s files in the project's `.obor/state/shown/`; the release
+  ends a hold
   obor web keeps in memory, and the settings save writes the machine settings file itself under its
   lock and revision check while the test note submits through the desktop backend (`Server.Desktop`,
   wired in `cmd/obor/web.go`) and writes nothing. `GET /api/reach` (`reach.go`) says in words whether other devices can

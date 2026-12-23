@@ -365,6 +365,7 @@ export interface ProjectsEntry {
   free: number;
   needs_you: number;
   queue: number;
+  shown_new: number; // shown pages whose seen_rev is below rev
   running: Running[];
   roles: Role[];
   waiting: Waiting[]; // the agents blocked at a dialog or with a recorded wait on the owner, counted apart from needs_you

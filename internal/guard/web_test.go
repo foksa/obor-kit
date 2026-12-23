@@ -99,6 +99,20 @@ func TestWebWritePluginsDenied(t *testing.T) {
 	}
 }
 
+// TestWebWriteShownDenied: the Shown pages' two writes are denied to every role.
+func TestWebWriteShownDenied(t *testing.T) {
+	t.Parallel()
+	f := fixture(t)
+	for _, route := range []string{"seen", "delete"} {
+		url := "http://127.0.0.1:6267/api/shown/" + route
+		cases := webWriteCases(f.P, f.L, url)
+		for _, role := range []string{"integrator", "advisor", "driver"} {
+			cases = append(cases, bash(role, f.P, "curl -X POST "+url+" -d '{}'", webWriteWhy))
+		}
+		check(t, f.Project, cases)
+	}
+}
+
 // TestWebReadRouteAllowed: a read route at the same address is no write: /api/v1/agents and the agent-session reads
 // /api/v1/attention and /api/v1/agent/stream are allowed to every agent.
 func TestWebReadRouteAllowed(t *testing.T) {

@@ -10,21 +10,23 @@
 // proxy, this Mac's Tailscale DNS name (Tailscale: read without holding up start, retried until Tailscale answers),
 // no auth: other remote access is an SSH tunnel. GET /api/reach answers whether other devices can open it (reach.go).
 //
-// Eleven verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
+// Thirteen verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
 // of config changes, one commit) and POST /api/pause (set or clear the pause), the agent-session writes POST
 // /api/v1/agent/prompt (type the owner's text into an agent's pane), POST /api/v1/agent/interrupt (end an agent's
 // turn), POST /api/v1/agent/start (start a stopped agent) and POST /api/v1/task/resume (the owner's word to a lane
 // worker's task, obor resume's request), the Fits' release POST /api/v1/fits/release (`obor fit off`: the terminal
-// view's Fits released, fitoff.go), and the Settings page's POST /api/settings/save and POST /api/settings/test
-// (settings.go), POST /api/plugins/save and POST /api/plugins/enable (plugins.go). None but the release, the settings
-// save and the two plugin writes writes anything itself: each other write is a request
+// view's Fits released, fitoff.go), the Settings page's POST /api/settings/save and POST /api/settings/test
+// (settings.go), POST /api/plugins/save and POST /api/plugins/enable (plugins.go), and the Shown pages' POST
+// /api/shown/seen and POST /api/shown/delete (shown.go). None but the release, the settings save, the two plugin
+// writes and the two shown writes writes anything itself: each other write is a request
 // to the project's serve (its app socket), the one writer; serve not running is 503. The release ends a hold this
 // obor web keeps in memory; the settings save and the plugin writes are obor web's own — each protected by its
 // file's own lock, the two saves by a revision check too, not a serve request — and the test note submits through the
-// desktop backend and writes nothing. Every other route is GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback
+// desktop backend and writes nothing. The shown writes are obor web's own files in the project's
+// .obor/state/shown/ (internal/shown), not a serve request. Every other route is GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback
 // name on any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port), this Mac's Tailscale
 // DNS name (Server.Tailscale, under `tailscale serve`), or the listen address itself (Server.Listen: the Mac's Tailscale
-// IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those eleven routes and only when
+// IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those thirteen routes and only when
 // its Origin is the page's own origin — http://<Host>, or https://<Tailscale> behind `tailscale serve` — and its
 // Content-Type application/json (403 otherwise): a page on another origin cannot send one.
 package web
@@ -157,6 +159,8 @@ type Server struct {
 	// fits is the terminal view's Fit per pane (fit.go); recs the projects whose state records this obor web (fitoff.go).
 	fits fitBoard
 	recs recorded
+	// shown is the shown pages cached per project (shown.go).
+	shown shownCache
 	// tailscale is this Mac's Tailscale DNS name (Tailscale): an atomic, since reach sets it while requests run.
 	tailscale atomic.Pointer[string]
 
@@ -200,7 +204,8 @@ func callWait(c wire.Req) time.Duration {
 
 // Handler is the page and the API: /api/projects, /api/machine, /api/view, /api/setup, /api/task, /api/tasks,
 // /api/agent, /api/job, /api/cursor, /api/help, /api/docs, /api/doc, /api/docsearch, /api/settings (settings.go),
-// /api/plugins and /api/plugins/log (plugins.go) and /api/reach (reach.go), the agent-session reads
+// /api/plugins and /api/plugins/log (plugins.go) and /api/reach (reach.go), the shown reads /api/shown,
+// /api/shown/text and /api/shown/image (shown.go), the agent-session reads
 // /api/v1/meta, /api/v1/agents, /api/v1/attention, /api/v1/agent/stream and /api/v1/feed/stream, the terminal view's
 // WebSocket /api/v1/agent/term (term.go), the Fits' list /api/v1/fits (fitoff.go), the write routes (writeRoutes), and
 // the page for every other path ("/" plus the hash routes the page itself reads).
@@ -223,6 +228,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/plugins", s.pluginsAPI)
 	mux.HandleFunc("/api/plugins/log", s.pluginLogAPI)
 	mux.HandleFunc("/api/reach", s.reachAPI)
+	mux.HandleFunc(shownPath, s.shownAPI)
+	mux.HandleFunc(shownTextPath, s.shownTextAPI)
+	mux.HandleFunc(shownImagePath, s.shownImageAPI)
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/attention", s.attentionAPI)
@@ -260,6 +268,8 @@ var writeRoutes = []writeRoute{
 	{"/api/settings/test", (*Server).settingsTestAPI},
 	{"/api/plugins/save", (*Server).pluginSaveAPI},
 	{"/api/plugins/enable", (*Server).pluginEnableAPI},
+	{shownSeenPath, (*Server).shownSeenAPI},
+	{shownDeletePath, (*Server).shownDeleteAPI},
 }
 
 // WritePaths are the write routes' paths, in writeRoutes' order.
@@ -435,7 +445,7 @@ func (s *Server) isListen(host string) bool {
 // its needs-you count (serve's needs-you records), its queue length (the merge loop's tasks and the dispatches waiting),
 // the steps running without an agent, the agents at work (Roles: the role agents working or with a brief waiting, plus
 // the lead when it is working) with how many of them are working (Working), the agents waiting for the owner's input
-// (Waiting), and why its view could not be built.
+// (Waiting), the unseen shown pages (ShownNew: pages whose seen_rev is below rev), and why its view could not be built.
 type ProjectsEntry struct {
 	Name     string         `json:"name"`
 	Root     string         `json:"root"`
@@ -445,6 +455,7 @@ type ProjectsEntry struct {
 	Free     int            `json:"free"`
 	NeedsYou int            `json:"needs_you"`
 	Queue    int            `json:"queue"`
+	ShownNew int            `json:"shown_new"`
 	Running  []view.Running `json:"running"`
 	Roles    []view.Role    `json:"roles"`
 	// Waiting is the agents whose pane waits at a prompt (serve's status blocked: a question, a permission or trust
@@ -573,7 +584,7 @@ func (s *Server) projectsAPI(w http.ResponseWriter, r *http.Request) {
 	out := make([]ProjectsEntry, 0)
 	for _, p := range s.projects() {
 		e := ProjectsEntry{Name: p.Name, Root: p.Root, Zone: zone, Offset: offset, Running: []view.Running{}, Roles: []view.Role{},
-			Waiting: []Waiting{}, Lanes: []LaneDot{}, Events: []view.Event{}}
+			Waiting: []Waiting{}, Lanes: []LaneDot{}, Events: []view.Event{}, ShownNew: s.shownNew(p.Root)}
 		if serr == nil {
 			muted, until := settings.Muted(set, p.Name, now)
 			e.Muted, e.MuteUntil, e.MuteUntilText = &muted, until, untilUnixText(until, now)
