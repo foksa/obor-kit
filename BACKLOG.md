@@ -8,7 +8,7 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
 State, 2026-12-23 13:20. **v0.65.0 is shipped and installed everywhere; v0.66.0 (`obor show`, the Shown feature) is reviewed, built
-and held for the owner's `! make ship`; nothing is tagged.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
+and held, waiting for the two deep dives; nothing is tagged.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
 - **All of it is reviewed** (RV-453..RV-457 closed): T-2350..T-2362, and T-2365 (Codex's own `SessionStart` hook brings the `obor show` line,
   so an idle start and a resumed session get it; live codex 27 pass, 0 fail). Notes and guide T-2363, checked against the code; Codex smoke
   T-2364 passed.
@@ -19,8 +19,11 @@ and held for the owner's `! make ship`; nothing is tagged.** Contract `docs/desi
   v0.66.0 is installed. The nightly by hand is GREEN on e137da0 (claude 2.1.357 and agy 1.6.3 live, 0 fail).
   **During the hold merge only docs, dispatch nothing.** After the ship: the owner opens obor web on the iPad's Home Screen (Terminal, Full
   screen: the toolbar sharp) and taps an `obor show` link on the phone; ask how both went.
-- **Asked the owner 12-23, no answer yet:** v0.66.0 without the two pre-release deep dives (`docs/agents/lead.md`; none found recorded for
-  v0.65.0 either). The lead's recommendation: without.
+- **The two deep dives run first (owner 12-23: "run deep dives").** One brief for both, `.obor/drafts/DD-v0.66.0-brief.md`, everything since
+  v0.64.0 (v0.65.0 had none); neither sees the other's report. gemini → `docs/reviews/DD-v0.66.0-gemini.md`, started 12-23. When it finishes: move
+  its file out of the project, set `agents.roles.deep_dive` to `opus:high`, `obor brief ob-deep-dive --fresh` →
+  `docs/reviews/DD-v0.66.0-opus.md`, set the role back once it started. Then an advisor verifies both against the code and plans the fixes. A code
+  fix makes the held build stale: review it, then `make release V=0.66.0` again. Only after that is `! make ship` the owner's.
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.
