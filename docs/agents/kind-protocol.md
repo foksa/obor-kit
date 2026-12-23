@@ -320,7 +320,7 @@ Code's plugin `hooks/hooks.json`), `hooks: plugin` is obor's plugin for the CLI,
 same calls (`opencode/obor.js`, `pi/obor.js`; agy's transport, which the project's `.agents/hooks.json` runs as `obor kind agy
 hook`: that command answers in process, and agy's transport runs obor's hook in process too, so a tool call starts
 obor once after the shim), and `hooks: start` is a start's own args registering the hooks (Codex, `kinds/codex/kind/hook.go`:
-`obor kind codex hook guard` is the guard, `obor kind codex hook` the waits on the owner and a lead's lines; the turns
+`obor kind codex hook guard` is the guard, `obor kind codex hook` the waits on the owner, the `obor show` line at `SessionStart` and a lead's lines; the turns
 come from the transcript). A transport
 reads its CLI's event, runs `obor hook <name>` with the event's JSON on stdin and reads the answer; a transport that only rewrites events holds none of obor's rules. The hooks read the agent from
 its environment (`OBOR_ROLE`, `OBOR_LANE`, `OBOR_PANE`, and the pane's own variable: herdr's `HERDR_PANE_ID`, hc's

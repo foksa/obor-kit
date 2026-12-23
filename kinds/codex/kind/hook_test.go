@@ -85,8 +85,8 @@ func TestHookHashesAreCodexs(t *testing.T) {
 		Key, EventName, Matcher, Command, CurrentHash string
 		TimeoutSec                                    int
 	}
-	if err := json.Unmarshal(b, &listed); err != nil || len(listed) != 7 {
-		t.Fatalf("precondition: %d listed hooks (%v), want 7", len(listed), err)
+	if err := json.Unmarshal(b, &listed); err != nil || len(listed) != 8 {
+		t.Fatalf("precondition: %d listed hooks (%v), want 8", len(listed), err)
 	}
 	_, options := splitHooks(start(t, codex(t), agents.Start{Kit: "/kit"}))
 	groups, trusted := registered(t, options)
@@ -137,8 +137,8 @@ func TestStartHooks(t *testing.T) {
 	k := codex(t)
 	argv := start(t, k, agents.Start{Kit: "/kit", Prompt: "go"})
 	_, fresh := splitHooks(argv)
-	if len(fresh) != 7 || argv[len(argv)-1] != "go" {
-		t.Fatalf("a fresh start: %d hooks options, last word %q; want 7 before the prompt", len(fresh), argv[len(argv)-1])
+	if len(fresh) != 8 || argv[len(argv)-1] != "go" {
+		t.Fatalf("a fresh start: %d hooks options, last word %q; want 8 before the prompt", len(fresh), argv[len(argv)-1])
 	}
 	if _, got := splitHooks(start(t, k, agents.Start{Kit: "/kit", Resume: "s1"})); !slices.Equal(got, fresh) {
 		t.Errorf("a resumed start's hooks %q, want a fresh one's", got)
@@ -149,9 +149,9 @@ func TestStartHooks(t *testing.T) {
 	const own = `hooks.Stop=[{hooks=[{type="command",command="mine"}]}]`
 	_, got := splitHooks(start(t, k, agents.Start{Kit: "/kit", Args: []string{"-c", own}}))
 	groups, trusted := registered(t, got)
-	if s := groups["Stop"]; len(s) != 1 || s[0].Hooks[0].Command != "mine" || len(groups) != 6 || len(trusted) != 6 ||
+	if s := groups["Stop"]; len(s) != 1 || s[0].Hooks[0].Command != "mine" || len(groups) != 7 || len(trusted) != 7 ||
 		trusted[kind.HookKey("Stop", 0)] != "" {
-		t.Errorf("with a Stop hook of the args: groups %+v, trusted %v; want theirs, and obor's other six", groups, trusted)
+		t.Errorf("with a Stop hook of the args: groups %+v, trusted %v; want theirs, and obor's other seven", groups, trusted)
 	}
 	_, got = splitHooks(start(t, k, agents.Start{Kit: "/a b/it's"}))
 	groups, _ = registered(t, got)

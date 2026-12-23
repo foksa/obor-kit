@@ -40,6 +40,16 @@
     "trustStatus": "trusted"
   },
   {
+    "key": "/<session-flags>/config.toml:session_start:0:0",
+    "eventName": "sessionStart",
+    "matcher": null,
+    "command": "OBOR_NO_SELF_HOST=1 bash '/kit/bin/obor' kind codex hook || true",
+    "timeoutSec": 10,
+    "source": "sessionFlags",
+    "currentHash": "sha256:e00df974f72f132ad170ccf8a8603ce77bea17f23348b2db97522a865db0f9aa",
+    "trustStatus": "trusted"
+  },
+  {
     "key": "/<session-flags>/config.toml:user_prompt_submit:0:0",
     "eventName": "userPromptSubmit",
     "matcher": null,

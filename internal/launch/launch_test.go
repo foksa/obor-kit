@@ -3582,9 +3582,9 @@ func TestFreshStartRolePrompt(t *testing.T) {
 		{"lead, resume carries none", "pj-lead", "lead", "opus", "claude", launch.Request{}, true, ""},
 		{"reviewer, no skill in its role", "pj-rev", "reviewer", "opus", "claude", launch.Request{Fresh: true}, false, ""},
 		{"lead on a kind without skills: the skill file", "pj-lead", "lead", "luna", "codex", launch.Request{Fresh: true}, false,
-			plain + " " + agents.ShowLine},
+			plain},
 		{"lead on a kind without skills, handoff", "pj-lead", "lead", "luna", "codex", launch.Request{Fresh: true, Handoff: true}, false,
-			plain + ", with the argument handoff " + agents.ShowLine},
+			plain + ", with the argument handoff"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -3616,21 +3616,19 @@ func TestFreshStartRolePrompt(t *testing.T) {
 	}
 }
 
-// The show line reaches every kind once: hook kinds get it in SessionStart's context and not in their first prompt;
-// Codex, which runs no SessionStart hook, gets it in its first prompt, for a role agent, a worker and a lead.
+// The show line reaches every kind once, by its SessionStart hook: no kind's start carries it in the first prompt.
 func TestShowLineOncePerKind(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name, typ, kind string
-		hook            bool
+		kind, typ string
 	}{
-		{"claude", "opus", "claude", true},
-		{"opencode", "deepseek", "opencode", true},
-		{"pi", "pim", "pi", true},
-		{"agy", "gem", "agy", true},
-		{"codex", "luna", "codex", false},
+		{"claude", "opus"},
+		{"opencode", "deepseek"},
+		{"pi", "pim"},
+		{"agy", "gem"},
+		{"codex", "luna"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(c.kind, func(t *testing.T) {
 			t.Parallel()
 			x := setup(t, testkit.AddModels(`{"pim":{"kind":"pi","id":"p/m"},"gem":{"kind":"agy","id":"gemini-4-neon-high"}}`),
 				testkit.Set("agents.roles", `{"reviewer":"`+c.typ+`"}`))
@@ -3639,55 +3637,15 @@ func TestShowLineOncePerKind(t *testing.T) {
 				x.p.Write(filepath.Join(x.p.Cfg().RoleWorktree("reviewer"), ".agents", "hooks.json"), currentHooks())
 			}
 			x.shell("w1:p7", "pj-rev", "")
-			out, ok := x.restart(launch.Request{Agent: "pj-rev", Fresh: true, Prompt: "go"})
+			out, ok := x.restart(launch.Request{Agent: "pj-rev", Fresh: true, Prompt: "first words"})
 			if !ok {
 				t.Fatalf("restart failed:\n%s", out)
 			}
 			call := x.startCall()
-			if c.hook {
-				if strings.Contains(call, agents.ShowLine) {
-					t.Errorf("%s: a hook kind's first prompt carries the show line: %s", c.name, call)
-				}
-				return
-			}
-			if n := strings.Count(call, agents.ShowLine); n != 1 {
-				t.Errorf("%s: the show line appears %d times in the start, want once: %s", c.name, n, call)
-			}
-			contains(t, call, " go "+agents.ShowLine+"] ", c.name+": the show line after the first prompt")
+			contains(t, call, "first words", c.kind+": precondition: the start carries the first prompt")
+			lacks(t, call, agents.ShowLine, c.kind+": the start")
 		})
 	}
-	t.Run("codex worker job wake", func(t *testing.T) {
-		t.Parallel()
-		const wake = "[obor job T-1/1/work] call the obor job_next tool now (connected; it returns your job)"
-		x := setup(t)
-		x.shell("w1:p3", "pj-l-01", "")
-		var out bytes.Buffer
-		l := x.launcher(&out)
-		l.Job = func(context.Context, string, string) (string, error) { return "T-1/1/work", nil }
-		line, err := l.Restart(context.Background(), launch.Request{Agent: "pj-l-01", Fresh: true, Type: "luna"})
-		if got, ok := result(t, &out, line, err); !ok {
-			t.Fatalf("restart failed:\n%s", got)
-		}
-		call := x.startCall()
-		if n := strings.Count(call, agents.ShowLine); n != 1 {
-			t.Errorf("the show line appears %d times, want once: %s", n, call)
-		}
-		contains(t, call, " "+wake+" "+agents.ShowLine+"]", "the show line after the job wake")
-	})
-	t.Run("codex lead", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t, testkit.Set("agents.roles", `{"lead":"luna"}`))
-		x.shell("w1:p7", "pj-lead", "")
-		out, ok := x.restart(launch.Request{Agent: "pj-lead", Fresh: true})
-		if !ok {
-			t.Fatalf("restart failed:\n%s", out)
-		}
-		call := x.startCall()
-		if n := strings.Count(call, agents.ShowLine); n != 1 {
-			t.Errorf("the show line appears %d times, want once: %s", n, call)
-		}
-		contains(t, call, " "+agents.ShowLine+"] ", "the show line after the lead's first prompt")
-	})
 }
 
 // A custom role's own args (agents.roles.<name>.args.<kind>) follow agents.kinds.<kind>.args on a start of the role,

@@ -17,8 +17,8 @@ import (
 // Codex's hooks of obor's (docs/research/dialog-waits-by-hook.md, "Results (P5 Codex)"; docs/research/codex-guard-by-hook.md):
 // each start registers startHooks as -c options, with the hash Codex trusts each by, so Codex asks nothing and the
 // user's config.toml is not written. Two commands run them (cmd/obor, codexHook):
-//   - `obor kind codex hook` posts the waits WaitEvents reads from the event, and answers a lead's UserPromptSubmit and
-//     Stop with the lines waiting for it;
+//   - `obor kind codex hook` posts the waits WaitEvents reads from the event, answers SessionStart with the line about
+//     obor show (SessionContext), and a lead's UserPromptSubmit and Stop with the lines waiting for it;
 //   - `obor kind codex hook guard` answers each PreToolUse with obor's guard (Guard, guard.go).
 // They report no turn: a Codex agent's turns are read from its rollout (turn.go).
 
@@ -38,8 +38,10 @@ type startHook struct {
 }
 
 // startHooks are the groups a start registers, an event's in their order. A question tool runs both PreToolUse groups:
-// Codex refuses the call when either denies it. Interrupt's timeout is Codex's cap for it: Codex hashes the capped value.
+// Codex refuses the call when either denies it. SessionStart runs with a session's first turn, whatever began it (startup,
+// resume, clear, compact, fork). Interrupt's timeout is Codex's cap for it: Codex hashes the capped value.
 var startHooks = []startHook{
+	{"SessionStart", "", 10, false},
 	{"PreToolUse", asyncTool + "|" + blockingTool, 10, false},
 	{"PreToolUse", "*", guardTimeoutSeconds, true},
 	{"PermissionRequest", "", 10, false},
@@ -138,6 +140,15 @@ func HookHash(event, matcher, command string, timeout int, onFailure string) str
 		group["matcher"] = matcher
 	}
 	return fmt.Sprintf("sha256:%x", sha256.Sum256(plainJSON(group)))
+}
+
+// SessionContext is the answer to Codex's SessionStart event that adds text to the session: the model reads it as a
+// developer message before the first prompt. Codex reads hookSpecificOutput's additionalContext and refuses an unknown key
+// (codex-cli 0.177.1: codex-rs/hooks/src/events/session_start.rs:264, parse_completed;
+// codex-rs/hooks/src/schema.rs:425, SessionStartHookSpecificOutputWire).
+func SessionContext(text string) []byte {
+	return append(plainJSON(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart",
+		"additionalContext": text}}), '\n')
 }
 
 // WaitInput is the input `obor hook wait` reads (guard.Wait): one event of a wait on the owner. Background: the question

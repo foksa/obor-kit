@@ -414,7 +414,7 @@ func cxOwnStart(l *lab, home, role, dir, prompt string) (pane string, rollout fu
 	if err != nil {
 		return "", nil, done, err.Error()
 	}
-	start, err := l.launchAs(role, dir, "codex", "luna", real, nil, func(k string) string {
+	start, err := l.launchAs(role, dir, "codex", "luna", real, "", nil, func(k string) string {
 		if k == "CODEX_HOME" {
 			return home
 		}

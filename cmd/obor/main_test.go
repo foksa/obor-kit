@@ -1015,8 +1015,10 @@ func TestLeadLinesHooks(t *testing.T) {
 
 // Codex's hooks through their commands. `obor kind codex hook` hands a Codex lead the lines serve answers with, at its
 // prompt as context and at its turn's end as a block, and a subagent's or a worker's event none (a worker's prompt and
-// stop ask serve nothing). `obor kind codex hook guard` answers a worker's git commit and a patch into the main checkout
-// with obor's reason as Codex's deny, exit 0, and an allowed command with nothing.
+// stop ask serve nothing). It answers an agent's SessionStart with the obor show line alone and asks serve nothing; a
+// session that is no agent of the project, or outside one, gets nothing. `obor kind codex hook guard` answers a worker's
+// git commit and a patch into the main checkout with obor's reason as Codex's deny, exit 0, and an allowed command with
+// nothing.
 func TestCodexHooks(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t, testkit.Set("agents.roles.lead", "terra"))
@@ -1032,6 +1034,33 @@ func TestCodexHooks(t *testing.T) {
 			t.Errorf("codex hook %v %v: exit %d, stderr %q; want 0, none", args, fields, rc, stderr)
 		}
 		return stdout
+	}
+	for _, c := range []struct {
+		name, cwd string
+		env       []string
+		want      string // the context the answer adds ("": no answer)
+	}{
+		{"a worker", lane, worker, agents.ShowLine},
+		{"a lead", p.Root, lead, agents.ShowLine},
+		{"no agent of the project", p.Root, nil, ""},
+		{"outside a project", t.TempDir(), lead, ""},
+	} {
+		out := run(c.cwd, c.env, map[string]any{"hook_event_name": "SessionStart", "source": "resume"})
+		var ans struct {
+			Out struct {
+				Event   string `json:"hookEventName"`
+				Context string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if c.want == "" && out == "" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(out), &ans); err != nil || c.want == "" || ans.Out.Event != "SessionStart" || ans.Out.Context != c.want {
+			t.Errorf("SessionStart of %s: %q (%v), want the context %q", c.name, out, err, c.want)
+		}
+	}
+	if m := serve.sentMethods(); len(m) != 0 {
+		t.Errorf("SessionStart sent serve %v, want nothing", m)
 	}
 	prompt := func() map[string]any {
 		return map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "what next?"}

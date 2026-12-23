@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"obor/internal/agents"
 	"obor/internal/launch"
 	"obor/internal/testkit"
 )
@@ -28,8 +27,8 @@ func TestStartPromptIsOneLine(t *testing.T) {
 	}{
 		{"claude", "opus", "claude", "-- --model opus --permission-mode auto" + settings + " --session-id <new> --name proj pj-rev ", prompt, one},
 		// a Codex reviewer writes the main checkout's shown folder (<shown>) and reviews dir (<reviews>) from its
-		// role worktree, and its first prompt carries the show line, all on one line.
-		{"codex", "luna", "codex", "-- --no-daemon -c features.unified_exec_tty=false -m gpt-6-luna " + codexSeed + " --add-dir <shown> --add-dir <reviews> " + codexTrim + " " + codexMCP + " ", prompt, one + " " + agents.ShowLine},
+		// role worktree.
+		{"codex", "luna", "codex", "-- --no-daemon -c features.unified_exec_tty=false -m gpt-6-luna " + codexSeed + " --add-dir <shown> --add-dir <reviews> " + codexTrim + " " + codexMCP + " ", prompt, one},
 		{"opencode", "oc", "opencode", "-- --standalone --auto --prompt ", prompt, one},
 		{"no line break: unchanged", "opus", "claude", "-- --model opus --permission-mode auto" + settings + " --session-id <new> --name proj pj-rev ", plain, plain},
 	} {

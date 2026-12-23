@@ -183,9 +183,11 @@ func agyHook(stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // codexHook answers `obor kind codex hook` (the -c hooks of every Codex start run it): each wait the event on stdin gives
-// (cxkind.WaitEvents) goes to serve as obor hook wait's, then a lead's own UserPromptSubmit and Stop are answered as obor
-// hook user-prompt-submit and stop answer them, in the JSON Codex reads as Claude Code does: the lines waiting for the
-// lead. Every other event and role prints nothing. It exits 0 whatever happens: Codex goes on as with no hook.
+// (cxkind.WaitEvents) goes to serve as obor hook wait's. The SessionStart of an agent of the project is answered with
+// agents.ShowLine alone (no guard.SessionStart, nothing recorded or sent). A lead's own UserPromptSubmit and Stop are
+// answered as obor hook user-prompt-submit and stop answer them, in the JSON Codex reads as Claude Code does: the lines
+// waiting for the lead. Every other event and role prints nothing. It exits 0 whatever happens: Codex goes on as with no
+// hook.
 func codexHook(stdin io.Reader, stdout, stderr io.Writer) int {
 	input, _ := io.ReadAll(stdin)
 	for _, w := range cxkind.WaitEvents(input) {
@@ -196,28 +198,36 @@ func codexHook(stdin io.Reader, stdout, stderr io.Writer) int {
 	var ev struct {
 		Name  string `json:"hook_event_name"`
 		Cwd   string `json:"cwd"`
-		Agent string `json:"agent_id"` // a subagent's event: the lines are the lead's own
+		Agent string `json:"agent_id"` // a subagent's event: the lines are the main agent's own
 	}
-	if json.Unmarshal(input, &ev) != nil || ev.Agent != "" || !leadAt(ev.Cwd, project.OSEnv) {
+	if json.Unmarshal(input, &ev) != nil || ev.Agent != "" {
 		return 0
 	}
-	switch ev.Name {
-	case "UserPromptSubmit":
+	agent, role := agentAt(ev.Cwd, project.OSEnv)
+	switch {
+	case ev.Name == "SessionStart" && agent != "":
+		_, _ = stdout.Write(cxkind.SessionContext(agents.ShowLine))
+	case ev.Name == "UserPromptSubmit" && role == "lead":
 		guard.UserPromptSubmit(input, project.OSEnv, stdout, leadLines, nil)
-	case "Stop":
+	case ev.Name == "Stop" && role == "lead":
 		guard.Stop(input, project.OSEnv, stdout, stderr, leadLines)
 	}
 	return 0
 }
 
-// leadAt: the session with env in cwd is its project's lead (project.DetectRole).
-func leadAt(cwd string, env project.Env) bool {
-	repo, err := project.Find(cwd)
-	if err != nil {
-		return false
+// agentAt is the agent name and the role of the session with env in cwd (project.SelfAgent, project.DetectRole): "" and
+// "" outside a running obor project or with a config that does not load, agent "" for a session that is no agent of it.
+func agentAt(cwd string, env project.Env) (agent, role string) {
+	repo := project.Running(cwd)
+	if repo == nil {
+		return "", ""
 	}
 	cfg, _, err := config.LoadHook(repo.Root)
-	return err == nil && project.DetectRole(repo, cfg, env).Role == "lead"
+	if err != nil {
+		return "", ""
+	}
+	r := project.DetectRole(repo, cfg, env)
+	return project.SelfAgent(cfg, r), r.Role
 }
 
 // codexGuard answers `obor kind codex hook guard`, the guard group of every Codex start: Codex's PreToolUse event on

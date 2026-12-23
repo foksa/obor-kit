@@ -295,7 +295,7 @@ func ocOwnerPrompt(l *lab, pane string, xdg map[string]string) {
 		promptSkip(true, "the lead's model in the lab config: "+err.Error())
 		return
 	}
-	start, err := l.launchAs("lead", l.main, "opencode", model, real, func(name string, data []byte) (string, error) {
+	start, err := l.launchAs("lead", l.main, "opencode", model, real, "", func(name string, data []byte) (string, error) {
 		path := filepath.Join(l.root, "state", "lead-"+name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "", err

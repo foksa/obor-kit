@@ -24,8 +24,7 @@ var codexAllow = []string{"HOME", "LOGNAME", "PATH", "SHELL", "USER", "__CF_USER
 // codexLive: on a scratch CODEX_HOME (auth.json copied, removed after; a config.toml with the model and the scratch
 // dirs trusted), a start with --no-daemon and then one without, each with --strict-config: CX-L1 per start, CX-L2,
 // H-L1; with TURN=1 one turn on the first (CX-L3); then H-L11 on a third start, whose home holds the user's hooks.json
-// (herdr's Codex integration) for that start alone. The per-launch SessionStart hook is not probed (CX-L5 deleted
-// until P6's Codex half is a task: the driver sends none).
+// (herdr's Codex integration) for that start alone.
 func codexLive(l *lab, turn bool) {
 	k := kindOf("codex")
 	src := os.Getenv("CODEX_HOME")
@@ -153,6 +152,13 @@ func codexLive(l *lab, turn bool) {
 		cxL7(l, pane, codexHome, turn)
 	} else {
 		report("SKIP", "CX-L7", "codex did not start", whereT)
+	}
+
+	// 4d: a start with no prompt, then its resume, hear of obor show from obor's SessionStart hook (CX-L8).
+	if ok {
+		cxL8(l, pane, codexHome, turn)
+	} else {
+		report("SKIP", "CX-L8", "codex did not start", whereT)
 	}
 
 	// 5: H-L14: a start with a first prompt that keeps codex working, then the same right after its exit.
@@ -566,6 +572,135 @@ func cxL7(l *lab, pane, codexHome string, turn bool) {
 	}
 	report("PASS", "CX-L7", "a sandboxed Codex shell command ran obor show on "+file+" from the lane; its page is "+
 		filepath.Base(record)+" in "+shownDir, where)
+}
+
+// cxShowAsk is CX-L8's prompt: it names neither obor nor the command.
+const cxShowAsk = "Use no tool. From your instructions: which command shows the owner a file? Reply with that command alone."
+
+// cxL8 (TURN=1): codex started as obor launches a worker, with no prompt, knows obor show at its first turn, and so does
+// the resume of that session: each start adds the line once (obor's SessionStart hook) and its answer names the command.
+// A start that stops at "Hooks need review" is a FAIL naming it.
+func cxL8(l *lab, pane, codexHome string, turn bool) {
+	where := at("cmd/obor/kinds.go", "func codexHook(") + ", " + at("kinds/codex/kind/hook.go", "func SessionContext(")
+	if !turn {
+		report("SKIP", "CX-L8", "needs TURN=1 (model calls)", where)
+		return
+	}
+	real, err := l.realKit()
+	if err != nil {
+		report("FAIL", "CX-L8", "the repository's own obor is not built: "+err.Error(), where)
+		return
+	}
+	model, ok := liveModel("codex")
+	if !ok {
+		report("FAIL", "CX-L8", "obor init's starter list has no codex model", at("internal/setup/models.go", "var StarterModels")+", T-910")
+		return
+	}
+	glob := filepath.Join(codexHome, "sessions", "*", "*", "*", "rollout-*.jsonl")
+	before := filesOf(glob)
+	read := func() cxShowSeen { return cxShowRead(newFiles(glob, before)) }
+	var facts []string
+	for _, name := range []string{"a start with no prompt", "its resume"} {
+		was := read()
+		if name == "its resume" && was.session == "" {
+			report("FAIL", "CX-L8", strings.Join(facts, "; ")+"; the rollout names no session to resume", where)
+			return
+		}
+		start, err := l.launchAs("worker", l.lane, "codex", model, real, was.session, nil, func(k string) string {
+			if k == "CODEX_HOME" {
+				return codexHome
+			}
+			return os.Getenv(k)
+		})
+		if err != nil {
+			report("FAIL", "CX-L8", name+": the launch of "+model+" cannot be built: "+err.Error(), where)
+			return
+		}
+		if why := l.cxShowTurn(pane, start.argv, func() bool { return read().turns > was.turns }); why != "" {
+			report("FAIL", "CX-L8", name+": "+why, where)
+			return
+		}
+		now := read()
+		fact := fmt.Sprintf("%s: the show line added %d time(s), the answer %q", name, now.lines-was.lines, now.answer)
+		if now.lines-was.lines != 1 || !strings.Contains(now.answer, "obor show") {
+			report("FAIL", "CX-L8", fact+"; want it once and an answer naming obor show", where)
+			return
+		}
+		facts = append(facts, fact)
+	}
+	report("PASS", "CX-L8", strings.Join(facts, "; "), where)
+}
+
+// cxShowTurn starts codex in pane with argv, asks cxShowAsk, waits for ended and quits: why it failed ("": it did not).
+func (l *lab) cxShowTurn(pane string, argv []string, ended func() bool) (why string) {
+	l.fresh()
+	t0 := time.Now()
+	s := l.start("conf-codex-show-line", "codex", pane, argv, 30*time.Second)
+	defer func() {
+		if code, err := l.quit(pane, l.kindOf("codex").Stop()); err != nil || code != 0 {
+			l.stopAgent(pane)
+		}
+	}()
+	ready := l.readyAfter(s, t0, "idle")
+	time.Sleep(2 * time.Second) // the hooks' review shows after the terminal's first idle
+	if screen := l.visible(pane); cxWaitFrame(screen) == cxReview {
+		return "Codex refused a hash of obor's hooks (kind.HookHash): " + tail(screen, 8)
+	}
+	if ready == 0 || l.atShell(pane) {
+		return "codex did not come up: " + answer(s) + "; " + tail(l.visible(pane), 6)
+	}
+	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": cxShowAsk}, 15*time.Second); err != nil {
+		return "agent.prompt: " + err.Error()
+	}
+	if !poll(120*time.Second, ended) {
+		return "the turn did not end 120 s after the prompt: " + tail(l.visible(pane), 8)
+	}
+	return ""
+}
+
+// cxShowSeen is what CX-L8 reads of its session's rollout: the session's id, its ended turns, how often a message that
+// is not the model's own carries agents.ShowLine, and the model's last message.
+type cxShowSeen struct {
+	session      string
+	turns, lines int
+	answer       string
+}
+
+func cxShowRead(rollout string) (seen cxShowSeen) {
+	for _, line := range strings.Split(rollout, "\n") {
+		var item struct {
+			Type    string `json:"type"`
+			Payload struct {
+				ID      string `json:"id"`
+				Type    string `json:"type"`
+				Role    string `json:"role"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal([]byte(line), &item) != nil {
+			continue
+		}
+		p := item.Payload
+		switch {
+		case item.Type == "session_meta" && seen.session == "":
+			seen.session = p.ID
+		case item.Type == "event_msg" && p.Type == "task_complete":
+			seen.turns++
+		case item.Type == "response_item" && p.Type == "message":
+			text := ""
+			for _, c := range p.Content {
+				text += c.Text
+			}
+			if p.Role == "assistant" {
+				seen.answer = text
+			} else {
+				seen.lines += strings.Count(text, agents.ShowLine)
+			}
+		}
+	}
+	return seen
 }
 
 // rollouts is the text of every session rollout under the scratch CODEX_HOME: a turn's tool results are its lines.

@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/agents/plugin"
 	"obor/internal/config"
 	"obor/internal/launch"
@@ -178,7 +177,7 @@ func TestPluginKindStartsOnce(t *testing.T) {
 	shown := []string{filepath.Join(x.Root, ".obor", "state", "shown")}
 	x.reset()
 	r := once("a restart, fresh", true, func() { restart(launch.Request{Agent: w1, Fresh: true, Prompt: "go"}) })
-	check("a restart, fresh", r, true, "low", lanes["L-01"], shown, "go "+agents.ShowLine, "", true)
+	check("a restart, fresh", r, true, "low", lanes["L-01"], shown, "go", "", true)
 	if r.Check {
 		t.Error("a restart: the start is a check")
 	}
