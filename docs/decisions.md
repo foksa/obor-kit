@@ -14,7 +14,8 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   unanswered permission by itself after 2 minutes (seen on ob-advisor 10:33:59 to 10:35:59, the note at 10:34:59).
 - 2026-12-23 (owner, "It looks ok"): **the Shown design is approved** (`docs/ui/shown.md`). Trial defaults, its open questions as recommended:
   "seen" is one state for all devices; a shown HTML page has no internet access; a tap opens nothing while the agent's program takes the
-  mouse; the phone keeps the sheet; pages stay until deleted, unless the advice on the disk says otherwise.
+  mouse; the phone keeps the sheet; a page goes 30 days after it was last shown (the advice, `docs/research/obor-show-advice.md` §6:
+  nothing else bounds their number); plain files and no event (§3).
 - 2026-12-23 (owner): **agents show the owner a file in obor web** (`obor show <file>`: an image, markdown, text or code, an HTML
   page), "similar to Claude artifacts", in place of a file link that does not open well. **It arrives as a link in the agent's chat and an
   entry in the project's list: no desktop note, no browser opened** (owner, against the recommended note). Trial defaults: HTML pages are in

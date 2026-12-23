@@ -326,7 +326,7 @@ Task, lane and spec state is `obor serve`'s store, one SQLite database: the `eve
 writer and every hook and CLI a read-only reader (the guard, whoami and the worker Stop hook read the `lanes` row and
 the task's stored spec). What is recorded, in what
 order, and what a restart does with it: `docs/state-model.md` ("The log"). `.obor/state/` also holds serve's own
-bookkeeping (logs, backups, receipts). `obor pause [--for 3h] "<why>"` is a request to serve: fact `paused{why,
+bookkeeping (logs, backups, receipts) and `shown/`, the files agents showed the owner ("Shown" below; serve never reads them). `obor pause [--for 3h] "<why>"` is a request to serve: fact `paused{why,
 until}` (`docs/state-model.md` row 46); while it holds, a dispatch is refused with the reason and waiting tasks wait;
 running gates, accepts and merges finish; `obor pause --clear` ends it; `obor status` shows it. `obor pause --model
 <name> [--for 3h] "<why>"` pauses one model (fact `paused{model, …}`): dispatch skips it and a level's next
@@ -460,7 +460,7 @@ and no fail or skip), and passes `CONF_OPENCODE_MODEL` as the first opencode mod
 json` `agents.models` (none: unset, its rows skip).
 
 ## obor web's write path
-`obor web` reads the read model like `obor status`. It has eleven write routes, one table (`writeRoutes` in
+`obor web` reads the read model like `obor status`. It has thirteen write routes, one table (`writeRoutes` in
 `internal/web/web.go`: the mux, the POST-only check and the 405's text read it, and the guard's list of web writes
 matches it): the four agent-session writes and the Fits' release ("obor web's agent-session API (v1)" below), the Setup
 page's two edits, `POST /api/config` (`{changes: [{key, value}], base}`: a list of changes, each
@@ -468,13 +468,14 @@ page's two edits, `POST /api/config` (`{changes: [{key, value}], base}`: a list 
 `web.control`, and `base`, the `.obor/config.json` revision the page read, `config.Rev`: the setup's `config_rev`) and
 `POST /api/pause` (set with a reason and an optional duration, or clear), and the Settings page's
 `POST /api/settings/save`, `POST /api/settings/test`, `POST /api/plugins/save` and `POST /api/plugins/enable`
-(`internal/web/plugins.go`). Each other write is a request on the project's app socket (`config_set`, `pause`), so serve
+(`internal/web/plugins.go`), and the Shown pages' `POST /api/shown/seen` and `POST /api/shown/delete` ("Shown" below). Each other write is a request on the project's app socket (`config_set`, `pause`), so serve
 stays the one writer; serve down is 503. The exceptions are the Fits' release, which ends a hold `obor web` keeps in
 memory (the Terminal view's Fit, below), `POST /api/settings/save`, which writes `~/.obor/settings.json` directly under
 its file lock and revision check, `POST /api/settings/test`, which submits a test note through the desktop backend
 without writing state, and the two plugin routes, which write `~/.obor/plugins/<name>/settings.json` (under its file
 lock and revision check; an unchanged file for an enabled plugin bumps the restart counter in `~/.obor/plugins.json`)
-and `~/.obor/plugins.json` (under its file lock), with the plugin supervisor acting on the changed files. No plugin API
+and `~/.obor/plugins.json` (under its file lock), with the plugin supervisor acting on the changed files, and the two Shown routes, which write files in
+`.obor/state/shown/`. No plugin API
 answer holds a stored secret: a value stored as one reports `set` without `value`, whatever type its setting has now, and
 a plugin's log holds every stored secret as dots (`•••`, written so: `internal/plugins/logmask.go`). It listens on loopback (`127.0.0.1:6267`; the launchd
 agent's listen) or, with `--listen <ip>:<port>`, on the Mac's Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48;
@@ -498,6 +499,31 @@ per call, so they count from the next dispatch or start. `agents.models` and oth
 hand edit's. The page is a Svelte app in `web/`, built by `make web` into
 `internal/web/dist` and committed (the gate never builds it: `TestDistFresh` fails on a stale build); it stages the
 edits and sends them as one POST.
+
+## Shown: files agents show the owner (`obor show`, `internal/shown`)
+`obor show <file> [--title "<text>"]` keeps a copy of the file and prints one line, its page in `obor web`:
+`http://127.0.0.1:6267/#/x/<project>/<id>` (always `web.DefaultListen`). The owner gets that link and the project's list, no note and
+no opened browser. The pages' look: `docs/ui/shown.md`; the reasons: `docs/research/obor-show-advice.md`.
+- **Files, no serve, no event:** `<root>/.obor/state/shown/` holds `<id>.json` (the record), `<id>.<rev>` (the content) and `<id>.seen`
+  (the last rev the owner opened). The command writes the first two under the folder's lock, content first; the record's rename is the
+  commit, so a reader never sees a record without its content. `obor web` writes `seen` and deletes. No part asks serve, so a show works
+  with serve or `obor web` down. An open page follows an update at its next 5 s read.
+- **One page per file:** the same resolved path and the same task update their page (`rev` + 1); a later show without `--title` keeps the
+  title given before. Agent and task are derived as for every command. The id is 4 random characters of
+  fixed length, so a link cut by a line break matches no page.
+- **Kinds,** by the file's name: png, jpg, jpeg, gif, webp, avif, svg an image (20 MB); `.md` markdown, `.html` and `.htm` an HTML page, any
+  other valid UTF-8 text (2 MB). An image whose bytes are another known type is refused.
+- **Refused, one line naming the rule:** not a regular file, too large, another kind, and secret files by name or folder, after symlinks are
+  resolved (`.env*` but its examples, keys, credentials, `~/.ssh`, the CLIs' own config folders). An accident guard: a renamed copy passes.
+  Any other file the process can read may be shown, outside the project too.
+- **An agent's page never reaches `obor web`:** HTML travels as JSON and runs only in `<iframe sandbox="allow-scripts" srcdoc>` with a policy
+  that loads nothing; it is served at no address of its own. Writes and the terminal's socket want the page's own `Origin`, which such a
+  frame cannot send. Every response carries `nosniff` and `frame-src 'none'`. A `srcdoc` frame inherits `obor web`'s policy: a later
+  `script-src` there would stop every shown page's scripts. The image route answers a fixed type per extension and its own sandboxing policy.
+- **Kept 30 days** after the last show, seen or not; the nightly removes older ones and content no record names. `obor stop --free` and
+  `obor uninstall` keep them, `--purge` removes them; no backup. A stopped project's links answer again after `obor start`.
+- **Agents learn it** from one line of obor's session context; a kind that runs no SessionStart hook (Codex) gets the same line in its
+  start's first prompt. Codex's sandbox reaches neither serve's socket nor `obor web`.
 
 ## obor web's agent-session API (v1)
 The routes under `/api/v1` are the contract the page and a later app share (`docs/decisions.md` 2026-12-05: one
