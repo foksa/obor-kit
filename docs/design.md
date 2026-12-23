@@ -917,9 +917,9 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
     `Elicitation` starts a `question` with its message and `ElicitationResult` ends it (its `elicitation_id` as the id
     when it carries one). `kinds/claude/kind.WaitEvent` maps each hook event to `obor hook wait`'s input. An approved
     permission has no hook event: the pane reading `working` keeps its wait from turning it `blocked`.
-  - Codex's hooks report its waits (`kinds/codex/kind/hook.go`): each start with a kit registers six groups as
+  - Codex's hooks report its waits (`kinds/codex/kind/hook.go`): each start with a kit registers seven groups as
     `-c hooks.<Event>` beside the guard's, each running `obor kind codex hook`, which posts what `WaitEvents` reads from the
-    event and answers nothing but a lead's lines. `PreToolUse` on `request_user_input_async|request_user_input` starts a `question` (its `tool_use_id` as the
+    event and answers only a lead's lines and `SessionStart` (the `obor show` line, "Shown"). `PreToolUse` on `request_user_input_async|request_user_input` starts a `question` (its `tool_use_id` as the
     id), `PermissionRequest` a `permission` with the command and its description, `PostToolUse` on `request_user_input`
     ends that id, `Interrupt` ends the session's wait, and `Stop` and `UserPromptSubmit` are turn events. A
     `UserPromptSubmit` that carries the answers to background questions ends each by its id instead.
