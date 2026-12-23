@@ -327,9 +327,9 @@ export function rowText(codes: number[]): string {
   return codes.map((c) => (c < 32 ? " " : c > 0xffff ? "?" : String.fromCharCode(c))).join("");
 }
 
-// linkPattern is a printed http or https URL (ghostty-web's own pattern, its other schemes left out); trailing
-// punctuation is the sentence's, not the URL's.
-const linkPattern = /https?:\/\/[\w\-.~:/?#@!$&*+,;=%]+/g;
+// linkPattern is a printed http or https URL (ghostty-web's own pattern, its other schemes left out, with a bracketed
+// IPv6 host); trailing punctuation is the sentence's, not the URL's.
+const linkPattern = /https?:\/\/(?:\[[0-9a-fA-F:.]+\]|[\w\-.~]+)[\w\-.~:/?#@!$&*+,;=%]*/g;
 const trailing = /[.,;!?)\]]+$/;
 
 // urlAt is the printed http(s) URL of text that covers column col, null when none does.

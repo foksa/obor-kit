@@ -346,6 +346,20 @@ describe("term", () => {
     expect(urlAt("http://x", 3), "too short to be one").toBeNull();
   });
 
+  test("a printed URL takes a bracketed IPv6 host; brackets and a markdown link's close are not part of it", () => {
+    const link = "http://[::1]:6267/#/x/p/abcd";
+    const text = rowText([..."see " + link + " now"].map((c) => c.codePointAt(0)!));
+    expect(urlAt(text, 4)).toBe(link);
+    expect(urlAt(text, 4 + link.length - 1), "the link's end").toBe(link);
+    expect(urlAt(text, 4 + link.length), "just past it").toBeNull();
+    const bracketed = rowText([..."[see http://example.com/a]"].map((c) => c.codePointAt(0)!));
+    expect(urlAt(bracketed, 5)).toBe("http://example.com/a");
+    expect(urlAt(bracketed, bracketed.length - 1), "the closing bracket").toBeNull();
+    const markdown = rowText([...`[page](${link})`].map((c) => c.codePointAt(0)!));
+    expect(urlAt(markdown, 7)).toBe(link);
+    expect(urlAt(markdown, markdown.length - 1), "the markdown link's close").toBeNull();
+  });
+
   test("a row's text has one unit per column: empty cells are spaces, a code point past the BMP one mark", () => {
     expect(rowText([0x61, 0, 0x1f600, 0x62, 9])).toBe("a ?b ");
   });

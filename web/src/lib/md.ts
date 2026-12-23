@@ -1,6 +1,9 @@
 // md is a spec's, report's or doc's markdown as HTML: headings (each with an id), lists (a numbered one keeps its
 // numbers), tables, rules, code blocks, inline code, bold and links, task ids linked. Everything is escaped first; the
-// only tags are the ones built here, and a link's href is either one the caller's Links gave or an http(s) URL.
+// only tags are the ones built here, and a link's href is one the caller's Links gave, one ownLink resolves to obor
+// web's own at the browser's address, or an http(s) URL.
+
+import { ownLink } from "./ownlink";
 
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -30,6 +33,10 @@ const BOLD = /\*\*([^*]+)\*\*/g;
 const PLACE = /\u0000(\d+)\u0000/g;
 
 const external = (t: string) => (/^https?:\/\//i.test(t) ? t : undefined);
+
+// own is a markdown link's target as the hash obor web opens it at, in this tab, when ownLink knows it; null for any
+// other target or where there is no browser address (node tests).
+const own = (target: string): string | null => (typeof location === "undefined" ? null : ownLink(target, location));
 
 // slugger is a heading's id, unique in one document: "h-" and its words, a repeat numbered.
 export function slugger() {
@@ -108,8 +115,9 @@ export function inline(s: string, L: Links | null): string {
       const h = !L ? undefined : /^T-\d+$/.test(t) ? L.task(t) : L.ref?.(t);
       out += hold(h ? a(h, code) : code);
     } else {
-      const ext = L ? external(m[3]) : undefined;
-      const h = L ? L.url?.(m[3]) ?? ext : undefined;
+      const hash = L ? own(m[3]) : null;
+      const ext = L && !hash ? external(m[3]) : undefined;
+      const h = L ? hash ?? L.url?.(m[3]) ?? ext : undefined;
       out += hold(h ? a(h, words(m[2], false), h === ext) : words(m[2], !!L));
     }
     last = m.index! + m[0].length;

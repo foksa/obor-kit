@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { headings, md } from "./md";
 
 const h = (t: string) => "#/t/pj/" + t;
@@ -34,6 +34,19 @@ describe("md", () => {
     expect(md('[site](https://example.com/a?b=1&c="x")', h))
       .toBe('<p><a href="https://example.com/a?b=1&amp;c=&quot;x&quot;" target="_blank" rel="noopener noreferrer">site</a></p>');
     expect(md("[x](javascript:alert(1))", h)).not.toContain("href");
+  });
+  it("opens a loopback link to obor web at the browser's address in this tab; another port or host stays external", () => {
+    vi.stubGlobal("location", { protocol: "http:", port: "8787" });
+    try {
+      expect(md("[page](http://127.0.0.1:6267/#/x/pj/abcd)", h))
+        .toBe('<p><a href="#/x/pj/abcd">page</a></p>');
+      expect(md("[other port](http://127.0.0.1:5173/#/x/pj/abcd)", h))
+        .toBe('<p><a href="http://127.0.0.1:5173/#/x/pj/abcd" target="_blank" rel="noopener noreferrer">other port</a></p>');
+      expect(md("[other host](http://example.com:6267/#/x/pj/abcd)", h))
+        .toBe('<p><a href="http://example.com:6267/#/x/pj/abcd" target="_blank" rel="noopener noreferrer">other host</a></p>');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it("links refs only through the caller's ref: RV-n, DD-…, a .md path, a code span", () => {
     const seen: string[] = [];
