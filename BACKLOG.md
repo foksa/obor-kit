@@ -7,20 +7,19 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-23 12:05. **v0.65.0 is shipped and installed everywhere; `obor show` (the Shown feature) is nearly complete for the next
-release.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
-- **Merged and reviewed** (RV-454..RV-456 closed): T-2352 (a role agent's dialog is lined to the lead, the owner's note after 5 s), T-2353
-  store and command, T-2354 own links, T-2355 routes, T-2357 the 30-day sweep, T-2358 the pages, T-2359 where else, T-2360, T-2361; before
-  them T-2350, T-2351 (RV-453).
-- **Merged 12-23 12:06, in review (RV-457):** T-2356 (the line that teaches agents the command, Codex's writable folder; live, all five kinds
-  0 fail, 0 skip: claude 28, codex 26 with the new CX-L7, opencode 28, agy 30, pi 28) and T-2362 (a derived title follows the file).
-  `qexg` in this project's list is T-2356's own leftover, a copy of `/etc/hosts`; it may be deleted.
-- **Tried by the lead 12-23** on the new build at port 6299: every kind, refusals, live update, delete, the phone's width, project and agent
-  pages; the hostile page in Chrome and in real Safari: nothing got out. Not tried: a tap on a link on a real phone.
-- **The installed obor web is v0.65.0 and has no Shown pages,** while obor-kit's agents are now told to use `obor show`: their links open only
-  after the next release is installed. So, in order: close RV-457; try T-2362 and the task page's `Shown` card once on `dist/obor web --listen
-  127.0.0.1:6299`; the notes and guide for v0.66.0 (`Model: gemini:high`); `obor nightly` by hand if code merged since the last GREEN (it did);
-  `make release V=0.66.0`; then tell the owner to run `! make ship`. The owner was told this plan on 12-23 and expects that message.
+State, 2026-12-23 12:45. **v0.65.0 is shipped and installed everywhere; v0.66.0 (`obor show`, the Shown feature) is merged, reviewed and
+being built.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
+- **All of it is reviewed** (RV-453..RV-457 closed): T-2350..T-2362, and T-2365 (Codex's own `SessionStart` hook brings the `obor show` line,
+  so an idle start and a resumed session get it; live codex 27 pass, 0 fail). Notes and guide T-2363, checked against the code; Codex smoke
+  T-2364 passed.
+- **Tried by the lead 12-23** on the new build at port 6299: every kind, refusals, live update, delete, the phone's width, titles, the project,
+  agent and task pages; the hostile page in Chrome and in real Safari: nothing got out. Not tried: a tap on a link on a real phone.
+  `qexg` in this project's list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
+- **The installed obor web is v0.65.0 and has no Shown pages,** while obor-kit's agents are told to use `obor show`: their links open only after
+  v0.66.0 is installed. In order: the nightly by hand GREEN on the head, `make release V=0.66.0`, then the owner checks the iPad and runs
+  `! make ship`. **During the hold merge only docs, dispatch nothing.**
+- **Asked the owner 12-23, no answer yet:** v0.66.0 without the two pre-release deep dives (`docs/agents/lead.md`; none found recorded for
+  v0.65.0 either). The lead's recommendation: without.
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.
