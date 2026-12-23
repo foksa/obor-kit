@@ -7,29 +7,16 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-23 13:20. **v0.65.0 is shipped and installed everywhere; v0.66.0 (`obor show`, the Shown feature) is built, but
-its known issues are fixed first; nothing is tagged.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
-- **All of it is reviewed** (RV-453..RV-457 closed): T-2350..T-2362, and T-2365 (Codex's own `SessionStart` hook brings the `obor show` line,
-  so an idle start and a resumed session get it; live codex 27 pass, 0 fail). Notes and guide T-2363, checked against the code; Codex smoke
-  T-2364 passed.
-- **Tried by the lead 12-23** on the new build at port 6299: every kind, refusals, live update, delete, the phone's width, titles, the project,
-  agent and task pages; the hostile page in Chrome and in real Safari: nothing got out. Not tried: a tap on a link on a real phone.
-  `qexg` in this project's list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
-- **The installed obor web is v0.65.0 and has no Shown pages,** while obor-kit's agents are told to use `obor show`: their links open only after
-  v0.66.0 is installed. The nightly by hand is GREEN on e137da0 (claude 2.1.357 and agy 1.6.3 live, 0 fail).
-  After the ship: the owner opens obor web on the iPad's Home Screen (Terminal, Full
-  screen: the toolbar sharp) and taps an `obor show` link on the phone; ask how both went.
-- **v0.66.0 does not ship before its known issues are fixed (owner 12-23).** The deep dives' verified plan: `docs/research/v0.66.0-fix-plan.md`.
-  Merged 12-23: T-2366 to T-2376 (RV-458, RV-459 closed). T-2377 the terminal's word ends a wait (A2, RV-460 closed),
-  T-2378 a subagent's permission is seen while the terminal reads `working` (the owner's yes, 12-23; the lead's line for it was not seen live: look
-  at the first real one). A3 is dropped: a Codex subagent raises no turn event (P6).
-  RV-461 closed (one P3 accepted), T-2380's Codex smoke passed. The nightly on 305b1d3 was RED on two faulty tests, repaired by T-2381;
-  the notes and guide are current (T-2379). The nightly by hand is GREEN on c9c1c0c;
-  RV-462 (T-2381) closed. **`make release V=0.66.0` built 9f19dc3 on 12-23 at 18:17, untagged; it waits for the owner's `! make ship`.** Until
-  then merge no code and no change to these notes or the guide. After it: tunnel-game's lead dispatches with no lane pane (rex, T-2370 live).
-  Then delete `docs/reviews/DD-v0.66.0-*.md`. Next release: the removal of the hook kinds' screen rules (the plan's list of what it must handle; Claude's
+State, 2026-12-23 20:00. **v0.66.0 is shipped (tag, GitHub release, installed on this Mac); nothing is in flight.** Contract of `obor show`:
+`docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
+- **To see live, not tried before the ship:** on the iPad's Home Screen obor web's Terminal in Full screen (is the toolbar sharp), an
+  `obor show` link tapped on the phone, a tunnel-game dispatch to a lane with no pane in rex (a pane at once, T-2370), and the lead's line at
+  the first real permission of a subagent (T-2378). Ask the owner how the first three went.
+- `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
+- **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
   permission rule stays, T-2378). Before it: capture `blocked`/`idle`/`working` around a permission on hc and Rex (RV-460), and a dialog in a
-  turn's first quarter second, whose wait a late `working` could end (T-2377's report).
+  turn's first quarter second, whose wait a late `working` could end (T-2377's report). A3 is dropped: a Codex subagent raises no turn
+  event (P6). With it: the flaky Linux test, the gate's testdata gap, the page using serve's lane table (Concerns).
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.
@@ -42,7 +29,7 @@ its known issues are fixed first; nothing is tagged.** Contract `docs/design.md`
   agy 1.6.2 question T-2329, OpenCode 2.6.6 T-2313/T-2314/T-2316); cmd/obor's git budget back under its cap (557/645: T-2317,
   T-2319, T-2322, T-2323).
 - **Next steps, in order:**
-  1. The fixes above, then v0.66.0's ship; the screen rules' removal (D3) after it.
+  1. The live checks above, then the two captures and the screen rules' removal (D3).
   2. The trial defaults to put to the owner after some use, each keep or drop: the plugin system's (12-18); fewer lines (T-2320,
      T-2321, 12-22); waits by hook D2, D3, D5, D6 and Codex's hook trust by hash (12-22).
 - **Practice from this session:**
