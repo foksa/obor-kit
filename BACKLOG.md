@@ -20,10 +20,10 @@ and held, waiting for the two deep dives; nothing is tagged.** Contract `docs/de
   **During the hold merge only docs, dispatch nothing.** After the ship: the owner opens obor web on the iPad's Home Screen (Terminal, Full
   screen: the toolbar sharp) and taps an `obor show` link on the phone; ask how both went.
 - **The two deep dives run first (owner 12-23: "run deep dives").** One brief for both, `.obor/drafts/DD-v0.66.0-brief.md`, everything since
-  v0.64.0 (v0.65.0 had none); neither sees the other's report. The first is done (its report is in
-  the lead's scratchpad, outside the project: `/private/tmp/claude-501/s/824654032728/scratchpad/`); opus:high runs since 12-23 15:07 →
-  `docs/reviews/DD-v0.66.0-opus.md`; the role's config is back. When it finishes: the first report goes back to `docs/reviews/`. Then an advisor verifies both against the code and plans the fixes. A code
-  fix makes the held build stale: review it, then `make release V=0.66.0` again. Only after that is `! make ship` the owner's.
+  v0.64.0 (v0.65.0 had none); neither sees the other's report. Both are done
+  (`docs/reviews/DD-v0.66.0-gemini.md`: fix ~30 lines first; `DD-v0.66.0-opus.md`: ship as built). `ob-advisor` verifies both and writes
+  `docs/research/v0.66.0-fix-plan.md`, briefed 12-23 15:17. A code fix makes the held build stale: review it, then `make release V=0.66.0`
+  again. Only after that is `! make ship` the owner's.
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.

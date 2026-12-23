@@ -715,8 +715,8 @@ allows silently.
      text is encrypted, so no rule reads it; the subagent's own calls are guarded.
    - On a question tool the waits' group and the guard's both run, and a deny wins.
    - A lead's `UserPromptSubmit` and `Stop` hand it its lines ("Lines to the lead").
-   - Codex runs no session start hook, wrong-tab guard or worker Stop hook of obor's: the worker prompt carries those
-     rules.
+   - Codex's `SessionStart` gives the `obor show` line alone ("Shown"); it runs no wrong-tab guard or worker Stop hook of
+     obor's: the worker prompt carries those rules and the session context's.
 
 ## Service managers (launchd on macOS, systemd on Linux)
 Two user jobs per host (`internal/service`): on macOS, two LaunchAgents in `~/Library/LaunchAgents` (`RunAtLoad` +
