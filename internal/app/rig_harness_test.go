@@ -469,7 +469,7 @@ func blockProjAt(t *testing.T, root string) (*App, *proj) {
 	a := &App{opt: Options{Now: func() time.Time { return logNow }, Out: io.Discard}}
 	p := &proj{root: root, name: "pj", log: l, tasks: map[string]*watch{},
 		integrator: "pj-integrator", out: outbox.New("pj-lead", ""), merging: true, timers: map[string]*jobTimer{},
-		replies: map[string]string{}, nopane: map[string]time.Time{}, waitLine: map[string]waitRefusal{},
+		replies: map[string]string{}, waitLine: map[string]waitRefusal{},
 		unwritten: map[event.Key]json.RawMessage{}, exec: map[event.Key]time.Time{}, scratch: make(chan struct{}, 1),
 		held: map[string]string{}, ended: map[string]bool{}, roleFail: map[string]time.Time{}, reg: identity.New(),
 		folded: newFolded()}
@@ -616,13 +616,6 @@ func known(h *harness, id string) port.Pane {
 		return o.pane
 	}
 	return port.Pane{}
-}
-
-// since is when the no-pane clock of T-1 started (zero: not set).
-func since(h *harness) time.Time {
-	h.a.mu.Lock()
-	defer h.a.mu.Unlock()
-	return h.a.p.nopane["T-1"]
 }
 
 // The fold of a resolution's green gate (live and replayed: a serve restart replays

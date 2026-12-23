@@ -354,17 +354,16 @@ func TestDispatchNeedsYouThenResume(t *testing.T) {
 			}
 		})
 	})
-	t.Run("no pane in the lane: serve places one", func(t *testing.T) {
+	t.Run("no pane in the lane, connection old: placed at the first pass", func(t *testing.T) {
 		t.Parallel()
 		bubble(t, func(t *testing.T) {
 			r := newLoopRig(t, dispatching())
 			r.removePane("w1:p1")
 			r.start()
+			r.later(time.Minute) // the connection is Gone old: no wait for a pane
 			r.mustDispatch("d1")
 			r.waitStep("1 result lane.prepare")
-			r.passes()
-			r.later(time.Minute)
-			r.waitFor("a pane placed in L-01", func() bool { return len(r.placements()) == 1 })
+			r.waitFor("a pane placed in L-01 at the first pass", func() bool { return len(r.placements()) == 1 })
 			r.waitStep("1 result agent.start")
 			if r.hasPrefix("1 fact needs-you{no pane in lane") {
 				t.Errorf("needs-you with a placement: %q", r.steps())
@@ -379,6 +378,53 @@ func TestDispatchNeedsYouThenResume(t *testing.T) {
 			}
 		})
 	})
+	t.Run("no pane in the lane, connection young: placed once Gone old", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := newLoopRig(t, dispatching())
+			r.removePane("w1:p1")
+			r.start()
+			r.mustDispatch("d1")
+			r.waitStep("1 result lane.prepare")
+			r.passes()
+			r.later(time.Minute - time.Second) // Gone not yet reached: still waiting
+			if n := len(r.placements()); n != 0 {
+				t.Fatalf("placements before the connection is Gone old: %d, want none", n)
+			}
+			r.later(time.Second)
+			r.waitFor("a pane placed once the connection is Gone old", func() bool { return len(r.placements()) == 1 })
+			r.waitStep("1 result agent.start")
+			if len(r.placements()) != 1 {
+				t.Errorf("placements: %+v, want the one", r.placements())
+			}
+		})
+	})
+	t.Run("no pane in the lane, connection young: a pane appearing before Gone is used", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := newLoopRig(t, dispatching())
+			r.removePane("w1:p1")
+			r.start()
+			r.mustDispatch("d1")
+			r.waitStep("1 result lane.prepare")
+			r.passes()
+			r.addPane(port.Pane{ID: "w1:p7", Label: "pj-l-01", Cwd: r.lane})
+			r.announce("w1:p7")
+			r.waitStep("1 result agent.start")
+			launch := r.agents.Launches()[0]
+			if launch.Pane != "w1:p7" {
+				t.Errorf("started in %q, want the pane that appeared w1:p7", launch.Pane)
+			}
+			if n := len(r.placements()); n != 0 {
+				t.Errorf("placements with a pane that appeared: %d, want none", n)
+			}
+			r.later(time.Minute)
+			r.passes()
+			if n := len(r.placements()); n != 0 {
+				t.Errorf("placements after Gone: %d, want none", n)
+			}
+		})
+	})
 	// obor setup pane moved a pane into the lane after serve started (its shell cd'd there, and a cd gives no herdr
 	// event), so the snapshot keeps its old cwd. Herdr's panes are read again before anything is placed: the start goes
 	// ahead.
@@ -388,11 +434,10 @@ func TestDispatchNeedsYouThenResume(t *testing.T) {
 			r := newLoopRig(t, dispatching())
 			r.setPane("w1:p1", func(p *port.Pane) { p.Cwd = r.p.Root }) // the snapshot serve took: the pane is outside
 			r.start()
+			r.setPane("w1:p1", func(p *port.Pane) { p.Cwd = r.lane }) // moved with no event: the snapshot's cwd is stale
+			r.later(time.Minute)
 			r.mustDispatch("d1")
 			r.waitStep("1 result lane.prepare")
-			r.setPane("w1:p1", func(p *port.Pane) { p.Cwd = r.lane }) // moved with no event: the snapshot's cwd is stale
-			r.passes()
-			r.later(time.Minute)
 			r.waitStep("1 result agent.start")
 			if r.hasPrefix("1 fact needs-you{no pane in lane") {
 				t.Errorf("needs-you with a pane in the lane: %q", r.steps())
@@ -410,10 +455,9 @@ func TestDispatchNeedsYouThenResume(t *testing.T) {
 			r.setPane("w1:p1", func(p *port.Pane) { p.Cwd = r.p.Root })
 			r.placeErr = errors.New("terminal pane split w1:p1 failed: boom")
 			r.start()
+			r.later(time.Minute)
 			r.mustDispatch("d1")
 			r.waitStep("1 result lane.prepare")
-			r.passes()
-			r.later(time.Minute)
 			r.waitFor("needs-you naming the placement's error", func() bool {
 				for _, s := range r.steps() {
 					if strings.Contains(s, "needs-you{no pane in lane L-01") &&

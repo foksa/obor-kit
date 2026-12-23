@@ -46,6 +46,7 @@ func (a *App) connect(ctx context.Context, snap port.Snapshot, restoring bool) {
 	}
 	a.dropGoneWaits()
 	a.connected = true
+	a.connAt = now
 	a.streams++
 	// The terminal's version and its note: each goes to the log once when it changes. The note is wire.Status'
 	// TerminalNote (obor setup show prints it); the version is what the version pass records (versions.go).

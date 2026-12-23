@@ -52,25 +52,18 @@ func noPaneFacts(h *harness) int { return len(noPaneReasons(h)) }
 // reread_test.go: the re-read a lane's start makes when no pane of the lane is in the snapshot — what it may
 // change and what it may not.
 
-// A failed re-read is no answer. It starts no start and no needs-you, leaves the no-pane clock where it was
-// (so the wait is the same), and the next pass reads herdr's panes again: the pane found then starts the agent.
+// A failed re-read is no answer. It starts no start and no needs-you, places no pane, and the next pass reads
+// herdr's panes again: the pane found then starts the agent.
 func TestRereadErrorRecordsNothingAndRetries(t *testing.T) {
 	t.Parallel()
 	h, fx, _, ag := promptRig(t, false, noPane)
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass that finds no pane waits")
 	}
-	at := since(h)
-	if at.IsZero() {
-		t.Fatal("precondition: the no-pane clock started")
-	}
 	h.clock.add(2 * minute)
 	h.panes.snapErr = errors.New("herdr is restarting") // the read fails: herdr down, a timeout
 	if h.step(t, fx) {
 		t.Fatal("a failed re-read answered the pass")
-	}
-	if got := since(h); !got.Equal(at) {
-		t.Errorf("the no-pane clock after a failed re-read is %s, want %s (the wait is not restarted)", got, at)
 	}
 	if n := noPaneFacts(h); n != 0 {
 		t.Errorf("needs-you{no pane in lane} after a failed re-read: %d", n)
@@ -95,17 +88,13 @@ func TestRereadErrorRecordsNothingAndRetries(t *testing.T) {
 	}
 }
 
-// A canceled re-read (serve shutting down, herdr gone) records nothing either: no needs-you, the clock kept,
-// and a pass with a live context reads again.
+// A canceled re-read (serve shutting down, herdr gone) records nothing either: no needs-you, no placement, and
+// a pass with a live context reads again.
 func TestRereadCanceledContextRecordsNothing(t *testing.T) {
 	t.Parallel()
 	h, fx, _, _ := promptRig(t, false, noPane)
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass that finds no pane waits")
-	}
-	at := since(h)
-	if at.IsZero() {
-		t.Fatal("precondition: the no-pane clock started")
 	}
 	h.clock.add(2 * minute)
 	h.panes.snap = snapshot(freshPane(h, "w1:p1", h.lane("L-01"), nil))
@@ -117,9 +106,6 @@ func TestRereadCanceledContextRecordsNothing(t *testing.T) {
 	h.a.mu.Unlock()
 	if s == nil || s(ctx, fx) {
 		t.Fatal("a canceled re-read answered the pass")
-	}
-	if got := since(h); !got.Equal(at) {
-		t.Errorf("the no-pane clock after a canceled re-read is %s, want %s", got, at)
 	}
 	if n := noPaneFacts(h); n != 0 {
 		t.Errorf("needs-you{no pane in lane} after a canceled re-read: %d", n)
@@ -139,15 +125,13 @@ func TestRereadCanceledContextRecordsNothing(t *testing.T) {
 }
 
 // A re-read that answers while serve stops records nothing either: its answer ran with the stop already in force, so
-// the pass places no pane and raises nothing, and the next serve starts the wait again.
+// the pass places no pane and raises nothing. The next pass reads again at once (the connection is past Gone) and
+// places the pane, with no wait and no needs-you.
 func TestRereadCanceledAfterItsAnswerRecordsNothing(t *testing.T) {
 	t.Parallel()
 	h, fx, _, ag := promptRig(t, false, noPane)
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass that finds no pane waits")
-	}
-	if since(h).IsZero() {
-		t.Fatal("precondition: the no-pane clock started")
 	}
 	h.clock.add(2 * minute)
 	h.panes.snap = snapshot() // the read finds no pane: its answer would be the needs-you
@@ -175,17 +159,12 @@ func TestRereadCanceledAfterItsAnswerRecordsNothing(t *testing.T) {
 		t.Errorf("starts with no pane: %d", len(ag.Launches()))
 	}
 	h.panes.after = nil
-	if h.step(t, fx) {
-		t.Fatal("precondition: the pass of the next serve waits again")
-	}
-	if got := since(h); !got.Equal(h.clock.now()) {
-		t.Errorf("the no-pane clock after serve's stop is %s, want the wait started again at %s", got, h.clock.now())
-	}
-	h.clock.add(2 * minute)
 	h.panes.snap = snapshot()
-	h.step(t, fx)
+	if !h.step(t, fx) {
+		t.Fatal("the next pass did not read again at once")
+	}
 	if len(h.placed) != 1 || h.placed[0] != "L-01" {
-		t.Errorf("the next serve placed a pane for %v, want one for L-01", h.placed)
+		t.Errorf("the next pass placed a pane for %v, want one for L-01", h.placed)
 	}
 	if n := noPaneFacts(h); n != 0 {
 		t.Errorf("needs-you{no pane in lane} of a placement: %d, want none", n)
@@ -200,15 +179,11 @@ func TestRereadDoesNotResurrectAClosedPane(t *testing.T) {
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass that finds no pane waits")
 	}
-	at := since(h)
 	h.clock.add(2 * minute)
 	h.panes.snap = snapshot(freshPane(h, "w1:p1", h.lane("L-01"), nil))
 	h.panes.after = func() { h.remove("w1:p1", port.EventClosed) } // the stream's close lands between the read and its use
 	if h.step(t, fx) {
 		t.Error("the pass went on with a pane the stream had closed")
-	}
-	if got := since(h); !got.Equal(at) {
-		t.Errorf("the no-pane clock is %s after a pane the stream closed, want %s (the wait goes on)", got, at)
 	}
 	if got := known(h, "w1:p1"); got.ID != "" {
 		t.Errorf("the closed pane came back: %+v", got)
@@ -261,7 +236,8 @@ func TestRereadUpdatesOnlyThePanesCwd(t *testing.T) {
 }
 
 // relabelRig is T-1's start with the lane's only pane labelled pj-l-02 (lane L-02's worker; lanes: the config's
-// count), past its first pass (the no-pane clock started) and Gone later: the next pass reads herdr's panes again.
+// count), past its first pass (waiting while the connection is younger than Gone) and Gone later: the next pass reads
+// herdr's panes again.
 func relabelRig(t *testing.T, lanes int) (*harness, *Loop, *FakeAgents) {
 	t.Helper()
 	h, fx, _, ag := promptRig(t, false, func(h *harness) {
@@ -272,16 +248,13 @@ func relabelRig(t *testing.T, lanes int) (*harness, *Loop, *FakeAgents) {
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass that finds only a pane of another agent waits")
 	}
-	if since(h).IsZero() {
-		t.Fatal("precondition: the no-pane clock started")
-	}
 	h.clock.add(2 * minute)
 	return h, fx, ag
 }
 
 // The lane's only pane, labelled for another agent, is relabelled to the lane's agent (a rename gives no
 // event: only the fresh read has it). The re-read brings the label into the snapshot, the wait ends, and the next
-// pass launches there once — not the clock started again with no launch and no needs-you.
+// pass launches there once — not another no-pane pass with no launch and no needs-you.
 func TestRereadSeesAPaneRelabelledToTheLanesAgent(t *testing.T) {
 	t.Parallel()
 	h, fx, ag := relabelRig(t, 2)
@@ -295,15 +268,9 @@ func TestRereadSeesAPaneRelabelledToTheLanesAgent(t *testing.T) {
 	if got := known(h, "w1:p1").Label; got != "pj-l-01" {
 		t.Errorf("the pane's label after the re-read is %q, want the read's pj-l-01", got)
 	}
-	if got := since(h); !got.IsZero() {
-		t.Errorf("the no-pane clock after a usable re-read is %s, want cleared", got)
-	}
 	h.step(t, fx) // the start the re-read found the pane for
 	if len(ag.Launches()) != 1 || lastPane(ag) != "w1:p1" {
 		t.Errorf("launched %d time(s) in %q, want once in w1:p1", len(ag.Launches()), lastPane(ag))
-	}
-	if got := since(h); !got.IsZero() {
-		t.Errorf("the no-pane clock started again: %s", got)
 	}
 	if n := noPaneFacts(h); n != 0 {
 		t.Errorf("needs-you{no pane in lane}: %d, want 0", n)
@@ -330,24 +297,19 @@ func TestRereadOfAPaneRelabelledToAnotherAgentPlacesAPane(t *testing.T) {
 	if n := noPaneFacts(h); n != 0 {
 		t.Errorf("needs-you{no pane in lane} after a placement: %d, want 0", n)
 	}
-	if got := since(h); !got.IsZero() {
-		t.Errorf("the no-pane clock after the placement is %s, want cleared", got)
-	}
 	if len(ag.Launches()) != 0 {
 		t.Errorf("launches into a pane of another agent: %d", len(ag.Launches()))
 	}
 }
 
-// A dispatch to a lane with no pane: after Gone herdr's panes are read again, none is in the lane, and serve places
-// one (PlaceLane, obor setup pane <LANE>'s placement); the created pane starts the worker, and no needs-you goes out.
+// A dispatch to a lane with no pane while the connection is younger than Gone: the first pass waits; once the
+// connection is Gone old herdr's panes are read again, none is in the lane, and serve places one (PlaceLane, obor
+// setup pane <LANE>'s placement); the created pane starts the worker, and no needs-you goes out.
 func TestLaneWithNoPaneGetsAPanePlaced(t *testing.T) {
 	t.Parallel()
 	h, fx, _, ag := promptRig(t, false, noPane)
 	if h.step(t, fx) {
 		t.Fatal("precondition: the pass that finds no pane waits")
-	}
-	if since(h).IsZero() {
-		t.Fatal("precondition: the no-pane clock started")
 	}
 	h.clock.add(2 * minute)
 	h.panes.snap = snapshot() // herdr lists no pane in the lane either

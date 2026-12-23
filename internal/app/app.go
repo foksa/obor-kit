@@ -42,7 +42,7 @@ type NewBinary struct{ Path, Version string }
 type Options struct {
 	Root  string        // the project this serve serves (its main checkout); obor serve holds its serve.flock
 	Idle  time.Duration // the watchdogs' bound (10 min)
-	Gone  time.Duration // how long a lane's panes may run no agent before its task needs the owner (1 min: a restart)
+	Gone  time.Duration // how long a lane's panes may run no agent before its task needs the owner, and how long a terminal connection may still be bringing its panes back before a placed lane reads and places without waiting (1 min: a restart)
 	Tick  time.Duration // how often the watchdogs look (30 s)
 	Retry time.Duration // the first wait before subscribing again after a subscribe error (2 s)
 	// RetryMax caps the wait while the terminal stays down: it doubles from Retry up to this (5 s)
@@ -133,6 +133,7 @@ type App struct {
 	mu        sync.Mutex
 	logMu     sync.Mutex // serializes logf's writes to Options.Out and the lines themselves (logf)
 	since     time.Time  // when New made it: obor status's "serve: up since"
+	connAt    time.Time  // when the current terminal connection came up (connect): a lane's first pane waits Gone only while it is younger than Gone
 	connected bool
 	outage    outage           // the terminal's outage (outage.go; zero: none)
 	streams   int              // terminal streams connected (connect): a pass that saw one end ran on no snapshot of it
@@ -232,11 +233,9 @@ type proj struct {
 	// rules: each rule's live state in the rule pass (rules.go): the key its condition holds with, since when,
 	// and its failed actions in a row. Not recorded: a restart starts it again; under mu.
 	rules map[string]ruleLive
-	// dispatching: the merge loop's last pass had the dispatch adapters (Loop.Workflow, Loop.Specs); nopane: since when a
-	// dispatched task's lane has no pane, by task; waitLine: a waiting task's last refused dispatch (logged on change)
-	// and since when that refusal holds.
+	// dispatching: the merge loop's last pass had the dispatch adapters (Loop.Workflow, Loop.Specs); waitLine: a
+	// waiting task's last refused dispatch (logged on change) and since when that refusal holds.
 	dispatching bool
-	nopane      map[string]time.Time
 	waitLine    map[string]waitRefusal
 	// unwritten: an effect that ran in this process and whose result's write failed, the result to write instead of
 	// running it again (App.do).

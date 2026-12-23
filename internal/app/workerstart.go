@@ -11,6 +11,7 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/config"
+	"obor/internal/project"
 	"slices"
 	"strings"
 	"time"
@@ -182,9 +183,10 @@ func (a *App) prepare(ctx context.Context, p *proj, fx *Loop, mt mtask) bool {
 // shell) and the agent in it are its intent's data. A pending start keeps its recorded pane while herdr still has it; a
 // pane it names that is gone (its tab closed, a new labelled one made by obor setup pane) is chosen again, as a first
 // start's is, and never the recorded id (one that runs an agent is cannot tell, startWorker). No pane in the
-// lane for Gone: herdr's panes are read again (a cd or a rename in one gives no event) and the agent
-// starts if that finds one; still none: serve places a pane there (PlaceLane) and the next pass starts in it. A failed
-// read is no answer: nothing is recorded and the next pass reads again.
+// lane: herdr's panes are read again at once, unless the terminal connection is younger than Gone: then the read waits
+// until it is Gone old (the terminal may still be bringing its panes back). A pane the read finds is used next pass;
+// still none: serve places a pane there (PlaceLane) in that same step and the next pass starts in it. A failed read is
+// no answer: nothing is recorded and the next pass reads again.
 func (a *App) nextStart(p *proj, mt mtask, cfg *config.Config) step {
 	key := event.Key{Task: mt.task, Attempt: mt.attempt, Step: nth(event.StepStartWork, mt.starts+1)}
 	d := event.Start{Lane: mt.lane, Agent: mt.agent}
@@ -200,7 +202,6 @@ func (a *App) nextStart(p *proj, mt mtask, cfg *config.Config) step {
 		}
 		d.Pane, d.Ran, d.Session = o.pane.ID, o.pane.Agent != "", p.liveSession(mt.agent, o.pane)
 	}
-	delete(p.nopane, mt.task)
 	// The work job the start runs under: one open from an earlier start, else the next.
 	work := event.Key{Task: mt.task, Attempt: mt.attempt, Step: nth(event.StepWork, mt.works+1)}
 	if mt.work != "" && !p.log.Done(event.Key{Task: mt.task, Attempt: mt.attempt, Step: mt.work}) {
@@ -209,26 +210,36 @@ func (a *App) nextStart(p *proj, mt mtask, cfg *config.Config) step {
 	return func(ctx context.Context, fx *Loop) bool { return a.startWorker(ctx, p, fx, mt, key, d, work) }
 }
 
-// waitPane is nextStart's wait for a pane of the lane (under mu): nothing until opt.Gone has passed since the first pass
-// without one, then herdr's panes are read again. The agent starts in a pane the read finds (the next pass: the wait
-// ends only once the snapshot, with the read's cwd and label, places it there); a lane the read finds none in gets a
-// pane placed (PlaceLane, obor setup pane <LANE>'s own placement) and the next pass starts in it. A failed placement is
+// waitPane is nextStart's no-pane step (under mu): while the terminal connection is younger than opt.Gone it takes no
+// step (the terminal may still be bringing its panes back; the wait's clock is the connection's); once it is Gone old,
+// herdr's panes are read again at once. The agent starts in a pane the read finds (the next pass: the wait ends only
+// once the snapshot, with the read's cwd and label, places it there); a lane the read finds none in gets a pane placed
+// (PlaceLane, obor setup pane <LANE>'s own placement) in that same step and the next pass starts in it. The read and
+// the placement hold the lane's restart lock (a restore, obor setup pane or obor restart of the lane in flight finishes
+// first; a busy lock is tried again next pass), so no second pane is placed for a lane. A failed placement is
 // needs-you{no pane in lane} with its error. serve stopping while the read runs is no answer either: the pass is the
 // last and nothing is recorded.
 func (a *App) waitPane(p *proj, mt mtask, cfg *config.Config) step {
 	now := a.opt.Now()
-	since, ok := p.nopane[mt.task]
-	if !ok {
-		p.nopane[mt.task] = now
-		return nil
-	}
-	if now.Sub(since) < a.opt.Gone {
+	if !a.connAt.IsZero() && now.Sub(a.connAt) < a.opt.Gone {
 		return nil
 	}
 	return func(ctx context.Context, fx *Loop) bool {
+		// A pane on its way is held under the lane's restart lock by the path that makes it (launch's restore,
+		// obor setup pane, obor restart): the read and the placement take the same lock, and a pass that finds it
+		// held tries again next time.
+		lock := project.RestartLock(p.root, mt.lane, mt.agent)
+		ok, err := lock.Try()
+		if err != nil {
+			a.logf("%s: %s: restart lock of lane %s: %v", p.name, mt.task, mt.lane, err)
+			return false
+		}
+		if !ok {
+			return false
+		}
+		defer func() { _ = lock.Unlock() }()
 		// The snapshot's cwd can be stale (a cd in the pane gives no event): read herdr's panes again before
-		// anything is placed. A failed or canceled read records nothing, so the task keeps waiting on
-		// the same clock and the next pass tries again.
+		// anything is placed. A failed or canceled read records nothing, so the next pass tries again.
 		panes, err := a.rereadPanes(ctx)
 		if err != nil {
 			return false
@@ -247,9 +258,6 @@ func (a *App) waitPane(p *proj, mt mtask, cfg *config.Config) step {
 				s.Label = o.Label
 			}
 			usable = a.placement(p, cfg, mt.disp.Dir, mt.agent) != nil
-		}
-		if o == nil || usable { // the read settled the wait: a pane the next pass starts in, or none to wait for
-			delete(p.nopane, mt.task)
 		}
 		a.mu.Unlock()
 		if o == nil {

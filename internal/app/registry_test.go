@@ -954,17 +954,14 @@ func TestStartReplayStartsInThePaneChosenAgain(t *testing.T) {
 	}
 }
 
-// The same replay with no pane left in the lane takes the usual no-pane wait — no launch, no needs-you
-// on the first pass — not a start into the recorded, dead id.
+// The same replay with no pane left in the lane waits while the connection is younger than Gone — no launch, no
+// needs-you on the first pass — not a start into the recorded, dead id.
 func TestStartReplayWithNoPaneLeftWaits(t *testing.T) {
 	t.Parallel()
 	h, fx, _, ag := promptRig(t, false, func(h *harness) { h.snap.Panes = nil }) // every pane closed
 	pendingStart(t, h, "w1:p1")
 	if h.step(t, fx) {
 		t.Fatal("the replay went on with no pane in the lane")
-	}
-	if since(h).IsZero() {
-		t.Error("the no-pane clock did not start")
 	}
 	if len(ag.Launches()) != 0 {
 		t.Errorf("launches with no pane: %d", len(ag.Launches()))

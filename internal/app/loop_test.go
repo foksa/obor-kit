@@ -156,7 +156,7 @@ func TestDoRowErrorReleasesClaim(t *testing.T) {
 func replayState(recs []event.Record, lead string) string {
 	p := &proj{root: "/replay", name: "replay", tasks: map[string]*watch{},
 		out: outbox.New(lead, "claude"), timers: map[string]*jobTimer{}, replies: map[string]string{},
-		rules: map[string]ruleLive{}, nopane: map[string]time.Time{}, waitLine: map[string]waitRefusal{},
+		rules: map[string]ruleLive{}, waitLine: map[string]waitRefusal{},
 		exec: map[event.Key]time.Time{}, held: map[string]string{}, ended: map[string]bool{},
 		roleFail: map[string]time.Time{}, reg: identity.New(), folded: newFolded()}
 	for _, r := range recs {
