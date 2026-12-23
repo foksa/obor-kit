@@ -22,7 +22,8 @@ its known issues are fixed first; nothing is tagged.** Contract `docs/design.md`
 - **v0.66.0 does not ship before its known issues are fixed (owner 12-23).** The deep dives' verified plan: `docs/research/v0.66.0-fix-plan.md`.
   Dispatched: T-2366 the live probe of a subagent's permission (A1), T-2367 the quiet summary, T-2368 `obor show`'s secret names, T-2369 links to
   obor web in markdown, T-2370 a lane's first pane at once, T-2371 the MCP deny line, T-2372 `fail-block` in the nightly,
-  T-2373 (after T-2369) a slow git read never turns a lane red on the page (the owner, tunnel-game). After T-2366: write
+  T-2373 (after T-2369) a slow git read never turns a lane red on the page (the owner, tunnel-game).
+  All seven merged 12-23; RV-458 asks for changes, all in T-2373: T-2374 deletes its memory and derives the state (serve briefs the verify). After T-2366: write
   and dispatch A2 (the terminal's word ends a wait, hard; clause (b) only as the probe allows) and A3 if the probe says so. Then: review and
   verify, `docs/accepted.md` (RV-455 #2 goes with T-2369, RV-449 #1 shortens with A2), design.md (Hook waits, "Shown" refused names), the
   notes and guide (the fixes, the secret names, `[::1]` again), a Codex smoke, the nightly by hand, `make release V=0.66.0`, the owner's `! make ship`.
@@ -80,7 +81,7 @@ with the owner; nothing is removed until he says so.
 
 ## Concerns (12-09)
 - (12-23) **obor web and serve both read every lane's git state:** the page runs `git status` per lane at each refresh, serve keeps the same table
-  (`internal/app/lanescan.go`). On a loaded Mac both compete with the work. After T-2373: let the page take serve's table while serve is up, and
+  (`internal/app/lanescan.go`). On a loaded Mac both compete with the work. After T-2374: let the page take serve's table while serve is up, and
   drop its own read there (one source, fewer git runs).
 - (12-23, seen by the owner in tunnel-game on Rex; next small fix) **A lane's first pane comes a minute late:** `waitPane`
   (`internal/app/workerstart.go`) waits `opt.Gone` for a missing pane before it reads the panes again and places one, also when the lane never
