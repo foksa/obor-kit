@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-23 (owner): **agents show the owner a file in obor web** (`obor show <file>`: an image, markdown, text or code, an HTML
+  page), "similar to Claude artifacts", in place of a file link that does not open well. **It arrives as a link in the agent's chat and an
+  entry in the project's list: no desktop note, no browser opened** (owner, against the recommended note). Trial defaults: HTML pages are in
+  the first version, sandboxed from obor web's own controls; comments back to the agent come later. `obor show` was "not now" on 11-01.
 - 2026-12-22 (owner, on RV-449 #1; drops the trial default of the same day): **no exception for Codex's background question**: D2
   holds for every wait, the terminal's `working` always wins. Skipping such a question (Ctrl-]) sends no event, so the exception kept a
   gone question waiting and the prompt guard refused input. On herdr the terminal reads the question `blocked` anyway.
