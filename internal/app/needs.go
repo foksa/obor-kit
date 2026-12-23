@@ -12,7 +12,9 @@ import (
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
 	"obor/internal/app/outbox"
+	"obor/internal/config"
 	"obor/internal/osnotify"
+	"obor/internal/roles"
 )
 
 // msgWait is how long a line may wait for its delivery before it needs the owner.
@@ -325,29 +327,43 @@ func (a *App) withdrawEndedNeeds(p *proj) {
 	}
 }
 
-// dialogFloor is when a lane agent's dialog note is due, counted from its wait's start (needsNoteRule): a floor, not 0,
+// dialogFloor is when a worker's or role agent's dialog note is due, counted from its wait's start: a floor, not 0,
 // so a dialog that clears by itself shows no note.
 const dialogFloor = 5 * time.Second
 
 // lookWait bounds one "is the owner looking?" read (Loop.Looking): a read that takes longer counts as not looking.
 const lookWait = 500 * time.Millisecond
 
-// floored: needs-you fact r's dialog note is due at dialogFloor, not at the settings' delay: a lane agent's dialog
-// (the watchdog's, whose fact names its lane, or a trust dialog of an agent fx's config places on a lane), with a
-// delay longer than the floor.
+// dialogFloored: agent's dialog note uses dialogFloor, not the settings' delay: a worker's (a lane agent's) or a role
+// agent's dialog, not the lead's. cfg nil names none.
+func dialogFloored(cfg *config.Config, agent string) bool {
+	if cfg == nil || agent == "" {
+		return false
+	}
+	info, ok := cfg.AgentLookup(agent, "")
+	return ok && (info.Lane != "" || info.Role != "lead" && !roles.LaneBound(info.Role))
+}
+
+// dialogDelay is how long agent's dialog wait lasts before its note (and a role agent's lead line): the settings'
+// delay, or dialogFloor for a worker's or role agent's dialog when shorter.
+func dialogDelay(cfg *config.Config, agent string, delay time.Duration) time.Duration {
+	if delay > dialogFloor && dialogFloored(cfg, agent) {
+		return dialogFloor
+	}
+	return delay
+}
+
+// floored: needs-you fact r's dialog note is due at dialogFloor, not at the settings' delay: a worker's or role
+// agent's dialog (the watchdog's reason blocked with its lane, or a trust dialog), with a delay longer than the floor.
 func floored(fx *Loop, r event.Record, delay time.Duration) bool {
 	if delay <= dialogFloor {
 		return false
 	}
 	d := r.Fact()
 	if r.Task != event.TrustTask {
-		return d.Lane != ""
+		return d.Lane != "" || fx != nil && dialogFloored(fx.Cfg, d.Agent)
 	}
-	if fx == nil || fx.Cfg == nil || d.Agent == "" {
-		return false
-	}
-	info, ok := fx.Cfg.AgentLookup(d.Agent, "")
-	return ok && info.Lane != ""
+	return fx != nil && dialogFloored(fx.Cfg, d.Agent)
 }
 
 // seenFreshFor is how long a seen report from obor web counts as the owner looking at its agent: the page reports

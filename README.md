@@ -304,7 +304,8 @@ Settings in obor web's sidebar holds what belongs to this machine rather than to
 `~/.obor/settings.json` (`$OBOR_STATE_HOME/settings.json` when that is set). Its section is notifications: each kind of
 note on or off (something needs you, an agent at a dialog, the lead asking you, an idle project, a failed background
 restart, a terminal that is gone, obor web open to the internet, a plugin that does not run; idle and the lead's questions are off by default, and a needs-you goes only while no lead runs), how long a
-dialog or the lead's question waits before its note, daily quiet hours, a test note through this machine's desktop
+dialog or the lead's question waits before its note (a worker's or role agent's dialog waits the shorter of 5 s and
+`wait_delay`), daily quiet hours, a test note through this machine's desktop
 notifications, and per project a mute or kinds that differ from the machine's. Each change saves the file at once;
 a file that does not load, or holds a key obor does not know, shows read only until it is fixed by hand. You may edit
 the file by hand too; of the agents, only a project's lead may write it, and obor's guard denies every other one.
@@ -341,7 +342,9 @@ The JSON above shows example overrides, not every default. Top-level settings (`
 under `notifications` or `projects.<name>`) may be omitted; absent values use `version` `1`, `wait_delay` `60`, `click`
 `"terminal"`, `lead_handles_needs` `true`, `idle` and `lead_asks` `false` (other kinds `true`), no quiet hours, and no
 project overrides. If `notifications.quiet` is present, `from` and `to` are both required valid, different local `HH:MM`
-times, even with `enabled: false`. `wait_delay` takes `0..3600` seconds; `click` is `"terminal"` or `"web"` (macOS only;
+times, even with `enabled: false`. `wait_delay` takes `0..3600` seconds: a dialog note goes after it, except a worker's
+or role agent's dialog, which uses the shorter of 5 s and `wait_delay`; the lead's own dialog and `obor idle --owner`
+keep `wait_delay`. `click` is `"terminal"` or `"web"` (macOS only;
 Linux ignores it); `projects.<name>.mute` is `"on"` or an RFC 3339 timestamp.
 
 ## Other devices

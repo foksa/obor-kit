@@ -536,7 +536,10 @@ func TestOwnerWaitingFacts(t *testing.T) {
 	t.Run("status and the lead's lines show nothing new; the toast stays", func(t *testing.T) {
 		t.Parallel()
 		h := ruleHarness(t)
-		role(h)
+		h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Label: "pj-lead",
+			Agent: "claude", Status: "blocked", Note: "permission: approve Bash"})
+		h.connect()
+		assertResolved(t, h, "w1:p3")
 		lines := 0
 		for _, r := range readLog(t, h.root) {
 			if r.Task == event.MsgTask && r.Step == event.StepMessage && r.Kind == event.KindFact {

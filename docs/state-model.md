@@ -301,17 +301,18 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   (`quietSince` and so the stall's escalation, blocked, lost; `seenWrite` stays) and the next good read starts new
   ones, so no unobserved interval counts. Kernel steps (dispatch, drive, task_done) read git themselves.
 - The owner's toast is best effort: a needs-you's first line and a stopped role agent's alarm toast as their rule
-  action's `after`. A wait's note is delayed by the settings' `wait_delay` and goes from a note-only rule once the
-  wait has lasted it and still holds: a blocked agent's wait (rule `blocked`, from its observation's since), a
-  needs-you at a dialog (rule `needs.note`: the watchdog's reason `blocked` or a `trust` task, after its first line,
-  its pane at the dialog now) and an owner-wait (rule `owner.note`, from its ack fact, until a typed prompt, an ack,
-  a new wait or its expiry ends it). Each is consumed once, shown or not. The `owner.note` memory is serve's (no
-  fact): a replayed wait whose due time fell before serve's start is not shown. A `blocked` note records its outcome per
-  wait, fact `blocked.noted{agent, pane, since, outcome}` (task key `msg`; no line), and `blocked.noted.ended{agent,
-  since}` once that wait ends: replay reads the ones not ended, so at the first connected pass a recorded wait whose
-  pane is still blocked at its agent is the same wait (no withdrawal, no second note; withdrawn when it ends), and one
-  whose pane is not blocked or gone is withdrawn and ended; an open `agent.waiting` with no recorded outcome has its
-  key withdrawn then. A `needs.note` records its
+  action's `after`. A wait's note is delayed and goes from a note-only rule once the wait has lasted its delay and
+  still holds: the delay is the settings' `wait_delay`, or `dialogFloor` (5 s) when that is shorter for a worker's or
+  role agent's dialog; the lead's own dialog and an owner-wait keep `wait_delay`. The rules: a blocked agent's wait
+  (rule `blocked`, from its observation's since), a needs-you at a dialog (rule `needs.note`: the watchdog's reason
+  `blocked` or a `trust` task, after its first line, its pane at the dialog now) and an owner-wait (rule `owner.note`,
+  from its ack fact, until a typed prompt, an ack, a new wait or its expiry ends it). Each is consumed once, shown or
+  not. The `owner.note` memory is serve's (no fact): a replayed wait whose due time fell before serve's start is not
+  shown. A `blocked` note records its outcome per wait, fact `blocked.noted{agent, pane, since, outcome}` (task key
+  `msg`; no line), and `blocked.noted.ended{agent, since}` once that wait ends: replay reads the ones not ended, so at
+  the first connected pass a recorded wait whose pane is still blocked at its agent is the same wait (no withdrawal, no
+  second note or lead line; withdrawn when it ends), and one whose pane is not blocked or gone is withdrawn and ended;
+  an open `agent.waiting` with no recorded outcome has its key withdrawn then. A `needs.note` records its
   outcome per occurrence of the dialog, fact `needs.noted{needs, occurrence, outcome}` (task key `msg`; outcome
   `shown`, `suppressed` or `failed`; no line): replay reads it, so an occurrence with an outcome is not noted again, a
   recorded `shown` is withdrawn once its fact ends or a watchdog fact's pane is observed out of the dialog, and an occurrence with none is judged after a restart as before it
@@ -328,8 +329,14 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   wait (docs/design.md "Machine load", Hook waits), else worded from the dialog's type
   (the pane's note's, else the kind's dialog rule on its screen): at a question "waiting at a question: answer it in
   its terminal", at any other the pane's note, else the first line its screen shows. A lane's worker while its lane holds an open task is skipped: the watchdog's
-  needs-you{blocked} has its own note (rule `needs.note`). A wait younger than `wait_delay` is skipped before the first
-  agent is picked, so each agent's note counts from its own wait.
+  needs-you{blocked} has its own note (rule `needs.note`). A wait younger than its delay is skipped before the first
+  agent is picked, so each agent's note counts from its own wait; the delay is `wait_delay`, or `dialogFloor` for a
+  worker's or role agent's dialog. For a role agent's wait (not the lead's, not a stopped project), the same action
+  records the lead line `[obor] <agent> waits on the owner: <text> → obor read <agent>`, `<text>` its note's body cut
+  to one line, under the did key `{blocked.wait.<agent>, <since>}`; the line records before the note's `after`, the
+  settings hold only the note, and the look check holds both. A role agent's wait that ends before the line is
+  delivered still delivers it: the queue drops no lead line. The `blocked.noted` record keeps that line to one per wait
+  across a restart while the dialog stays open; a crash between the line and that record queues the line again.
   The same observation writes, for every blocked agent (the worker skip and the trust skip are the toast's only), one
   fact `agent.waiting{agent, task, pane, dialog, note, since, source, id, session, hook_wait}` per wait (task key `msg`; the
   last four with an open hook wait alone) and `agent.waiting.ended{agent, since}`

@@ -462,6 +462,9 @@ lane: serve sends it no jobs, its watchdog does not watch it, and a merge watch 
 ## Other `[obor]` lines from serve
 - `[obor] <agent> finished <RV-n>: <reviews>/<file>.md — <result>` (or `(no Result line)`) — reviewer finished a review
   or verify brief (`review-brief.md` §2–4).
+- `[obor] <agent> waits on the owner: <what it waits on> → obor read <agent>` — a role agent sits at a permission
+  prompt, question or trust dialog; read the pane and tell the owner in one line what is asked. The lead cannot answer
+  the dialog. If the agent went on without the permission, check its result for what is missing.
 - Project and watchdog needs-you lines (`[obor] needs-you …`, also shown by `obor status`):
   - `disk: disk low: <N> GiB free on <root>` — holds gates and nightly while under 5 GiB free; free disk space (clears
     once above 5 GiB).

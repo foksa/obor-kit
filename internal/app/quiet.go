@@ -13,6 +13,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/event"
+	"obor/internal/config"
 	"obor/internal/osnotify"
 	"obor/internal/settings"
 )
@@ -110,7 +111,7 @@ func quietNote(p *proj, members []quietItem, end time.Time) osnotify.Note {
 // and no fact of its own. Key: the period end's Unix time.
 // A pass with no terminal remembers a period's end too, but leaves an end that is due for the first connected pass:
 // the summary lists the dialogs observed now, and consumed without an observation it would drop them.
-func quietRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (int64, action, bool) {
+func quietRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	if a.opt.Settings == nil {
 		return 0, action{}, false
 	}
@@ -138,8 +139,12 @@ func quietRule(ctx context.Context, a *App, p *proj, _ *Loop, now time.Time) (in
 	if !on || !prevEnd.Equal(prev) {
 		return 0, action{}, false
 	}
+	var cfg *config.Config
+	if fx != nil {
+		cfg = fx.Cfg
+	}
 	var members []quietItem
-	for _, it := range a.quietItems(ctx, p, s, now) {
+	for _, it := range a.quietItems(ctx, p, s, cfg, now) {
 		if quietMember(it, start, prev) {
 			members = append(members, it)
 		}
@@ -169,7 +174,7 @@ func (a *App) showQuiet(ctx context.Context, p *proj, n osnotify.Note) {
 // it (leadRunning) and no candidate eligible when the root has no project name; a message task's
 // needs-you carries its mark for quietMember to refuse. A trust
 // needs-you's dialog is its pane's screen, read here outside mu; none available is not observed.
-func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now time.Time) []quietItem {
+func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, cfg *config.Config, now time.Time) []quietItem {
 	delay := settings.Delay(s)
 	name, named := settingsName(p)
 	kinds := map[osnotify.Kind]bool{}
@@ -189,6 +194,12 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 	leadRuns = a.leadRunning(p)
 	fs := p.needsYou()
 	sort.Slice(fs, func(i, j int) bool { return fs[i].Seq < fs[j].Seq })
+	roleAgents := map[string]bool{} // by fact agent: a role agent's dialog takes dialogFloor here too
+	for _, r := range fs {
+		if agent := r.Fact().Agent; agent != "" {
+			roleAgents[agent] = p.roleAgent(cfg, agent)
+		}
+	}
 	waits := map[int64]dialogWait{}
 	for _, d := range a.dialogWaits(p) {
 		waits[d.r.Seq] = d
@@ -200,7 +211,7 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 				continue
 			}
 			it := quietItem{kind: osnotify.KindDialog, text: b.agent + " at a dialog", began: b.pane.since,
-				delay: delay, observed: true, eligible: elig(osnotify.KindDialog)}
+				delay: dialogDelay(cfg, b.agent, delay), observed: true, eligible: elig(osnotify.KindDialog)}
 			if cur, dup := dialogs[b.agent]; !dup || it.began.Before(cur.began) {
 				dialogs[b.agent] = it
 			}
@@ -217,6 +228,9 @@ func (a *App) quietItems(ctx context.Context, p *proj, s settings.Settings, now 
 		if d, ok := waits[r.Seq]; ok {
 			it.kind = osnotify.KindDialog
 			it.delay = delay
+			if roleAgents[r.Fact().Agent] {
+				it.delay = dialogDelay(cfg, r.Fact().Agent, delay)
+			}
 			it.began = d.w.began
 			switch {
 			case r.Task == event.TrustTask:

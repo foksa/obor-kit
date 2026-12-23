@@ -271,8 +271,8 @@ func TestDialogNoteNewOccurrenceAfterRestart(t *testing.T) {
 		event.NeedsNoted{Needs: seq, Occurrence: 1, Outcome: event.NotedShown})
 }
 
-// A role agent's trust dialog (no lane: no floor), serve restarted mid-wait: one note at the settings' delay counted
-// from the fact, not a second before.
+// A role agent's trust dialog uses the floor: serve restarted mid-wait, one note at the floor and none at the
+// settings' delay counted from the fact.
 func TestRoleAgentDialogNoteRestartMidWait(t *testing.T) {
 	t.Parallel()
 	h := ruleHarness(t)
@@ -281,18 +281,18 @@ func TestRoleAgentDialogNoteRestartMidWait(t *testing.T) {
 	}
 	t0 := h.clock.now()
 	seq := trustDialog(t, h, "pj-int", "w1:p2")
-	h.clock.set(t0.Add(dialogFloor))
+	h.clock.set(t0.Add(dialogFloor - time.Second))
 	passNotes(h.a, false)
-	wantNotes(t, h, 0, "a role agent at the floor")
-	clock := &testClock{t: t0.Add(30 * time.Second)}
+	wantNotes(t, h, 0, "a role agent before the floor")
+	clock := &testClock{t: t0.Add(3 * time.Second)}
 	a := restartAt(t, h, clock, seq, nil)
 	passNotes(a, false)
-	clock.set(t0.Add(notedDelay*time.Second - time.Second))
+	clock.set(t0.Add(dialogFloor))
 	passNotes(a, false)
-	wantNotes(t, h, 0, "a second before the settings' delay")
+	wantNotes(t, h, 1, "the role agent's trust note at the floor")
 	clock.set(t0.Add(notedDelay * time.Second))
 	passNotes(a, false)
-	wantNotes(t, h, 1, "the settings' delay")
+	wantNotes(t, h, 1, "the settings' delay, after the floor's note")
 	wantNoted(t, h, event.NeedsNoted{Needs: seq, Outcome: event.NotedShown})
 }
 

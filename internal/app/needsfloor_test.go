@@ -9,9 +9,9 @@ import (
 	"obor/internal/testkit"
 )
 
-// floored: a lane agent's live dialog wait with a delay past the floor is due at the floor unless the owner looks: the
-// watchdog's fact (it names its lane) and a lane worker's trust dialog; a role agent's or the lead's trust dialog, a
-// watchdog fact with no lane and a delay not past the floor keep the settings' delay.
+// floored: a worker's, role agent's or lane agent's live dialog wait with a delay past the floor is due at the floor:
+// the watchdog's fact (it names its lane) and a trust dialog of a worker or role agent; the lead's trust dialog, a
+// watchdog fact with no lane and no role agent, and a delay not past the floor keep the settings' delay.
 func TestFloored(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewDir(t)
@@ -41,8 +41,10 @@ func TestFloored(t *testing.T) {
 			r: rec("T-1", event.FactData{Pane: "w1:p1", Reason: "blocked"}), delay: delay},
 		{name: "a lane worker's trust dialog: floored", fx: fx,
 			r: rec(event.TrustTask, event.FactData{Pane: "w1:p1", Agent: "pj-l-01"}), delay: delay, want: true},
-		{name: "the integrator's trust dialog: the delay", fx: fx,
-			r: rec(event.TrustTask, event.FactData{Pane: "w1:p9", Agent: "pj-int"}), delay: delay},
+		{name: "a role agent's trust dialog: floored", fx: fx,
+			r: rec(event.TrustTask, event.FactData{Pane: "w1:p9", Agent: "pj-int"}), delay: delay, want: true},
+		{name: "a reviewer's trust dialog: floored", fx: fx,
+			r: rec(event.TrustTask, event.FactData{Pane: "w1:p8", Agent: "pj-rev"}), delay: delay, want: true},
 		{name: "the lead's trust dialog: the delay", fx: fx,
 			r: rec(event.TrustTask, event.FactData{Pane: "w1:p5", Agent: "pj-lead"}), delay: delay},
 		{name: "a trust dialog with no config: the delay",

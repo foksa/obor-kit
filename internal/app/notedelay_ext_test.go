@@ -110,7 +110,8 @@ func TestDelayedLeadDialogNote(t *testing.T) {
 	})
 }
 
-// Two agents waiting: the second's note waits for its own delay, counted from its own wait, not the first's note.
+// Two agents waiting: the second's note waits for its own delay, counted from its own wait, not the first's note:
+// the lead's dialog at wait_delay, a role agent's at dialogFloor.
 func TestDelayedDialogNoteTwoAgents(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -119,21 +120,21 @@ func TestDelayedDialogNoteTwoAgents(t *testing.T) {
 		r.start()
 		r.statusEvent("w1:p5", "blocked", "")
 		r.waitFor("the lead's wait seen", func() bool { return r.waitFacts("pj-lead", event.StepAgentWaiting) == 1 })
-		r.clock.Add(noteDelay / 2)
+		r.clock.Add(6 * time.Second)
 		r.statusEvent("w1:p7", "blocked", "")
 		r.waitFor("the researcher's wait seen", func() bool {
 			return r.waitFacts("pj-researcher", event.StepAgentWaiting) == 1
 		})
-		r.clock.Add(noteDelay / 2) // the lead's due time
+		r.clock.Add(noteDelay - 6*time.Second) // the lead's due time
 		r.waitFor("the lead's note", func() bool { return len(r.notifications()) == 1 })
 		if got := r.notifications()[0]; got.Title != "obor: proj: pj-lead waits on you" {
 			t.Fatalf("note %+v, want the lead's first", got)
 		}
 		r.passes() // the wake timer's, armed for the researcher's due time
 		if got := r.notifications(); len(got) != 1 {
-			t.Errorf("notifications %+v before the researcher's own delay, want the lead's alone", got)
+			t.Errorf("notifications %+v before the researcher's own floor, want the lead's alone", got)
 		}
-		r.clock.Add(noteDelay / 2) // the researcher's due time
+		r.clock.Add(time.Second) // the researcher's due time (its floor from its own wait)
 		r.waitFor("the researcher's note", func() bool { return len(r.notifications()) == 2 })
 		if got := r.notifications()[1]; got.Title != "obor: proj: pj-researcher waits on you" {
 			t.Errorf("note %+v, want the researcher's", got)
