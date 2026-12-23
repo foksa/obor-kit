@@ -26,6 +26,7 @@ func TestServeWaitsForHerdr(t *testing.T) {
 		r.terminalGone()
 		r.waitFor("the gone line", func() bool { return strings.Contains(r.out.String(), "terminal: gone") })
 		r.waitFor("disconnected", func() bool { return !r.app.Status().Connected })
+		r.gonePasses() // a pass that began connected drives what it finds: it ends before the dispatch
 		r.dispatched(r.dispatch("d1", "L-01"))
 		subs := r.subscribed()
 		time.Sleep(300 * time.Millisecond) // several retries (5 ms doubling to 40 ms)

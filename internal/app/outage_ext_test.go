@@ -398,6 +398,7 @@ func TestPassWithNoTerminalReadsNoPane(t *testing.T) {
 		r.setSpec("s1", "# T-1 — Waits\n\nDifficulty: medium\n")
 		r.terminalGone()
 		r.waitFor("disconnected", func() bool { return !r.app.Status().Connected })
+		r.gonePasses() // a pass that began connected drives what it finds: it ends before the dispatch
 		r.dispatched(r.dispatch("d1", "L-01"))
 		r.gonePasses()
 		before := len(r.tt.Calls(""))

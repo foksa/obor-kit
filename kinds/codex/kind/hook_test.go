@@ -15,7 +15,7 @@ import (
 	"obor/kinds/codex/kind"
 )
 
-// waitCaptures is the P5 probe's captured hook events and Codex's own hooks/list of obor's start
+// waitCaptures is the P5 and P6 probes' captured hook events and Codex's own hooks/list of obor's start
 // (docs/research/dialog-waits-by-hook.md).
 var waitCaptures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata", "waits")
 
@@ -179,7 +179,7 @@ func TestStartHooks(t *testing.T) {
 	}
 }
 
-// Each hook event of the P5 captures as obor hook wait's input: the two question tools' starts and their own ends, a
+// Each hook event of the P5 and P6 captures as obor hook wait's input: the two question tools' starts and their own ends, a
 // permission's start, an interrupt's end, the turn events, and no wait for every other event (the async tool's
 // PostToolUse, a command's PreToolUse and PostToolUse, SessionStart and the model requests).
 func TestWaitEventsFromCaptures(t *testing.T) {
@@ -204,6 +204,10 @@ func TestWaitEventsFromCaptures(t *testing.T) {
 				Tool    string `json:"tool_name"`
 				ID      string `json:"tool_use_id"`
 				Prompt  string `json:"prompt"`
+				Input   struct {
+					Command     string `json:"command"`
+					Description string `json:"description"`
+				} `json:"tool_input"`
 			}
 			if json.Unmarshal([]byte(line), &l) != nil || json.Unmarshal(l.Data, &ev) != nil || ev.Name == "" {
 				continue // a status, frame or key sample
@@ -219,7 +223,10 @@ func TestWaitEventsFromCaptures(t *testing.T) {
 				}
 			case ev.Name == "PermissionRequest":
 				name = "permission"
-				w.Event, w.Type = "start", "permission"
+				if ev.Input.Command == "" || ev.Input.Description == "" {
+					t.Fatalf("precondition: %s: a permission with no command or description: %s", file, l.Data)
+				}
+				w.Event, w.Type, w.Text = "start", "permission", ev.Input.Command+" ("+ev.Input.Description+")"
 			case ev.Name == "PostToolUse" && ev.Tool == "request_user_input":
 				name = "end of a blocking question"
 				w.Event, w.ID = "end", ev.ID
@@ -245,12 +252,6 @@ func TestWaitEventsFromCaptures(t *testing.T) {
 				continue
 			}
 			seen[name]++
-			if name == "permission" && len(got) == 1 {
-				if !strings.HasPrefix(got[0].Text, "sleep ") || !strings.HasSuffix(got[0].Text, ")") || !strings.Contains(got[0].Text, " (") {
-					t.Errorf("%s: the permission's text %q, want its command and description", filepath.Base(file), got[0].Text)
-				}
-				w.Text = got[0].Text
-			}
 			if !reflect.DeepEqual(got, []kind.WaitInput{w}) {
 				t.Errorf("%s %s %s:\n got %+v\nwant %+v", filepath.Base(file), ev.Name, ev.Tool, got, w)
 			}
