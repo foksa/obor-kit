@@ -4,13 +4,13 @@
   // box. A click switches and keeps the clicked point in view; fits says that Fit already draws it at full size, so there is
   // nothing to switch. A new revision is loaded aside and the shown one stays until it is there (ondrawn). An image that does
   // not draw is asked for once more by its head: obor web has it, so the browser cannot draw it (cannot), or the read
-  // failed and is tried again.
+  // failed and is tried again; stale is that read's error while an older revision is the one drawn.
   import { tick } from "svelte";
   import { api } from "../lib/client";
   import type { Snippet } from "svelte";
 
-  let { project, id, rev, alt, full = $bindable(false), fits = $bindable(true), ondrawn, cannot }: {
-    project: string; id: string; rev: number; alt: string; full?: boolean; fits?: boolean;
+  let { project, id, rev, alt, full = $bindable(false), fits = $bindable(true), stale = $bindable(""), ondrawn, cannot }: {
+    project: string; id: string; rev: number; alt: string; full?: boolean; fits?: boolean; stale?: string;
     ondrawn: (rev: number, width: number, height: number) => void; cannot: Snippet;
   } = $props();
 
@@ -29,15 +29,17 @@
         if (ctl.signal.aborted) return;
         drawn = { src, w: next.naturalWidth, h: next.naturalHeight };
         bad = "";
+        stale = "";
         ondrawn(want, drawn.w, drawn.h);
       };
       next.onerror = async () => {
         if (ctl.signal.aborted) return;
-        let there = true;
-        try { await api.shownImageThere(project, id, want, ctl.signal); } catch { there = false; }
+        let error = "";
+        try { await api.shownImageThere(project, id, want, ctl.signal); } catch (e) { error = (e as Error).message; }
         if (ctl.signal.aborted) return;
-        bad = there ? "draw" : "read";
-        if (!there) timer = setTimeout(load, RETRY_MS);
+        bad = error ? "read" : "draw";
+        stale = drawn ? error : "";
+        if (error) timer = setTimeout(load, RETRY_MS);
       };
       next.src = src;
     };

@@ -280,6 +280,26 @@ describe("an update while it is open", () => {
     expect(i.querySelector(".box")).toBe(box);
     expect(i.querySelector(".box img")!.getAttribute("src")).toMatch(/rev=2$/);
   });
+
+  test("an image whose new revision failed to load stays, marked stale, until a retry draws the new one", async () => {
+    web.list = [shown({ kind: "image", path: "/w/pj/a.png" })];
+    const t = await open();
+    const src = () => t.querySelector(".box img")?.getAttribute("src");
+    expect(src(), "precondition: revision 1 is drawn").toMatch(/rev=1$/);
+    expect(t.querySelector(".stale")).toBeNull();
+    draws = false;
+    web.texts.image = "gone";
+    web.list = [shown({ kind: "image", path: "/w/pj/a.png", rev: 2, title: "A new title" })];
+    await poll();
+    expect(asked("HEAD"), "precondition: revision 2 was asked for").toContain("HEAD /api/shown/image k7m2@2");
+    expect(text(t, "h1")).toBe("A new title");
+    expect(src()).toMatch(/rev=1$/);
+    expect(text(t, ".stale")).toMatch(/^refresh failed: 500/);
+    draws = true;
+    await poll();
+    expect(src()).toMatch(/rev=2$/);
+    expect(t.querySelector(".stale")).toBeNull();
+  });
 });
 
 describe("seen", () => {

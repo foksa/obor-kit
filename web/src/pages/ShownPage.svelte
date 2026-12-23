@@ -96,8 +96,10 @@
   const wrap = $derived(wrapped ?? startsWrapped(head?.path ?? ""));
   let pre: HTMLElement | undefined = $state();
 
-  // The image: what is drawn now, and whether Fit | Full size has anything to switch.
+  // The image: what is drawn now, why that is an older revision ("": it is not, or the new one is still loading), and
+  // whether Fit | Full size has anything to switch.
   let image = $state.raw<{ rev: number; w: number; h: number } | null>(null);
+  let imageStale = $state("");
   let full = $state(false);
   let fits = $state(true);
 
@@ -192,7 +194,7 @@
           <span>shown <Rel at={head.shown} /></span>
           {#if head.rev > 1}<span>updated <Rel at={head.updated} /></span>{/if}
           <span class="mono">{size}</span>
-          <Stale error={live.error || (content ? failed?.error : "") || ""} />
+          <Stale error={live.error || (kind === "image" ? imageStale : content ? failed?.error : "") || ""} />
         </div>
         <div class="mono small muted ell" title={head.path}>{path}</div>
       </div>
@@ -241,7 +243,7 @@
         </div>
       {/if}
     {:else if page.kind === "image"}
-      <ShownImage {project} {id} {rev} alt={page.title} bind:full bind:fits {cannot} ondrawn={(rev, w, h) => (image = { rev, w, h })} />
+      <ShownImage {project} {id} {rev} alt={page.title} bind:full bind:fits bind:stale={imageStale} {cannot} ondrawn={(rev, w, h) => (image = { rev, w, h })} />
     {:else if !content}
       <p class={failed?.error ? "failed" : "loading"}>{failed?.error ? "Could not load this page: " + failed.error : "loading…"}</p>
     {:else if page.kind === "markdown"}
