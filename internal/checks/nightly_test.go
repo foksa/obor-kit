@@ -14,6 +14,7 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/wire"
 	"obor/internal/project"
+	"obor/internal/shown"
 	"obor/internal/store"
 	"obor/internal/testkit"
 )
@@ -268,6 +269,23 @@ func TestNightlySteps(t *testing.T) {
 			x := newFk(t)
 			x.is(x.steps(), OK, `^NIGHTLY GREEN `+head+` on main \(no commands, [0-9]+s\)$`)
 			x.match(x.Read(".obor/state/last-full-check"), `^`+short+` [0-9]+ GREEN no commands, [0-9]+s\n$`, "state file")
+		}},
+		{"a shown page over 30 days old is swept: the detail line names the count", func(t *testing.T) {
+			x := newFk(t)
+			file := x.Path("shown-note.txt")
+			if err := os.WriteFile(file, []byte("hello\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh, err := shown.Put(x.Root, shown.Show{File: file, Agent: "ag", Task: "T-01"},
+				time.Now().Add(-31*24*time.Hour))
+			if err != nil {
+				t.Fatalf("shown.Put: %v", err)
+			}
+			x.is(x.steps(), OK, `^NIGHTLY GREEN `+head+` on main \(no commands, [0-9]+s\)$`)
+			x.contains(x.out.String(), "sweep shown: 2 removed\n", "the shown sweep's count line")
+			if _, err := os.Stat(filepath.Join(shown.Dir(x.Root), sh.ID+".json")); !os.IsNotExist(err) {
+				t.Errorf("the old page's record is still there (stat err %v)", err)
+			}
 		}},
 		{"a failing check_milestone → RED, its log named, state file", func(t *testing.T) {
 			x := newFk(t, cmd("check_milestone", "echo slow; exit 1"))

@@ -13,6 +13,7 @@ import (
 
 	"obor/internal/app/wire"
 	"obor/internal/project"
+	"obor/internal/shown"
 )
 
 // Nightly is `obor nightly`: the milestone check tier in
@@ -21,9 +22,9 @@ import (
 // each skipped when unset. Non-blocking: every command
 // runs even after a failure (a failed lane_setup stops the rest). A red check reruns its named failing tests once by
 // merge.retest inside the slot it holds; green then is the step's green and its line names the rerun.
-// It then backs up the project's database (wire.Backup), sweeps.obor (project.Sweep: each removal it could not
-// make is one detail line, never RED; its backup step only after a backup with a nonempty reply) and runs
-// nightly.also_run in order (each a
+// It then backs up the project's database (wire.Backup), sweeps .obor (project.Sweep and shown.Sweep: each removal it
+// could not make is one detail line, never RED; project.Sweep's backup step runs only after a backup with a nonempty
+// reply) and runs nightly.also_run in order (each a
 // commands.<name>, non-gating — one report line, never RED; a nonzero exit a WARN line). Writes each step's outcome
 // to .obor/state/full-check.json beside the previous check's (ReadFullChecks: serve's nightly reads it), and the
 // summary derived from them to .obor/state/last-full-check "<sha> <epoch> GREEN|RED <summary>" (obor status reads
@@ -149,8 +150,11 @@ func (s *session) steps(sha string, scrub func()) *Result {
 		outcomes = append(outcomes, StepOutcome{Name: "backup", Gating: true, OK: true, Report: line, Line: line})
 	}
 	// The nightly sweep: after the backup, both the serve path and the direct one; a removal it could not
-	// make is a line, never a failure. Its backup step runs only when the backup above succeeded.
-	details = append(details, project.Sweep(s.Cfg, time.Now(), backedUp)...)
+	// make is a line, never a failure. project.Sweep's backup step runs only when the backup above succeeded.
+	// shown.Sweep is beside project.Sweep because shown imports project (the folder's dir and lock).
+	now := time.Now()
+	details = append(details, project.Sweep(s.Cfg, now, backedUp)...)
+	details = append(details, shown.Sweep(s.Cfg.Root, now)...)
 	// The branch prune of tasks merged over a week ago: serve's (the fold says what merged), so none while it is down.
 	if o, ok := pruneStep(ctx, sock, s.Cfg.Root); ok {
 		outcomes = append(outcomes, o)
