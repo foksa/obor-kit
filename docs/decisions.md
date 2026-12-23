@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-23 (owner: "why would we release with known issues?"; against the advisor's and the lead's "ship as built"): **a release's deep dives'
+  confirmed issues are fixed before the ship**, also those the shipped version has already. For v0.66.0: the plan's N1 to N5, the stale waits
+  (A1 to A3, `docs/research/v0.66.0-fix-plan.md`) and a lane's late first pane. The lead's reading of its edge: what the plan accepts as
+  unlikely with a costly fix stays in `docs/accepted.md`; the removal of the hook kinds' screen rules is no issue and stays one release later (D3).
 - 2026-12-23 (owner: "why do you not get notified that advisor had permission prompt"): **a role agent's dialog reaches the lead as a line**,
   as a worker's does. Trial default: its note to the owner goes after 5 s, as a worker's, no longer after 60 s: Claude Code refuses an
   unanswered permission by itself after 2 minutes (seen on ob-advisor 10:33:59 to 10:35:59, the note at 10:34:59).

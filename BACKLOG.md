@@ -7,8 +7,8 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-23 13:20. **v0.65.0 is shipped and installed everywhere; v0.66.0 (`obor show`, the Shown feature) is reviewed, built
-and held for the owner's `! make ship`; nothing is tagged.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
+State, 2026-12-23 13:20. **v0.65.0 is shipped and installed everywhere; v0.66.0 (`obor show`, the Shown feature) is built, but
+its known issues are fixed first; nothing is tagged.** Contract `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
 - **All of it is reviewed** (RV-453..RV-457 closed): T-2350..T-2362, and T-2365 (Codex's own `SessionStart` hook brings the `obor show` line,
   so an idle start and a resumed session get it; live codex 27 pass, 0 fail). Notes and guide T-2363, checked against the code; Codex smoke
   T-2364 passed.
@@ -17,15 +17,15 @@ and held for the owner's `! make ship`; nothing is tagged.** Contract `docs/desi
   `qexg` in this project's list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **The installed obor web is v0.65.0 and has no Shown pages,** while obor-kit's agents are told to use `obor show`: their links open only after
   v0.66.0 is installed. The nightly by hand is GREEN on e137da0 (claude 2.1.357 and agy 1.6.3 live, 0 fail).
-  **During the hold merge only docs, dispatch nothing.** After the ship: the owner opens obor web on the iPad's Home Screen (Terminal, Full
+  After the ship: the owner opens obor web on the iPad's Home Screen (Terminal, Full
   screen: the toolbar sharp) and taps an `obor show` link on the phone; ask how both went.
-- **The two deep dives (owner 12-23) are done and verified** (`docs/research/v0.66.0-fix-plan.md`): ship as built, no code change. Only the
-  notes changed (`[::1]` dropped), so v0.66.0 is built again. **After the ship, delete `docs/reviews/DD-v0.66.0-*.md`.**
-- **The next release, specs in the plan's section 3** (dispatch only after the ship). Small, no shared files: N1 the quiet summary uses the
-  note's delay, N2 `obor show` refuses the common secret names, N3 links to obor web in markdown and `[::1]` (web), N4 the MCP deny line names
-  the kind's file, N5 the nightly runs `fail-block`; and the lane's first pane (Concerns, 12-23). The waits wave, in this order: A1 the live
-  probe → A2 the terminal's word ends a wait (an approved permission of a Claude background subagent leaves the agent `blocked`, and its next
-  dialog untold; in v0.65.0 too) → A3 Codex's subagents, if A1 says so → the removal of the hook kinds' screen rules, `--after` A2.
+- **v0.66.0 does not ship before its known issues are fixed (owner 12-23).** The deep dives' verified plan: `docs/research/v0.66.0-fix-plan.md`.
+  Dispatched: T-2366 the live probe of a subagent's permission (A1), T-2367 the quiet summary, T-2368 `obor show`'s secret names, T-2369 links to
+  obor web in markdown, T-2370 a lane's first pane at once, T-2371 the MCP deny line, T-2372 `fail-block` in the nightly. After T-2366: write
+  and dispatch A2 (the terminal's word ends a wait, hard; clause (b) only as the probe allows) and A3 if the probe says so. Then: review and
+  verify, `docs/accepted.md` (RV-455 #2 goes with T-2369, RV-449 #1 shortens with A2), design.md (Hook waits, "Shown" refused names), the
+  notes and guide (the fixes, the secret names, `[::1]` again), a Codex smoke, the nightly by hand, `make release V=0.66.0`, the owner's `! make ship`.
+  Then delete `docs/reviews/DD-v0.66.0-*.md`. Next release: the removal of the hook kinds' screen rules (the plan's list of what it must handle).
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.
@@ -38,7 +38,7 @@ and held for the owner's `! make ship`; nothing is tagged.** Contract `docs/desi
   agy 1.6.2 question T-2329, OpenCode 2.6.6 T-2313/T-2314/T-2316); cmd/obor's git budget back under its cap (557/645: T-2317,
   T-2319, T-2322, T-2323).
 - **Next steps, in order:**
-  1. The owner ships v0.66.0; then the wave above (the screen rules' removal, D3, is its last task).
+  1. The fixes above, then v0.66.0's ship; the screen rules' removal (D3) after it.
   2. The trial defaults to put to the owner after some use, each keep or drop: the plugin system's (12-18); fewer lines (T-2320,
      T-2321, 12-22); waits by hook D2, D3, D5, D6 and Codex's hook trust by hash (12-22).
 - **Practice from this session:**
