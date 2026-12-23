@@ -7,6 +7,7 @@ OpenCode user plugins, `~/.config/opencode/skills` and `~/.agents/skills`), and 
 packages and skills. Other user settings (env, hooks, statusLine, permissions) apply.
 What a change to this is: the owner's call (ask first), committed in the project, so every lane gets it through git.
 Full per-CLI override and trim rules: the kit's `README.md`, "Customizing agents".
+obor's own session context (role, lane, task, hooks, role text and the line saying how to show the owner a file with `obor show`) reaches every agent at its start: a kind that runs the SessionStart hook gets it there, Codex in its first prompt. It is obor's, not a project setting.
 
 | The owner wants, for the project's agents | Where |
 | --- | --- |

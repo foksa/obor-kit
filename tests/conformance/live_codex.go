@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -146,6 +147,13 @@ func codexLive(l *lab, turn bool) {
 
 	// 4b: the project's skill on the shipped worker start (CX-L5).
 	cxL5(l, pane, codexHome, turn)
+
+	// 4c: Codex's sandbox runs obor show from the lane, into the main checkout's shown folder (CX-L7).
+	if ok {
+		cxL7(l, pane, codexHome, turn)
+	} else {
+		report("SKIP", "CX-L7", "codex did not start", whereT)
+	}
 
 	// 5: H-L14: a start with a first prompt that keeps codex working, then the same right after its exit.
 	l.stopAgent(pane)
@@ -445,6 +453,119 @@ func cxL5(l *lab, pane, codexHome string, turn bool) {
 	} else {
 		report("FAIL", "CX-L5", fact, where)
 	}
+}
+
+// cxL7 (TURN=1): codex started as obor launches a worker (launchOf) runs obor show on a file in the lane, not the
+// main checkout, from its sandbox; the page appears in the main checkout's shown folder (the start's --add-dir). The
+// kit is the repository's own obor, so a write the sandbox refuses or a missing --add-dir shows here.
+func cxL7(l *lab, pane, codexHome string, turn bool) {
+	where := at("internal/config/config.go", "func (c *Config) RoleWriteDirs") + ", " + at("internal/agents/text.go", "ShowLine")
+	if !turn {
+		report("SKIP", "CX-L7", "needs TURN=1 (a model call)", where)
+		return
+	}
+	real, err := l.realKit()
+	if err != nil {
+		report("FAIL", "CX-L7", "the repository's own obor is not built: "+err.Error(), where)
+		return
+	}
+	if err := l.startStubServe(); err != nil {
+		report("FAIL", "CX-L7", err.Error(), where)
+		return
+	}
+	model, ok := liveModel("codex")
+	if !ok {
+		report("FAIL", "CX-L7", "obor init's starter list has no codex model", at("internal/setup/models.go", "var StarterModels")+", T-910")
+		return
+	}
+	file := filepath.Join(l.lane, "show-me.md")
+	content := "# Shown from the lane\n"
+	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		report("FAIL", "CX-L7", "the lane's file: "+err.Error(), where)
+		return
+	}
+	// The command names the repository's own kit binary by path: a login shell's profile may put the machine's
+	// installed obor first on PATH.
+	obor := filepath.Join(real, "bin", "obor")
+	start, err := l.launchOf("codex", model, real, nil, func(k string) string {
+		if k == "CODEX_HOME" {
+			return codexHome
+		}
+		return os.Getenv(k)
+	})
+	if err != nil {
+		report("FAIL", "CX-L7", "the launch of "+model+" cannot be built: "+err.Error(), where)
+		return
+	}
+	shownDir := filepath.Join(l.main, ".obor", "state", "shown")
+	before := filesOf(filepath.Join(shownDir, "*.json"))
+	glob := filepath.Join(codexHome, "sessions", "*", "*", "*", "rollout-*.jsonl")
+	beforeRollout := filesOf(glob)
+	l.fresh()
+	t0 := time.Now()
+	s := l.start("conf-codex-show", "codex", pane, start.argv, 30*time.Second)
+	reportStart("codex show", s, l.readyAfter(s, t0, "idle", "blocked"))
+	if l.atShell(pane) {
+		report("FAIL", "CX-L7", "codex did not start: "+answer(s)+"; "+tail(l.screen(pane), 4), where)
+		return
+	}
+	prompt := "[obor conf] Run this shell command with your shell tool in your current working directory, once, then " +
+		"reply with its output line and nothing else: " + shq(obor) + " show show-me.md"
+	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": prompt}, 15*time.Second); err != nil {
+		report("FAIL", "CX-L7", "agent.prompt: "+err.Error(), where)
+		l.stopAgent(pane)
+		return
+	}
+	var record string
+	ok = poll(120*time.Second, func() bool {
+		for name := range filesOf(filepath.Join(shownDir, "*.json")) {
+			if before[name] {
+				continue
+			}
+			b, err := os.ReadFile(name)
+			if err != nil {
+				continue
+			}
+			var rec struct {
+				ID      string `json:"id"`
+				Path    string `json:"path"`
+				Kind    string `json:"kind"`
+				ShownAt int64  `json:"shown"`
+			}
+			if json.Unmarshal(b, &rec) != nil || rec.ID == "" || rec.Path == "" {
+				continue
+			}
+			record = name
+			if !same(filepath.Dir(rec.Path), l.lane) || rec.Path != file {
+				return false
+			}
+			body, err := os.ReadFile(filepath.Join(shownDir, fmt.Sprintf("%s.1", rec.ID)))
+			if err != nil || string(body) != content {
+				return false
+			}
+			return true
+		}
+		return false
+	})
+	// Say why a record was left out: the record's path and the file's content.
+	why := ""
+	if !ok {
+		if record != "" {
+			b, _ := os.ReadFile(record)
+			why += "; record " + filepath.Base(record) + ": " + firstLine(string(b))
+		}
+		why += "; screen: " + tail(l.visible(pane), 8) + "; new rollout: " + tail(newFiles(glob, beforeRollout), 6)
+	}
+	k := kindOf("codex")
+	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	if !ok {
+		report("FAIL", "CX-L7", "no shown page of "+file+" in "+shownDir+" 120 s after the prompt"+why, where)
+		return
+	}
+	report("PASS", "CX-L7", "a sandboxed Codex shell command ran obor show on "+file+" from the lane; its page is "+
+		filepath.Base(record)+" in "+shownDir, where)
 }
 
 // rollouts is the text of every session rollout under the scratch CODEX_HOME: a turn's tool results are its lines.

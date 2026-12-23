@@ -298,21 +298,24 @@ func TestReviewerAndDeepDiveRunInTheirRoleWorktree(t *testing.T) {
 			t.Errorf("%s: the leftover %s was removed", c.role, old)
 		}
 		has(t, strings.Join(x.reqs(), "\n"), "pane.split cwd="+wt+" direction=right env="+c.env+" target_pane_id=w1:p1", c.role)
-		// Codex writes its cwd only: the start adds the main checkout's reviews dir, made when missing.
+		// Codex writes its cwd only: the start adds the shown folder and the main checkout's reviews dir, made when
+		// missing.
+		shown := filepath.Join(x.Root, ".obor", "state", "shown")
 		reviews := filepath.Join(x.Root, "docs", "reviews")
-		has(t, strings.Join(x.reqs(), "\n"), "agent.start args=[--no-daemon -c features.unified_exec_tty=false -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false -c history.persistence=none --add-dir "+reviews+" ", c.role+" start")
+		has(t, strings.Join(x.reqs(), "\n"), "agent.start args=[--no-daemon -c features.unified_exec_tty=false -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false -c history.persistence=none --add-dir "+shown+" --add-dir "+reviews+" ", c.role+" start")
 		has(t, strings.Join(x.reqs(), "\n"), "kind=codex name="+c.agent+" pane_id=w1:n1", c.role+" start: the agent")
-		if !x.Exists(reviews) {
-			t.Errorf("%s: no %s made for its start", c.role, reviews)
+		if !x.Exists(shown) || !x.Exists(reviews) {
+			t.Errorf("%s: write dirs not made: shown %v, reviews %v", c.role, x.Exists(shown), x.Exists(reviews))
 		}
 		if cfg, _ := config.Load(x.Root); cfg.LaneCount() != 0 {
 			t.Errorf("%s: added to the lanes", c.role)
 		}
 	}
-	// Another role's Codex start adds no dir.
+	// Another role's Codex start adds the shown folder only, no reviews dir.
 	y := newGitFx(t, testkit.Set("agents.roles", `{"integrator": "luna"}`))
 	y.ok(t, "role", "integrator", "--tab", "w1:t1", "--start")
-	if calls := strings.Join(y.reqs(), "\n"); !strings.Contains(calls, "agent.start args=[--no-daemon -c features.unified_exec_tty=false -m gpt-6-luna -s workspace-write") || strings.Contains(calls, "--add-dir") {
+	shown := filepath.Join(y.Root, ".obor", "state", "shown")
+	if calls := strings.Join(y.reqs(), "\n"); !strings.Contains(calls, "agent.start args=[--no-daemon -c features.unified_exec_tty=false -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false -c history.persistence=none --add-dir "+shown+" ") || strings.Contains(calls, "docs/reviews") {
 		t.Errorf("the integrator's codex start:\n%s", calls)
 	}
 

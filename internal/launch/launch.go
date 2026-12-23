@@ -939,7 +939,29 @@ func (l *Launcher) firstPrompt(ctx context.Context, t *target, req Request, sid 
 			}
 		}
 	}
+	// Codex runs no SessionStart hook: the line every hook kind's session context carries goes in its first prompt
+	// instead, so no kind gets it twice.
+	if o.prompt != "" && !l.runsSessionStartHook(t.kind) {
+		o.prompt += "\n" + agents.ShowLine
+	}
 	return o, nil
+}
+
+// runsSessionStartHook reports whether kind runs obor's SessionStart hook (its own hook file or obor's plugin);
+// a kind whose hooks come with its start (Codex) or which has none gets the show line in its first prompt.
+func (l *Launcher) runsSessionStartHook(kind string) bool {
+	if l.Cfg == nil {
+		return false
+	}
+	k, ok := l.Cfg.Kind(kind)
+	if !ok {
+		return false
+	}
+	switch k.Caps().Hooks {
+	case agents.HooksNative, agents.HooksPlugin:
+		return true
+	}
+	return false
 }
 
 // outcome is what start's error err means for the launch of t (st the start made): nil, nothing; a fresh start held by

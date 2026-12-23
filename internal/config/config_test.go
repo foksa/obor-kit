@@ -160,6 +160,44 @@ func TestRolesAndAgentNames(t *testing.T) {
 	}
 }
 
+// RoleWriteDirs names the shown folder for every role, and the reviewer's and deep dive's reviews folder beside it;
+// no other role gets another folder.
+func TestRoleWriteDirs(t *testing.T) {
+	t.Parallel()
+	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"count":1},`+
+		`"agents":{"roles":{"reviewer":"opus","deep_dive":"sonnet","researcher":"sonnet"}}}`, "")
+	shown := filepath.Join(c.Root, ".obor", "state", "shown")
+	reviews := filepath.Join(c.Root, "docs", "reviews")
+	for _, tc := range []struct {
+		role string
+		want []string
+	}{
+		{"worker", []string{shown}},
+		{"lead", []string{shown}},
+		{"integrator", []string{shown}},
+		{"driver", []string{shown}},
+		{"reviewer", []string{shown, reviews}},
+		{"deep_dive", []string{shown, reviews}},
+		{"researcher", []string{shown}},
+	} {
+		rc, ok := c.Role(tc.role)
+		if !ok {
+			t.Fatalf("precondition: role %s", tc.role)
+		}
+		if got := c.RoleWriteDirs(rc.Role); !slices.Equal(got, tc.want) {
+			t.Errorf("RoleWriteDirs(%s) = %q, want %q", tc.role, got, tc.want)
+		}
+	}
+	// reviews.dir moves the reviewer's reviews folder, beside the same shown folder.
+	c = load(t, `{"version":2,"project":{"agent_prefix":"pj"},"reviews":{"dir":"docs/critique"},`+
+		`"agents":{"roles":{"reviewer":"opus"}}}`, "")
+	rc, _ := c.Role("reviewer")
+	want := []string{filepath.Join(c.Root, ".obor", "state", "shown"), filepath.Join(c.Root, "docs", "critique")}
+	if got := c.RoleWriteDirs(rc.Role); !slices.Equal(got, want) {
+		t.Errorf("RoleWriteDirs(reviewer) with reviews.dir = %q, want %q", got, want)
+	}
+}
+
 func TestAgentLookupPrecedence(t *testing.T) {
 	root := writeProject(t, `{"version":2,"project":{"agent_prefix":"pj"},
 		"lanes":{"dir":"../proj-wt","count":2},

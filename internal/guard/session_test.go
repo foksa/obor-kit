@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/config"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
@@ -130,6 +131,25 @@ func TestSessionLeadAndIntegratorHookLines(t *testing.T) {
 		out := f.session(t, f.Root, "", "OBOR_ROLE="+role)
 		contains(t, out, role, "obor: role "+role, hooks, "0 deny rules from rules.deny_commands")
 		lacks(t, out, role, "[obor", "cannot stop", "Stop hook", "heartbeat", "obor ack")
+	}
+}
+
+// The session context carries the obor show line once, for a worker, a lead and a custom role.
+func TestSessionCarriesTheShowLine(t *testing.T) {
+	t.Parallel()
+	f, o1 := sessionFx(t, true)
+	for _, c := range []struct {
+		name, cwd string
+		env       []string
+	}{
+		{"worker", o1, nil},
+		{"lead", f.Root, []string{"OBOR_ROLE=lead"}},
+		{"custom role", f.Root, []string{"OBOR_ROLE=researcher"}},
+	} {
+		out := f.session(t, c.cwd, "sid-1", c.env...)
+		if n := strings.Count(out, agents.ShowLine); n != 1 {
+			t.Errorf("%s: the show line appears %d times, want once:\n%s", c.name, n, out)
+		}
 	}
 }
 

@@ -98,6 +98,7 @@ func SessionStart(input []byte, env project.Env, out, errw io.Writer) (Began, bo
 	if line := roleText(cfg, w.Role.Role, kind, project.KitRoot(env), repo.Top); line != "" {
 		fmt.Fprintln(out, line)
 	}
+	fmt.Fprintln(out, agents.ShowLine)
 
 	// An opencode lane's plugin runs this hook (its context transform), so the marker proves the plugin
 	// loaded: obor status warns when it is missing (dispatch does not wait for one). It lives in the main checkout's

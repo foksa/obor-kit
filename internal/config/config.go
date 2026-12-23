@@ -1300,17 +1300,16 @@ func (c *Config) ReviewWriteDirs() []string {
 	return []string{c.ReviewsDir()}
 }
 
-// RoleWriteDirs are the dirs outside its cwd an agent of role r writes, absolute: the reviewer and the deep
-// dive (WriteReviewsOnly, in their role worktree) write their files into the main checkout's ReviewWriteDirs; every
-// other role none. A sandboxed kind's start lets it write there (agents.Start.WriteDirs: Codex's --add-dir).
+// RoleWriteDirs are the dirs outside its cwd an agent of role r writes, absolute: the shown folder
+// (<root>/.obor/state/shown) for every role, and the reviewer's and the deep dive's reviews folder in the main
+// checkout when they write there. A sandboxed kind's start lets it write there (agents.Start.WriteDirs: Codex's
+// --add-dir); the guard's write profile does not change, so an agent writes the shown folder through obor show alone.
 func (c *Config) RoleWriteDirs(r roles.Role) []string {
-	if r.Cwd != roles.CwdRoleWorktree || r.Write != roles.WriteReviewsOnly {
-		return nil
-	}
-
-	var out []string
-	for _, d := range c.ReviewWriteDirs() {
-		out = append(out, filepath.Join(c.Root, d))
+	out := []string{filepath.Join(c.StateDir(), "shown")}
+	if r.Cwd == roles.CwdRoleWorktree && r.Write == roles.WriteReviewsOnly {
+		for _, d := range c.ReviewWriteDirs() {
+			out = append(out, filepath.Join(c.Root, d))
+		}
 	}
 	return out
 }

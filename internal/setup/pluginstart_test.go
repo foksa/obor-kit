@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/agents/plugin"
 	"obor/internal/config"
 	"obor/internal/launch"
@@ -174,9 +175,10 @@ func TestPluginKindStartsOnce(t *testing.T) {
 	w1, w2 := cfg.AgentName("worker", "L-01"), cfg.AgentName("worker", "L-02")
 	x.h.Shell("w1:p8", w1, lanes["L-01"])
 	x.h.Shell("w1:p9", w2, lanes["L-02"])
+	shown := []string{filepath.Join(x.Root, ".obor", "state", "shown")}
 	x.reset()
 	r := once("a restart, fresh", true, func() { restart(launch.Request{Agent: w1, Fresh: true, Prompt: "go"}) })
-	check("a restart, fresh", r, true, "low", lanes["L-01"], nil, "go", "", true)
+	check("a restart, fresh", r, true, "low", lanes["L-01"], shown, "go "+agents.ShowLine, "", true)
 	if r.Check {
 		t.Error("a restart: the start is a check")
 	}
@@ -186,7 +188,7 @@ func TestPluginKindStartsOnce(t *testing.T) {
 	sessions[w2] = store.Session{Agent: w2, Kind: "stub", ID: "sid-2", Transcript: transcript}
 	x.reset()
 	r = once("a restart, resumed", true, func() { restart(launch.Request{Agent: w2}) })
-	check("a restart, resumed", r, true, "low", lanes["L-02"], nil, "", "sid-2", false)
+	check("a restart, resumed", r, true, "low", lanes["L-02"], shown, "", "sid-2", false)
 	applied("a restart, resumed", r, "STUB_CONFIG="+file)
 
 	reviewer, _ := roles.Lookup("reviewer")
@@ -200,7 +202,7 @@ func TestPluginKindStartsOnce(t *testing.T) {
 
 	x.reset()
 	r = once("setup's reused pane", true, func() { x.ok(t, "pane", "--start", "L-03", "--pane", "w1:q1") })
-	check("setup's reused pane", r, true, "low", lanes["L-03"], nil, "", "", true)
+	check("setup's reused pane", r, true, "low", lanes["L-03"], shown, "", "", true)
 	applied("setup's reused pane", r, "STUB_CONFIG="+file)
 
 	x.reset()

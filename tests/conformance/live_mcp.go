@@ -156,17 +156,27 @@ func (l *lab) launchAs(role, dir, kind, model, kit string, writeState func(strin
 	if env == nil {
 		env = os.Getenv
 	}
-	withKit, err := m.Launch(role, agents.Start{Agent: "live", Kit: kit, WriteState: writeState})
+	// the dirs the role writes outside its cwd (config.RoleWriteDirs): for Codex, --add-dir per dir, made first.
+	var dirs []string
+	if rc, ok := cfg.Role(role); ok {
+		dirs = cfg.RoleWriteDirs(rc.Role)
+	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return liveStart{}, err
+		}
+	}
+	withKit, err := m.Launch(role, agents.Start{Agent: "live", Kit: kit, WriteDirs: dirs, WriteState: writeState})
 	if err != nil {
 		return liveStart{}, err
 	}
 	noKit, err := m.Launch(role, agents.Start{Agent: "live", Dir: dir, Root: l.main, Env: env,
-		WriteState: writeState})
+		WriteDirs: dirs, WriteState: writeState})
 	if err != nil {
 		return liveStart{}, err
 	}
 	whole, err := m.Launch(role, agents.Start{Agent: "live", Kit: kit, Dir: dir, Root: l.main,
-		Env: env, WriteState: writeState})
+		Env: env, WriteDirs: dirs, WriteState: writeState})
 	if err != nil {
 		return liveStart{}, err
 	}

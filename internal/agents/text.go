@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// ShowLine is the line every agent's session carries about obor show: the session-start hook's context prints it,
+// and a kind that runs no SessionStart hook (Codex) gets it in the start's first prompt.
+const ShowLine = `obor: to show the owner a file (an image, markdown, text, one self-contained HTML page), run obor show <file> [--title "<text>"] and give them the link it prints, not the path`
+
 // ScreenRows are a screen text's rows as the page counts them: split at "\n", a "\r" dropped, so row i is the page's
 // row i (a text that ends in "\n" has an empty last row).
 func ScreenRows(text string) []string {

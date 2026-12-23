@@ -1785,11 +1785,12 @@ func TestRestartStopsTheRunningAgent(t *testing.T) {
 		out, ok := x.restart(launch.Request{Agent: "pj-rev"})
 		restarted(t, last(out), "pj-rev", "w1:p7", "cx-9")
 		contains(t, strings.Join(x.calls("Write"), "\n"), "Write pane=w1:p7 submit=true text=/quit", "Codex quits with /quit")
-		// the reviewer's Codex start writes the main checkout's reviews dir too (made for it).
+		// the reviewer's Codex start writes the main checkout's shown folder and reviews dir too (made for it).
+		shown := filepath.Join(x.p.Root, ".obor", "state", "shown")
 		reviews := filepath.Join(x.p.Root, "docs", "reviews")
-		eq(t, x.startCall(), "Start argv=[resume cx-9 --no-daemon -c features.unified_exec_tty=false -m gpt-6-luna "+codexSeed+" --add-dir "+reviews+" "+codexTrim+" "+codexMCP+"] kind=codex label=pj-rev pane=w1:p7", "codex resume <id>")
-		if !x.p.Exists(reviews) {
-			t.Errorf("no %s made for the start", reviews)
+		eq(t, x.startCall(), "Start argv=[resume cx-9 --no-daemon -c features.unified_exec_tty=false -m gpt-6-luna "+codexSeed+" --add-dir "+shown+" --add-dir "+reviews+" "+codexTrim+" "+codexMCP+"] kind=codex label=pj-rev pane=w1:p7", "codex resume <id>")
+		if !x.p.Exists(shown) || !x.p.Exists(reviews) {
+			t.Errorf("the start's write dirs not made: shown %v, reviews %v", x.p.Exists(shown), x.p.Exists(reviews))
 		}
 
 		contains(t, out, "resuming cx-9 (from herdr)", "source")
@@ -3581,9 +3582,9 @@ func TestFreshStartRolePrompt(t *testing.T) {
 		{"lead, resume carries none", "pj-lead", "lead", "opus", "claude", launch.Request{}, true, ""},
 		{"reviewer, no skill in its role", "pj-rev", "reviewer", "opus", "claude", launch.Request{Fresh: true}, false, ""},
 		{"lead on a kind without skills: the skill file", "pj-lead", "lead", "luna", "codex", launch.Request{Fresh: true}, false,
-			plain},
+			plain + " " + agents.ShowLine},
 		{"lead on a kind without skills, handoff", "pj-lead", "lead", "luna", "codex", launch.Request{Fresh: true, Handoff: true}, false,
-			plain + ", with the argument handoff"},
+			plain + ", with the argument handoff " + agents.ShowLine},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -3613,6 +3614,80 @@ func TestFreshStartRolePrompt(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The show line reaches every kind once: hook kinds get it in SessionStart's context and not in their first prompt;
+// Codex, which runs no SessionStart hook, gets it in its first prompt, for a role agent, a worker and a lead.
+func TestShowLineOncePerKind(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, typ, kind string
+		hook            bool
+	}{
+		{"claude", "opus", "claude", true},
+		{"opencode", "deepseek", "opencode", true},
+		{"pi", "pim", "pi", true},
+		{"agy", "gem", "agy", true},
+		{"codex", "luna", "codex", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			x := setup(t, testkit.AddModels(`{"pim":{"kind":"pi","id":"p/m"},"gem":{"kind":"agy","id":"gemini-4-neon-high"}}`),
+				testkit.Set("agents.roles", `{"reviewer":"`+c.typ+`"}`))
+			if c.kind == "agy" {
+				x.p.Write(filepath.Join(x.p.Root, ".agents", "hooks.json"), currentHooks())
+				x.p.Write(filepath.Join(x.p.Cfg().RoleWorktree("reviewer"), ".agents", "hooks.json"), currentHooks())
+			}
+			x.shell("w1:p7", "pj-rev", "")
+			out, ok := x.restart(launch.Request{Agent: "pj-rev", Fresh: true, Prompt: "go"})
+			if !ok {
+				t.Fatalf("restart failed:\n%s", out)
+			}
+			call := x.startCall()
+			if c.hook {
+				if strings.Contains(call, agents.ShowLine) {
+					t.Errorf("%s: a hook kind's first prompt carries the show line: %s", c.name, call)
+				}
+				return
+			}
+			if n := strings.Count(call, agents.ShowLine); n != 1 {
+				t.Errorf("%s: the show line appears %d times in the start, want once: %s", c.name, n, call)
+			}
+			contains(t, call, " go "+agents.ShowLine+"] ", c.name+": the show line after the first prompt")
+		})
+	}
+	t.Run("codex worker job wake", func(t *testing.T) {
+		t.Parallel()
+		const wake = "[obor job T-1/1/work] call the obor job_next tool now (connected; it returns your job)"
+		x := setup(t)
+		x.shell("w1:p3", "pj-l-01", "")
+		var out bytes.Buffer
+		l := x.launcher(&out)
+		l.Job = func(context.Context, string, string) (string, error) { return "T-1/1/work", nil }
+		line, err := l.Restart(context.Background(), launch.Request{Agent: "pj-l-01", Fresh: true, Type: "luna"})
+		if got, ok := result(t, &out, line, err); !ok {
+			t.Fatalf("restart failed:\n%s", got)
+		}
+		call := x.startCall()
+		if n := strings.Count(call, agents.ShowLine); n != 1 {
+			t.Errorf("the show line appears %d times, want once: %s", n, call)
+		}
+		contains(t, call, " "+wake+" "+agents.ShowLine+"]", "the show line after the job wake")
+	})
+	t.Run("codex lead", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t, testkit.Set("agents.roles", `{"lead":"luna"}`))
+		x.shell("w1:p7", "pj-lead", "")
+		out, ok := x.restart(launch.Request{Agent: "pj-lead", Fresh: true})
+		if !ok {
+			t.Fatalf("restart failed:\n%s", out)
+		}
+		call := x.startCall()
+		if n := strings.Count(call, agents.ShowLine); n != 1 {
+			t.Errorf("the show line appears %d times, want once: %s", n, call)
+		}
+		contains(t, call, " "+agents.ShowLine+"] ", "the show line after the lead's first prompt")
+	})
 }
 
 // A custom role's own args (agents.roles.<name>.args.<kind>) follow agents.kinds.<kind>.args on a start of the role,
