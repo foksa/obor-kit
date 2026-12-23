@@ -936,12 +936,18 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
     or `done`, for a permission with no id. A question stays through that second one: a terminal can read `idle` while text
     stands in the question's free row.
   - While a wait is open, the pane its terminal reads `idle` or `done` is `blocked`; `working` stays `working`.
+  - **A subagent's permission** (`subagent` on the wait: Claude's `PermissionRequest` with an `agent_id`, whose session is its
+    parent's) follows the screen alone, the one exception to "`working` stays `working`": herdr reads a named Claude session
+    `working` through that dialog. Serve reads the pane's screen every 2 s while the wait is open; with the kind's dialog on it
+    the pane is `blocked`, whatever the terminal says, else the terminal's word stands. The wait ends when its dialog was seen
+    and is gone, when 10 s of good reads never showed it, when its pane goes or when another wait replaces it; no turn event,
+    end or word of the terminal ends it. A failed read counts for nothing.
   - A restarted serve has the wait each agent had last: the newest start, or none after its end.
   - The agent's `agent.waiting` fact (Watchdogs, below) follows its hook wait: when the wait opens, is replaced or ends
     while the pane stays `blocked`, serve records the fact again under the same `since`, with the hook's source, id,
     session and text, or without them after an end. The toast and the Telegram push stay timed from the first one.
-  - The wait is a status and a note: obor builds no form from it, answers nothing through it and never checks it
-    against the screen.
+  - The wait is a status and a note: obor builds no form from it, answers nothing through it and checks only a
+    subagent's permission against the screen.
 - **Watchdogs:** a stalled or blocked worker and a pane that exits are serve's facts (`needs-you`), recorded and
   notified by the merge loop (`docs/state-model.md` "Timers"). A blocked agent's needs-you and the owner's toast are
   worded from the text of the agent's open hook wait, else from the dialog's type (the pane's note's, else the kind's
