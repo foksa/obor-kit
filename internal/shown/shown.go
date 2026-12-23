@@ -62,28 +62,30 @@ type Show struct {
 	Task  string
 }
 
-// record is the on-disk <id>.json: the Shown record without seen_rev (the <id>.seen file holds that).
+// record is the on-disk <id>.json: the Shown record without seen_rev (the <id>.seen file holds that), and with
+// title_given (whether the title was given with --title).
 type record struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	ImageType string `json:"image_type,omitempty"`
-	Title     string `json:"title"`
-	Path      string `json:"path"`
-	Agent     string `json:"agent"`
-	Task      string `json:"task"`
-	Shown     int64  `json:"shown"`
-	Updated   int64  `json:"updated"`
-	Rev       int    `json:"rev"`
-	Bytes     int64  `json:"bytes"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	ImageType  string `json:"image_type,omitempty"`
+	Title      string `json:"title"`
+	TitleGiven bool   `json:"title_given"`
+	Path       string `json:"path"`
+	Agent      string `json:"agent"`
+	Task       string `json:"task"`
+	Shown      int64  `json:"shown"`
+	Updated    int64  `json:"updated"`
+	Rev        int    `json:"rev"`
+	Bytes      int64  `json:"bytes"`
 }
 
 // Dir is the shown folder of the project at root: <root>/.obor/state/shown.
 func Dir(root string) string { return filepath.Join(project.StateDir(root), "shown") }
 
 // Put keeps a copy of s.File and its record in root's shown folder, under the folder's lock. The file is admitted
-// (admit), its title cleaned or derived, the page of the same resolved path and task updated (rev + 1, the title
-// kept when none is given) or a new page created. The content is written to a temp name and renamed to <id>.<rev>,
-// the record to a temp name and renamed to <id>.json (the commit), then the old content goes.
+// (admit), its title cleaned or derived, the page of the same resolved path and task updated (rev + 1, keeping
+// the old title only when it was given) or a new page created. The content is written to a temp name and renamed to
+// <id>.<rev>, the record to a temp name and renamed to <id>.json (the commit), then the old content goes.
 func Put(root string, s Show, now time.Time) (Shown, error) {
 	data, kind, imageType, path, err := admit(s.File)
 	if err != nil {
@@ -104,17 +106,20 @@ func Put(root string, s Show, now time.Time) (Shown, error) {
 			}
 		}
 		title := cleanTitle(s.Title)
-		if existing != nil {
-			if title == "" {
+		titleGiven := title != ""
+		if existing != nil && !titleGiven {
+			if rec, ok := readRecord(dir, existing.ID); ok && rec.TitleGiven {
 				title = existing.Title
+				titleGiven = true
 			}
-		} else if title == "" {
+		}
+		if title == "" {
 			title = deriveTitle(kind, data, filepath.Base(s.File))
 		}
 		if title == "" {
 			title = cleanTitle(filepath.Base(path))
 		}
-		rec := record{Kind: kind, ImageType: imageType, Title: title, Path: path, Agent: s.Agent, Task: s.Task,
+		rec := record{Kind: kind, ImageType: imageType, Title: title, TitleGiven: titleGiven, Path: path, Agent: s.Agent, Task: s.Task,
 			Shown: now.Unix(), Updated: now.Unix(), Rev: 1, Bytes: int64(len(data))}
 		seen := 0
 		oldContent := ""

@@ -250,6 +250,91 @@ func TestPutTitles(t *testing.T) {
 	}
 }
 
+// Put derives the title from the content when it was not given, and keeps the old title only when it was given
+// with --title: derived then derived follows the content, given then none is kept, derived then given and given
+// then given take the new title; for markdown and HTML.
+func TestPutTitleFollowsContent(t *testing.T) {
+	t.Parallel()
+	md := func(title string) string { return "# " + title + "\nbody\n" }
+	page := func(title string) string {
+		return "<html><head><title>" + title + "</title></head></html>"
+	}
+	titleGiven := func(t *testing.T, root, id string) bool {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(Dir(root), id+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rec map[string]any
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			t.Fatal(err)
+		}
+		v, ok := rec["title_given"]
+		if !ok {
+			t.Fatalf("record has no title_given: %s", raw)
+		}
+		b, ok := v.(bool)
+		if !ok {
+			t.Fatalf("record title_given = %v, want a bool", v)
+		}
+		return b
+	}
+	for _, c := range []struct {
+		name                    string
+		file                    string
+		first, second           string
+		firstTitle, secondTitle string
+		want                    string
+		firstGiven, secondGiven bool
+	}{
+		{"markdown derived then derived", "draft.md", md("First"), md("Second"), "", "", "Second", false, false},
+		{"markdown given then none", "draft.md", md("First"), md("Second"), "Given", "", "Given", true, true},
+		{"markdown derived then given", "draft.md", md("First"), md("Second"), "", "Given", "Given", false, true},
+		{"markdown given then given", "draft.md", md("First"), md("Second"), "One", "Two", "Two", true, true},
+		{"html derived then derived", "page.html", page("First"), page("Second"), "", "", "Second", false, false},
+		{"html given then none", "page.html", page("First"), page("Second"), "Given", "", "Given", true, true},
+		{"html derived then given", "page.html", page("First"), page("Second"), "", "Given", "Given", false, true},
+		{"html given then given", "page.html", page("First"), page("Second"), "One", "Two", "Two", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			file := write(t, filepath.Join(root, c.file), []byte(c.first))
+			first, err := Put(root, Show{File: file, Title: c.firstTitle, Agent: "ag", Task: "T-01"}, time.Unix(1_700_000_000, 0))
+			if err != nil {
+				t.Fatalf("first Put: %v", err)
+			}
+			wantFirst := c.firstTitle
+			if wantFirst == "" {
+				wantFirst = "First"
+			}
+			if first.Rev != 1 || first.Title != wantFirst {
+				t.Fatalf("first Put = %+v, want rev 1 titled %q", first, wantFirst)
+			}
+			if got := titleGiven(t, root, first.ID); got != c.firstGiven {
+				t.Errorf("title_given after first Put = %v, want %v", got, c.firstGiven)
+			}
+			write(t, file, []byte(c.second))
+			second, err := Put(root, Show{File: file, Title: c.secondTitle, Agent: "ag", Task: "T-01"}, time.Unix(1_700_000_600, 0))
+			if err != nil {
+				t.Fatalf("second Put: %v", err)
+			}
+			if second.ID != first.ID || second.Rev != 2 {
+				t.Fatalf("second Put = %+v, want page %s rev 2", second, first.ID)
+			}
+			if second.Title != c.want {
+				t.Errorf("second Put title %q, want %q", second.Title, c.want)
+			}
+			if got := titleGiven(t, root, first.ID); got != c.secondGiven {
+				t.Errorf("title_given after second Put = %v, want %v", got, c.secondGiven)
+			}
+			if list, err := List(root); err != nil || len(list) != 1 || list[0].Title != c.want {
+				t.Errorf("List = %+v (err %v), want one page titled %q", list, err, c.want)
+			}
+		})
+	}
+}
+
 // An image keeps the type its given name had, not the resolved path's extension: a symlink to an extensionless file
 // and to a file with another image extension, a first show and an update of the same page; the resolved path stays
 // the path and the key of the same file; another kind stores no image type.
@@ -340,7 +425,7 @@ func TestPutImageType(t *testing.T) {
 	}
 }
 
-// The same resolved path and task update one page: rev + 1, shown kept, updated now, the previous title kept
+// The same resolved path and task update one page: rev + 1, shown kept, updated now, the title given before kept
 // without --title (a new --title replaces it); the same path in another task is another page; a symlink to the same
 // file is the same page; the old content goes; Open returns only the current revision.
 func TestPutSameFileAndTask(t *testing.T) {
@@ -380,7 +465,7 @@ func TestPutSameFileAndTask(t *testing.T) {
 	if _, ok := disk["seen_rev"]; ok {
 		t.Errorf("record on disk names seen_rev: %s", raw)
 	}
-	for _, key := range []string{"id", "kind", "title", "path", "agent", "task", "shown", "updated", "rev", "bytes"} {
+	for _, key := range []string{"id", "kind", "title", "title_given", "path", "agent", "task", "shown", "updated", "rev", "bytes"} {
 		if _, ok := disk[key]; !ok {
 			t.Errorf("record on disk lacks %q: %s", key, raw)
 		}
