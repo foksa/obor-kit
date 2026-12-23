@@ -143,6 +143,8 @@ type App struct {
 	p         *proj            // Options.Root's project once loaded (loadProject); nil before
 	obs       map[string]*seen // by pane id: every pane of the last snapshot and the events since
 	skews     map[string]bool  // by agent and version: the wire callers whose obor differs from serve's and were logged
+	// looks: by agent, what the screen showed of its subagent's open permission (looked, hookwait.go). Under mu.
+	looks map[string]dialogLook
 	// notes is the owner's notification state (toast.go's notifyState): the sent marks, the result
 	// log, the quiet period, the wake time and the last good settings. Under mu (its wake timer
 	// excepted: the merge loop's goroutine only).
@@ -405,7 +407,8 @@ type seen struct {
 	pane  port.Pane
 	since time.Time // its status and agent since
 	// word is the terminal's own status when serve reads the pane blocked against it (atDialog: idle or done with an
-	// open hook wait or at its kind's dialog), "" when the status is the terminal's: recheckDialogs reads it again.
+	// open hook wait or at its kind's dialog, or any at a subagent's permission dialog), "" when the status is the
+	// terminal's: recheckDialogs reads it again.
 	word string
 }
 

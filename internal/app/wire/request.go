@@ -642,8 +642,8 @@ const (
 // WaitReq is an agent's hook on a wait on the owner (obor hook wait, and the turn hooks; app's hookwait.go): Event, the
 // Session that asks (a subagent's own when it asks) and the ask's ID ("": the kind gives none; an end without one ends
 // the session's wait). A start also carries the dialog's Type (question or permission) and its Text (the question; a
-// permission's tool and command), and Background for a question the agent works on beside. Reply: WAIT <agent> open,
-// WAIT <agent> closed, or WAIT <agent> (none closed).
+// permission's tool and command), Background for a question the agent works on beside, and Subagent for one a subagent
+// asks in its parent's pane. Reply: WAIT <agent> open, WAIT <agent> closed, or WAIT <agent> (none closed).
 type WaitReq struct {
 	Envelope
 	Event   string `json:"event"`
@@ -653,6 +653,7 @@ type WaitReq struct {
 	Text    string `json:"text,omitempty"`
 
 	Background bool `json:"background,omitempty"`
+	Subagent   bool `json:"subagent,omitempty"`
 }
 
 func (WaitReq) Method() string { return MethodWait }

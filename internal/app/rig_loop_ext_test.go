@@ -467,7 +467,7 @@ func (r *loopRig) launch() {
 				return ""
 			}
 			return agents.NoInput(cfg.Kinds(), kind, screen)
-		}), func(pane string) bool { return r.app.WaitAt(pane) })
+		}), func(pane string) port.Wait { return r.app.WaitAt(pane) })
 	}
 	r.out = &syncBuf{}
 	tick := rigTick(r.t)

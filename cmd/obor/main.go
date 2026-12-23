@@ -382,9 +382,9 @@ func waitHook(input []byte, env project.Env, event string) {
 		return
 	}
 	c := &wire.WaitReq{Envelope: wire.Envelope{Root: w.Root, Agent: w.Agent, Role: w.Role, CallID: wire.NewCallID()},
-		Event: w.Event, Session: w.Session, ID: w.ID, Type: w.Type, Text: w.Text, Background: w.Background}
+		Event: w.Event, Session: w.Session, ID: w.ID, Type: w.Type, Text: w.Text, Background: w.Background, Subagent: w.Subagent}
 	if event != "" {
-		c.Event, c.ID, c.Type, c.Text, c.Background = event, "", "", "", false
+		c.Event, c.ID, c.Type, c.Text, c.Background, c.Subagent = event, "", "", "", false, false
 	}
 	_ = wire.Register(context.Background(), path, c)
 }

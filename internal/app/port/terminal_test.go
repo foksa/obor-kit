@@ -365,7 +365,12 @@ func TestWithWaits(t *testing.T) {
 	t.Parallel()
 	for _, open := range []string{"t1", "t2"} {
 		ops := &fakeOps{pane: Pane{ID: "t1", Agent: "claude", Status: "idle"}, screen: "❯ "}
-		c := WithWaits(ControlAt(ops, func(string, string) bool { return false }, nil), func(pane string) bool { return pane == open })
+		c := WithWaits(ControlAt(ops, func(string, string) bool { return false }, nil), func(pane string) Wait {
+			if pane == open {
+				return WaitOpen
+			}
+			return WaitNone
+		})
 		began, err := c.Prompt(ctx, "t1", "wake", false)
 		if waits := open == "t1"; began == waits || Blocked(err) != waits || (len(ops.typed) == 0) != waits {
 			t.Errorf("a wait open in %s: Prompt = began %v, %v, typed %q", open, began, err, ops.typed)

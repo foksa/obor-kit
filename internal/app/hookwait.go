@@ -1,8 +1,10 @@
 // hookwait.go: the open waits on the owner that the agents' own hooks report (obor hook wait): one per agent, opened by
-// a start, closed by an end, a turn event, its pane going or the terminal's own word that the pane moved on (endedBy).
+// a start, closed by an end, a turn event, its pane going or the terminal's own word that the pane moved on (endedBy). A
+// subagent's permission is closed by the screen instead (looked), or by its pane going.
 // The log owns them: each change is a hook.wait or hook.wait.ended fact as it happens, whatever the pane's status, and
 // the open ones are the facts' fold (folded.hookWaits), live and after a restart. An idle or done pane with an open one
-// reads blocked, and its text words the wait's notes.
+// reads blocked, one with a subagent's permission while its screen shows the dialog, working too (port.AtDialog), and
+// its text words the wait's notes.
 package app
 
 import (
@@ -11,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"obor/internal/agents"
 	"obor/internal/app/event"
@@ -25,9 +28,25 @@ type hookWait struct {
 	seq int64
 }
 
+// dialogLookFor is how long serve looks for a subagent's permission dialog that no read of the screen has shown: the
+// hook posts before the dialog is drawn, and one answered between two reads is never seen.
+const dialogLookFor = 10 * time.Second
+
+// dialogLook is what serve's reads of the screen showed of a subagent's open permission (in memory: a restarted serve
+// looks afresh): the seq of its hook.wait fact, the first read, and whether a read showed the dialog.
+type dialogLook struct {
+	wait  int64
+	since time.Time
+	seen  bool
+}
+
 // closes: event e of session with the ask's id ("" none) closes w. An end that names an id closes the wait of that id
-// alone; an end without one, and a turn event, close the wait of their own session.
+// alone; an end without one, and a turn event, close the wait of their own session. None closes a subagent's permission:
+// its session is its parent's, whose events come while the dialog is up.
 func (w hookWait) closes(e, session, id string) bool {
+	if w.Subagent {
+		return false
+	}
 	if e == wire.WaitEnd && id != "" {
 		return w.ID == id
 	}
@@ -75,7 +94,8 @@ func (a *App) waitCall(c wire.WaitReq) (string, error) {
 		return "", fmt.Errorf("%s: %s", wire.MethodWait, notIdentified(c.Agent, at))
 	}
 	d := event.HookWait{Agent: c.Agent, Pane: at.Pane.ID, Session: c.Session, ID: c.ID, Dialog: c.Type,
-		Text: waitText(c.Text), Background: c.Background && c.Type == agents.DialogQuestion}
+		Text: waitText(c.Text), Background: c.Background && c.Type == agents.DialogQuestion,
+		Subagent: c.Subagent && c.Type == agents.DialogPermission}
 	if !a.recordLocked(p, event.Record{Task: event.MsgTask, Step: event.StepHookWait, Kind: event.KindFact}, d) {
 		return "", fmt.Errorf("%s: the event log refused %s's wait", wire.MethodWait, c.Agent)
 	}
@@ -124,11 +144,43 @@ func (a *App) dialogsChanged() {
 	}
 }
 
-// WaitAt is whether the hook of the agent in pane reported an open wait (the port's guard asks it at each read of a
-// pane, port.WithWaits).
-func (a *App) WaitAt(pane string) bool {
-	_, ok := a.hookWaitAt(pane)
-	return ok
+// WaitAt is the open wait the hook of the agent in pane reported, as port.AtDialog reads it (the port's guard asks it at
+// each read of a pane, port.WithWaits).
+func (a *App) WaitAt(pane string) port.Wait {
+	w, _ := a.hookWaitAt(pane)
+	return w.atDialog()
+}
+
+// atDialog is w as port.AtDialog reads it (the zero w: none open).
+func (w hookWait) atDialog() port.Wait {
+	switch {
+	case w.seq == 0:
+		return port.WaitNone
+	case w.Subagent:
+		return port.WaitSubagent
+	}
+	return port.WaitOpen
+}
+
+// looked takes one good read of the screen of w, a subagent's open permission (shown: its dialog is on it), and closes
+// w when the dialog was seen and is gone, or was not seen for dialogLookFor. A wait ended or replaced during the read is
+// left alone.
+func (a *App) looked(w hookWait, shown bool) {
+	now := a.opt.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.p == nil || a.p.folded.hookWaits[w.Agent].seq != w.seq {
+		return
+	}
+	l := a.looks[w.Agent]
+	if l.wait != w.seq {
+		l = dialogLook{wait: w.seq, since: now}
+	}
+	l.seen = l.seen || shown
+	a.looks[w.Agent] = l
+	if !shown && (l.seen || now.Sub(l.since) >= dialogLookFor) {
+		a.endHookWait(a.p, w)
+	}
 }
 
 // hookWaitAt is the open hook wait of the agent in pane (takes mu).
@@ -169,10 +221,13 @@ func (a *App) waitsAtPane(before, now *seen) {
 // its terminal begins working (one that worked before w and works on says nothing of w), unless w is a background
 // question, which the agent works on beside; or its terminal leaves its own blocked for idle or done and w is a
 // permission with no id. A question stays then: its dialog can be up with the terminal reading idle (a text in its free
-// row).
+// row). A subagent's permission ends by no word of the terminal but that it runs no agent (looked ends it).
 func (w hookWait) endedBy(before, now *seen) bool {
 	if now.pane.Agent == "" {
 		return true
+	}
+	if w.Subagent {
+		return false
 	}
 	was := before.terminal()
 	switch now.terminal() {

@@ -8,9 +8,9 @@ import (
 )
 
 // WaitInput is the input `obor hook wait` reads (guard.Wait): the wait on the owner a Claude Code hook reports as
-// {cwd, session_id, event, id, type, text}. Event is start, end or turn; a start names the dialog type (question or
-// permission) and its text (a question's text, or a permission's tool and command); an end names the ask's id, or
-// none to close its session's wait.
+// {cwd, session_id, event, id, type, text, subagent}. Event is start, end or turn; a start names the dialog type
+// (question or permission) and its text (a question's text, or a permission's tool and command), and Subagent when a
+// subagent asks; an end names the ask's id, or none to close its session's wait.
 type WaitInput struct {
 	Cwd       string `json:"cwd"`
 	SessionID string `json:"session_id"`
@@ -18,6 +18,7 @@ type WaitInput struct {
 	ID        string `json:"id,omitempty"`
 	Type      string `json:"type,omitempty"`
 	Text      string `json:"text,omitempty"`
+	Subagent  bool   `json:"subagent,omitempty"`
 }
 
 // waitEvent is the part of a Claude Code hook event WaitEvent reads.
@@ -25,6 +26,7 @@ type waitEvent struct {
 	HookEventName string `json:"hook_event_name"`
 	Cwd           string `json:"cwd"`
 	SessionID     string `json:"session_id"`
+	AgentID       string `json:"agent_id"` // the subagent the event is from ("": the agent itself)
 	ToolName      string `json:"tool_name"`
 	ToolInput     struct {
 		Command   string `json:"command"`
@@ -38,7 +40,8 @@ type waitEvent struct {
 
 // WaitEvent maps one Claude Code hook event in input to obor hook wait's input, ok false for another event. A
 // PermissionRequest starts a wait: AskUserQuestion is a question with its questions as text, any other tool
-// (ExitPlanMode among them) a permission with the tool and its command. PostToolUse on AskUserQuestion or ExitPlanMode
+// (ExitPlanMode among them) a permission with the tool and its command; one with an agent_id is a subagent's, whose
+// session_id is its parent's. PostToolUse on AskUserQuestion or ExitPlanMode
 // ends it, as do Interrupt and ElicitationResult; those end an ask without an id unless Elicitation names one
 // (PermissionRequest carries no tool_use_id; an end with no id closes the session's wait). An MCP Elicitation starts a
 // question with its message as text. Stop, StopFailure, UserPromptSubmit and SessionStart are turn events.
@@ -50,7 +53,7 @@ func WaitEvent(input []byte) (WaitInput, bool) {
 	w := WaitInput{Cwd: ev.Cwd, SessionID: ev.SessionID}
 	switch ev.HookEventName {
 	case "PermissionRequest":
-		w.Event = "start"
+		w.Event, w.Subagent = "start", ev.AgentID != ""
 		if ev.ToolName == "AskUserQuestion" {
 			w.Type, w.Text = agents.DialogQuestion, questionsText(ev.ToolInput.Questions)
 		} else {

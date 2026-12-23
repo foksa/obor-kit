@@ -727,12 +727,13 @@ func TestWaitHook(t *testing.T) {
 		w.Session != "s1" || w.ID != "q1" || w.Type != "question" || w.Text != "Which colour?" {
 		t.Errorf("serve got %+v, want the event as it came, from pj-l-01", w)
 	}
-	// A Claude Code hook event (PermissionRequest for AskUserQuestion) is mapped by the kind to the wait input.
-	hook("wait", lane, worker, map[string]any{"session_id": "s1", "hook_event_name": "PermissionRequest",
+	// A Claude Code hook event (a subagent's PermissionRequest for AskUserQuestion) is mapped by the kind to the wait input.
+	hook("wait", lane, worker, map[string]any{"session_id": "s1", "hook_event_name": "PermissionRequest", "agent_id": "a1",
 		"tool_name": "AskUserQuestion", "tool_input": map[string]any{"questions": []any{map[string]any{"question": "Which colour?"}}}})
 	if waits := serve.sentWaits(); len(waits) != 2 || waits[1].Agent != "pj-l-01" || waits[1].Event != wire.WaitStart ||
-		waits[1].Session != "s1" || waits[1].ID != "" || waits[1].Type != "question" || waits[1].Text != "Which colour?" {
-		t.Errorf("serve got %+v, want the PermissionRequest mapped to a question start", waits)
+		waits[1].Session != "s1" || waits[1].ID != "" || waits[1].Type != "question" || waits[1].Text != "Which colour?" ||
+		!waits[1].Subagent || waits[0].Subagent {
+		t.Errorf("serve got %+v, want the PermissionRequest mapped to a question start, a subagent's", waits)
 	}
 	// Codex's own events come through its kind's hook, which posts each wait they give and prints nothing.
 	codex := func(fields map[string]any) []wire.WaitReq {

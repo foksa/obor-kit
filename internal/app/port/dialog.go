@@ -13,16 +13,26 @@ type InputRule func(kind string, screen func() (string, error)) (why string)
 // its middle.
 const InputScreen = 200
 
+// Wait is what an agent's own hook reported open of a wait on the owner, as AtDialog reads it.
+type Wait int
+
+const (
+	WaitNone     Wait = iota // none open
+	WaitOpen                 // one that holds until its end
+	WaitSubagent             // a subagent's permission: it holds only while its dialog is on the screen
+)
+
 // AtDialog is p at a dialog or not: an agent its terminal reads idle or done is blocked, Note kept, when its own hook
-// reported a wait still open (waits; no screen read then), else when its screen (screen, read once and only then) shows
-// its kind's dialog (seen). Every other pane keeps the terminal's word: no agent, any other status (working above all:
-// input to a working agent stays refused), and with no open wait no rule (seen nil), no screen (screen nil), a read
-// that failed, no dialog on it.
-func AtDialog(p Pane, waits bool, seen DialogSeen, screen func() (string, error)) Pane {
-	if p.Agent == "" || !p.Ready() {
+// reported a wait still open (WaitOpen; no screen read then), else when its screen (screen, read once and only then)
+// shows its kind's dialog (seen). With a subagent's permission open (WaitSubagent) the screen alone tells, whatever the
+// terminal reads but blocked: a terminal can read working through that dialog. Every other pane keeps the terminal's
+// word: no agent, any other status (working above all: input to a working agent stays refused), no rule (seen nil), no
+// screen (screen nil), a read that failed, no dialog on it.
+func AtDialog(p Pane, wait Wait, seen DialogSeen, screen func() (string, error)) Pane {
+	if p.Agent == "" || p.Status == "blocked" || !p.Ready() && wait != WaitSubagent {
 		return p
 	}
-	if waits {
+	if wait == WaitOpen {
 		p.Status = "blocked"
 		return p
 	}

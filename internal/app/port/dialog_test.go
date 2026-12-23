@@ -2,56 +2,82 @@ package port
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 )
 
-// AtDialog: an agent its terminal reads idle or done whose screen shows its kind's dialog is blocked, its Note kept;
-// idle with no dialog, working at a dialog, a read that failed, a pane that runs no agent and no rule keep the
-// terminal's word. The screen is read only for idle or done, and the rule gets the pane's kind and that screen. An open
-// wait of its hook blocks an idle or done agent with no screen read, and leaves a working one and a bare pane.
+// AtDialog, by the terminal's word, the open wait its hook reported and what the screen shows (its kind's dialog, none,
+// a read that failed): an idle or done agent is blocked by the dialog, by an open wait with no read of the screen, and
+// by a subagent's permission only with the dialog; a working or unknown one only by a subagent's permission with the
+// dialog, its screen not read without one; the terminal's blocked stays, unread.
 func TestAtDialog(t *testing.T) {
 	t.Parallel()
 	const frame = "❯ 4. [✔] Kiwi\nenter to confirm · ctrl+g to edit in Vim · esc to cancel"
-	dialog := func(kind, screen string) bool { return kind == "claude" && screen == frame }
-	readErr := errors.New("herdr pane.read: gone")
+	rule := func(kind, screen string) bool { return kind == "claude" && screen == frame }
+	screens := []struct {
+		name, text string
+		err        error
+	}{{"dialog", frame, nil}, {"none", "❯ ", nil}, {"read failed", frame, errors.New("herdr pane.read: gone")}}
+	for _, c := range []struct {
+		terminal string
+		wait     Wait
+		want     [3]string // the status AtDialog answers, by screens
+		reads    int
+	}{
+		{"idle", WaitNone, [3]string{"blocked", "idle", "idle"}, 1},
+		{"idle", WaitOpen, [3]string{"blocked", "blocked", "blocked"}, 0},
+		{"idle", WaitSubagent, [3]string{"blocked", "idle", "idle"}, 1},
+		{"done", WaitNone, [3]string{"blocked", "done", "done"}, 1},
+		{"done", WaitOpen, [3]string{"blocked", "blocked", "blocked"}, 0},
+		{"done", WaitSubagent, [3]string{"blocked", "done", "done"}, 1},
+		{"working", WaitNone, [3]string{"working", "working", "working"}, 0},
+		{"working", WaitOpen, [3]string{"working", "working", "working"}, 0},
+		{"working", WaitSubagent, [3]string{"blocked", "working", "working"}, 1},
+		{"unknown", WaitNone, [3]string{"unknown", "unknown", "unknown"}, 0},
+		{"unknown", WaitOpen, [3]string{"unknown", "unknown", "unknown"}, 0},
+		{"unknown", WaitSubagent, [3]string{"blocked", "unknown", "unknown"}, 1},
+		{"blocked", WaitNone, [3]string{"blocked", "blocked", "blocked"}, 0},
+		{"blocked", WaitOpen, [3]string{"blocked", "blocked", "blocked"}, 0},
+		{"blocked", WaitSubagent, [3]string{"blocked", "blocked", "blocked"}, 0},
+	} {
+		for i, screen := range screens {
+			t.Run(fmt.Sprintf("%s, wait %d, %s", c.terminal, c.wait, screen.name), func(t *testing.T) {
+				reads := 0
+				pane := Pane{ID: "t1", Agent: "claude", Status: c.terminal, Note: "n"}
+				got := AtDialog(pane, c.wait, rule, func() (string, error) { reads++; return screen.text, screen.err })
+				if got.Status != c.want[i] || reads != c.reads {
+					t.Errorf("status %q, %d screen reads; want %q, %d", got.Status, reads, c.want[i], c.reads)
+				}
+				if got.ID != pane.ID || got.Agent != pane.Agent || got.Note != pane.Note {
+					t.Errorf("pane %+v, want %+v with only its status changed", got, pane)
+				}
+			})
+		}
+	}
+}
+
+// AtDialog keeps the terminal's word, whatever wait is open, for a pane that runs no agent; and with no rule, no screen
+// or another kind's dialog on it, for all but an open wait at idle.
+func TestAtDialogKeepsTheTerminalsWord(t *testing.T) {
+	t.Parallel()
+	claude := func(kind, _ string) bool { return kind == "claude" }
+	screen := func() (string, error) { return "a dialog", nil }
 	for _, c := range []struct {
 		name   string
-		pane   Pane
+		agent  string
 		seen   DialogSeen
-		screen string
-		err    error
-		want   string // the status AtDialog answers
-		reads  int    // screen reads
-		waits  bool   // an open wait its hook reported
+		screen func() (string, error)
+		open   string // the status with WaitOpen
 	}{
-		{"idle at the dialog", Pane{ID: "t1", Agent: "claude", Status: "idle", Note: "n"}, dialog, frame, nil, "blocked", 1, false},
-		{"done at the dialog", Pane{ID: "t1", Agent: "claude", Status: "done"}, dialog, frame, nil, "blocked", 1, false},
-		{"idle, no dialog", Pane{ID: "t1", Agent: "claude", Status: "idle"}, dialog, "❯ ", nil, "idle", 1, false},
-		{"done, another kind's rule", Pane{ID: "t1", Agent: "codex", Status: "done"}, dialog, frame, nil, "done", 1, false},
-		{"working at the dialog", Pane{ID: "t1", Agent: "claude", Status: "working"}, dialog, frame, nil, "working", 0, false},
-		{"blocked", Pane{ID: "t1", Agent: "claude", Status: "blocked"}, dialog, frame, nil, "blocked", 0, false},
-		{"the read fails", Pane{ID: "t1", Agent: "claude", Status: "idle"}, dialog, frame, readErr, "idle", 1, false},
-		{"no agent", Pane{ID: "t1", Status: "idle"}, dialog, frame, nil, "idle", 0, false},
-		{"no rule", Pane{ID: "t1", Agent: "claude", Status: "idle"}, nil, frame, nil, "idle", 0, false},
-		{"idle, an open wait", Pane{ID: "t1", Agent: "claude", Status: "idle", Note: "n"}, dialog, "❯ ", nil, "blocked", 0, true},
-		{"done, an open wait, no rule", Pane{ID: "t1", Agent: "claude", Status: "done"}, nil, "❯ ", nil, "blocked", 0, true},
-		{"working, an open wait", Pane{ID: "t1", Agent: "claude", Status: "working"}, dialog, frame, nil, "working", 0, true},
-		{"unknown, an open wait", Pane{ID: "t1", Agent: "codex", Status: "unknown"}, dialog, "", nil, "unknown", 0, true},
-		{"no agent, an open wait", Pane{ID: "t1", Status: "idle"}, dialog, frame, nil, "idle", 0, true},
+		{"no agent", "", func(string, string) bool { return true }, screen, "idle"},
+		{"no rule", "claude", nil, screen, "blocked"},
+		{"no screen", "claude", claude, nil, "blocked"},
+		{"another kind's dialog", "codex", claude, screen, "blocked"},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			reads := 0
-			got := AtDialog(c.pane, c.waits, c.seen, func() (string, error) { reads++; return c.screen, c.err })
-			if got.Status != c.want {
-				t.Errorf("status %q, want %q", got.Status, c.want)
+		for wait, want := range map[Wait]string{WaitNone: "idle", WaitSubagent: "idle", WaitOpen: c.open} {
+			if got := AtDialog(Pane{ID: "t1", Agent: c.agent, Status: "idle"}, wait, c.seen, c.screen); got.Status != want {
+				t.Errorf("%s, wait %d: status %q, want %q", c.name, wait, got.Status, want)
 			}
-			if want := c.pane; got.ID != want.ID || got.Agent != want.Agent || got.Note != want.Note {
-				t.Errorf("pane %+v, want %+v with only its status changed", got, want)
-			}
-			if reads != c.reads {
-				t.Errorf("%d screen reads, want %d", reads, c.reads)
-			}
-		})
+		}
 	}
 }

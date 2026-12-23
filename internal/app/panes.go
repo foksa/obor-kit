@@ -174,12 +174,14 @@ func (a *App) event(ctx context.Context, ev port.Event) {
 }
 
 // dialogRecheck is how often serve reads again a pane it reads blocked against its terminal's word (recheckDialogs):
-// the terminal sends no event when that dialog goes and its own word stays.
+// the terminal sends no event when that dialog goes and its own word stays, nor when a subagent's permission dialog is
+// drawn while it reads working.
 const dialogRecheck = 2 * time.Second
 
 // atDialog is pane as serve reads it (port.AtDialog, outside the lock): an agent of the served project its terminal
 // reads idle or done is blocked, with word the terminal's own status, when it has an open hook wait (hookwait.go), else
-// when its screen (its last port.AnswerScreen lines, Options.Screen) shows its kind's dialog; any other pane is the
+// when its screen (its last port.AnswerScreen lines, Options.Screen) shows its kind's dialog; with a subagent's
+// permission open the screen tells at any status, and each good read is that wait's (looked). Any other pane is the
 // terminal's, word "" (no project loaded, a pane of another group, any other status, and with no open wait no Screen, a
 // read that failed, no dialog).
 func (a *App) atDialog(ctx context.Context, pane port.Pane) (port.Pane, string) {
@@ -189,12 +191,21 @@ func (a *App) atDialog(ctx context.Context, pane port.Pane) (port.Pane, string) 
 	if p == nil || pane.Group == "" || pane.Group != p.name {
 		return pane, ""
 	}
+	wait, _ := a.hookWaitAt(pane.ID)
 	seen := func(kind, text string) bool { return agents.DialogShown(p.kinds(), kind, text) }
+	read := false // the screen, with no error
 	var screen func() (string, error)
 	if a.opt.Screen != nil {
-		screen = func() (string, error) { return a.opt.Screen(ctx, pane.ID, port.AnswerScreen) }
+		screen = func() (string, error) {
+			text, err := a.opt.Screen(ctx, pane.ID, port.AnswerScreen)
+			read = err == nil
+			return text, err
+		}
 	}
-	shown := port.AtDialog(pane, a.WaitAt(pane.ID), seen, screen)
+	shown := port.AtDialog(pane, wait.atDialog(), seen, screen)
+	if wait.Subagent && read {
+		a.looked(wait, shown.Status != pane.Status)
+	}
 	if shown.Status == pane.Status {
 		return pane, ""
 	}
@@ -241,9 +252,10 @@ func (a *App) dialogEvent(ctx context.Context, ev port.Event) (port.Event, strin
 	return ev, word
 }
 
-// recheckDialogs reads again (atDialog) each pane serve reads blocked against its terminal's word (seen.word) and each
-// idle or done one with an open hook wait: one that reads otherwise now goes through the event path (event, as if the
-// terminal had sent its status), so its question, its needs-you and its row follow; any other is left as it is.
+// recheckDialogs reads again (atDialog) each pane serve reads blocked against its terminal's word (seen.word), each
+// idle or done one with an open hook wait and each with a subagent's permission open: one that reads otherwise now goes
+// through the event path (event, as if the terminal had sent its status), so its question, its needs-you and its row
+// follow; any other is left as it is.
 func (a *App) recheckDialogs(ctx context.Context) {
 	a.mu.Lock()
 	type check struct {
@@ -256,8 +268,8 @@ func (a *App) recheckDialogs(ctx context.Context) {
 		if o.word != "" {
 			pane.Status = o.word
 			held = append(held, check{pane, true})
-		} else if a.p != nil && pane.Ready() {
-			if _, ok := a.p.hookWaitAt(pane.ID); ok {
+		} else if a.p != nil {
+			if w, ok := a.p.hookWaitAt(pane.ID); ok && (pane.Ready() || w.Subagent) {
 				held = append(held, check{pane, false})
 			}
 		}

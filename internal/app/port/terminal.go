@@ -111,9 +111,9 @@ func ControlAt(c PaneOps, seen DialogSeen, noInput InputRule) PaneControl {
 	return controlled{guarded: g, Namer: scan{c}}
 }
 
-// WithWaits is c, a PaneControl of ControlAt, whose pane reads also take an agent with an open wait its own hook reported
-// (open, by pane id: serve's record) as at its dialog (AtDialog). Another PaneControl is c as it is.
-func WithWaits(c PaneControl, open func(pane string) bool) PaneControl {
+// WithWaits is c, a PaneControl of ControlAt, whose pane reads also go by the open wait the agent's own hook reported
+// (open, by pane id: serve's record), as AtDialog reads it. Another PaneControl is c as it is.
+func WithWaits(c PaneControl, open func(pane string) Wait) PaneControl {
 	g, ok := c.(controlled)
 	if !ok {
 		return c
@@ -208,7 +208,7 @@ type guarded struct {
 	PaneOps
 	seen    DialogSeen
 	noInput InputRule
-	waits   func(pane string) bool
+	waits   func(pane string) Wait
 }
 
 // Pane is c's own read of pane as its screen shows it (look).
@@ -235,11 +235,11 @@ func (g guarded) look(ctx context.Context, pane string) (Pane, func() (string, e
 	if perr != nil {
 		return p, screen, perr
 	}
-	var waits bool
+	wait := WaitNone
 	if g.waits != nil {
-		waits = g.waits(pane)
+		wait = g.waits(pane)
 	}
-	return AtDialog(p, waits, g.seen, screen), screen, nil
+	return AtDialog(p, wait, g.seen, screen), screen, nil
 }
 
 // Prompt is the rule, then c's own Prompt.

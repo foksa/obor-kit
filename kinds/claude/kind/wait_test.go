@@ -10,7 +10,7 @@ import (
 	"obor/kinds/claude/kind"
 )
 
-// waitCaptures is the P1 probes' captured event logs (docs/research/dialog-waits-by-hook.md P1).
+// waitCaptures is the P1 and P6 probes' captured event logs (docs/research/dialog-waits-by-hook.md).
 var waitCaptures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata", "waits")
 
 // waitLine is one line of a probe's log: a hook event's name and its stdin, or a sample's status, frame or key.
@@ -19,10 +19,11 @@ type waitLine struct {
 	Data  json.RawMessage `json:"data"`
 }
 
-// TestWaitEventFromCaptures maps every hook event of the P1 captures to obor hook wait's input: a question's
+// TestWaitEventFromCaptures maps every hook event of the P1 and P6 captures to obor hook wait's input: a question's
 // PermissionRequest starts a question with its questions as text, a bash PermissionRequest starts a permission with
-// its tool and command, PostToolUse on AskUserQuestion and Interrupt end the wait (no id: PermissionRequest carries
-// none), Stop and SessionStart are turn events, and PreToolUse, Notification and a bash PostToolUse are no wait.
+// its tool and command, marked a subagent's when it carries an agent_id, PostToolUse on AskUserQuestion and Interrupt
+// end the wait (no id: PermissionRequest carries none), Stop and SessionStart are turn events, and PreToolUse,
+// Notification and a bash PostToolUse are no wait.
 func TestWaitEventFromCaptures(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join(waitCaptures, "claude-*.jsonl"))
 	if err != nil || len(files) == 0 {
@@ -34,6 +35,10 @@ func TestWaitEventFromCaptures(t *testing.T) {
 		var raw struct {
 			Cwd       string `json:"cwd"`
 			SessionID string `json:"session_id"`
+			AgentID   string `json:"agent_id"`
+			ToolInput struct {
+				Command string `json:"command"`
+			} `json:"tool_input"`
 		}
 		if err := json.Unmarshal(input, &raw); err != nil || raw.SessionID == "" || raw.Cwd == "" {
 			t.Fatalf("precondition: %s capture lacks cwd or session_id: %s", ev, input)
@@ -44,6 +49,12 @@ func TestWaitEventFromCaptures(t *testing.T) {
 			if !ok || got.Event != "start" || got.ID != "" || got.Cwd != raw.Cwd || got.SessionID != raw.SessionID {
 				t.Fatalf("%s %s: %+v, %v; want a start of %s's session with no id", ev, tool, got, ok, raw.SessionID)
 			}
+			if got.Subagent != (raw.AgentID != "") {
+				t.Errorf("%s %s of agent_id %q: subagent %v", ev, tool, raw.AgentID, got.Subagent)
+			}
+			if got.Subagent {
+				seen["subagent start"]++
+			}
 			switch tool {
 			case "AskUserQuestion":
 				if got.Type != "question" || got.Text != "Which colour do you prefer?" {
@@ -51,7 +62,7 @@ func TestWaitEventFromCaptures(t *testing.T) {
 				}
 				seen["question start"]++
 			case "Bash":
-				if got.Type != "permission" || got.Text != "Bash: sleep 20; touch probe.txt" {
+				if got.Type != "permission" || raw.ToolInput.Command == "" || got.Text != "Bash: "+raw.ToolInput.Command {
 					t.Errorf("%s %s: type %q text %q, want permission with tool and command", ev, tool, got.Type, got.Text)
 				}
 				seen["permission start"]++
@@ -110,7 +121,7 @@ func TestWaitEventFromCaptures(t *testing.T) {
 			t.Run(filepath.Base(file)+"/"+ev.HookEventName+"/"+ev.ToolName, func(t *testing.T) { check(t, l.Data, ev.HookEventName, ev.ToolName) })
 		}
 	}
-	for _, name := range []string{"question start", "permission start", "question end", "interrupt end", "turn", "ignored PreToolUse", "ignored Notification", "ignored post-tool-use"} {
+	for _, name := range []string{"question start", "permission start", "subagent start", "question end", "interrupt end", "turn", "ignored PreToolUse", "ignored Notification", "ignored post-tool-use"} {
 		if seen[name] == 0 {
 			t.Errorf("precondition: no captured %s", name)
 		}
@@ -131,6 +142,11 @@ func TestWaitEventTexts(t *testing.T) {
 		{"a command with no description", `{"hook_event_name":"PermissionRequest","cwd":"/p","session_id":"s","tool_name":"Bash",` +
 			`"tool_input":{"command":"ls -la"}}`,
 			kind.WaitInput{Cwd: "/p", SessionID: "s", Event: "start", Type: "permission", Text: "Bash: ls -la"}, true},
+		{"a subagent's, its session the parent's", `{"hook_event_name":"PermissionRequest","cwd":"/p","session_id":"s",` +
+			`"agent_id":"a6fd","agent_type":"general-purpose","tool_name":"Bash","tool_input":{"command":"touch a"}}`,
+			kind.WaitInput{Cwd: "/p", SessionID: "s", Event: "start", Type: "permission", Text: "Bash: touch a", Subagent: true}, true},
+		{"a subagent's PostToolUse", `{"hook_event_name":"PostToolUse","cwd":"/p","session_id":"s","agent_id":"a6fd",` +
+			`"tool_name":"Bash","tool_input":{"command":"touch a"}}`, kind.WaitInput{}, false},
 		{"a tool with no command", `{"hook_event_name":"PermissionRequest","cwd":"/p","session_id":"s","tool_name":"Edit",` +
 			`"tool_input":{"file_path":"a.go"}}`,
 			kind.WaitInput{Cwd: "/p", SessionID: "s", Event: "start", Type: "permission", Text: "Edit"}, true},

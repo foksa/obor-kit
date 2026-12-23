@@ -409,8 +409,9 @@ const WaitingByHook = "hook"
 
 // HookWait is a hook.wait or hook.wait.ended fact's data (task MsgTask): the agent whose hook reported the wait, the pane
 // it ran in then, the session that asks (a subagent's own, not its parent's), the ask's ID ("": the kind gives none), its
-// dialog type (question or permission), its text on one line ("": none given) and Background, a question the agent works
-// on beside. An ended fact carries Agent, Session and ID alone.
+// dialog type (question or permission), its text on one line ("": none given), Background, a question the agent works
+// on beside, and Subagent, a subagent's permission, which holds only while its dialog is on the screen. An ended fact
+// carries Agent, Session and ID alone.
 type HookWait struct {
 	Agent      string `json:"agent"`
 	Pane       string `json:"pane,omitempty"`
@@ -419,6 +420,7 @@ type HookWait struct {
 	Dialog     string `json:"dialog,omitempty"`
 	Text       string `json:"text,omitempty"`
 	Background bool   `json:"background,omitempty"`
+	Subagent   bool   `json:"subagent,omitempty"`
 }
 
 // NeedsNoted is fact needs.noted's data: the needs-you fact's seq (Needs), the occurrence of its dialog whose note
