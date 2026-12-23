@@ -836,7 +836,8 @@ func TestBackgroundOnOverviewAndAgentPage(t *testing.T) {
 }
 
 // TestNoPageCanFrameTheWeb: every response, the page, an asset, an API route, a v1 route, the stream and a refusal,
-// tells a browser not to frame it, so a crafted page cannot frame Send, Interrupt, Resume or Setup's switch.
+// tells a browser not to frame it, so a crafted page cannot frame Send, Interrupt, Resume or Setup's switch; to load no
+// address in a frame of its page; and to read the response as no other type.
 func TestNoPageCanFrameTheWeb(t *testing.T) {
 	_, _, s := fixture(t)
 	h := s.Handler()
@@ -844,6 +845,7 @@ func TestNoPageCanFrameTheWeb(t *testing.T) {
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("dist/assets: %v", err)
 	}
+	const policy = "frame-ancestors 'none'; frame-src 'none'"
 	routes := []struct{ method, url string }{
 		{http.MethodGet, "/"},
 		{http.MethodGet, "/assets/" + entries[0].Name()},
@@ -857,14 +859,20 @@ func TestNoPageCanFrameTheWeb(t *testing.T) {
 		if got := w.Header().Get("X-Frame-Options"); got != "DENY" {
 			t.Errorf("%s %s: X-Frame-Options %q, want DENY", c.method, c.url, got)
 		}
-		if got := w.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
-			t.Errorf("%s %s: Content-Security-Policy %q, want frame-ancestors 'none'", c.method, c.url, got)
+		if got := w.Header().Get("Content-Security-Policy"); got != policy {
+			t.Errorf("%s %s: Content-Security-Policy %q, want %q", c.method, c.url, got, policy)
+		}
+		if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s %s: X-Content-Type-Options %q, want nosniff", c.method, c.url, got)
 		}
 	}
 	// a refusal is a response too
 	w := at(h, http.MethodGet, "/api/projects", "evil.example:8787")
 	if w.Code != http.StatusForbidden || w.Header().Get("X-Frame-Options") != "DENY" {
 		t.Errorf("a foreign Host: %d, X-Frame-Options %q; want 403 with DENY", w.Code, w.Header().Get("X-Frame-Options"))
+	}
+	if csp, sniff := w.Header().Get("Content-Security-Policy"), w.Header().Get("X-Content-Type-Options"); csp != policy || sniff != "nosniff" {
+		t.Errorf("a foreign Host: Content-Security-Policy %q, X-Content-Type-Options %q; want %q and nosniff", csp, sniff, policy)
 	}
 }
 

@@ -470,6 +470,60 @@ describe("TermView", () => {
     }
   });
 
+  test("a link to obor web opens at the browser's own address: a tap's sheet opens it in this tab, a click in a new one, the title names it", async () => {
+    const { target } = await mountView(false);
+    const own = `${location.origin}/#/t/pj/T-1`;
+    expect(location.port, "the precondition: the browser is not at the printed port").not.toBe("6267");
+    terms[0].lines[2] = "see http://127.0.0.1:6267/#/t/pj/T-1.";
+    target.querySelector("canvas")!.getBoundingClientRect = () => ({ left: 0, top: 0 }) as DOMRect;
+    const screen = target.querySelector<HTMLElement>(".screen")!;
+    const at = { clientX: 8 * 6 + 1, clientY: 2 } as Touch;
+    screen.dispatchEvent(new TouchEvent("touchstart", { touches: [at], bubbles: true }));
+    screen.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at], bubbles: true, cancelable: true }));
+    await flush();
+    const sheet = document.querySelector(".link-sheet")!;
+    expect(sheet.querySelector('[data-slot="drawer-title"]')?.textContent).toBe("Open in obor web?");
+    expect(sheet.querySelector("[data-url]")?.textContent).toBe(own);
+    const go = sheet.querySelector("a")!;
+    expect([go.textContent, go.href, go.target], "Open, in this tab").toEqual(["Open", own, ""]);
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    button(sheet, "Copy link")!.click();
+    expect(writeText).toHaveBeenCalledWith(own);
+    expect(button(sheet, "Cancel")).toBeDefined();
+
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      const box = target.querySelector<HTMLElement>(".scroll")!;
+      box.dispatchEvent(new MouseEvent("click", { clientX: 8 * 10, clientY: 2, bubbles: true }));
+      expect(open).toHaveBeenCalledExactlyOnceWith(own, "_blank", "noopener,noreferrer");
+      box.dispatchEvent(new MouseEvent("mousemove", { clientX: 8 * 10, clientY: 2, bubbles: true }));
+      expect(screen.title).toBe(own);
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  test("a tap on a link opens the link sheet again after Cancel closed it", async () => {
+    const { target } = await mountView(false);
+    target.querySelector("canvas")!.getBoundingClientRect = () => ({ left: 0, top: 0 }) as DOMRect;
+    const screen = target.querySelector<HTMLElement>(".screen")!;
+    const at = { clientX: 8 * 6 + 1, clientY: 2 } as Touch;
+    const tap = async () => {
+      screen.dispatchEvent(new TouchEvent("touchstart", { touches: [at], bubbles: true }));
+      screen.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at], bubbles: true, cancelable: true }));
+      await flush();
+    };
+    const shown = () => document.querySelector(".link-sheet [data-url]")?.textContent;
+    await tap();
+    expect(shown()).toBe("https://example.com/x");
+    button(document.querySelector(".link-sheet")!, "Cancel")!.click();
+    await flush();
+    expect(shown(), "Cancel closed it").toBeUndefined();
+    await tap();
+    expect(shown(), "the second tap").toBe("https://example.com/x");
+  });
+
   // mouseView is a mounted view, its connection open, whose pane's program takes the mouse as obor web says (mode: the
   // mouse message's), and its canvas; mice is the mouse messages sent
   async function mouseView(mode: { on: boolean; motion?: boolean }, touch = false) {

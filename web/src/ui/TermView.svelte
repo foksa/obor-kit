@@ -47,9 +47,10 @@
   // view sends each edit as the bytes it stands for (softInput), before ghostty-web's host cancels it unread.
   //
   // A dialog the agent waits at is answered here like any other input: its keys typed, or its rows clicked or tapped
-  // where the program takes the mouse. A printed http(s) URL is a link: a click opens it in a new tab (its URL the title on
-  // hover), a tap on a touch screen opens LinkSheet first. ghostty-web loads only when the view opens; its renderer
-  // reads the terminal's cells once per drawn frame (cacheCells), not once per row.
+  // where the program takes the mouse. A printed http(s) URL is a link: a click opens it in a new tab (the title on
+  // hover is the address it opens), a tap on a touch screen opens LinkSheet first; a link to obor web itself opens at
+  // the address the browser is using (ownURL). ghostty-web loads only when the view opens; its renderer reads the
+  // terminal's cells once per drawn frame (cacheCells), not once per row.
   //
   // The mouse, as a terminal emulator hands it on: a press and its release (a tap: both, at the tapped cell) go to obor
   // web as mouse messages at the cell under the pointer with Alt and Ctrl as held, a drag's moves too while the pane's
@@ -74,6 +75,7 @@
   } from "../lib/term";
   import type { Cell, Cells, Laid, Row, Size } from "../lib/term";
   import type { EndCode } from "../client/types";
+  import { ownLink } from "../lib/ownlink";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
 
   let { project, agent, row = undefined, full = $bindable(false) }: {
@@ -472,6 +474,12 @@
     return urlAt(rowText(codes), col);
   }
 
+  // ownURL is the address a printed URL of obor web's own opens at, the browser's own; null for any other URL
+  function ownURL(url: string): string | null {
+    const hash = ownLink(url, location);
+    return hash === null ? null : `${location.origin}/${hash}`;
+  }
+
   // a touch on the terminal: a one-finger drag scrolls (the box's own scroll while it can move that way, sideways
   // too; else the pane in the terminal, row by row: Scroller, flung on at the release's speed: flingSpeed) and never
   // focuses; a touch stops a fling; a tap on a link opens LinkSheet (no focus); any other tap is the terminal's own (it
@@ -560,7 +568,8 @@
     if (url) {
       e.preventDefault();
       e.stopPropagation();
-      tapped = { text: url, href: url, terminal: false };
+      const own = ownURL(url);
+      tapped = { text: url, href: own ?? url, terminal: false, own: own !== null };
     }
   }
 
@@ -641,7 +650,7 @@
     if (e.ctrlKey || e.metaKey || term?.hasSelection?.()) return;
     const url = mouseOn && !e.shiftKey ? null : linkAt(e.clientX, e.clientY);
     if (url) {
-      window.open(url, "_blank", "noopener,noreferrer");
+      window.open(ownURL(url) ?? url, "_blank", "noopener,noreferrer");
       return;
     }
     focus();
@@ -652,7 +661,7 @@
     if (Date.now() - hoverAt < 100) return;
     hoverAt = Date.now();
     const url = linkAt(e.clientX, e.clientY);
-    if (url) host.title = url;
+    if (url) host.title = ownURL(url) ?? url;
     else host.removeAttribute("title");
   }
 

@@ -297,14 +297,17 @@ func buildID(fsys fs.FS) string {
 var pageBuild = sync.OnceValue(func() string { return buildID(distFS) })
 
 // methods is the request check in front of every route: no page may frame obor web (X-Frame-Options and a
-// frame-ancestors CSP on every response, so a crafted page cannot frame Send, Interrupt, Resume or Setup's switch);
+// frame-ancestors CSP on every response, so a crafted page cannot frame Send, Interrupt, Resume or Setup's switch),
+// no frame in its page loads an address (frame-src), and no browser reads a response as another type (nosniff);
 // the Host must be one of obor web's names (answersTo, learnsHost; 403); then GET and HEAD everywhere but the write
 // routes, POST only on those and only from the page itself (sameOrigin; 403), and anything else 405. Every /api/
 // response, refusal or not, names the page's build.
 func (s *Server) methods(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// a srcdoc frame inherits this policy: a script-src here would stop every shown page's scripts
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'; frame-src 'none'")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			if id := pageBuild(); id != "" {
 				w.Header().Set(BuildHeader, id)
