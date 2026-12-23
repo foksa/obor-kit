@@ -522,8 +522,8 @@ no opened browser. The pages' look: `docs/ui/shown.md`; the reasons: `docs/resea
   `script-src` there would stop every shown page's scripts. The image route answers a fixed type per extension and its own sandboxing policy.
 - **Kept 30 days** after the last show, seen or not; the nightly removes older ones and content no record names. `obor stop --free` and
   `obor uninstall` keep them, `--purge` removes them; no backup. A stopped project's links answer again after `obor start`.
-- **Agents learn it** from one line of obor's session context; a kind that runs no SessionStart hook (Codex) gets the same line in its
-  start's first prompt. Codex's sandbox reaches neither serve's socket nor `obor web`.
+- **Agents learn it** from one line of obor's session context, which Codex's own `SessionStart` hook answers with that line alone (it runs
+  with the session's first turn, so an idle start and a resumed session get it too). Codex's sandbox reaches neither serve's socket nor `obor web`.
 
 ## obor web's agent-session API (v1)
 The routes under `/api/v1` are the contract the page and a later app share (`docs/decisions.md` 2026-12-05: one
