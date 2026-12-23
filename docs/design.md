@@ -916,7 +916,7 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
     `PostToolUse` on `AskUserQuestion` or `ExitPlanMode`, and `Interrupt`, end the session's wait with no id;
     `Elicitation` starts a `question` with its message and `ElicitationResult` ends it (its `elicitation_id` as the id
     when it carries one). `kinds/claude/kind.WaitEvent` maps each hook event to `obor hook wait`'s input. An approved
-    permission has no hook event: the pane reading `working` keeps its wait from turning it `blocked`.
+    permission has no hook event: the terminal's word ends its wait (below).
   - Codex's hooks report its waits (`kinds/codex/kind/hook.go`): each start with a kit registers seven groups as
     `-c hooks.<Event>` beside the guard's, each running `obor kind codex hook`, which posts what `WaitEvents` reads from the
     event and answers only a lead's lines and `SessionStart` (the `obor show` line, "Shown"). `PreToolUse` on `request_user_input_async|request_user_input` starts a `question` (its `tool_use_id` as the
@@ -930,12 +930,13 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
     `--dangerously-bypass-hook-trust` in `agents.kinds.codex.args`; it also runs the user's and the project's
     unreviewed hooks. A `hooks` key the args set is left to them: args that set `hooks.PreToolUse` start an agent with no
     guard.
-  - The wait closes when its pane closes, leaves the terminal's snapshot or runs no agent.
-  - While a wait is open, the pane its terminal reads `idle` or `done` is `blocked`; `working` stays `working`, and the
-    wait stays open.
-  - A restarted serve has the wait each agent had last: the newest start, or none after its end. A wait from before the
-    restart also closes when its pane reads `working`: its end may have come while no serve ran. A background question's
-    stays open until its end or a turn event.
+  - The wait closes when its pane closes, leaves the terminal's snapshot or runs no agent, and by the terminal's own word that
+    the pane moved on (`hookWait.endedBy`), live and after a restart: the terminal begins `working` (it read otherwise before, or
+    serve sees the pane for the first time), for every wait but a background question; or it leaves its own `blocked` for `idle`
+    or `done`, for a permission with no id. A question stays through that second one: a terminal can read `idle` while text
+    stands in the question's free row.
+  - While a wait is open, the pane its terminal reads `idle` or `done` is `blocked`; `working` stays `working`.
+  - A restarted serve has the wait each agent had last: the newest start, or none after its end.
   - The agent's `agent.waiting` fact (Watchdogs, below) follows its hook wait: when the wait opens, is replaced or ends
     while the pane stays `blocked`, serve records the fact again under the same `since`, with the hook's source, id,
     session and text, or without them after an end. The toast and the Telegram push stay timed from the first one.
