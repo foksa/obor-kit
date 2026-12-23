@@ -23,8 +23,8 @@ its known issues are fixed first; nothing is tagged.** Contract `docs/design.md`
   Merged 12-23: T-2366 to T-2376 (RV-458, RV-459 closed). T-2377 the terminal's word ends a wait (A2, RV-460 closed),
   T-2378 a subagent's permission is seen while the terminal reads `working` (the owner's yes, 12-23; the lead's line for it was not seen live: look
   at the first real one). A3 is dropped: a Codex subagent raises no turn event (P6).
-  RV-461 closed (one P3 accepted), T-2380's Codex smoke passed. The nightly on 305b1d3 was RED on two tests: T-2381 repairs them.
-  Then: T-2379 the notes and guide, the nightly by hand again,
+  RV-461 closed (one P3 accepted), T-2380's Codex smoke passed. The nightly on 305b1d3 was RED on two faulty tests, repaired by T-2381;
+  the notes and guide are current (T-2379). Then: the nightly by hand GREEN on c9c1c0c or later,
   `make release V=0.66.0`, the owner's `! make ship`.
   Then delete `docs/reviews/DD-v0.66.0-*.md`. Next release: the removal of the hook kinds' screen rules (the plan's list of what it must handle; Claude's
   permission rule stays, T-2378). Before it: capture `blocked`/`idle`/`working` around a permission on hc and Rex (RV-460), and a dialog in a
