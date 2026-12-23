@@ -22,6 +22,7 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/osnotify"
 	"obor/internal/settings"
+	"obor/internal/shown"
 	"obor/internal/view"
 )
 
@@ -70,6 +71,8 @@ var goStructs = map[string]reflect.Type{
 	"Waiting":              reflect.TypeOf(Waiting{}),
 	"ProjectsEntry":        reflect.TypeOf(ProjectsEntry{}),
 	"Machine":              reflect.TypeOf(Machine{}),
+	"Shown":                reflect.TypeOf(shown.Shown{}),
+	"ShownText":            reflect.TypeOf(ShownText{}),
 	"TaskRecord":           reflect.TypeOf(view.TaskRecord{}),
 	"Prompt":               reflect.TypeOf(view.Prompt{}),
 	"TaskDetail":           reflect.TypeOf(view.TaskDetail{}),

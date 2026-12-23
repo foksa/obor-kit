@@ -18,6 +18,7 @@
   import { TextSearch } from "../lib/docsearch.svelte";
   import { headings, inline, md } from "../lib/md";
   import { replace } from "../lib/router.svelte";
+  import { topBar } from "../lib/topbar.svelte";
   import { href } from "../lib/route";
   import {
     defaultOrder, docKind, docLinks, docTitle, everyFold, KIND_TONE, fileOf, filterLines, folderOf, isAccepted, jumpReady, labelHtml,
@@ -174,15 +175,7 @@
   }
 
   // The top bar's height: the sticky index, outline and doc bar sit under it, and heading jumps clear it.
-  let topH = $state(64);
-  $effect(() => {
-    const el = document.querySelector<HTMLElement>("header.top");
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => (topH = el.offsetHeight));
-    ro.observe(el);
-    topH = el.offsetHeight;
-    return () => ro.disconnect();
-  });
+  const bar = topBar();
 
   // How far through the doc the reader is (the doc bar's line).
   let article: HTMLElement | undefined = $state();
@@ -190,7 +183,7 @@
   function onscroll() {
     if (!article) return;
     const r = article.getBoundingClientRect();
-    through = progress(r.top - topH, r.height, window.innerHeight - topH);
+    through = progress(r.top - bar.h, r.height, window.innerHeight - bar.h);
   }
   $effect(() => { void html; void article; requestAnimationFrame(onscroll); });
 
@@ -258,7 +251,7 @@
   {#if k}<span class="kdot"><Dot tone={KIND_TONE[k]} size={6} title={k} /></span>{:else if gap}<span class="kdot"></span>{/if}
 {/snippet}
 
-<div class="page docs-page" class:reading={!!path} style="--top: {topH}px">
+<div class="page docs-page" class:reading={!!path} style="--top: {bar.h}px">
   {#if !path}
     <header class="page-head">
       <h1>Docs</h1>

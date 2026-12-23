@@ -1,0 +1,371 @@
+import { flushSync, mount, unmount } from "svelte";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Shown } from "../client/types";
+import { FRAME_POLICY } from "../lib/shown";
+import { button, buttons, json, stubBrowser } from "../ui/testkit";
+import ShownPage from "./ShownPage.svelte";
+
+// One shown page in jsdom on a stubbed obor web that answers its reads from `web` and keeps every request. The clock is
+// the test's: poll is the page's next read of the list. jsdom loads no image: a made Image draws or fails as `draws` says.
+
+const POLL_MS = 5000;
+let web: { list: Shown[] | null; texts: Record<string, string>; writes: number; asks: string[] };
+let draws: boolean;
+let visibility: DocumentVisibilityState;
+let copied: string[];
+
+beforeAll(() => stubBrowser());
+beforeEach(() => {
+  vi.useFakeTimers();
+  web = { list: [], texts: {}, writes: 200, asks: [] };
+  draws = true;
+  visibility = "visible";
+  copied = [];
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void copied.push(t) } });
+  vi.stubGlobal("Image", class {
+    onload?: () => void;
+    onerror?: () => void;
+    naturalWidth = 640;
+    naturalHeight = 480;
+    set src(_: string) { const ok = draws; setTimeout(() => (ok ? this.onload : this.onerror)?.(), 0); }
+  });
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    const u = new URL(url, "http://x");
+    const q = u.searchParams;
+    if (init.method === "POST") {
+      web.asks.push(`${u.pathname} ${init.body}`);
+      return web.writes === 200 ? json(200, {}) : json(web.writes, { error: "disk full" });
+    }
+    if (u.pathname === "/api/shown") return web.list ? json(200, web.list) : json(500, { error: "no store" });
+    if (u.pathname === "/api/docs") return json(200, { docs: [] });
+    if (u.pathname === "/api/projects") return json(200, []);
+    web.asks.push(`${init.method ?? "GET"} ${u.pathname} ${q.get("id")}@${q.get("rev")}`);
+    if (u.pathname === "/api/shown/image") return new Response(null, { status: web.texts.image === "gone" ? 500 : 200 });
+    const text = web.texts[q.get("rev")!];
+    return text === undefined ? json(500, { error: "cannot read it" }) : json(200, { rev: Number(q.get("rev")), text });
+  }));
+});
+
+let cleanup: (() => void) | undefined;
+afterEach(() => {
+  cleanup?.();
+  cleanup = undefined;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(document, "visibilityState");
+  Reflect.deleteProperty(navigator, "clipboard");
+  location.hash = "";
+});
+
+const shown = (over: Partial<Shown> = {}): Shown => ({
+  id: "k7m2", kind: "text", title: "A page", path: "/w/pj/a.ts", agent: "pj-l1", task: "T-09", shown: 1000, updated: 1000, rev: 1,
+  seen_rev: 0, bytes: 2048, ...over,
+});
+
+// pass lets ms go by, then what that led to: a read, the effect of its answer, the image that effect loads.
+async function pass(ms = 0) {
+  for (const step of [ms, 1, 1]) {
+    flushSync();
+    await vi.advanceTimersByTimeAsync(step);
+  }
+  flushSync();
+}
+const poll = () => pass(POLL_MS);
+
+async function open(ontitle?: (t: string) => void) {
+  const target = document.body.appendChild(document.createElement("div"));
+  const c = mount(ShownPage, { target, props: { project: "pj", id: "k7m2", ontitle } });
+  cleanup = () => { unmount(c); target.remove(); };
+  await pass();
+  return target;
+}
+
+const tap = async (el: HTMLElement | undefined, name: string) => {
+  expect(el, name).toBeDefined();
+  el!.click();
+  await pass();
+};
+const asked = (what: string) => web.asks.filter((a) => a.includes(what));
+const text = (t: Element, q: string) => t.querySelector(q)?.textContent?.replace(/\s+/g, " ").trim();
+
+describe("the body by kind", () => {
+  test("the header names the agent, the task and the size; hostile words of a title, a path and a text stay text", async () => {
+    const evil = `<img src=x onerror="alert(1)"><script>1</script>`;
+    web.list = [shown({ title: evil, path: `/w/pj/${evil}.ts` })];
+    web.texts = { 1: evil + "\nsecond\n" };
+    const titles: string[] = [];
+    const t = await open((x) => titles.push(x));
+    expect(text(t, "h1")).toBe(evil);
+    expect(t.querySelector("pre.body")!.textContent).toBe(evil + "\nsecond\n");
+    expect(t.textContent).toContain(`/w/pj/${evil}.ts`);
+    expect(t.querySelectorAll("img, script"), "nothing of it became an element").toHaveLength(0);
+    expect(text(t, ".meta")).toMatch(/code shown by pj-l1 for T-09 .*2 lines · 2 KB/);
+    expect(titles, "the crumbs get it").toEqual([evil]);
+  });
+
+  test("code has line numbers and starts unwrapped; Wrap lines drops them; a log starts wrapped; Copy text copies the file", async () => {
+    web.list = [shown()];
+    web.texts = { 1: "one\ntwo\n" };
+    const t = await open();
+    expect(t.querySelector("pre.nums")?.textContent).toBe("1\n2");
+    await tap(button(t, "Copy text"), "Copy text");
+    expect(copied).toEqual(["one\ntwo\n"]);
+    await tap(button(t, "Wrap lines"), "Wrap lines");
+    expect(t.querySelector("pre.nums")).toBeNull();
+    cleanup!();
+    web.list = [shown({ path: "/w/pj/serve.log" })];
+    const log = await open();
+    expect(log.querySelector("pre.body"), "precondition: the log is drawn").not.toBeNull();
+    expect(log.querySelector("pre.nums")).toBeNull();
+  });
+
+  test("markdown goes through md: raw HTML is text, the title's heading is cut, two headings make On this page", async () => {
+    web.list = [shown({ kind: "markdown", title: "The title", path: "/w/pj/a.md" })];
+    web.texts = { 1: "# The title\r\n\r\n<script>1</script>\r\n\r\n## One\r\n\r\ntext\r\n\r\n## Two\r\n" };
+    const t = await open();
+    const prose = t.querySelector(".prose")!;
+    expect(prose.textContent).toContain("<script>1</script>");
+    expect(prose.querySelector("script")).toBeNull();
+    expect([...prose.querySelectorAll("h1, h2, h3")].map((h) => h.textContent?.trim())).toEqual(["One", "Two"]);
+    expect(text(t, "aside[aria-label='On this page'] h2")).toBe("On this page · 2");
+    expect(button(t, "Sections · 2")).toBeDefined();
+  });
+
+  test("an image is an <img> at its revision, an SVG too, with its pixels in the header", async () => {
+    web.list = [shown({ kind: "image", path: "/w/pj/a.svg", rev: 3 })];
+    const t = await open();
+    const img = t.querySelector<HTMLImageElement>(".box img")!;
+    expect(img.getAttribute("src")).toBe("/api/shown/image?project=pj&id=k7m2&rev=3");
+    expect(img.alt).toBe("A page");
+    expect(t.querySelectorAll(".box svg, object, embed, iframe")).toHaveLength(0);
+    expect(text(t, ".meta")).toContain("640 × 480 · 2 KB");
+  });
+
+  test("HTML runs only in a frame sandboxed to scripts, its policy first, under a bar outside it that names the agent", async () => {
+    const page = `<!doctype html><title>x</title><script>top.x = 1</script>`;
+    web.list = [shown({ kind: "html", path: "/w/pj/a.html" })];
+    web.texts = { 1: page };
+    const t = await open();
+    const frame = t.querySelector("iframe")!;
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame.getAttribute("srcdoc")).toBe(`<meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}">${page}`);
+    expect(frame.hasAttribute("src")).toBe(false);
+    expect(t.querySelectorAll("script")).toHaveLength(0);
+    expect(text(t, ".sframe .bar")).toBe("Page made by pj-l1 not part of obor web · no network");
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "delete" }, source: frame.contentWindow }));
+    await pass();
+    expect(asked("/delete"), "a message from it does nothing").toEqual([]);
+  });
+
+  test("a page the owner's own shell showed names no agent", async () => {
+    web.list = [shown({ kind: "html", path: "/w/pj/a.html", agent: "", task: "" })];
+    web.texts = { 1: "x" };
+    const t = await open();
+    expect(text(t, ".sframe .bar")).toContain("Page shown with obor show");
+    expect(t.textContent).not.toContain("shown by");
+  });
+});
+
+describe("the states", () => {
+  test("a first read that failed says so; a later one that failed keeps the page, marked stale", async () => {
+    web.list = null;
+    const t = await open();
+    expect(text(t, ".failed")).toBe("Could not load this page: no store");
+    web.list = [shown()];
+    web.texts = { 1: "body" };
+    await poll();
+    expect(text(t, "pre.body")).toBe("body");
+    web.list = null;
+    await poll();
+    expect(text(t, "pre.body")).toBe("body");
+    expect(text(t, ".stale")).toBe("refresh failed: no store");
+  });
+
+  test("a text that failed to load says so and is asked for again after the list's next read", async () => {
+    web.list = [shown()];
+    const t = await open();
+    expect(text(t, ".failed")).toBe("Could not load this page: cannot read it");
+    expect(asked("/seen"), "not opened").toEqual([]);
+    web.texts = { 1: "body" };
+    await poll();
+    expect(text(t, "pre.body")).toBe("body");
+    expect(t.querySelector(".failed")).toBeNull();
+  });
+
+  test("an id the list lacks is no such page, with the way to the list and no Delete", async () => {
+    web.list = [shown({ id: "zzzz" })];
+    const t = await open();
+    expect(text(t, ".state strong")).toBe("There is no page k7m2 in pj.");
+    expect(t.querySelector(".state a")?.getAttribute("href")).toBe("#/shown/pj");
+    expect(button(t, "Delete")).toBeUndefined();
+  });
+
+  test("a page deleted while it is open keeps its title, says it was deleted, and is not marked stale", async () => {
+    web.list = [shown()];
+    web.texts = { 1: "body" };
+    const t = await open();
+    expect(t.querySelector("pre.body"), "precondition: it is drawn").not.toBeNull();
+    web.list = [];
+    await poll();
+    expect(text(t, "h1")).toBe("A page");
+    expect(text(t, ".state strong")).toBe("This page was deleted.");
+    expect(t.querySelectorAll("pre.body, .stale")).toHaveLength(0);
+    expect(button(t, "Delete")).toBeUndefined();
+  });
+
+  test("an image the browser cannot draw shows its path and Copy path; it was not opened", async () => {
+    draws = false;
+    web.list = [shown({ kind: "image", path: "/w/pj/a.avif" })];
+    const t = await open();
+    expect(text(t, ".state strong")).toBe("This browser cannot draw this image.");
+    await tap(button(t, "Copy path"), "Copy path");
+    expect(copied).toEqual(["/w/pj/a.avif"]);
+    expect(asked("/seen")).toEqual([]);
+  });
+
+  test("an image that obor web did not answer for is tried again", async () => {
+    draws = false;
+    web.texts = { image: "gone" };
+    web.list = [shown({ kind: "image", path: "/w/pj/a.png" })];
+    const t = await open();
+    expect(text(t, ".failed")).toBe("Could not load this image; trying again.");
+    draws = true;
+    await poll();
+    expect(t.querySelector(".box img")).not.toBeNull();
+  });
+});
+
+describe("an update while it is open", () => {
+  test("a text is asked for once per revision; the old one stays until the new one is there, the reader's wrap with it", async () => {
+    web.list = [shown()];
+    web.texts = { 1: "first" };
+    const t = await open();
+    await tap(button(t, "Wrap lines"), "Wrap lines");
+    await poll();
+    await poll();
+    expect(asked("/text"), "two more reads of the list asked for no text").toEqual(["GET /api/shown/text k7m2@1"]);
+    const h1 = t.querySelector("h1");
+    const pre = t.querySelector("pre.body");
+    web.list = [shown({ rev: 2, updated: 2000, title: "A new title" })];
+    await poll();
+    expect(text(t, "pre.body"), "its read failed: the old one stays").toBe("first");
+    expect(text(t, ".stale")).toBe("refresh failed: cannot read it");
+    web.texts[2] = "second";
+    await poll();
+    expect(text(t, "pre.body")).toBe("second");
+    expect(text(t, "h1")).toBe("A new title");
+    expect(text(t, ".meta")).toContain("updated");
+    expect(t.querySelector("h1"), "the same page, still mounted").toBe(h1);
+    expect(t.querySelector("pre.body")).toBe(pre);
+    expect(t.querySelector("pre.nums"), "still wrapped").toBeNull();
+  });
+
+  test("an HTML page's new revision is a new frame, an image's is drawn in the same box", async () => {
+    web.list = [shown({ kind: "html", path: "/w/pj/a.html" })];
+    web.texts = { 1: "one", 2: "two" };
+    const t = await open();
+    const frame = t.querySelector("iframe")!;
+    web.list = [shown({ kind: "html", path: "/w/pj/a.html", rev: 2 })];
+    await poll();
+    expect(t.querySelector("iframe")).not.toBe(frame);
+    expect(t.querySelector("iframe")!.getAttribute("srcdoc")).toMatch(/>two$/);
+    cleanup!();
+    web.list = [shown({ kind: "image", path: "/w/pj/a.png" })];
+    const i = await open();
+    const box = i.querySelector(".box");
+    expect(box, "precondition: the image is drawn").not.toBeNull();
+    web.list = [shown({ kind: "image", path: "/w/pj/a.png", rev: 2 })];
+    await poll();
+    expect(i.querySelector(".box")).toBe(box);
+    expect(i.querySelector(".box img")!.getAttribute("src")).toMatch(/rev=2$/);
+  });
+});
+
+describe("seen", () => {
+  const seen = (rev: number) => `/api/shown/seen {"project":"pj","id":"k7m2","rev":${rev}}`;
+
+  test("sent once per revision when the content is on a visible page, never from a hidden tab", async () => {
+    visibility = "hidden";
+    web.list = [shown()];
+    web.texts = { 1: "first", 2: "second" };
+    const t = await open();
+    expect(text(t, "pre.body"), "precondition: the content is there").toBe("first");
+    await poll();
+    expect(asked("/seen")).toEqual([]);
+    visibility = "visible";
+    document.dispatchEvent(new Event("visibilitychange"));
+    await pass();
+    await poll();
+    expect(asked("/seen")).toEqual([seen(1)]);
+    web.list = [shown({ rev: 2, seen_rev: 1 })];
+    await poll();
+    expect(asked("/seen")).toEqual([seen(1), seen(2)]);
+  });
+
+  test("a revision already seen is not sent; one whose write failed is sent again", async () => {
+    web.list = [shown({ seen_rev: 1 })];
+    web.texts = { 1: "first", 2: "second" };
+    await open();
+    expect(asked("/text"), "precondition: the content was read").toHaveLength(1);
+    expect(asked("/seen")).toEqual([]);
+    web.writes = 500;
+    web.list = [shown({ rev: 2, seen_rev: 1 })];
+    await poll();
+    expect(asked("/seen")).toEqual([seen(2)]);
+    web.writes = 200;
+    web.list = [shown({ rev: 2, seen_rev: 1 })];
+    await poll();
+    expect(asked("/seen")).toEqual([seen(2), seen(2)]);
+  });
+});
+
+describe("delete and copy", () => {
+  const dialog = () => document.querySelector<HTMLElement>("[data-slot='alert-dialog-content']");
+
+  async function question() {
+    web.list = [shown()];
+    web.texts = { 1: "body" };
+    location.hash = "#/x/pj/k7m2";
+    const t = await open();
+    await tap(button(t, "Delete"), "Delete");
+    expect(dialog()?.textContent).toContain("The agent's own file stays. This cannot be undone.");
+    return t;
+  }
+
+  test("Delete asks first: Cancel sends nothing; the answer deletes the page and opens the list", async () => {
+    const t = await question();
+    await tap(button(dialog()!, "Cancel"), "Cancel");
+    await pass(500);
+    expect(asked("/delete")).toEqual([]);
+    expect(location.hash).toBe("#/x/pj/k7m2");
+    await tap(button(t, "Delete"), "Delete");
+    await tap(button(dialog()!, "Delete"), "the dialog's Delete");
+    await pass(500);
+    expect(asked("/delete")).toEqual([`/api/shown/delete {"project":"pj","id":"k7m2"}`]);
+    expect(location.hash).toBe("#/shown/pj");
+  });
+
+  test("a delete that failed says why in the question and leaves the page", async () => {
+    const t = await question();
+    web.writes = 500;
+    await tap(button(dialog()!, "Delete"), "the dialog's Delete");
+    await pass(500);
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toBe("Could not delete it: disk full");
+    expect(location.hash).toBe("#/x/pj/k7m2");
+    expect(text(t, "pre.body")).toBe("body");
+  });
+
+  test("Copy link copies the address the browser is using; with no clipboard the link is there to copy by hand", async () => {
+    web.list = [shown()];
+    web.texts = { 1: "body" };
+    const t = await open();
+    const link = `${location.origin}${location.pathname}#/x/pj/k7m2`;
+    await tap(button(t, "Copy link"), "Copy link");
+    expect(copied).toEqual([link]);
+    expect(buttons(t, "Copied")).toHaveLength(1);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    await tap(button(t, "Copied"), "Copied");
+    expect(text(t, ".manual .mono")).toBe(link);
+  });
+});

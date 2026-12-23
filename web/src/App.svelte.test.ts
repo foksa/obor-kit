@@ -2,7 +2,7 @@ import { mount, unmount } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import App from "./App.svelte";
 import appSource from "./App.svelte?raw";
-import type { AgentRow, Attention, ProjectsEntry, Waiting } from "./client/types";
+import type { AgentRow, Attention, ProjectsEntry, Shown, Waiting } from "./client/types";
 import { api, HIDDEN_GRACE_MS } from "./lib/client";
 import { feed } from "./lib/feed.svelte";
 import { projects as projectsList } from "./lib/projects.svelte";
@@ -456,5 +456,33 @@ describe("the page's long requests", () => {
     } finally {
       window.dispatchEvent(new Event("pageshow")); // the next test's page lives again
     }
+  });
+});
+
+describe("the Shown pages in the shell", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    projectsList.data = null;
+  });
+
+  test("the project's Shown item counts the pages not opened; a shown page's crumbs hold its id, then its title", async () => {
+    let answer!: (list: Shown[]) => void;
+    vi.spyOn(api, "shown").mockReturnValue(new Promise((r) => (answer = r)));
+    const t = await at("#/x/pj/k7m2", false);
+    projectsList.data = [{ ...project("pj", 0, []), shown_new: 2 }];
+    await flush();
+    const item = t.querySelector<HTMLAnchorElement>("a.item.sub[href='#/shown/pj']");
+    expect(item?.classList.contains("on"), "the item is the page's").toBe(true);
+    expect(item?.querySelector(".meta")?.textContent).toBe("2 new");
+    projectsList.data = [project("pj", 0, [])];
+    await flush();
+    expect(item?.querySelector(".meta"), "none new: no count").toBeNull();
+    const crumbs = () => t.querySelector(".crumbs")?.textContent?.replace(/\s+/g, " ").trim();
+    expect(crumbs()).toMatch(/pj ?\/ ?Shown ?\/ ?k7m2$/);
+    answer([{ id: "k7m2", kind: "image", title: "Before and after", path: "/x/pj/a.png", agent: "pj-l1", task: "", shown: 1, updated: 1, rev: 1, seen_rev: 1, bytes: 1 }]);
+    await vi.waitFor(async () => {
+      await flush();
+      expect(crumbs()).toMatch(/pj ?\/ ?Shown ?\/ ?Before and after$/);
+    });
   });
 });

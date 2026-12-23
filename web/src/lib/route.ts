@@ -1,11 +1,12 @@
 // Routes: a hash as a page and the hash of every page a link points to. Help ("h") and Settings ("settings") are the
 // pages of no project (Help's section is a README section's title, the one it opens at; Settings' id may name a project: the row it opens at, or its
 // plugin a plugin, at its log with log; the route's project stays empty, so the sidebar selects none); "tasks" is a project's list of every task, "docs" its tracked markdown (the id: a doc's
-// path, "" the list; the section: a heading id in that doc, "" its top). An agent's console takes an optional view
+// path, "" the list; the section: a heading id in that doc, "" its top), "shown" the list of what its agents showed and
+// "x" one shown page (the id: the page's). An agent's console takes an optional view
 // after the agent's name: "history" is its History; none, or any other word (a bookmarked "screen", "chat" or "term"),
 // is its default view, the Terminal.
 
-export type Kind = "" | "p" | "s" | "tasks" | "docs" | "t" | "a" | "j" | "h" | "settings";
+export type Kind = "" | "p" | "s" | "tasks" | "docs" | "shown" | "x" | "t" | "a" | "j" | "h" | "settings";
 export type AgentView = "history";
 export interface Route {
   kind: Kind;
@@ -17,7 +18,7 @@ export interface Route {
   log?: boolean; // and that it opens at the plugin's log
 }
 
-const KINDS = new Set(["", "p", "s", "tasks", "docs", "t", "a", "j"]); // the kinds parseRoute splits ("h", help, is matched whole)
+const KINDS = new Set(["", "p", "s", "tasks", "docs", "shown", "x", "t", "a", "j"]); // the kinds parseRoute splits ("h", help, is matched whole)
 
 const dec = (s: string | undefined) => {
   try { return decodeURIComponent(s || ""); } catch { return s || ""; }
@@ -42,7 +43,7 @@ export function parseRoute(hash: string): Route {
   const project = dec(parts[1]);
   // a job's id keeps its slashes, encoded or not; an agent's name has none, a view may follow it
   const id = kind === "a" ? dec(parts[2]) : parts.slice(2).map(dec).join("/");
-  const needsId = kind === "t" || kind === "a" || kind === "j";
+  const needsId = kind === "x" || kind === "t" || kind === "a" || kind === "j";
   if (!KINDS.has(kind) || (kind !== "" && !project) || (needsId && !id)) {
     return { kind: "", project: "", id: "", section: "" };
   }
@@ -66,6 +67,8 @@ export const href = {
   // docs is the docs page, at one doc when path is given (its slashes kept), at one section of it with section
   docs: (p: string, path = "", section = "") =>
     `#/docs/${enc(p)}` + (path ? "/" + path.split("/").map(enc).join("/") : "") + (section ? "#" + enc(section) : ""),
+  shown: (p: string) => `#/shown/${enc(p)}`,
+  shownPage: (p: string, id: string) => `#/x/${enc(p)}/${enc(id)}`,
   task: (p: string, t: string) => `#/t/${enc(p)}/${enc(t)}`,
   // agent is an agent's console, at one view when view is given
   agent: (p: string, a: string, view?: AgentView) => `#/a/${enc(p)}/${enc(a)}` + (view ? "/" + view : ""),

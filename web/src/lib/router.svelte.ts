@@ -1,5 +1,6 @@
 // The page routes by the URL's hash (links into obor web keep working): #/ the fleet,
 // #/p/<project>, #/s/<project> its setup, #/tasks/<project> its tasks, #/docs/<project>[/<path>[#<heading id>]] its docs,
+// #/shown/<project> what its agents showed, #/x/<project>/<id> one shown page,
 // #/t/<project>/<task>, #/a/<project>/<agent>, #/j/<project>/<job id>.
 import { parseRoute, type Route } from "./route";
 

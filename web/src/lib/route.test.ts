@@ -65,6 +65,14 @@ describe("routes", () => {
     // a section belongs to a doc: anywhere else it is not part of the route
     expect(parseRoute("#/t/pj/T-12#h-x")).toEqual({ kind: "t", project: "pj", id: "T-12", section: "" });
   });
+  it("parses what a project's agents showed, shown/<project>, and one shown page, x/<project>/<id>, and links to both", () => {
+    expect(parseRoute("#/shown/obor-kit")).toEqual({ kind: "shown", project: "obor-kit", id: "", section: "" });
+    expect(parseRoute("#/x/obor-kit/k7m2")).toEqual({ kind: "x", project: "obor-kit", id: "k7m2", section: "" });
+    expect(href.shownPage("a b", "k7m2")).toBe("#/x/a%20b/k7m2");
+    expect(parseRoute(href.shownPage("a b", "k7m2"))).toEqual({ kind: "x", project: "a b", id: "k7m2", section: "" });
+    expect(parseRoute(href.shown("a b"))).toEqual({ kind: "shown", project: "a b", id: "", section: "" });
+    for (const h of ["#/shown", "#/shown/", "#/x", "#/x/pj", "#/x/pj/"]) expect(parseRoute(h).kind, h).toBe("");
+  });
   it("parses an agent's console with its optional view: history its History, a bookmarked screen, chat or term the default (the Terminal)", () => {
     expect(parseRoute("#/a/pj/pj-lead/history")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "history" });
     for (const old of ["screen", "chat", "term", "x"]) {

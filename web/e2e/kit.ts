@@ -88,3 +88,17 @@ export async function streams(request: APIRequestContext): Promise<number> {
   expect(r.ok(), await r.text()).toBe(true);
   return ((await r.json()) as { open: number }).open;
 }
+
+// show shows a file of project as an agent does (internal/shown's Put): its page's id and revision. The same file again
+// is the page's next revision.
+export async function show(
+  request: APIRequestContext,
+  b: { project: string; file: string; text?: string; base64?: string; title?: string; agent?: string; task?: string; ago?: number },
+): Promise<{ id: string; rev: number }> {
+  const r = await request.post(`${backend()}/e2e/show`, { data: { agent: "pj-l1", ...b } });
+  expect(r.ok(), await r.text()).toBe(true);
+  return await r.json();
+}
+
+// shownURL is a shown page's address.
+export const shownURL = (project: string, id: string) => `${backend()}/#/x/${encodeURIComponent(project)}/${id}`;

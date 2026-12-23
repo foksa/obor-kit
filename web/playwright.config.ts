@@ -2,7 +2,8 @@
 // in Playwright's Chromium against obor web's own handlers with serve and the terminal scripted (internal/web's
 // e2e_test.go, which e2e/setup.ts builds and starts), and e2e/phone.spec.ts on two phones: an Android one (Playwright's
 // Chromium with the Galaxy S9+ profile, which also runs e2e/android.spec.ts: a composing keyboard's input) and
-// an iPhone (Playwright's WebKit with the iPhone profile). One worker: the tests share the backend's stream count, and
+// an iPhone (Playwright's WebKit with the iPhone profile, which also runs e2e/hostile.spec.ts: the sandbox is the
+// browser's, so both engines prove it). One worker: the tests share the backend's stream count, and
 // the machine is shared with the lanes. The results go to the system's temp dir, never under web/ (its files are the
 // page's source stamp).
 import { defineConfig, devices, webkit } from "@playwright/test";
@@ -46,7 +47,7 @@ export default defineConfig({
     },
     {
       name: "iphone",
-      testMatch: "phone.spec.ts",
+      testMatch: ["phone.spec.ts", "hostile.spec.ts"],
       use: { ...devices["iPhone 15"], headless: true, launchOptions: { executablePath: webkitBuild() } },
     },
   ],

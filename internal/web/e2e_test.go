@@ -16,7 +16,8 @@ package web
 // file lives in a temp state home, the Settings page lists the scripted projects, and /e2e/settings reads (GET) or
 // writes (PUT; empty removes it) the file by hand, as an editor would. Whether other devices can open obor web is one of
 // e2eReach's recorded Tailscale answers, read as obor reads Tailscale's own (POST /e2e/reach names it; none at first: no
-// rule), never this machine's. The plugins of the Settings page are e2e_plugins_test.go's. The frames are the
+// rule), never this machine's. The plugins of the Settings page are e2e_plugins_test.go's, the shown pages
+// e2e_shown_test.go's. The frames are the
 // conformance suite's captures (tests/conformance/testdata/question), some with the highlight moved or a mark changed.
 //
 // It runs only when asked: `go test -c -tags e2e` builds it, and the binary run with -test.run '^TestE2EBackend$'
@@ -119,6 +120,7 @@ type e2eBackend struct {
 	streams   atomic.Int64
 	// pluginLock is the plugin supervisor's lock, held while a set of plugins is there (e2e_plugins_test.go).
 	pluginLock *project.Lock
+	probes     []string // the requests a hostile page got through (e2e_shown_test.go)
 }
 
 // TestE2EBackend serves the scripted backend until it is stopped (see the file's comment). It is no test of its own:
@@ -160,7 +162,9 @@ func TestE2EBackend(t *testing.T) {
 	mux.HandleFunc("/e2e/streams", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]int64{"open": b.streams.Load()})
 	})
-	mux.Handle("/", b.counted(s.Handler()))
+	mux.HandleFunc("/e2e/show", b.showAPI)
+	mux.HandleFunc("/e2e/probes", b.probesAPI)
+	mux.Handle("/", b.probed(b.counted(s.Handler())))
 	listen := os.Getenv("WEB_E2E_LISTEN")
 	if listen == "" {
 		listen = "127.0.0.1:0"

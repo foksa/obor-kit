@@ -6,6 +6,9 @@ import type { ProjectsEntry } from "../client/types";
 
 export const projects = new Live<ProjectsEntry[]>((s) => api.projects(s));
 
+// rootOf is a project's main checkout ("": the list does not have it, or is not read yet).
+export const rootOf = (name: string): string => projects.data?.find((p) => p.name === name)?.root ?? "";
+
 let holders = 0;
 
 // holdProjects keeps the projects read running until the function it returns is called (a second call does nothing).

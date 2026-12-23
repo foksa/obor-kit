@@ -25,6 +25,8 @@
   import Setup from "./pages/Setup.svelte";
   import Tasks from "./pages/Tasks.svelte";
   import Docs from "./pages/Docs.svelte";
+  import ShownList from "./pages/Shown.svelte";
+  import ShownPage from "./pages/ShownPage.svelte";
   import Help from "./pages/Help.svelte";
   import Settings from "./pages/Settings.svelte";
   import { agentsOf, dotState, findAgent, waitingOf, waitWord } from "./lib/agents";
@@ -66,6 +68,10 @@
   // recorded wait on the owner waits for the owner and is not counted).
   const needs = $derived((projects.data || []).reduce((n, p) => n + needsYouOf(p), 0));
 
+  // shownTitle is the title of the shown page at key (its route), once that page has read it; its id stands in until then.
+  let shownTitle = $state({ key: "", title: "" });
+  const shownKey = $derived(`${route.project}/${route.id}`);
+
   // crumbs is where you are, after the fleet.
   const crumbs = $derived.by(() => {
     const r = route;
@@ -78,6 +84,11 @@
     if (r.kind === "tasks") c.push({ text: "Tasks" });
     if (r.kind === "docs") c.push({ text: "Docs", href: r.id ? href.docs(r.project) : undefined });
     if (r.kind === "docs" && r.id) c.push({ text: r.id, mono: true });
+    if (r.kind === "shown") c.push({ text: "Shown" });
+    if (r.kind === "x") {
+      const title = shownTitle.key === shownKey ? shownTitle.title : "";
+      c.push({ text: "Shown", href: href.shown(r.project) }, { text: title || r.id, mono: !title });
+    }
     if (r.kind === "t") c.push({ text: r.id, mono: true });
     if (r.kind === "a") c.push({ text: "agent " + r.id, mono: true });
     if (r.kind === "j") c.push({ text: "job " + r.id, mono: true });
@@ -196,6 +207,11 @@
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"></path><path d="M9 1.8V5.2h3.5M6.2 8.2h4M6.2 11h4"></path></svg>
             Docs
           </a>
+          <a class="item sub" class:on={route.kind === "shown" || route.kind === "x"} href={href.shown(p.name)}>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="8.5" rx="1.5"></rect><path d="M5.5 13.8h5M8 11v2.8"></path></svg>
+            Shown
+            {#if p.shown_new}<span class="meta">{p.shown_new} new</span>{/if}
+          </a>
           {@const lead = agentsOf(feed.rows, p.name).find((r) => r.role === "lead")}
           {@const needs = sidebarNeeds(p, false)}
           {#if lead || needs.shown.length}<h3 class="lbl sublbl">Agents</h3>{/if}
@@ -251,6 +267,8 @@
         {:else if route.kind === "s"}<Setup project={route.project} />
         {:else if route.kind === "tasks"}<Tasks project={route.project} />
         {:else if route.kind === "docs"}<Docs project={route.project} path={route.id} section={route.section} />
+        {:else if route.kind === "shown"}<ShownList project={route.project} />
+        {:else if route.kind === "x"}{@const key = shownKey}<ShownPage project={route.project} id={route.id} ontitle={(title) => (shownTitle = { key, title })} />
         {:else if route.kind === "t"}<Task project={route.project} id={route.id} />
         {:else if route.kind === "a"}<Agent project={route.project} id={route.id} view={route.view} />
         {:else if route.kind === "j"}<Job project={route.project} id={route.id} />
@@ -307,8 +325,10 @@
     background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px);
   }
   .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; flex: 1 1 200px; }
-  .crumbs a { color: var(--muted); }
+  /* one line: the page's own name gives way first, the links only when it has none left */
+  .crumbs a { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .crumbs .here { color: var(--fg); font-weight: 600; }
+  .crumbs .here:not(a) { flex: 1 1 0; }
   .sep { color: var(--faint); }
   .jump {
     display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px;

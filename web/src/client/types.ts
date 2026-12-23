@@ -384,6 +384,30 @@ export interface ProjectsEntry {
   error?: string;
 }
 
+// Shown is one file an agent showed the owner (/api/shown): an image's type (image/png; absent for the other kinds), the
+// agent ("": the owner's own shell) and the task ("": none) it was shown for, when it was first shown and last shown
+// again (epoch seconds), its revision and the last one the owner opened (0: never).
+export interface Shown {
+  id: string;
+  kind: "image" | "markdown" | "text" | "html";
+  image_type?: string;
+  title: string;
+  path: string;
+  agent: string;
+  task: string;
+  shown: number;
+  updated: number;
+  rev: number;
+  seen_rev: number;
+  bytes: number;
+}
+
+// ShownText is /api/shown/text: a markdown, text or HTML page's text at a revision.
+export interface ShownText {
+  rev: number;
+  text: string;
+}
+
 // Machine is /api/machine: how many of the machine's projects run, and the names of its stopped ones (/api/projects
 // leaves those out).
 export interface Machine {

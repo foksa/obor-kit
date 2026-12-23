@@ -1,7 +1,8 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
   AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, Machine, PluginLog, PluginsAnswer, Prompt,
-  ProjectsEntry, ProjectView, Reach, Settings, SettingsAnswer, SettingsTestAnswer, Setup, TaskDetail, TaskRow,
+  ProjectsEntry, ProjectView, Reach, Settings, SettingsAnswer, SettingsTestAnswer, Setup, Shown, ShownText, TaskDetail,
+  TaskRow,
 } from "./types";
 
 export interface ClientOptions {
@@ -139,6 +140,8 @@ export function createClient(opts: ClientOptions = {}) {
     throw new ApiError(`obor web's answer (${r.status}) could not be read`, r.status, INDETERMINATE);
   }
 
+  const shownAt = (p: string, id: string, rev: number) => `?project=${enc(p)}&id=${enc(id)}&rev=${rev}`;
+
   return {
     held: (signal: AbortSignal) => (opts.held ? opts.held(signal) : Promise.resolve(new AbortController().signal)),
     projects: (s?: AbortSignal) => get<ProjectsEntry[]>("/api/projects", s),
@@ -150,6 +153,16 @@ export function createClient(opts: ClientOptions = {}) {
     doc: (p: string, path: string, s?: AbortSignal) => get<DocText>(`/api/doc?project=${enc(p)}&path=${enc(path)}`, s),
     docsearch: (p: string, q: string, s?: AbortSignal) =>
       get<DocHits>(`/api/docsearch?project=${enc(p)}&q=${enc(q)}`, s),
+    // The files agents showed the owner: a project's list, last shown first; a page's text at a revision (markdown, text
+    // and HTML); an image's address at a revision, for an <img>, and whether obor web has it there (a throw: no); and
+    // the two writes.
+    shown: (p: string, s?: AbortSignal) => get<Shown[]>(`/api/shown?project=${enc(p)}`, s),
+    shownText: (p: string, id: string, rev: number, s?: AbortSignal) => get<ShownText>(`/api/shown/text${shownAt(p, id, rev)}`, s),
+    shownImage: (p: string, id: string, rev: number) => `${base}/api/shown/image${shownAt(p, id, rev)}`,
+    shownImageThere: (p: string, id: string, rev: number, s?: AbortSignal) =>
+      send<unknown>(`/api/shown/image${shownAt(p, id, rev)}`, { method: "HEAD", cache: "no-store", signal: s }),
+    shownSeen: (b: { project: string; id: string; rev: number }) => post<unknown>("/api/shown/seen", b),
+    shownDelete: (b: { project: string; id: string }) => post<unknown>("/api/shown/delete", b),
     task: (p: string, t: string, s?: AbortSignal) => get<TaskDetail>(`/api/task?project=${enc(p)}&task=${enc(t)}`, s),
     agent: (p: string, a: string, s?: AbortSignal) => get<AgentDetail>(`/api/agent?project=${enc(p)}&agent=${enc(a)}`, s),
     job: (p: string, j: string, s?: AbortSignal) => get<Prompt>(`/api/job?project=${enc(p)}&job=${enc(j)}`, s),
