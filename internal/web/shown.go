@@ -1,7 +1,7 @@
 package web
 
 // The Shown pages' routes over internal/shown: GET /api/shown (the project's pages, last shown first), GET
-// /api/shown/text ({rev, text} for markdown, text and HTML), GET /api/shown/image (an image's bytes), POST
+// /api/shown/text ({rev, text} for markdown, text and HTML), GET /api/shown/image (an image's bytes; n is its number on a page of several), POST
 // /api/shown/seen and POST /api/shown/delete. The writes go through internal/shown, never serve. The list is cached
 // per project: the folder is read again only when its modification time changed or is under two seconds old, so the
 // page's 5 s polls cost one stat. No shown content leaves as a page or script: text and HTML are JSON, and an image
@@ -159,34 +159,50 @@ func (s *Server) shownTextAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ShownText{Rev: sh.Rev, Text: string(b)})
 }
 
-// shownImageAPI is GET /api/shown/image?project=&id=&rev=: an image page's bytes. Its Content-Type is the type
-// stored with the page, never from the request and never detected; the response carries the sandboxing policy and
-// same-origin CORP, serves Range and If-Modified-Since, and is cached for good for one id and revision.
+// shownImageAPI is GET /api/shown/image?project=&id=&rev=[&n=]: an image page's bytes, or those of image n (from 1) of
+// a page of several; an n the page lacks is 404. Its Content-Type is the type stored with the page, never from the
+// request and never detected; the response carries the sandboxing policy and same-origin CORP, serves Range and
+// If-Modified-Since, and is cached for good for one address.
 func (s *Server) shownImageAPI(w http.ResponseWriter, r *http.Request) {
 	p, id, rev, ok := s.shownOpenRequest(w, r)
 	if !ok {
 		return
 	}
-	f, sh, err := shown.Open(p.Root, id, rev)
+	var f *os.File
+	var im shown.Image
+	var err error
+	if q := r.URL.Query(); q.Has("n") {
+		n, bad := strconv.Atoi(q.Get("n"))
+		if bad != nil || n < 1 {
+			fail(w, http.StatusBadRequest, "n "+strconv.Quote(q.Get("n"))+" is not a positive integer")
+			return
+		}
+		f, im, err = shown.OpenImage(p.Root, id, rev, n)
+	} else {
+		var sh shown.Shown
+		f, sh, err = shown.Open(p.Root, id, rev)
+		if err == nil && sh.Kind != "image" {
+			f.Close()
+			fail(w, http.StatusBadRequest, "shown page "+sh.ID+" is "+sh.Kind+", not an image")
+			return
+		}
+		im = shown.Image{Type: sh.ImageType, Path: sh.Path}
+	}
 	if err != nil {
 		shownOpenFail(w, err)
 		return
 	}
 	defer f.Close()
-	if sh.Kind != "image" {
-		fail(w, http.StatusBadRequest, "shown page "+sh.ID+" is "+sh.Kind+", not an image")
-		return
-	}
 	fi, err := f.Stat()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", sh.ImageType)
+	w.Header().Set("Content-Type", im.Type)
 	w.Header().Set("Content-Security-Policy", shownImagePolicy)
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	http.ServeContent(w, r, filepath.Base(sh.Path), fi.ModTime(), f)
+	http.ServeContent(w, r, filepath.Base(im.Path), fi.ModTime(), f)
 }
 
 // shownOpenRequest reads the project, id and rev of a shown text or image request; ok false when the refusal is

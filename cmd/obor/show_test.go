@@ -11,8 +11,8 @@ import (
 	"obor/internal/testkit"
 )
 
-// `obor show <file>` keeps a copy and prints one line, the page link at web.DefaultListen; a refusal is one line
-// and exit 1, leaving no page.
+// `obor show <file>…` keeps a copy and prints one line, the page link at web.DefaultListen, for several images too; a
+// refusal is one line and exit 1, leaving no page.
 func TestShowCommand(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -54,4 +54,27 @@ func TestShowCommand(t *testing.T) {
 	if list, _ := shown.List(p.Root); len(list) != 1 {
 		t.Errorf("the refusal left %d pages, want 1", len(list))
 	}
+
+	for _, name := range []string{"a.svg", "b.svg", "c.svg"} {
+		if err := os.WriteFile(filepath.Join(p.Root, name), []byte("<svg/>"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rc, stdout, stderr = run(t, p.Root, nil, "show", "a.svg", "b.svg", "--title", "Three", "c.svg")
+	if rc != 0 || stderr != "" || !link.MatchString(stdout) {
+		t.Fatalf("obor show of three images: exit %d, stdout %q, stderr %q; want the page link alone", rc, stdout, stderr)
+	}
+	list, err = shown.List(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sh := range list {
+		if strings.HasSuffix(stdout, "/"+sh.ID+"\n") {
+			if sh.Title != "Three" || len(sh.Images) != 3 || filepath.Base(sh.Images[2].Path) != "c.svg" {
+				t.Errorf("page %+v, want Three with a.svg, b.svg and c.svg", sh)
+			}
+			return
+		}
+	}
+	t.Errorf("printed %q, which is none of the pages %+v", stdout, list)
 }

@@ -9,8 +9,8 @@ board 1.)
 An agent that wants to show an image or a draft prints a file path. The Docs page serves only markdown that git tracks,
 so an image, a draft or a file in a lane has no page, and a path does not open on the phone at all.
 
-`obor show <file> [--title "<text>"]` gives each such file a page in obor web and prints its link
-(`docs/decisions.md`, 2026-12-23). Three facts about today's code shape the design:
+`obor show <file>… [--title "<text>"]` gives such a file, or several images together, a page in obor web and prints its
+link (`docs/decisions.md`, 2026-12-23 and 2026-12-24). Three facts about today's code shape the design:
 
 - **Nothing may frame obor web, and no agent HTML may run at its address.** Every response carries `X-Frame-Options: DENY`
   (`methods`, `internal/web/web.go`), and obor web has no login: a script running at its own address has full control.
@@ -41,10 +41,20 @@ The header is the same for every kind:
 
 | Kind | Body |
 | --- | --- |
+| Several images | "Several images" below. |
 | Image | **Fit** (default): the whole image, never drawn larger than its own size. **Full size**: one image pixel to one page pixel, scrolling inside its box. The control or a click on the image switches; a click keeps the clicked point in view. An image that fits at full size has no control. |
 | Markdown | The Docs reading view: `.prose`, `On this page` from two headings up, task, review and doc links. A heading used as the title is cut from the body. |
 | Text and code | Monospace, whole file, so the browser's find works in it. Code: line numbers, long lines scroll in the box. `.txt`, `.log` and files with no extension start wrapped. `Wrap lines` switches (no numbers while wrapped); `Copy text`. No syntax colours. |
 | HTML page | A sandboxed frame, below. |
+
+**Several images.** All of them one after another in the order given, each whole, never cropped and never larger than its
+own size. Over each stands its letter (A, B, C …) and its file's name, so the owner can say "B" in the chat; files with
+equal names show their folder too, and as many folders as tell them apart. Two columns when each is at least about 390 px
+wide (the page's own width is 800 px or more), else one; under 860 px an image runs to the screen's edges. The page
+scrolls. It has no click, no large view and no switch: the browser's zoom is the zoom. It takes no choice and tells no
+agent anything. The header says `4 images`, their size together and no path; a label's tooltip has its file's path. An
+image that fails says so in its own place. The page is seen when the first of its images is drawn, whichever that is. It
+never updates: every `obor show` of several images is a new page.
 
 **Following an update.** The page stays mounted and swaps the content when its revision changes. Markdown and text keep
 the scroll position. An image keeps Fit or Full size, and the old one stays until the new one is loaded. An HTML page
@@ -80,7 +90,8 @@ the top bar and scrolls inside: its own height cannot be read from outside.
 ### The list (board 5)
 
 `Shown to you`: one card of rows, last shown first, so an update moves its row up. A row has the kind's icon, the title,
-agent, task, path and age. The title is the link and covers the row.
+agent, task, path and age; a page of several images has `4 images` in the path's place, at every width. The title is the
+link and covers the row.
 
 **Unseen is a word, not a colour.** A row the owner has not opened has a bold title and `new`, or `updated` when it was
 shown again since. Opening the page clears it. It adds nothing to the needs-you badges, the tab title's count, the Fleet
@@ -140,6 +151,7 @@ and `.htm` are HTML pages; any other file that is valid UTF-8 is text. Limits: a
 | `web/src/pages/Shown.svelte` (new) | the list | `api.shown` |
 | `web/src/pages/ShownPage.svelte` (new) | the header, the body per kind, delete, the states | `api.shown`, `api.shownText`, `api.docs` (which paths link) |
 | `web/src/ui/ShownRow.svelte` (new) | one row, on the list and the project, task and agent pages | a `Shown` |
+| `web/src/ui/ShownImages.svelte` | several images, each under its letter and name | a `Shown`'s `images`, `api.shownImage` with the image's number |
 | `web/src/ui/ShownFrame.svelte` (new) | the frame and its bar | the HTML text, the agent |
 | `web/src/ui/DocOutline.svelte`, `Segmented`, `Section`, `Rel`, `Stale`, `AgentLink`, `TaskLink` | as today | |
 | ui-sdk's `alert-dialog` | the delete question | |
@@ -165,14 +177,15 @@ and `.htm` are HTML pages; any other file that is valid UTF-8 is text. Limits: a
 
 ## Data
 
-The contract is `docs/design.md` "Shown". A `Shown` has `id`, `kind` (`image`, `markdown`, `text`, `html`), `title`, `path`, `agent`,
-`task`, `shown` and `updated` (epoch seconds), `rev`, `seen_rev` (0: never opened) and `bytes`.
+The contract is `docs/design.md` "Shown". A `Shown` has `id`, `kind` (`image`, `images`, `markdown`, `text`, `html`), `title`, `path`, `agent`,
+`task`, `shown` and `updated` (epoch seconds), `rev`, `seen_rev` (0: never opened) and `bytes`. Kind `images` has an empty
+`path` and `images`, each with its `type`, `path` and `bytes`.
 
 | Route | Answer |
 | --- | --- |
 | `GET /api/shown?project=` | every `Shown`, last shown first. The shown page picks its own from it: an id the list lacks after a good read is "no such page" |
 | `GET /api/shown/text?project=&id=&rev=` | `{rev, text}` for markdown, text and HTML; asked only when `rev` changes |
-| `GET /api/shown/image?project=&id=&rev=` | the image's bytes; any other kind is refused |
+| `GET /api/shown/image?project=&id=&rev=` | the image's bytes; any other kind is refused. With `&n=`, image `n` (from 1) of a page of several; one it lacks is a 404 |
 | `POST /api/shown/seen` | `{project, id, rev}`, sent when the content is on a visible page |
 | `POST /api/shown/delete` | `{project, id}` |
 
@@ -180,6 +193,7 @@ The contract is `docs/design.md` "Shown". A `Shown` has `id`, `kind` (`image`, `
 
 ## Left out
 
+- Choosing among several images on their page; HTML pages or markdown side by side.
 - Comments; earlier versions of a page; sharing outside the machine.
 - Small pictures in the list: the phone would load every full image, or obor would have to make small copies.
 - A filter, folders and deleting several at once. The browser's find covers a short list.

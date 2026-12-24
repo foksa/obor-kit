@@ -72,6 +72,7 @@ var goStructs = map[string]reflect.Type{
 	"ProjectsEntry":        reflect.TypeOf(ProjectsEntry{}),
 	"Machine":              reflect.TypeOf(Machine{}),
 	"Shown":                reflect.TypeOf(shown.Shown{}),
+	"ShownImage":           reflect.TypeOf(shown.Image{}),
 	"ShownText":            reflect.TypeOf(ShownText{}),
 	"TaskRecord":           reflect.TypeOf(view.TaskRecord{}),
 	"Prompt":               reflect.TypeOf(view.Prompt{}),
@@ -141,7 +142,7 @@ var tsOnly = map[string]bool{"HelpCommand": true, "HelpSection": true, "ProjectV
 var goNames = map[string]string{
 	"Idle": "IdleStatus", "OwnerWait": "OwnerWaitStatus",
 	"CtlReq": "ctlReq", "TermMsg": "termMsg", "FitMsg": "fitMsg", "ScrollMsg": "scrollMsg", "MouseMsg": "mouseMsg",
-	"ProjectNotes": "Project",
+	"ProjectNotes": "Project", "ShownImage": "Image",
 }
 
 // TestTypesTSMatchesGoJSON: every interface of types.ts has exactly its Go struct's json names, no more and no fewer.

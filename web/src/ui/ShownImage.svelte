@@ -2,49 +2,34 @@
   // ShownImage is a shown image at a revision, an <img> and nothing else (an SVG in one runs no script and loads nothing).
   // Fit is the whole image, never larger than its own size; full is one image pixel to one page pixel, scrolling in the
   // box. A click switches and keeps the clicked point in view; fits says that Fit already draws it at full size, so there is
-  // nothing to switch. A new revision is loaded aside and the shown one stays until it is there (ondrawn). An image that does
-  // not draw is asked for once more by its head: obor web has it, so the browser cannot draw it (cannot), or the read
-  // failed and is tried again; stale is that read's error while an older revision is the one drawn.
+  // nothing to switch. A new revision is loaded aside (drawImage) and the shown one stays until it is there (ondrawn). An
+  // image the browser cannot draw is cannot; stale is a failed read's error while an older revision is the one drawn.
   import { tick } from "svelte";
-  import { api } from "../lib/client";
+  import { drawImage } from "../lib/drawimage";
   import type { Snippet } from "svelte";
 
-  let { project, id, rev, alt, full = $bindable(false), fits = $bindable(true), stale = $bindable(""), ondrawn, cannot }: {
-    project: string; id: string; rev: number; alt: string; full?: boolean; fits?: boolean; stale?: string;
-    ondrawn: (rev: number, width: number, height: number) => void; cannot: Snippet;
+  let { project, id, rev, path, alt, full = $bindable(false), fits = $bindable(true), stale = $bindable(""), ondrawn, cannot }: {
+    project: string; id: string; rev: number; path: string; alt: string; full?: boolean; fits?: boolean; stale?: string;
+    ondrawn: (rev: number, width: number, height: number) => void; cannot: Snippet<[path: string]>;
   } = $props();
 
-  const RETRY_MS = 5000;
   let drawn = $state.raw<{ src: string; w: number; h: number } | null>(null);
   let bad = $state<"" | "draw" | "read">("");
 
   $effect(() => {
     const want = rev;
-    const src = api.shownImage(project, id, want);
-    const ctl = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = () => {
-      const next = new Image();
-      next.onload = () => {
-        if (ctl.signal.aborted) return;
-        drawn = { src, w: next.naturalWidth, h: next.naturalHeight };
+    return drawImage({ project, id, rev: want }, {
+      drawn: (src, w, h) => {
+        drawn = { src, w, h };
         bad = "";
         stale = "";
-        ondrawn(want, drawn.w, drawn.h);
-      };
-      next.onerror = async () => {
-        if (ctl.signal.aborted) return;
-        let error = "";
-        try { await api.shownImageThere(project, id, want, ctl.signal); } catch (e) { error = (e as Error).message; }
-        if (ctl.signal.aborted) return;
+        ondrawn(want, w, h);
+      },
+      failed: (error) => {
         bad = error ? "read" : "draw";
         stale = drawn ? error : "";
-        if (error) timer = setTimeout(load, RETRY_MS);
-      };
-      next.src = src;
-    };
-    load();
-    return () => { ctl.abort(); clearTimeout(timer); };
+      },
+    });
   });
 
   let box: HTMLElement | undefined = $state();
@@ -80,7 +65,7 @@
 </script>
 
 {#if bad === "draw"}
-  {@render cannot()}
+  {@render cannot(path)}
 {:else if drawn}
   <div class="card box" class:full bind:this={box}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (the page's Fit | Full size control is the keyboard's way) -->

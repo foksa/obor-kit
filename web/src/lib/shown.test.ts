@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { FRAME_POLICY, framed, kindWord, lineCount, news, repoPath, sizeText, startsWrapped, titleHeading } from "./shown";
+import { FRAME_POLICY, framed, imageLetter, imageNames, kindWord, lineCount, news, repoPath, sizeText, startsWrapped, titleHeading } from "./shown";
 import type { Shown } from "../client/types";
 
 describe("a shown page's words", () => {
@@ -20,6 +20,24 @@ describe("a shown page's words", () => {
     ["text", "/r/a.log", "text"],
   ])("kindWord: %s %s", (kind, path, want) => {
     expect(kindWord({ kind, path })).toBe(want);
+  });
+
+  test("kindWord: a page of several images says how many", () => {
+    const im = { type: "image/png", path: "/r/a.png", bytes: 1 };
+    expect(kindWord({ kind: "images", path: "", images: [im, im, im, im] })).toBe("4 images");
+  });
+
+  test("imageLetter: A for the first, L for the twelfth", () => {
+    expect([0, 1, 11].map(imageLetter)).toEqual(["A", "B", "L"]);
+  });
+
+  test.each([
+    ["different names", ["/r/a.png", "/s/b.png"], ["a.png", "b.png"]],
+    ["two equal names: their folders too, the third alone", ["/r/one/a.png", "/r/two/a.png", "/r/two/b.png"], ["one/a.png", "two/a.png", "b.png"]],
+    ["equal folders too: as many as tell them apart", ["/r/x/out/a.png", "/r/y/out/a.png"], ["x/out/a.png", "y/out/a.png"]],
+    ["the same file twice", ["/r/one/a.png", "/r/one/a.png"], ["one/a.png", "one/a.png"]],
+  ])("imageNames: %s", (_, paths, want) => {
+    expect(imageNames(paths)).toEqual(want);
   });
 
   test.each([[0, "0 B"], [1023, "1023 B"], [1024, "1 KB"], [18_500, "18 KB"], [1024 * 1024 - 1, "1.0 MB"], [1_468_006, "1.4 MB"]])(

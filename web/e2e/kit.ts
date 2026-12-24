@@ -89,11 +89,13 @@ export async function streams(request: APIRequestContext): Promise<number> {
   return ((await r.json()) as { open: number }).open;
 }
 
-// show shows a file of project as an agent does (internal/shown's Put): its page's id and revision. The same file again
-// is the page's next revision.
+interface ShowFile { file: string; text?: string; base64?: string }
+
+// show shows a file of project as an agent does (internal/shown's Put), or with more several images as one page: its
+// page's id and revision. The same file again is the page's next revision.
 export async function show(
   request: APIRequestContext,
-  b: { project: string; file: string; text?: string; base64?: string; title?: string; agent?: string; task?: string; ago?: number },
+  b: ShowFile & { project: string; more?: ShowFile[]; title?: string; agent?: string; task?: string; ago?: number },
 ): Promise<{ id: string; rev: number }> {
   const r = await request.post(`${backend()}/e2e/show`, { data: { agent: "pj-l1", ...b } });
   expect(r.ok(), await r.text()).toBe(true);

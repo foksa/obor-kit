@@ -140,7 +140,8 @@ export function createClient(opts: ClientOptions = {}) {
     throw new ApiError(`obor web's answer (${r.status}) could not be read`, r.status, INDETERMINATE);
   }
 
-  const shownAt = (p: string, id: string, rev: number) => `?project=${enc(p)}&id=${enc(id)}&rev=${rev}`;
+  const shownAt = (p: string, id: string, rev: number, n?: number) =>
+    `?project=${enc(p)}&id=${enc(id)}&rev=${rev}${n ? `&n=${n}` : ""}`;
 
   return {
     held: (signal: AbortSignal) => (opts.held ? opts.held(signal) : Promise.resolve(new AbortController().signal)),
@@ -154,13 +155,13 @@ export function createClient(opts: ClientOptions = {}) {
     docsearch: (p: string, q: string, s?: AbortSignal) =>
       get<DocHits>(`/api/docsearch?project=${enc(p)}&q=${enc(q)}`, s),
     // The files agents showed the owner: a project's list, last shown first; a page's text at a revision (markdown, text
-    // and HTML); an image's address at a revision, for an <img>, and whether obor web has it there (a throw: no); and
-    // the two writes.
+    // and HTML); an image's address at a revision, for an <img> (n: its number on a page of several, from 1), and whether
+    // obor web has it there (a throw: no); and the two writes.
     shown: (p: string, s?: AbortSignal) => get<Shown[]>(`/api/shown?project=${enc(p)}`, s),
     shownText: (p: string, id: string, rev: number, s?: AbortSignal) => get<ShownText>(`/api/shown/text${shownAt(p, id, rev)}`, s),
-    shownImage: (p: string, id: string, rev: number) => `${base}/api/shown/image${shownAt(p, id, rev)}`,
-    shownImageThere: (p: string, id: string, rev: number, s?: AbortSignal) =>
-      send<unknown>(`/api/shown/image${shownAt(p, id, rev)}`, { method: "HEAD", cache: "no-store", signal: s }),
+    shownImage: (p: string, id: string, rev: number, n?: number) => `${base}/api/shown/image${shownAt(p, id, rev, n)}`,
+    shownImageThere: (p: string, id: string, rev: number, n?: number, s?: AbortSignal) =>
+      send<unknown>(`/api/shown/image${shownAt(p, id, rev, n)}`, { method: "HEAD", cache: "no-store", signal: s }),
     shownSeen: (b: { project: string; id: string; rev: number }) => post<unknown>("/api/shown/seen", b),
     shownDelete: (b: { project: string; id: string }) => post<unknown>("/api/shown/delete", b),
     task: (p: string, t: string, s?: AbortSignal) => get<TaskDetail>(`/api/task?project=${enc(p)}&task=${enc(t)}`, s),

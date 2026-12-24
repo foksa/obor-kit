@@ -1,4 +1,5 @@
-// A shown image in a real browser, whose layout jsdom has not: Fit, Full size and the click that switches them.
+// A shown image in a real browser, whose layout jsdom has not: Fit, Full size and the click that switches them; and
+// several images on one page.
 import { expect, scripted, show, shownURL, test } from "./kit";
 
 const svg = (w: number, h: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="teal"/></svg>`;
@@ -40,3 +41,39 @@ test("an image that fits at its own size is drawn at that size and has no contro
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Full size" })).toHaveCount(0);
 });
+
+// four images of mixed sizes, B one that no browser can draw
+const mixed = {
+  file: "a/title.svg", text: svg(1920, 1080), title: "Title screens",
+  more: [{ file: "broken.png", base64: btoa("\x89PNG\r\n\x1a\nno image") }, { file: "tall.svg", text: svg(600, 2400) }, { file: "small.svg", text: svg(120, 80) }],
+};
+
+for (const [name, width, columns] of [["a phone", 390, 1], ["a desktop", 1280, 2]] as const) {
+  test(`several images on ${name}: in order under their letters, each whole and no larger than itself, ${columns} across, one that does not draw in its place`, async ({ page, request }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const { project } = await scripted(request, "chat");
+    const { id } = await show(request, { project, ...mixed });
+    await page.goto(shownURL(project, id));
+    const figures = page.getByRole("figure");
+    await expect(figures.getByRole("img")).toHaveCount(3);
+    await expect(page.locator("figcaption")).toHaveText([/^A\s*title\.svg$/, /^B\s*broken\.png$/, /^C\s*tall\.svg$/, /^D\s*small\.svg$/]);
+    await expect(figures.nth(1)).toContainText("This browser cannot draw this image.");
+    await expect(page.locator(".shown-page .meta")).toContainText("4 images");
+
+    const at = await figures.evaluateAll((all) => all.map((f) => { const r = f.getBoundingClientRect(); return { x: r.x, y: r.y }; }));
+    expect(new Set(at.map((r) => r.x)).size, "columns").toBe(columns);
+    for (let i = 1; i < at.length; i++) expect(at[i].y > at[i - 1].y || at[i].x > at[i - 1].x, `image ${i} after the one before`).toBe(true);
+
+    const sizes = await figures.getByRole("img").evaluateAll((all) => all.map((i) => {
+      const r = i.getBoundingClientRect();
+      const box = i.parentElement!.getBoundingClientRect();
+      return { w: r.width, ratio: r.width / r.height, whole: r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom };
+    }));
+    expect(sizes.every((s) => s.whole), "never cropped").toBe(true);
+    [1920 / 1080, 600 / 2400, 120 / 80].forEach((ratio, i) => expect(sizes[i].ratio).toBeCloseTo(ratio, 1));
+    expect(sizes[2].w, "its own size").toBe(120);
+    if (columns === 1) expect(sizes[0].w, "as wide as the screen").toBe(width);
+    else expect(sizes[0].w).toBeGreaterThan(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll").toBe(true);
+  });
+}

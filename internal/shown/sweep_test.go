@@ -139,6 +139,31 @@ func TestSweep(t *testing.T) {
 				sweepGone(t, p)
 			}
 		}},
+		{"a page of several images goes with all of them; a live one keeps its own and loses a content past its last", func(t *testing.T, root string, now time.Time) {
+			var files []string
+			for _, name := range []string{"a.svg", "b.svg", "c.svg"} {
+				files = append(files, write(t, filepath.Join(root, name), []byte("<svg/>")))
+			}
+			put := func(at time.Time) Shown {
+				sh, err := Put(root, Show{File: files[0], More: files[1:], Agent: "ag"}, at)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return sh
+			}
+			old, live := put(now.Add(-31*24*time.Hour)), put(now.Add(-24*time.Hour))
+			dir := Dir(root)
+			past := write(t, filepath.Join(dir, live.ID+".1.4"), []byte("<svg/>"))
+			lines := Sweep(root, now)
+			if want := []string{"sweep shown: 5 removed"}; !slices.Equal(lines, want) {
+				t.Fatalf("Sweep = %q, want %q", lines, want)
+			}
+			sweepGone(t, past)
+			for _, suffix := range []string{".json", ".1.1", ".1.2", ".1.3"} {
+				sweepGone(t, filepath.Join(dir, old.ID+suffix))
+				sweepThere(t, filepath.Join(dir, live.ID+suffix))
+			}
+		}},
 		{"a temp file over a day old goes; a fresh one and one a day old stay", func(t *testing.T, root string, now time.Time) {
 			dir := Dir(root)
 			old := write(t, filepath.Join(dir, tempPrefix+"old"), []byte("x"))
@@ -164,7 +189,7 @@ func TestSweep(t *testing.T) {
 		{"files of other names stay", func(t *testing.T, root string, now time.Time) {
 			dir := Dir(root)
 			var paths []string
-			for _, name := range []string{"notes.txt", "abcd.txt", "abcd.0", "abcd.seen.bak", ".DS_Store", "README"} {
+			for _, name := range []string{"notes.txt", "abcd.txt", "abcd.0", "abcd.1.0", "abcd.1.x", "abcd.1.2.3", "abcd.seen.bak", ".DS_Store", "README"} {
 				paths = append(paths, write(t, filepath.Join(dir, name), []byte("x")))
 			}
 			sub := filepath.Join(dir, "sub")

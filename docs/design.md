@@ -501,7 +501,7 @@ hand edit's. The page is a Svelte app in `web/`, built by `make web` into
 edits and sends them as one POST.
 
 ## Shown: files agents show the owner (`obor show`, `internal/shown`)
-`obor show <file> [--title "<text>"]` keeps a copy of the file and prints one line, its page in `obor web`:
+`obor show <file>… [--title "<text>"]` keeps a copy of the file, or of several images as one page, and prints one line, its page in `obor web`:
 `http://127.0.0.1:6267/#/x/<project>/<id>` (always `web.DefaultListen`). The owner gets that link and the project's list, no note and
 no opened browser. The pages' look: `docs/ui/shown.md`; the reasons: `docs/research/obor-show-advice.md`.
 - **Files, no serve, no event:** `<root>/.obor/state/shown/` holds `<id>.json` (the record), `<id>.<rev>` (the content) and `<id>.seen`
@@ -511,6 +511,10 @@ no opened browser. The pages' look: `docs/ui/shown.md`; the reasons: `docs/resea
 - **One page per file:** the same resolved path and the same task update their page (`rev` + 1); a later show without `--title` keeps the
   title given before. Agent and task are derived as for every command. The id is 4 random characters of
   fixed length, so a link cut by a line break matches no page.
+- **Several images, one page to look at:** 2 to 12 files in one call, images only, at most 40 MB together, each through the checks below; one
+  refusal stores nothing. The record's kind is `images`, with the list of its images (type, path, bytes) in the order given, no path of its
+  own and `rev` 1; the contents are `<id>.1.<n>`, `n` from 1. Every such call makes a new page: nothing matches or updates it. The page names
+  the images by letter (the first is A), takes no choice and tells no agent anything.
 - **Kinds,** by the file's name: png, jpg, jpeg, gif, webp, avif, svg an image (20 MB); `.md` markdown, `.html` and `.htm` an HTML page, any
   other valid UTF-8 text (2 MB). An image whose bytes are another known type is refused.
 - **Refused, one line naming the rule:** not a regular file, too large, another kind, and secret files by name or folder, after symlinks are
@@ -523,7 +527,7 @@ no opened browser. The pages' look: `docs/ui/shown.md`; the reasons: `docs/resea
 - **Kept 30 days** after the last show, seen or not; the nightly removes older ones and content no record names. `obor stop --free` and
   `obor uninstall` keep them, `--purge` removes them; no backup. A stopped project's links answer again after `obor start`.
 - **Agents learn it** from one line of obor's session context, which Codex's own `SessionStart` hook answers with that line alone (it runs
-  with the session's first turn, so an idle start and a resumed session get it too). Codex's sandbox reaches neither serve's socket nor `obor web`.
+  with the session's first turn, so an idle start and a resumed session get it too). The lead gives the owner the link; every other agent puts it in its report. Codex's sandbox reaches neither serve's socket nor `obor web`.
 
 ## obor web's agent-session API (v1)
 The routes under `/api/v1` are the contract the page and a later app share (`docs/decisions.md` 2026-12-05: one

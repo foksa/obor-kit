@@ -1,12 +1,12 @@
 package shown
 
-// The shown store: <root>/.obor/state/shown/ holds <id>.json (the record), <id>.<rev> (the content) and <id>.seen (the
-// last revision the owner opened). obor show writes the first two under the folder's lock, the content first and
-// the record's rename last (the commit), so a reader never sees a record without its content. No part asks serve or
-// obor web.
+// The shown store: <root>/.obor/state/shown/ holds <id>.json (the record), <id>.<rev> (the content; a page of several
+// images has <id>.<rev>.<n>, n from 1) and <id>.seen (the last revision the owner opened). obor show writes the first two
+// under the folder's lock, the content first and the record's rename last (the commit), so a reader never sees a record
+// without its content. No part asks serve or obor web.
 //
-// A reader trusts no record: the id is the file's name and matches its alphabet, the kind is one of the four, the
-// size is the content's file, and a record that does not parse (or names no content) is left out of the list.
+// A reader trusts no record: the id is the file's name and matches its alphabet, the kind is one of the five, the
+// size is the content's file, and a record that does not parse (or names missing content) is left out of the list.
 
 import (
 	"context"
@@ -36,27 +36,38 @@ const (
 	loadTries  = 5
 )
 
-// Shown is one shown page: its content's kind (image, markdown, text or html), an image's type (absent for the
+// Shown is one shown page: its content's kind (image, images, markdown, text or html), an image's type (absent for the
 // other kinds), title, resolved path, the agent and task it was shown for, when it was first shown and last updated
-// (epoch seconds), its revision, the last revision the owner opened (0: never) and the content's size in bytes.
+// (epoch seconds), its revision, the last revision the owner opened (0: never) and the content's size in bytes. A page of
+// several images (kind images) has them in Images, in the order given; its Path is "" and its Bytes are theirs together.
 type Shown struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	ImageType string `json:"image_type,omitempty"`
-	Title     string `json:"title"`
-	Path      string `json:"path"`
-	Agent     string `json:"agent"`
-	Task      string `json:"task"`
-	Shown     int64  `json:"shown"`
-	Updated   int64  `json:"updated"`
-	Rev       int    `json:"rev"`
-	SeenRev   int    `json:"seen_rev"`
-	Bytes     int64  `json:"bytes"`
+	ID        string  `json:"id"`
+	Kind      string  `json:"kind"`
+	ImageType string  `json:"image_type,omitempty"`
+	Images    []Image `json:"images,omitempty"`
+	Title     string  `json:"title"`
+	Path      string  `json:"path"`
+	Agent     string  `json:"agent"`
+	Task      string  `json:"task"`
+	Shown     int64   `json:"shown"`
+	Updated   int64   `json:"updated"`
+	Rev       int     `json:"rev"`
+	SeenRev   int     `json:"seen_rev"`
+	Bytes     int64   `json:"bytes"`
 }
 
-// Show is a Put's input: the file to show and the title, agent and task given for it.
+// Image is one image of a page of several: its type, its file's resolved path and its size in bytes.
+type Image struct {
+	Type  string `json:"type"`
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
+// Show is a Put's input: the file to show, the further images of a page of several (More; none: a page of File alone),
+// and the title, agent and task given for it.
 type Show struct {
 	File  string
+	More  []string
 	Title string
 	Agent string
 	Task  string
@@ -65,18 +76,53 @@ type Show struct {
 // record is the on-disk <id>.json: the Shown record without seen_rev (the <id>.seen file holds that), and with
 // title_given (whether the title was given with --title).
 type record struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	ImageType  string `json:"image_type,omitempty"`
-	Title      string `json:"title"`
-	TitleGiven bool   `json:"title_given"`
-	Path       string `json:"path"`
-	Agent      string `json:"agent"`
-	Task       string `json:"task"`
-	Shown      int64  `json:"shown"`
-	Updated    int64  `json:"updated"`
-	Rev        int    `json:"rev"`
-	Bytes      int64  `json:"bytes"`
+	ID         string  `json:"id"`
+	Kind       string  `json:"kind"`
+	ImageType  string  `json:"image_type,omitempty"`
+	Images     []Image `json:"images,omitempty"`
+	Title      string  `json:"title"`
+	TitleGiven bool    `json:"title_given"`
+	Path       string  `json:"path"`
+	Agent      string  `json:"agent"`
+	Task       string  `json:"task"`
+	Shown      int64   `json:"shown"`
+	Updated    int64   `json:"updated"`
+	Rev        int     `json:"rev"`
+	Bytes      int64   `json:"bytes"`
+}
+
+// page is the record as the Shown its readers get, last opened at revision seen.
+func (r record) page(seen int) Shown {
+	return Shown{ID: r.ID, Kind: r.Kind, ImageType: r.ImageType, Images: r.Images, Title: r.Title, Path: r.Path, Agent: r.Agent,
+		Task: r.Task, Shown: r.Shown, Updated: r.Updated, Rev: r.Rev, SeenRev: seen, Bytes: r.Bytes}
+}
+
+// contents are the record's content files in dir's naming, <id>.<rev> or, one per image, <id>.<rev>.<n>.
+func (r record) contents() []string {
+	name := fmt.Sprintf("%s.%d", r.ID, r.Rev)
+	if r.Kind != kindImages {
+		return []string{name}
+	}
+	names := make([]string, len(r.Images))
+	for i := range names {
+		names[i] = fmt.Sprintf("%s.%d", name, i+1)
+	}
+	return names
+}
+
+// commit writes the record's contents, then the record, each to a temp name that is renamed: the record's rename is
+// the commit.
+func (r record) commit(dir string, contents [][]byte) error {
+	for i, name := range r.contents() {
+		if err := project.WriteAtomic(filepath.Join(dir, name), contents[i]); err != nil {
+			return err
+		}
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	return project.WriteAtomic(filepath.Join(dir, r.ID+".json"), b)
 }
 
 // Dir is the shown folder of the project at root: <root>/.obor/state/shown.
@@ -84,9 +130,12 @@ func Dir(root string) string { return filepath.Join(project.StateDir(root), "sho
 
 // Put keeps a copy of s.File and its record in root's shown folder, under the folder's lock. The file is admitted
 // (admit), its title cleaned or derived, the page of the same resolved path and task updated (rev + 1, keeping
-// the old title only when it was given) or a new page created. The content is written to a temp name and renamed to
-// <id>.<rev>, the record to a temp name and renamed to <id>.json (the commit), then the old content goes.
+// the old title only when it was given) or a new page created. The old content goes after the commit. With s.More it is
+// putImages.
 func Put(root string, s Show, now time.Time) (Shown, error) {
+	if len(s.More) > 0 {
+		return putImages(root, s, now)
+	}
 	data, kind, imageType, path, err := admit(s.File)
 	if err != nil {
 		return Shown{}, err
@@ -136,21 +185,13 @@ func Put(root string, s Show, now time.Time) (Shown, error) {
 			}
 			rec.ID = id
 		}
-		if err := project.WriteAtomic(filepath.Join(dir, fmt.Sprintf("%s.%d", rec.ID, rec.Rev)), data); err != nil {
-			return err
-		}
-		b, err := json.Marshal(rec)
-		if err != nil {
-			return err
-		}
-		if err := project.WriteAtomic(filepath.Join(dir, rec.ID+".json"), b); err != nil {
+		if err := rec.commit(dir, [][]byte{data}); err != nil {
 			return err
 		}
 		if oldContent != "" {
 			_ = os.Remove(oldContent)
 		}
-		out = Shown{ID: rec.ID, Kind: rec.Kind, ImageType: rec.ImageType, Title: rec.Title, Path: rec.Path, Agent: rec.Agent, Task: rec.Task,
-			Shown: rec.Shown, Updated: rec.Updated, Rev: rec.Rev, SeenRev: seen, Bytes: rec.Bytes}
+		out = rec.page(seen)
 		return nil
 	})
 	if err != nil {
@@ -159,7 +200,34 @@ func Put(root string, s Show, now time.Time) (Shown, error) {
 	return out, nil
 }
 
-// List is the pages in root's shown folder, last shown first. A record that does not parse or names no content is
+// putImages is Put of several images: always a new page. Every image is admitted before anything is written, so one
+// refusal stores nothing. With no title it is named after the first file and how many more there are.
+func putImages(root string, s Show, now time.Time) (Shown, error) {
+	contents, images, total, err := admitImages(append([]string{s.File}, s.More...))
+	if err != nil {
+		return Shown{}, err
+	}
+	title := cleanTitle(s.Title)
+	rec := record{Kind: kindImages, Images: images, Title: title, TitleGiven: title != "", Agent: s.Agent, Task: s.Task,
+		Shown: now.Unix(), Updated: now.Unix(), Rev: 1, Bytes: total}
+	if title == "" {
+		rec.Title = cleanTitle(fmt.Sprintf("%s and %d more", filepath.Base(s.File), len(s.More)))
+	}
+	if err := withLock(root, func() error {
+		dir := Dir(root)
+		id, err := newID(dir)
+		if err != nil {
+			return err
+		}
+		rec.ID = id
+		return rec.commit(dir, contents)
+	}); err != nil {
+		return Shown{}, err
+	}
+	return rec.page(0), nil
+}
+
+// List is the pages in root's shown folder, last shown first. A record that does not parse or names missing content is
 // left out.
 func List(root string) ([]Shown, error) { return list(Dir(root)) }
 
@@ -195,8 +263,9 @@ func list(dir string) ([]Shown, error) {
 	return out, nil
 }
 
-// readRecord reads dir's record of id: a parsed record with a valid kind and revision, and an image type of the
-// table for an image. ok false: unreadable, unparsable or invalid.
+// readRecord reads dir's record of id, the file's name: a parsed record with a valid kind and revision, an image type
+// of the table for an image and for each of several, and as many of those as a page takes. ok false: unreadable,
+// unparsable or invalid.
 func readRecord(dir, id string) (record, bool) {
 	b, err := os.ReadFile(filepath.Join(dir, id+".json"))
 	if err != nil {
@@ -212,10 +281,37 @@ func readRecord(dir, id string) (record, bool) {
 	if rec.Kind == kindImage && !validImageType(rec.ImageType) {
 		return record{}, false
 	}
+	if rec.Kind != kindImages {
+		rec.Images = nil
+	} else if len(rec.Images) < 2 || len(rec.Images) > maxImages {
+		return record{}, false
+	}
+	for _, im := range rec.Images {
+		if !validImageType(im.Type) {
+			return record{}, false
+		}
+	}
+	rec.ID = id
 	return rec, true
 }
 
-// load reads one page of dir by id: its record and current content's size; the id is the file's name. When the
+// measure sets the record's sizes to its content files' in dir; false when one is missing.
+func (r *record) measure(dir string) bool {
+	r.Bytes = 0
+	for i, name := range r.contents() {
+		fi, err := os.Stat(filepath.Join(dir, name))
+		if err != nil || !fi.Mode().IsRegular() {
+			return false
+		}
+		r.Bytes += fi.Size()
+		if r.Kind == kindImages {
+			r.Images[i].Bytes = fi.Size()
+		}
+	}
+	return true
+}
+
+// load reads one page of dir by id: its record and current content's size. When the
 // content the record names is missing, the record is read again: a concurrent Put may have committed a new revision
 // and removed the old content, so the read retries while the revision changes (bounded). ok false only when the
 // record does not parse or still names missing content.
@@ -225,10 +321,8 @@ func load(dir, id string) (Shown, bool) {
 		if !ok {
 			return Shown{}, false
 		}
-		fi, err := os.Stat(filepath.Join(dir, fmt.Sprintf("%s.%d", id, rec.Rev)))
-		if err == nil && fi.Mode().IsRegular() {
-			return Shown{ID: id, Kind: rec.Kind, ImageType: rec.ImageType, Title: rec.Title, Path: rec.Path, Agent: rec.Agent, Task: rec.Task,
-				Shown: rec.Shown, Updated: rec.Updated, Rev: rec.Rev, SeenRev: readSeen(dir, id), Bytes: fi.Size()}, true
+		if rec.measure(dir) {
+			return rec.page(readSeen(dir, id)), true
 		}
 		next, ok := readRecord(dir, id)
 		if !ok || next.Rev == rec.Rev {
@@ -238,34 +332,66 @@ func load(dir, id string) (Shown, bool) {
 	return Shown{}, false
 }
 
-// Open opens the content of id at rev in root's shown folder: ErrNone when there is no such page or revision.
+// Open opens the content of id at rev in root's shown folder: ErrNone when there is no such page or revision, and for
+// a page of several images (OpenImage opens each of those).
 func Open(root, id string, rev int) (*os.File, Shown, error) {
-	if !validID(id) || rev < 1 {
+	sh, ok := loadRev(root, id, rev)
+	if !ok || sh.Kind == kindImages {
 		return nil, Shown{}, ErrNone
 	}
-	dir := Dir(root)
-	sh, ok := load(dir, id)
-	if !ok || sh.Rev != rev {
-		return nil, Shown{}, ErrNone
-	}
-	f, err := os.Open(filepath.Join(dir, fmt.Sprintf("%s.%d", id, rev)))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, Shown{}, ErrNone
-	}
+	f, size, err := openContent(root, fmt.Sprintf("%s.%d", id, rev))
 	if err != nil {
 		return nil, Shown{}, err
+	}
+	sh.Bytes = size
+	return f, sh, nil
+}
+
+// OpenImage opens image n (from 1, in the order given) of the page of several images id at rev: ErrNone when there is
+// no such page or revision, when the page is of another kind, and when it has no image n.
+func OpenImage(root, id string, rev, n int) (*os.File, Image, error) {
+	sh, ok := loadRev(root, id, rev)
+	if !ok || n < 1 || n > len(sh.Images) {
+		return nil, Image{}, ErrNone
+	}
+	f, size, err := openContent(root, fmt.Sprintf("%s.%d.%d", id, rev, n))
+	if err != nil {
+		return nil, Image{}, err
+	}
+	im := sh.Images[n-1]
+	im.Bytes = size
+	return f, im, nil
+}
+
+// loadRev is the page id of root when its current revision is rev.
+func loadRev(root, id string, rev int) (Shown, bool) {
+	if !validID(id) || rev < 1 {
+		return Shown{}, false
+	}
+	sh, ok := load(Dir(root), id)
+	return sh, ok && sh.Rev == rev
+}
+
+// openContent opens the content file name of root's shown folder and says its size: ErrNone when it is gone or no
+// regular file.
+func openContent(root, name string) (*os.File, int64, error) {
+	f, err := os.Open(filepath.Join(Dir(root), name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, 0, ErrNone
+	}
+	if err != nil {
+		return nil, 0, err
 	}
 	fi, err := f.Stat()
 	if err != nil {
 		f.Close()
-		return nil, Shown{}, err
+		return nil, 0, err
 	}
 	if !fi.Mode().IsRegular() {
 		f.Close()
-		return nil, Shown{}, ErrNone
+		return nil, 0, ErrNone
 	}
-	sh.Bytes = fi.Size()
-	return f, sh, nil
+	return f, fi.Size(), nil
 }
 
 // Seen records that the owner opened revision rev of id (the last revision opened stays the highest): ErrNone when
@@ -311,10 +437,8 @@ func Delete(root, id string) error {
 			if !ok {
 				continue
 			}
-			if rest != "seen" {
-				if n, err := strconv.Atoi(rest); err != nil || n < 1 {
-					continue
-				}
+			if rest != "seen" && !isContent(rest) {
+				continue
 			}
 			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err

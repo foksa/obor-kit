@@ -17,12 +17,34 @@ import (
 	"obor/internal/shown"
 )
 
-// showAPI is POST /e2e/show {project, file, text or base64, title, agent, task, ago}: file, a path in the project,
-// written and shown ago seconds before now; it answers the page's record. The same file again is its next revision.
+// e2eShowFile is a file to show: a path in the project and its content, text or base64.
+type e2eShowFile struct{ File, Text, Base64 string }
+
+// write writes the file under root and returns its path.
+func (f e2eShowFile) write(root string) (string, error) {
+	data := []byte(f.Text)
+	if f.Base64 != "" {
+		var err error
+		if data, err = base64.StdEncoding.DecodeString(f.Base64); err != nil {
+			return "", err
+		}
+	}
+	file := filepath.Join(root, f.File)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return "", err
+	}
+	return file, os.WriteFile(file, data, 0o644)
+}
+
+// showAPI is POST /e2e/show {project, file, text or base64, more, title, agent, task, ago}: file, a path in the
+// project, and the further files of more, written and shown ago seconds before now; it answers the page's record. The
+// same file again is its next revision.
 func (b *e2eBackend) showAPI(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Project, File, Text, Base64, Title, Agent, Task string
-		Ago                                             int64
+		e2eShowFile
+		More                        []e2eShowFile
+		Project, Title, Agent, Task string
+		Ago                         int64
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -38,22 +60,20 @@ func (b *e2eBackend) showAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no such project, or no file", http.StatusBadRequest)
 		return
 	}
-	data := []byte(body.Text)
+	show := shown.Show{Title: body.Title, Agent: body.Agent, Task: body.Task}
 	var err error
-	if body.Base64 != "" {
-		data, err = base64.StdEncoding.DecodeString(body.Base64)
-	}
-	file := filepath.Join(root, body.File)
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(file), 0o755)
-	}
-	if err == nil {
-		err = os.WriteFile(file, data, 0o644)
+	show.File, err = body.write(root)
+	for _, f := range body.More {
+		if err != nil {
+			break
+		}
+		var file string
+		file, err = f.write(root)
+		show.More = append(show.More, file)
 	}
 	var page shown.Shown
 	if err == nil {
-		page, err = shown.Put(root, shown.Show{File: file, Title: body.Title, Agent: body.Agent, Task: body.Task},
-			time.Now().Add(-time.Duration(body.Ago)*time.Second))
+		page, err = shown.Put(root, show, time.Now().Add(-time.Duration(body.Ago)*time.Second))
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

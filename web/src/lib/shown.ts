@@ -20,10 +20,26 @@ export function startsWrapped(path: string): boolean {
 }
 
 // kindWord is a page's kind as its header says it.
-export function kindWord(s: Pick<Shown, "kind" | "path">): string {
+export function kindWord(s: Pick<Shown, "kind" | "path" | "images">): string {
+  if (s.kind === "images") return `${s.images?.length ?? 0} images`;
   if (s.kind === "html") return "HTML page";
   if (s.kind === "text") return startsWrapped(s.path) ? "text" : "code";
   return s.kind;
+}
+
+// imageLetter names image i (from 0) of a page of several: A, B, C … (a page takes at most 12).
+export const imageLetter = (i: number): string => String.fromCharCode(65 + i);
+
+// imageNames are the names of a page's several images: the file's own, with its folder too when another has the same, and
+// as many folders as tell two such files apart.
+export function imageNames(paths: string[]): string[] {
+  const tail = (path: string, n: number) => path.split("/").slice(-n).join("/");
+  return paths.map((path, i) => {
+    const same = paths.filter((other, j) => j !== i && fileOf(other) === fileOf(path));
+    let n = same.length ? 2 : 1;
+    while (same.some((other) => other !== path && tail(other, n) === tail(path, n))) n++;
+    return tail(path, n);
+  });
 }
 
 // sizeText is a size in bytes as a person says it: 812 B, 18 KB, 1.4 MB.

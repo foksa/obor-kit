@@ -386,11 +386,13 @@ export interface ProjectsEntry {
 
 // Shown is one file an agent showed the owner (/api/shown): an image's type (image/png; absent for the other kinds), the
 // agent ("": the owner's own shell) and the task ("": none) it was shown for, when it was first shown and last shown
-// again (epoch seconds), its revision and the last one the owner opened (0: never).
+// again (epoch seconds), its revision and the last one the owner opened (0: never). A page of several images (kind
+// images) has them in images, in the order given, and no path of its own.
 export interface Shown {
   id: string;
-  kind: "image" | "markdown" | "text" | "html";
+  kind: "image" | "images" | "markdown" | "text" | "html";
   image_type?: string;
+  images?: ShownImage[];
   title: string;
   path: string;
   agent: string;
@@ -399,6 +401,13 @@ export interface Shown {
   updated: number;
   rev: number;
   seen_rev: number;
+  bytes: number;
+}
+
+// ShownImage is one image of a page of several: its type, its file's path and its size.
+export interface ShownImage {
+  type: string;
+  path: string;
   bytes: number;
 }
 

@@ -44,6 +44,15 @@ describe("the Shown list", () => {
     expect(t.querySelector(".page-head")?.textContent).toContain("3 pages · 2 you have not opened");
   });
 
+  test("a page of several images is one row that says how many, in the path's place", async () => {
+    const im = { type: "image/png", path: "/w/pj/a.png", bytes: 5 };
+    const t = await list(() => json(200, [page({ kind: "images", path: "", images: [im, im, im, im], title: "Title screens", seen_rev: 0 })]));
+    expect(t.querySelectorAll("ul > li")).toHaveLength(1);
+    expect(t.querySelector(".from")?.textContent).toContain("4 images");
+    expect(t.querySelector(".path")).toBeNull();
+    expect(t.querySelector(".page-head")?.textContent).toContain("1 page · 1 you have not opened");
+  });
+
   test("an empty list names the command an agent runs", async () => {
     const t = await list(() => json(200, []));
     expect(t.querySelector(".empty strong")?.textContent).toBe("No agent has shown you anything here yet.");

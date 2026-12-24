@@ -4,6 +4,7 @@
   // list lacks after a good read is no page, or one deleted while it was open. The content is asked for when the revision
   // changes and swapped in place, so the reader's place, Fit or Full size and Wrap lines stay. Everything an agent wrote
   // reaches the page as a text node, through md, in an <img> or in ShownFrame's sandbox, never as HTML of obor web's own.
+  // A page of several images is ShownImages', with no controls of its own.
   import { onDestroy, tick, untrack } from "svelte";
   import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/svelte/alert-dialog";
   import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from "@ui-sdk/svelte/drawer";
@@ -26,6 +27,7 @@
   import ShownFrame from "../ui/ShownFrame.svelte";
   import ShownIcon from "../ui/ShownIcon.svelte";
   import ShownImage from "../ui/ShownImage.svelte";
+  import ShownImages from "../ui/ShownImages.svelte";
   import ShownText from "../ui/ShownText.svelte";
   import Stale from "../ui/Stale.svelte";
   import TaskLink from "../ui/TaskLink.svelte";
@@ -56,7 +58,7 @@
     void again;
     const want = rev;
     const k = kind;
-    if (!want || k === "image" || untrack(() => body?.rev === want)) return;
+    if (!want || k === "image" || k === "images" || untrack(() => body?.rev === want)) return;
     const ctl = new AbortController();
     api.shownText(project, id, want, ctl.signal).then(
       (t) => {
@@ -102,12 +104,14 @@
   let imageStale = $state("");
   let full = $state(false);
   let fits = $state(true);
+  let anyDrawn = $state(false); // of several images, one is drawn
 
-  // Seen: once per revision, when its content is on the page and the page is visible. A write that failed is sent again
+  // Seen: once per revision, when its content (of several images, the first one drawn) is on the page and the page is
+  // visible. A write that failed is sent again
   // after the list's next read; one that landed refreshes the sidebar's count.
   let visible = $state(document.visibilityState === "visible");
   let sent = 0;
-  const shownRev = $derived((kind === "image" ? image?.rev : content?.rev) ?? 0);
+  const shownRev = $derived((kind === "image" ? image?.rev : kind === "images" ? (anyDrawn ? rev : 0) : content?.rev) ?? 0);
   $effect(() => {
     const r = shownRev;
     if (!visible || !page || r <= page.seen_rev || r === sent) return;
@@ -134,7 +138,7 @@
   let manualEl: HTMLElement | undefined = $state();
   let timer: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => clearTimeout(timer));
-  async function copy(what: "link" | "path" | "text", value: string) {
+  async function copy(what: "link" | "text" | `path ${string}`, value: string) {
     try {
       await navigator.clipboard.writeText(value);
       manual = "";
@@ -166,11 +170,11 @@
 
 {#snippet all()}<a href={href.shown(project)}>All shown →</a>{/snippet}
 
-{#snippet cannot()}
+{#snippet cannot(path: string)}
   <div class="card state">
     <strong>This browser cannot draw this image.</strong>
-    <p class="mono small where">{head?.path}</p>
-    <button type="button" class="btn" onclick={() => copy("path", head?.path ?? "")}><span aria-live="polite">{copied === "path" ? "Copied" : "Copy path"}</span></button>
+    <p class="mono small where">{path}</p>
+    <button type="button" class="btn" onclick={() => copy(`path ${path}`, path)}><span aria-live="polite">{copied === `path ${path}` ? "Copied" : "Copy path"}</span></button>
   </div>
 {/snippet}
 
@@ -196,7 +200,7 @@
           <span class="mono">{size}</span>
           <Stale error={live.error || (kind === "image" ? imageStale : content ? failed?.error : "") || ""} />
         </div>
-        <div class="mono small muted ell" title={head.path}>{path}</div>
+        {#if head.path}<div class="mono small muted ell" title={head.path}>{path}</div>{/if}
       </div>
       {#if page || deleting}
         <div class="acts">
@@ -243,7 +247,9 @@
         </div>
       {/if}
     {:else if page.kind === "image"}
-      <ShownImage {project} {id} {rev} alt={page.title} bind:full bind:fits bind:stale={imageStale} {cannot} ondrawn={(rev, w, h) => (image = { rev, w, h })} />
+      <ShownImage {project} {id} {rev} path={page.path} alt={page.title} bind:full bind:fits bind:stale={imageStale} {cannot} ondrawn={(rev, w, h) => (image = { rev, w, h })} />
+    {:else if page.kind === "images"}
+      <ShownImages {project} {id} {rev} images={page.images ?? []} {cannot} ondrawn={() => (anyDrawn = true)} />
     {:else if !content}
       <p class={failed?.error ? "failed" : "loading"}>{failed?.error ? "Could not load this page: " + failed.error : "loading…"}</p>
     {:else if page.kind === "markdown"}

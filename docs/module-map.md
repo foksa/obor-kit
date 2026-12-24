@@ -148,14 +148,16 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 - `selfexec`: a long-running obor process follows a new obor binary: `Candidate` (the binary the kit's shim
   would run now), `Watch.Changed`, `Exec` (the shim, in place). Callers: serve, web.
 - `shown`: the files agents show the owner (`obor show`, `<root>/.obor/state/shown/`): `<id>.json` (the record),
-  `<id>.<rev>` (the content) and `<id>.seen` (the last revision the owner opened), no serve, event log or database
-  involved. `Dir(root)`, `Put(root, Show{File, Title, Agent, Task}, now)` (resolve symlinks, a regular file only,
+  `<id>.<rev>` (the content; `<id>.<rev>.<n>` for each of several images) and `<id>.seen` (the last revision the owner
+  opened), no serve, event log or database
+  involved. `Dir(root)`, `Put(root, Show{File, More, Title, Agent, Task}, now)` (resolve symlinks, a regular file only,
   image 20 MB and the rest 2 MB, the secret names and folders, the kind by name, an image's bytes and UTF-8 text
-  checked, the title), `List(root)`
-  (last shown first), `Open(root, id, rev)` (`ErrNone` for no such page or revision), `Seen(root, id, rev)`,
+  checked, the title; with `More`, a new page of 2 to 12 images, 40 MB together, that nothing updates), `List(root)`
+  (last shown first), `Open(root, id, rev)` (`ErrNone` for no such page or revision), `OpenImage(root, id, rev, n)`
+  (image `n`, from 1, of several), `Seen(root, id, rev)`,
   `Delete(root, id)` and `Sweep(root, now)` (the nightly's shown step: pages last shown over 30 days ago, content and
   seen files no record names, and temp files over a day old; its report lines name the count removed). A reader trusts
-  no record: the id is the file's name and its alphabet, the kind is one of the four, the size is the content's, and a
+  no record: the id is the file's name and its alphabet, the kind is one of the five, the size is the content's, and a
   record that does not parse is left out.
 - `store`: the project's SQLite database (`.obor/state/obor.db`) and the rules of one writer: `store.OpenRW` for
   serve (WAL, `synchronous=FULL`, one connection, schema version in `meta`), `store.OpenRO` for hooks and CLIs

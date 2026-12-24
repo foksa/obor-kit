@@ -6,11 +6,14 @@ import { button, buttons, json, stubBrowser } from "../ui/testkit";
 import ShownPage from "./ShownPage.svelte";
 
 // One shown page in jsdom on a stubbed obor web that answers its reads from `web` and keeps every request. The clock is
-// the test's: poll is the page's next read of the list. jsdom loads no image: a made Image draws or fails as `draws` says.
+// the test's: poll is the page's next read of the list. jsdom loads no image: a made Image draws or fails as `draws` says
+// (of several, the ones whose number is in `broken` fail).
 
 const POLL_MS = 5000;
 let web: { list: Shown[] | null; texts: Record<string, string>; writes: number; asks: string[] };
 let draws: boolean;
+let broken: number[];
+let loads: string[]; // every address an Image was given
 let visibility: DocumentVisibilityState;
 let copied: string[];
 
@@ -19,6 +22,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   web = { list: [], texts: {}, writes: 200, asks: [] };
   draws = true;
+  broken = [];
+  loads = [];
   visibility = "visible";
   copied = [];
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
@@ -28,7 +33,7 @@ beforeEach(() => {
     onerror?: () => void;
     naturalWidth = 640;
     naturalHeight = 480;
-    set src(_: string) { const ok = draws; setTimeout(() => (ok ? this.onload : this.onerror)?.(), 0); }
+    set src(s: string) { loads.push(s); const ok = draws && !broken.includes(Number(/&n=(\d+)/.exec(s)?.[1])); setTimeout(() => (ok ? this.onload : this.onerror)?.(), 0); }
   });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
     const u = new URL(url, "http://x");
@@ -164,6 +169,58 @@ describe("the body by kind", () => {
     const t = await open();
     expect(text(t, ".sframe .bar")).toContain("Page shown with obor show");
     expect(t.textContent).not.toContain("shown by");
+  });
+});
+
+describe("a page of several images", () => {
+  const several = (...paths: string[]) => shown({
+    kind: "images", title: "Title screens", path: "", images: paths.map((path) => ({ type: "image/png", path, bytes: 512 })),
+  });
+  const labels = (t: Element) => [...t.querySelectorAll("figcaption")].map((c) => [...c.children].map((e) => e.textContent).join(" "));
+
+  test("all of them in the order given, each under its letter and name, with no control but Copy link and Delete", async () => {
+    web.list = [several("/w/pj/b.png", "/w/pj/one/a.png", "/w/pj/two/a.png")];
+    const t = await open();
+    expect(labels(t)).toEqual(["A b.png", "B one/a.png", "C two/a.png"]);
+    expect([...t.querySelectorAll("figure img")].map((i) => i.getAttribute("src"))).toEqual(
+      [1, 2, 3].map((n) => `/api/shown/image?project=pj&id=k7m2&rev=1&n=${n}`));
+    expect([...t.querySelectorAll("figure img")].map((i) => i.getAttribute("width")), "its own size, no larger").toEqual(["640", "640", "640"]);
+    expect(text(t, ".meta")).toMatch(/^3 images shown by pj-l1 for T-09 .*2 KB$/);
+    expect([...t.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Copy link", "Delete"]);
+    expect(t.querySelectorAll("[role=radio]")).toHaveLength(0);
+    await poll();
+    expect(asked("/seen"), "opened once").toEqual([`/api/shown/seen {"project":"pj","id":"k7m2","rev":1}`]);
+    expect(asked("/text")).toEqual([]);
+    expect(loads, "the list's next read loads none of them again").toHaveLength(3);
+  });
+
+  test("one that does not draw says so in its own place, with its path; the others are there and the page is opened", async () => {
+    broken = [1];
+    web.list = [several("/w/pj/a.png", "/w/pj/b.png")];
+    const t = await open();
+    const [a, b] = t.querySelectorAll("figure");
+    expect(text(a, ".state strong")).toBe("This browser cannot draw this image.");
+    expect(a.querySelector("img")).toBeNull();
+    await tap(button(t, "Copy path"), "Copy path");
+    expect(copied).toEqual(["/w/pj/a.png"]);
+    expect(b.querySelector("img")).not.toBeNull();
+    expect(b.querySelector(".state")).toBeNull();
+    expect(labels(t)).toEqual(["A a.png", "B b.png"]);
+    expect(asked("/seen")).toHaveLength(1);
+  });
+
+  test("one that obor web did not answer for is tried again alone; a page with none drawn is not opened", async () => {
+    draws = false;
+    web.texts = { image: "gone" };
+    web.list = [several("/w/pj/a.png", "/w/pj/b.png")];
+    const t = await open();
+    expect([...t.querySelectorAll("figure .failed")].map((p) => p.textContent)).toEqual(Array(2).fill("Could not load this image; trying again."));
+    expect(asked("/seen")).toEqual([]);
+    draws = true;
+    broken = [2];
+    await poll();
+    expect([...t.querySelectorAll("figure")].map((f) => !!f.querySelector("img"))).toEqual([true, false]);
+    expect(asked("/seen")).toHaveLength(1);
   });
 });
 

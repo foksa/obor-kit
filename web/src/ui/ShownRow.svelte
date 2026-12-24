@@ -2,8 +2,8 @@
   // ShownRow is one shown page as a list item (its parent is a <ul>): the kind's icon, the title, whether the owner has
   // opened it (a word and a bold title, no colour), its agent, task and path, and when it was last shown. The title is
   // the link and covers the row; the agent and the task keep theirs above it. A narrow screen drops the path; brief (a
-  // task's card) drops the task and the path.
-  import { news, repoPath } from "../lib/shown";
+  // task's card) drops the task and the path. A page of several images says how many in the path's place, everywhere.
+  import { kindWord, news, repoPath } from "../lib/shown";
   import { rootOf } from "../lib/projects.svelte";
   import { href } from "../lib/route";
   import type { Shown } from "../client/types";
@@ -26,7 +26,8 @@
     <span class="from">
       <AgentLink {project} agent={page.agent} />
       {#if page.task && !brief}<TaskLink {project} task={page.task} chip />{/if}
-      {#if !brief}<span class="path mono ell" title={page.path}>{repoPath(page.path, rootOf(project))}</span>{/if}
+      {#if page.kind === "images"}<span>{kindWord(page)}</span>
+      {:else if !brief}<span class="path mono ell" title={page.path}>{repoPath(page.path, rootOf(project))}</span>{/if}
     </span>
   </div>
   <span class="when"><Rel at={page.updated} /></span>

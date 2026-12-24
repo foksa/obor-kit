@@ -60,7 +60,13 @@ func sweepDir(dir string, now time.Time) []string {
 		removed++
 	}
 	// The records first: an expired page's record goes, and a record that stays keeps its content and seen file.
-	kept := map[string]int{} // a remaining record's id -> its current revision
+	kept := map[string]bool{} // the remaining records' ids, and the content files they name
+	keep := func(rec record) {
+		kept[rec.ID] = true
+		for _, content := range rec.contents() {
+			kept[content] = true
+		}
+	}
 	cutoff := now.Add(-sweepKeep).Unix()
 	for _, e := range entries {
 		if e.IsDir() {
@@ -76,7 +82,7 @@ func sweepDir(dir string, now time.Time) []string {
 			continue // a record that does not parse names no content
 		}
 		if rec.Updated >= cutoff {
-			kept[id] = rec.Rev
+			keep(rec)
 			continue
 		}
 		path := filepath.Join(dir, name)
@@ -88,7 +94,7 @@ func sweepDir(dir string, now time.Time) []string {
 			// already gone: nothing to remove
 		default:
 			lines = append(lines, fmt.Sprintf("sweep shown: %v", err))
-			kept[id] = rec.Rev // the record stayed, so its content and seen file stay too
+			keep(rec) // the record stayed, so its content and seen file stay too
 		}
 	}
 	// Then the content, seen and temp files no remaining record needs.
@@ -110,12 +116,12 @@ func sweepDir(dir string, now time.Time) []string {
 			continue
 		}
 		if rest == "seen" {
-			if _, ok := kept[id]; !ok {
+			if !kept[id] {
 				remove(path)
 			}
 			continue
 		}
-		if rev, ok := contentRev(rest); ok && kept[id] != rev {
+		if isContent(rest) && !kept[name] {
 			remove(path)
 		}
 	}
@@ -125,11 +131,14 @@ func sweepDir(dir string, now time.Time) []string {
 	return lines
 }
 
-// contentRev is a content file's revision suffix: a canonical positive decimal revision.
-func contentRev(s string) (int, bool) {
+// isContent is whether s, a file's name after its page's id, is a content file's: <rev>, or <rev>.<n> for an image of
+// several, each a canonical positive decimal.
+func isContent(s string) bool {
+	rev, n, several := strings.Cut(s, ".")
+	return isNumber(rev) && (!several || isNumber(n))
+}
+
+func isNumber(s string) bool {
 	n, err := strconv.Atoi(s)
-	if err != nil || n < 1 || strconv.Itoa(n) != s {
-		return 0, false
-	}
-	return n, true
+	return err == nil && n >= 1 && strconv.Itoa(n) == s
 }

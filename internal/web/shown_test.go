@@ -308,6 +308,64 @@ func TestShownImageRoute(t *testing.T) {
 	}
 }
 
+// GET /api/shown/image serves image n of a page of several with its own type and the headers of every shown image; an n
+// the page lacks, no n, and an n of a page of one are 404, and an n that is no number is 400. The list and the unseen
+// count have the page once.
+func TestShownImageRouteOfSeveral(t *testing.T) {
+	p, _, s := fixture(t)
+	h := s.Handler()
+	png := shownWrite(t, p.Root, "shot.png", shownTestPNG)
+	svg := shownWrite(t, p.Root, "diagram.svg", shownTestSVG)
+	sh, err := shown.Put(p.Root, shown.Show{File: png, More: []string{svg}, Agent: "ag"}, time.Unix(1_700_000_000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list := getShownList(t, h); len(list) != 1 || !reflect.DeepEqual(list[0], sh) {
+		t.Errorf("list = %+v, want the one page %+v", list, sh)
+	}
+	if n := shownProjectsEntry(t, h).ShownNew; n != 1 {
+		t.Errorf("shown_new = %d, want 1", n)
+	}
+	of := func(id, n string) string { return shownImagePath + "?" + shownQuery(id, 1) + "&n=" + n }
+	for i, c := range []struct {
+		body []byte
+		ct   string
+	}{{shownTestPNG, "image/png"}, {shownTestSVG, "image/svg+xml"}} {
+		w := get(t, h, of(sh.ID, strconv.Itoa(i+1)))
+		if w.Code != http.StatusOK || w.Body.String() != string(c.body) {
+			t.Fatalf("image %d: %d, %d bytes; want its %d", i+1, w.Code, w.Body.Len(), len(c.body))
+		}
+		for header, want := range map[string]string{
+			"Content-Type":                 c.ct,
+			"Content-Security-Policy":      shownImagePolicy,
+			"Cross-Origin-Resource-Policy": "same-origin",
+			"X-Content-Type-Options":       "nosniff",
+			"X-Frame-Options":              "DENY",
+			"Cache-Control":                "private, max-age=31536000, immutable",
+		} {
+			if got := w.Header().Get(header); got != want {
+				t.Errorf("image %d %s = %q, want %q", i+1, header, got, want)
+			}
+		}
+	}
+	one := putShown(t, p.Root, png, "", time.Unix(1_700_000_001, 0))
+	for _, c := range []struct {
+		name, url string
+		code      int
+	}{
+		{"past the last", of(sh.ID, "3"), http.StatusNotFound},
+		{"no n", shownImagePath + "?" + shownQuery(sh.ID, 1), http.StatusNotFound},
+		{"n of a page of one", of(one.ID, "1"), http.StatusNotFound},
+		{"n 0", of(sh.ID, "0"), http.StatusBadRequest},
+		{"n no number", of(sh.ID, "x"), http.StatusBadRequest},
+		{"text", shownTextPath + "?" + shownQuery(sh.ID, 1), http.StatusNotFound},
+	} {
+		if w := get(t, h, c.url); w.Code != c.code {
+			t.Errorf("%s: %d %s, want %d", c.name, w.Code, w.Body.String(), c.code)
+		}
+	}
+}
+
 // POST /api/shown/seen and POST /api/shown/delete write through internal/shown (not serve), need the page's Origin
 // and a JSON body, count unseen pages in /api/projects shown_new, and refuse bad ids including a slash or dots.
 func TestShownWrites(t *testing.T) {

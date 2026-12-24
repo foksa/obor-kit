@@ -18,15 +18,18 @@ import (
 	"unicode/utf8"
 )
 
-// The size limits, by kind: an image 20 MB, the rest 2 MB.
+// The size limits, by kind: an image 20 MB, the rest 2 MB. A page of several images takes 12, 40 MB together.
 const (
-	maxImage = 20 << 20
-	maxText  = 2 << 20
+	maxImage      = 20 << 20
+	maxText       = 2 << 20
+	maxImages     = 12
+	maxImagesSize = 40 << 20
 )
 
-// The four kinds a page names.
+// The five kinds a page names; kindImages is a page of several images.
 const (
 	kindImage    = "image"
+	kindImages   = "images"
 	kindMarkdown = "markdown"
 	kindText     = "text"
 	kindHTML     = "html"
@@ -85,9 +88,9 @@ func kindOf(name string) string {
 	}
 }
 
-// validKind: one of the four kinds.
+// validKind: one of the five kinds.
 func validKind(kind string) bool {
-	return kind == kindImage || kind == kindMarkdown || kind == kindText || kind == kindHTML
+	return kind == kindImage || kind == kindImages || kind == kindMarkdown || kind == kindText || kind == kindHTML
 }
 
 // admit reads the file at file for a show: the bytes, the kind and image type from the name the agent gave, and the
@@ -141,6 +144,29 @@ func admit(file string) (data []byte, kind, imageType, path string, err error) {
 		return nil, "", "", "", err
 	}
 	return data, kind, imageType, path, nil
+}
+
+// admitImages admits the files of a page of several images, in order, each as admit does: their bytes, their types,
+// paths and sizes, and the size of all. The first refusal ends it.
+func admitImages(files []string) (contents [][]byte, images []Image, total int64, err error) {
+	if len(files) > maxImages {
+		return nil, nil, 0, fmt.Errorf("refused: %d images, over the limit of %d on one page", len(files), maxImages)
+	}
+	for _, file := range files {
+		if kindOf(file) != kindImage {
+			return nil, nil, 0, fmt.Errorf("refused: several files on one page must all be images: %s", oneLine(file))
+		}
+		data, _, imageType, path, err := admit(file)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		if total += int64(len(data)); total > maxImagesSize {
+			return nil, nil, 0, fmt.Errorf("refused: images over the 40 MB limit of one page together, at %s", oneLine(file))
+		}
+		contents = append(contents, data)
+		images = append(images, Image{Type: imageType, Path: path, Bytes: int64(len(data))})
+	}
+	return contents, images, total, nil
 }
 
 // refuseSize is the refusal for a file over its kind's size limit.

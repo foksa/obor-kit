@@ -3,8 +3,10 @@ package shown
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -793,6 +795,43 @@ func TestCrashPointsAndReadersTrustNoRecord(t *testing.T) {
 		}
 	})
 
+	t.Run("records of several images", func(t *testing.T) {
+		svg := Image{Type: "image/svg+xml", Path: "/tmp/a.svg"}
+		tiff := Image{Type: "image/tiff", Path: "/tmp/a.tiff"}
+		for _, c := range []struct {
+			name     string
+			images   []Image
+			contents int // the content files there
+			want     int // the pages listed
+		}{
+			{"whole", []Image{svg, svg}, 2, 1},
+			{"the last content missing", []Image{svg, svg}, 1, 0},
+			{"one of another type", []Image{svg, tiff}, 2, 0},
+			{"one image alone", []Image{svg}, 1, 0},
+			{"more than a page takes", slices.Repeat([]Image{svg}, maxImages+1), maxImages + 1, 0},
+		} {
+			root, dir := dirOf(t)
+			r := rec("abcd", "Several", 1, 99999)
+			r.Kind, r.Images = "images", c.images
+			writeRecord(t, dir, "abcd", r, nil)
+			for n := 1; n <= c.contents; n++ {
+				write(t, filepath.Join(dir, "abcd.1."+strconv.Itoa(n)), []byte("hello"))
+			}
+			list, err := List(root)
+			if err != nil || len(list) != c.want {
+				t.Errorf("%s: List = %+v (err %v), want %d pages", c.name, list, err, c.want)
+			}
+			if c.want == 1 && len(list) == 1 && (list[0].Bytes != 10 || list[0].Images[1].Bytes != 5) {
+				t.Errorf("%s: sizes %d and %d, want the contents' 10 and 5", c.name, list[0].Bytes, list[0].Images[1].Bytes)
+			}
+			if f, _, err := OpenImage(root, "abcd", 1, 1); (err == nil) != (c.want == 1) {
+				t.Errorf("%s: OpenImage: err %v, want a page's image only", c.name, err)
+			} else if err == nil {
+				f.Close()
+			}
+		}
+	})
+
 	t.Run("size is the content's", func(t *testing.T) {
 		root, dir := dirOf(t)
 		writeRecord(t, dir, "abcd", rec("abcd", "Sized", 4, 99999), []byte("hello"))
@@ -830,6 +869,162 @@ func TestCrashPointsAndReadersTrustNoRecord(t *testing.T) {
 			t.Errorf("Open(ABCD, 1): err %v, want ErrNone (not its alphabet)", err)
 		}
 	})
+}
+
+// files are the names in root's shown folder but the lock's.
+func files(t *testing.T, root string) []string {
+	t.Helper()
+	ents, err := os.ReadDir(Dir(root))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range ents {
+		if e.Name() != "lock" {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
+// Several images are one page: listed with its images in the order given, each opened by its number, named after the
+// first and how many more, deleted with no file left. The same call again is another page, and one of the files shown
+// alone is its own page, updated alone.
+func TestPutImages(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	at := time.Unix(1_700_000_000, 0)
+	b := write(t, filepath.Join(root, "b.png"), pngBytes)
+	a := write(t, filepath.Join(root, "a.jpg"), jpegBytes)
+	c := write(t, filepath.Join(root, "c.svg"), []byte("<svg/>"))
+	contents := [][]byte{pngBytes, jpegBytes, []byte("<svg/>")}
+	several := Show{File: b, More: []string{a, c}, Agent: "ag", Task: "T-01"}
+	put := func(s Show) Shown {
+		t.Helper()
+		sh, err := Put(root, s, at)
+		if err != nil {
+			t.Fatalf("Put %+v: %v", s, err)
+		}
+		return sh
+	}
+
+	first := put(several)
+	total := int64(len(pngBytes) + len(jpegBytes) + len("<svg/>"))
+	if first.Kind != "images" || first.Title != "b.png and 2 more" || first.Path != "" || first.Rev != 1 || first.Bytes != total ||
+		first.Agent != "ag" || first.Task != "T-01" {
+		t.Errorf("Put = %+v, want an images page, b.png and 2 more, rev 1, %d bytes", first, total)
+	}
+	var types, names []string
+	for i, im := range first.Images {
+		types, names = append(types, im.Type), append(names, filepath.Base(im.Path))
+		f, opened, err := OpenImage(root, first.ID, 1, i+1)
+		if err != nil {
+			t.Fatalf("OpenImage %d: %v", i+1, err)
+		}
+		got, err := io.ReadAll(f)
+		f.Close()
+		if err != nil || !slices.Equal(got, contents[i]) || opened != im || im.Bytes != int64(len(contents[i])) {
+			t.Errorf("image %d = %d bytes of %+v (err %v), want the %d of %+v", i+1, len(got), opened, err, len(contents[i]), im)
+		}
+	}
+	if !slices.Equal(types, []string{"image/png", "image/jpeg", "image/svg+xml"}) || !slices.Equal(names, []string{"b.png", "a.jpg", "c.svg"}) {
+		t.Errorf("images %v %v, want them in the order given", names, types)
+	}
+	if list, err := List(root); err != nil || len(list) != 1 || !reflect.DeepEqual(list[0], first) {
+		t.Errorf("List = %+v (err %v), want Put's page %+v", list, err, first)
+	}
+	for _, c := range []struct{ rev, n int }{{1, 0}, {1, -1}, {1, 4}, {2, 1}} {
+		if _, _, err := OpenImage(root, first.ID, c.rev, c.n); !errors.Is(err, ErrNone) {
+			t.Errorf("OpenImage rev %d image %d: err %v, want ErrNone", c.rev, c.n, err)
+		}
+	}
+	if _, _, err := Open(root, first.ID, 1); !errors.Is(err, ErrNone) {
+		t.Errorf("Open of several: err %v, want ErrNone", err)
+	}
+
+	titled := several
+	titled.Title = "Title screens"
+	second := put(titled)
+	alone := put(Show{File: b, Agent: "ag", Task: "T-01"})
+	again := put(Show{File: b, Agent: "ag", Task: "T-01"})
+	if second.ID == first.ID || second.Rev != 1 || second.Title != "Title screens" {
+		t.Errorf("the same call again = %+v, want another page than %s, rev 1", second, first.ID)
+	}
+	if alone.ID == first.ID || alone.ID == second.ID || alone.Kind != "image" || again.ID != alone.ID || again.Rev != 2 {
+		t.Errorf("one file alone = %+v, then %+v; want a page of its own at rev 1, then 2", alone, again)
+	}
+	if _, _, err := OpenImage(root, again.ID, 2, 1); !errors.Is(err, ErrNone) {
+		t.Errorf("OpenImage of a page of one: err %v, want ErrNone", err)
+	}
+
+	if err := Seen(root, first.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	left := func() (n int) {
+		for _, name := range files(t, root) {
+			if strings.HasPrefix(name, first.ID+".") {
+				n++
+			}
+		}
+		return n
+	}
+	if n := left(); n != 5 {
+		t.Fatalf("precondition: %d files of the page, want its record, three contents and seen", n)
+	}
+	if err := Delete(root, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := left(); n != 0 {
+		t.Errorf("Delete left %d files of the page: %v", n, files(t, root))
+	}
+	if list, err := List(root); err != nil || len(list) != 2 {
+		t.Errorf("List after Delete = %+v (err %v), want the other two", list, err)
+	}
+}
+
+// A page of several images refuses with one line and stores nothing: one bad file of three, a file that is no image, more
+// than 12, over 40 MB together. 12 images and 40 MB are within the limits.
+func TestPutImagesRefusals(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	good := write(t, filepath.Join(root, "good.png"), pngBytes)
+	wrong := write(t, filepath.Join(root, "wrong.png"), jpegBytes)
+	notes := write(t, filepath.Join(root, "notes.md"), []byte("# Notes\n"))
+	secret := filepath.Join(root, "secret.png")
+	if err := os.Symlink(write(t, filepath.Join(root, ".env"), []byte("SECRET=1\n")), secret); err != nil {
+		t.Fatal(err)
+	}
+	big := sized(t, filepath.Join(root, "big.png"), maxImage, pngBytes)
+	over := sized(t, filepath.Join(root, "over.png"), maxImage+1, pngBytes)
+	for _, c := range []struct {
+		name, want string
+		files      []string
+	}{
+		{"wrong bytes in the middle", "wrong.png holds image/jpeg", []string{good, wrong, good}},
+		{"a secret last", "name .env", []string{good, good, secret}},
+		{"a missing file", "no such file", []string{good, filepath.Join(root, "missing.png")}},
+		{"markdown", "must all be images: " + notes, []string{good, notes}},
+		{"one over 20 MB", "20 MB", []string{good, over}},
+		{"13 images", "13 images, over the limit of 12", slices.Repeat([]string{good}, 13)},
+		{"over 40 MB together", "40 MB limit of one page together, at " + good, []string{big, big, good}},
+	} {
+		_, err := Put(root, Show{File: c.files[0], More: c.files[1:], Agent: "ag"}, time.Unix(1_700_000_000, 0))
+		if err == nil {
+			t.Errorf("%s: Put accepted it", c.name)
+			continue
+		}
+		if msg := err.Error(); !strings.HasPrefix(msg, "refused: ") || !strings.Contains(msg, c.want) || strings.Contains(msg, "\n") {
+			t.Errorf("%s: %q, want one line with %q", c.name, msg, c.want)
+		}
+		if left := files(t, root); len(left) != 0 {
+			t.Errorf("%s left %v", c.name, left)
+		}
+	}
+	for name, within := range map[string][]string{"12 images": slices.Repeat([]string{good}, 12), "40 MB": {big, big}} {
+		if _, images, _, err := admitImages(within); err != nil || len(images) != len(within) {
+			t.Errorf("%s: %d images (err %v), want them admitted", name, len(images), err)
+		}
+	}
 }
 
 // Seen records the last revision opened (never backwards, ErrNone for an unknown page); Delete removes the record,
