@@ -7,7 +7,7 @@ import (
 
 // ShowLine is the line every agent's session carries about obor show: the SessionStart hook's context prints it
 // (guard.SessionStart), and Codex's own SessionStart hook answers with it alone (cmd/obor, codexHook).
-const ShowLine = `obor: to show the owner a file (an image, markdown, text, one self-contained HTML page), run obor show <file> [--title "<text>"] and give them the link it prints, not the path`
+const ShowLine = `obor: show the owner a file (an image, markdown, text, one self-contained HTML page) with obor show <file> [--title "<text>"]; give them the link it prints, not the path. Without being asked, show screenshots of UI you changed, a report or plan they should read, and images to look at or choose from. Not code, logs or work between agents.`
 
 // ScreenRows are a screen text's rows as the page counts them: split at "\n", a "\r" dropped, so row i is the page's
 // row i (a text that ends in "\n" has an empty last row).
