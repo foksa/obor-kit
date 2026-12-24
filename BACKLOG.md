@@ -12,16 +12,15 @@ State, 2026-12-23 20:00. **v0.66.0 is shipped (tag, GitHub release, installed on
 - **To see live, not tried before the ship:** on the iPad's Home Screen obor web's Terminal in Full screen (is the toolbar sharp), an
   `obor show` link tapped on the phone, a tunnel-game dispatch to a lane with no pane in rex (a pane at once, T-2370), and the lead's line at
   the first real permission of a subagent (T-2378). Ask the owner how the first three went.
-- **Merged for the next release (v0.66.1 or v0.67.0):** serve and `obor restart` place a missing role pane themselves (T-2382, T-2383, RV-463
-  closed; asked through usage-window-starter 12-24). Tested on the rig and with fake terminals only: before that release, try it in a scratch
-  project on Rex (a review and a brief for a role whose pane was never made).
+- **Merged for v0.67.0:** serve and `obor restart` place a missing role pane themselves (T-2382, T-2383, RV-463 closed; asked through usage-window-starter 12-24).
+  Seen working on a real throwaway Rex server with stub agents: rows RX-P1..P6 all pass (T-2388), and fail on a build without the fix.
 - **Also merged for the next release:** the agents' line says when to use `obor show` and that the lead gives the owner the link (T-2384), and several
   images go on one page, view only (T-2385; RV-464 closed; tried by the lead at 390 and 1440 px with city-defender's four title screens and mixed shapes).
 - `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
   permission rule stays, T-2378). Before it: capture `blocked`/`idle`/`working` around a permission on hc and Rex (RV-460), and a dialog in a
   turn's first quarter second, whose wait a late `working` could end (T-2377's report). A3 is dropped: a Codex subagent raises no turn
-  event (P6). With it: the flaky Linux test, the gate's testdata gap, the page using serve's lane table (Concerns).
+  event (P6). With it: the page using serve's lane table (Concerns).
 - **Done since the first build:** the nightly's Codex failures were faults of the live rows, the notes' claims hold (T-2346); T-2347,
   T-2348 (test only); OpenCode's live tier could never be recorded green (T-2349). The nightly by hand is green on 79cb60a, all five
   live tiers are recorded at the installed versions, RV-452 is closed.
@@ -74,11 +73,10 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Concerns (12-09)
-- (12-23) **A flaky test on Linux:** `TestDropFreeFailsAfterTheRecord/three_failures` (`internal/app/verdict_test.go:377`) resumes while the drop still
-  runs and gets "retry when it settles" (the GREEN nightly on c9c1c0c, its Linux step). The test must wait for the drop to settle first.
-- (12-23) **The gate missed a red test:** T-2366 added files to `tests/conformance/testdata/waits`, which the kinds' tests read (`kinds/claude/kind`,
-  `kinds/codex/kind`), and the gate ran neither package: it picks packages by Go imports. Only the nightly saw it. Let the gate add the packages
-  whose tests read a changed `testdata` dir, or give each kind its own captures.
+- (12-24, T-2387) **Kit files whose readers no per-merge check runs:** a change of only `docs/agents/**`, `docs/state-model.md`, `docs/module-map.md`, `AGENTS.md`
+  or `Makefile` runs the guard or `check_release` and not the packages that read them; the nightly does. Accepted while the nightly is daily.
+- (12-24, T-2388) After Rex restarts, a restore that meets an agent already started by a brief writes `FAIL <agent> is working` to restore.log: harmless, reads as
+  a fault. Word it as a skip with the next change in `internal/launch`'s restore.
 - (12-23) **obor web and serve both read every lane's git state:** the page runs `git status` per lane at each refresh, serve keeps the same table
   (`internal/app/lanescan.go`). On a loaded Mac both compete with the work. After T-2374: let the page take serve's table while serve is up, and
   drop its own read there (one source, fewer git runs).

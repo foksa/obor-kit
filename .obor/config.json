@@ -199,6 +199,16 @@
       ],
       "rules": [
         {
+          "name": "captures",
+          "paths": [
+            "web/src/lib/testdata/**"
+          ],
+          "run": [
+            "check_web",
+            "check_affected"
+          ]
+        },
+        {
           "name": "web",
           "paths": [
             "web/src/**",
