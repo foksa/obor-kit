@@ -11,7 +11,8 @@
 // shell, no agent started, live_fit.go;
 // NEWLINE=1 with a TERMINAL: the newline row NL-L1, the bytes each key a new line could be reaches a byte reader on the
 // shell with, no agent started, live_newline.go; SERVER=1 with KIND=herdr: obor's start of a herdr server alone,
-// live_server.go; WAITS=1 with KIND=claude and TURN=1: the WAIT-claude rows alone, Claude's hooks around a wait on the
+// live_server.go; ROLES=1 with KIND=rex: the role pane rows alone, serve and obor restart opening a missing role pane,
+// live_rexroles.go; WAITS=1 with KIND=claude and TURN=1: the WAIT-claude rows alone, Claude's hooks around a wait on the
 // owner, on a session of their own, live_waits_claude.go; the WAIT matrices run only when WAITS is set). Each check
 // prints one line,
 // `PASS|FAIL|SKIP|WARN <id> <fact> (<driver file:line>, CAP §x)`, and the last line sums them (CAP:

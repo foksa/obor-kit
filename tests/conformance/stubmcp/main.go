@@ -4,6 +4,7 @@
 //
 //	obor-stub mcp [label…]   record {pid, ppid, cwd, argv, env}; then a stdio MCP server: initialize, tools/list, tools/call (pong), ping
 //	obor-stub hook <name>    record the same plus the hook's stdin; exit 0, no output
+//	obor-stub agent [args…]  record the same, then stand in for a Claude session in a pane (agent)
 //
 // Records go to <the binary's dir>/../out/<mode>-<name>-<pid>.json: a Codex MCP server gets a stripped environment, so
 // the output path cannot come from a variable.
@@ -17,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -36,6 +38,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "agent" {
+		if err := agent(out, os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "stubmcp:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := write(out, newRecord("mcp", strings.Join(os.Args[min(2, len(os.Args)):], "-"), "")); err != nil {
 		fmt.Fprintln(os.Stderr, "stubmcp:", err)
 	}
@@ -45,16 +54,49 @@ func main() {
 	}
 }
 
+// turn is how long the stand-in agent's turn takes.
+const turn = time.Second
+
+// agent stands in for an interactive Claude session: it records its start (its argv holds the first prompt), then makes
+// a turn of it and of each line typed at it, recorded as agentline-<n>. A turn is Claude's OSC 7501 status, working then
+// idle, and no model call. It ends with its input, or at Claude's /exit.
+func agent(out string, in io.Reader, tty io.Writer) error {
+	if err := write(out, newRecord("agent", "", "")); err != nil {
+		return err
+	}
+	status := func(state string) { fmt.Fprintf(tty, "\033]7501;state=%s:app=claude-code\007", state) }
+	work := func() {
+		status("working")
+		time.Sleep(turn)
+		status("idle")
+	}
+	work()
+	sc := bufio.NewScanner(in)
+	for n := 1; sc.Scan(); n++ {
+		switch strings.TrimSpace(sc.Text()) {
+		case "":
+			continue
+		case "/exit":
+			return nil
+		}
+		if err := write(out, newRecord("agentline", fmt.Sprint(n), sc.Text())); err != nil {
+			return err
+		}
+		work()
+	}
+	return sc.Err()
+}
+
 // Record is what one run of the stub saw. The live tier reads it back (tests/conformance).
 type Record struct {
-	Mode  string            `json:"mode"` // mcp or hook
+	Mode  string            `json:"mode"` // mcp, hook, agent or agentline
 	Name  string            `json:"name"` // the hook's name; an MCP server's labels (the args after mcp, joined by -)
 	PID   int               `json:"pid"`
 	PPID  int               `json:"ppid"`
 	Cwd   string            `json:"cwd"`
 	Argv  []string          `json:"argv"`
 	Env   map[string]string `json:"env"`
-	Stdin string            `json:"stdin,omitempty"`
+	Stdin string            `json:"stdin,omitempty"` // a hook's stdin; an agentline's line
 }
 
 func newRecord(mode, name, stdin string) Record {

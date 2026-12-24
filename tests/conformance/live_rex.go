@@ -43,10 +43,12 @@ type rexLab struct {
 	bin, root, sock, state string
 	env                    []string // every rex command's and the server's
 	leak                   []string // NAME=VALUE the server alone gets besides env: an identity its blocks must not keep
+	restore                bool     // start brings the state dir's sessions back, as the person's server does
 	server                 *exec.Cmd
 	cl                     *rex.Client
 }
 
+// rexLive runs the Rex rows: the server's (rexServerRows), then the role panes' (rexRoles; ROLES=1: those alone).
 func rexLive() {
 	bin, err := exec.LookPath("rex")
 	if err != nil {
@@ -56,6 +58,14 @@ func rexLive() {
 		}
 		bin = rexBundle
 	}
+	if os.Getenv("ROLES") != "1" {
+		rexServerRows(bin)
+	}
+	rexRoles(bin)
+}
+
+// rexServerRows are the REX rows with the rex CLI bin.
+func rexServerRows(bin string) {
 	// /tmp, not TMPDIR: the socket's path must stay under a unix socket's 104 bytes.
 	root, err := os.MkdirTemp("/tmp", "obrex-")
 	if err != nil {
@@ -136,7 +146,7 @@ func (l *rexLab) rex(args ...string) (string, error) {
 // start runs the server and waits for its socket to answer.
 func (l *rexLab) start() error {
 	l.server = exec.Command(l.bin, "server", "run", "--listen", "unix://"+l.sock, "--state-dir", l.state,
-		"--config", filepath.Join(l.root, "init.lua"), "--restore=false")
+		"--config", filepath.Join(l.root, "init.lua"), fmt.Sprintf("--restore=%v", l.restore))
 	l.server.Env, l.server.Dir = append(append([]string{}, l.env...), l.leak...), filepath.Join(l.root, "work")
 	logf, err := os.Create(filepath.Join(l.root, "server.log"))
 	if err != nil {
