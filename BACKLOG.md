@@ -7,9 +7,10 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-23 20:00. **v0.66.0 is shipped (tag, GitHub release, installed on this Mac); nothing is in flight.** Contract of `obor show`:
-`docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
-- **To see live, not tried before the ship:** on the iPad's Home Screen obor web's Terminal in Full screen (is the toolbar sharp), an
+State, 2026-12-24 11:00. **v0.66.0 is shipped and installed. `make release V=0.67.0` is built, untagged; it waits for the owner's `! make ship`.** Until then merge no code and
+no change to this release's notes, guide, `skills/` or `templates/`. Nothing is in flight; RV-463 to RV-466 are closed; the nightly by hand is GREEN on a4bdd3b, its one
+browser test timeout was the test's own fault (T-2392). Contract of `obor show`: `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
+- **To see live (v0.66.0's, asked of the owner 12-23):** on the iPad's Home Screen obor web's Terminal in Full screen (is the toolbar sharp), an
   `obor show` link tapped on the phone, a tunnel-game dispatch to a lane with no pane in rex (a pane at once, T-2370), and the lead's line at
   the first real permission of a subagent (T-2378). Ask the owner how the first three went.
 - **Merged for v0.67.0:** serve and `obor restart` place a missing role pane themselves (T-2382, T-2383, RV-463 closed; asked through usage-window-starter 12-24).
