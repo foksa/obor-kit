@@ -495,7 +495,7 @@ func (a *App) fireReview(ctx context.Context, p *proj, fx *Loop, q *reviewReq, s
 	if err == nil {
 		var st port.Started
 		st, err = fx.Agents.Launch(ctx, port.Launch{Agent: s.Agent, Fresh: true, Prompt: brief,
-			Place: rolePlacer(fx, s.Agent, errors.New)})
+			Place: rolePlacer(fx, s.Agent)})
 		trust, err = trustHeld(st, err) // held: started, the reviewer takes its brief once the dialog is answered
 	}
 	if err != nil {

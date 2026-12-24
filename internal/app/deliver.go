@@ -4,7 +4,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -310,7 +309,7 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 				p.launching[q.Msg().To] = true // this start's own report of itself keeps the mark (App.started)
 				a.mu.Unlock()
 				st, err := fx.Agents.Launch(ctx, port.Launch{Agent: q.Msg().To, Pane: target, Fresh: true, Prompt: q.Msg().Line,
-					Place: rolePlacer(fx, q.Msg().To, errors.New)})
+					Place: rolePlacer(fx, q.Msg().To)})
 				a.mu.Lock()
 				delete(p.launching, q.Msg().To)
 				a.mu.Unlock()

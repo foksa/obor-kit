@@ -61,7 +61,7 @@ func (a *App) agentStart(ctx context.Context, p *proj, c wire.AgentStartReq) (st
 	if fx.Agents == nil {
 		return "", fmt.Errorf("start: serve has no launcher for %s", p.name)
 	}
-	st, err := fx.Agents.Launch(ctx, port.Launch{Agent: c.Agent, Fresh: c.Fresh, NoStop: true, Place: placerOf(fx, c.Agent)})
+	st, err := fx.Agents.Launch(ctx, port.Launch{Agent: c.Agent, Fresh: c.Fresh, NoStop: true, Place: rolePlacer(fx, c.Agent)})
 	trust, err := trustHeld(st, err)
 	if err != nil {
 		return "", ownerStartRefused(c.Agent, err)
@@ -86,44 +86,30 @@ func (a *App) agentStart(ctx context.Context, p *proj, c wire.AgentStartReq) (st
 }
 
 // rolePlacer is the Launch.Place every start of a role agent passes (the owner's Start and serve's starts of the
-// integrator, the reviewer and a brief's role agent): fx.PlaceAgent, behind the one rule that a new pane needs the
-// role's type (roles.<role> must be set), and with a failed placement naming `obor setup role <role>`. why words the
-// rule's refusal line for the caller; nil without a PlaceAgent.
-func rolePlacer(fx *Loop, agent string, why func(string) error) *port.Placer {
+// integrator, the reviewer and a brief's role agent): fx.PlaceAgent, which checks the role's model and names
+// `obor setup role <role>` on a refusal; nil without a PlaceAgent.
+func rolePlacer(fx *Loop, agent string) *port.Placer {
 	if fx.PlaceAgent == nil {
 		return nil
 	}
 	return &port.Placer{Place: func(ctx context.Context, env []string) (string, error) {
-		info, _ := fx.Cfg.AgentLookup(agent, "")
-		if info.Type == "" {
-			return "", why(fmt.Sprintf("roles.%s is not set (a model ref, e.g. <model>[:<effort>]): a new pane for %s "+
-				"needs it", info.Role, agent))
-		}
-		pane, err := fx.PlaceAgent(ctx, agent, env)
-		if err != nil {
-			return "", fmt.Errorf("%w; obor setup role %s", err, info.Role)
-		}
-		return pane, nil
+		return fx.PlaceAgent(ctx, agent, env)
 	}}
 }
 
-// placerOf is the owner Start's Launch.Place for agent: rolePlacer with the start's own wording and its no_type
-// refusal code (as obor lead refuses a new lead pane without roles.lead).
-func placerOf(fx *Loop, agent string) *port.Placer {
-	return rolePlacer(fx, agent, func(text string) error {
-		return refusal(wire.StartNoType, "start: "+text)
-	})
-}
-
-// ownerStartRefused is a failed start's refusal with its code: a refusal keeps its own (the placement's no_type), the agent
-// running is running, no session to resume is no_session, and any other failure is failed with the launcher's line
-// (a retry hint in it says how to start the agent again).
+// ownerStartRefused is a failed start's refusal with its code: a refusal keeps its own, a missing role model is
+// no_type with the start's wording (project.NoTypeError), the agent running is running, no session to resume is
+// no_session, and any other failure is failed with the launcher's line (a retry hint in it says how to start the
+// agent again).
 func ownerStartRefused(agent string, err error) error {
 	var r *wire.Refusal
 	var running *port.Running
+	var noType project.NoTypeError
 	switch {
 	case errors.As(err, &r):
 		return err
+	case errors.As(err, &noType):
+		return refusal(wire.StartNoType, "start: "+noType.Error())
 	case errors.As(err, &running):
 		return refusal(wire.StartRunning, "start: "+running.Error())
 	case port.NoSession(err):

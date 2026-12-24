@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/herdr/herdrtest"
+	"obor/internal/project"
 	"obor/internal/testkit"
 )
 
@@ -206,7 +208,7 @@ func TestPlaceLanePlacesALanePane(t *testing.T) {
 // line); a lane's agent gets none.
 func TestPlaceAgentPlacesARolePane(t *testing.T) {
 	t.Parallel()
-	x := newFx(t, testkit.Set("agents.roles.reviewer", "opus"))
+	x := newFx(t, testkit.Set("agents.roles", `{"lead":"opus","reviewer":"opus"}`))
 	x.lane(t, "L-01")
 	env := []string{"OBOR_ROLE=lead"}
 	for _, c := range []struct {
@@ -239,14 +241,153 @@ func TestPlaceAgentPlacesARolePane(t *testing.T) {
 	}
 }
 
+// PlaceAgent prepares the role as obor setup role does before the pane is placed: triage gets docs/BUGS.md when it is
+// missing (a file already there is left alone), the reviewer and the deep dive get the reviews ignore line once, and
+// the integrator gets neither.
+func TestPlaceAgentPreparesTheRole(t *testing.T) {
+	t.Parallel()
+	const roles = `{"triage":"opus","reviewer":"opus","deep_dive":"opus","integrator":"opus"}`
+	t.Run("triage seeds docs/BUGS.md before the pane and leaves a file there alone", func(t *testing.T) {
+		t.Parallel()
+		x := newFx(t, testkit.Set("agents.roles", roles))
+		s, out := x.newSetup(t)
+		s.Dir = x.Root
+		spy := &placeSpy{TerminalSetup: s.T}
+		saw := false
+		spy.before = func() { saw = x.Exists("docs/BUGS.md") }
+		s.T = spy
+		if _, err := s.PlaceAgent(context.Background(), "pj-triage", nil); err != nil {
+			t.Fatalf("PlaceAgent pj-triage: %v\n%s", err, out)
+		}
+		if len(spy.got) != 1 || !saw {
+			t.Fatalf("placed %d panes (docs/BUGS.md there at placement: %v), want one with the seed first\n%s",
+				len(spy.got), saw, out)
+		}
+		if got := x.Read("docs/BUGS.md"); !strings.Contains(got, "# Bugs") {
+			t.Errorf("docs/BUGS.md = %q, want the kit's BUGS.md", got)
+		}
+		x.Write("docs/BUGS.md", "mine\n")
+		if _, err := s.PlaceAgent(context.Background(), "pj-triage", nil); err != nil {
+			t.Fatalf("second PlaceAgent pj-triage: %v\n%s", err, out)
+		}
+		if got := x.Read("docs/BUGS.md"); got != "mine\n" {
+			t.Errorf("docs/BUGS.md after a second placement = %q, want mine", got)
+		}
+	})
+	for _, role := range []string{"reviewer", "deep_dive"} {
+		t.Run(role+" adds the reviews ignore line once", func(t *testing.T) {
+			t.Parallel()
+			x := newFx(t, testkit.Set("agents.roles", roles))
+			if strings.Contains(x.Read(".gitignore"), "docs/reviews/") {
+				t.Fatalf("precondition: docs/reviews/ is already ignored:\n%s", x.Read(".gitignore"))
+			}
+			s, out := x.newSetup(t)
+			s.Dir = x.Root
+			spy := &placeSpy{TerminalSetup: s.T}
+			saw := false
+			spy.before = func() { saw = strings.Contains(x.Read(".gitignore"), "docs/reviews/") }
+			s.T = spy
+			agent := x.Cfg().RoleAgents()
+			name := ""
+			for _, rc := range agent {
+				if rc.Role.Name == role {
+					name = rc.Agent
+				}
+			}
+			if name == "" {
+				t.Fatalf("precondition: no agent for %s", role)
+			}
+			if _, err := s.PlaceAgent(context.Background(), name, nil); err != nil {
+				t.Fatalf("PlaceAgent %s: %v\n%s", name, err, out)
+			}
+			if len(spy.got) != 1 || !saw {
+				t.Fatalf("placed %d panes (ignore line there at placement: %v), want one with the line first\n%s",
+					len(spy.got), saw, out)
+			}
+			gi := x.Read(".gitignore")
+			if strings.Count(gi, "docs/reviews/") != 1 {
+				t.Errorf("%s: .gitignore =\n%s\nwant docs/reviews/ once", name, gi)
+			}
+			if _, err := s.PlaceAgent(context.Background(), name, nil); err != nil {
+				t.Fatalf("second PlaceAgent %s: %v\n%s", name, err, out)
+			}
+			if again := x.Read(".gitignore"); again != gi {
+				t.Errorf("%s: .gitignore changed on a second placement:\nfirst:\n%s\nsecond:\n%s", name, gi, again)
+			}
+		})
+	}
+	t.Run("integrator seeds and ignores neither", func(t *testing.T) {
+		t.Parallel()
+		x := newFx(t, testkit.Set("agents.roles", roles))
+		gi := x.Read(".gitignore")
+		s, out := x.newSetup(t)
+		s.Dir = x.Root
+		spy := &placeSpy{TerminalSetup: s.T}
+		s.T = spy
+		if _, err := s.PlaceAgent(context.Background(), "pj-int", nil); err != nil {
+			t.Fatalf("PlaceAgent pj-int: %v\n%s", err, out)
+		}
+		if len(spy.got) != 1 {
+			t.Fatalf("placed %d panes, want one", len(spy.got))
+		}
+		if x.Exists("docs/BUGS.md") {
+			t.Error("integrator seeded docs/BUGS.md")
+		}
+		if got := x.Read(".gitignore"); got != gi {
+			t.Errorf("integrator changed .gitignore:\n%s\nwant:\n%s", got, gi)
+		}
+	})
+}
+
+// A seed that cannot be written is a failed placement: no pane is placed.
+func TestPlaceAgentSeedFailurePlacesNothing(t *testing.T) {
+	t.Parallel()
+	x := newFx(t, testkit.Set("agents.roles", `{"triage":"opus"}`))
+	x.kit = t.TempDir() // no templates/BUGS.md: the seed cannot be read
+	s, out := x.newSetup(t)
+	s.Dir = x.Root
+	spy := &placeSpy{TerminalSetup: s.T}
+	s.T = spy
+	_, err := s.PlaceAgent(context.Background(), "pj-triage", nil)
+	want := "cannot write docs/BUGS.md; obor setup role triage"
+	if err == nil || err.Error() != want {
+		t.Fatalf("PlaceAgent with an unwritable seed: %v, want %q\n%s", err, want, out)
+	}
+	if len(spy.got) != 0 || x.Exists("docs/BUGS.md") {
+		t.Errorf("a failed seed placed %d panes and docs/BUGS.md exists %v", len(spy.got), x.Exists("docs/BUGS.md"))
+	}
+}
+
+// A role with no model set is refused before a pane is placed, with a project.NoTypeError and the setup hint.
+func TestPlaceAgentRefusesARoleWithNoModel(t *testing.T) {
+	t.Parallel()
+	x := newFx(t, testkit.Set("agents.roles.reviewer", ""))
+	s, out := x.newSetup(t)
+	s.Dir = x.Root
+	spy := &placeSpy{TerminalSetup: s.T}
+	s.T = spy
+	_, err := s.PlaceAgent(context.Background(), "pj-rev", nil)
+	var noType project.NoTypeError
+	const want = "roles.reviewer is not set (a model ref, e.g. <model>[:<effort>]): a new pane for pj-rev needs it; " +
+		"obor setup role reviewer"
+	if !errors.As(err, &noType) || err.Error() != want || len(spy.got) != 0 {
+		t.Fatalf("PlaceAgent with no model: %v (NoTypeError %v), placed %d; want %q and none\n%s", err,
+			errors.As(err, &noType), len(spy.got), want, out)
+	}
+}
+
 // placeSpy is a terminal that records each placement it is asked for and places it on the terminal it wraps.
 type placeSpy struct {
 	port.TerminalSetup
-	got []port.Placement
+	got    []port.Placement
+	before func() // called at each Place, before the terminal places it
 }
 
 func (s *placeSpy) Place(ctx context.Context, p port.Placement) (string, error) {
 	s.got = append(s.got, p)
+	if s.before != nil {
+		s.before()
+	}
 	return s.TerminalSetup.Place(ctx, p)
 }
 

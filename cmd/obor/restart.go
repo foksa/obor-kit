@@ -86,7 +86,7 @@ func restart(args []string) int {
 	// starts and the lanes keep their paths.
 	if !stopIt {
 		if info, ok := cfg.AgentLookup(req.Agent, ""); ok && info.Role != "" && info.Role != "lead" && info.Lane == "" {
-			req.Place = roleAgentPlacer(cfg, repo.Root, project.OSEnv, t.Setup, out, req.Agent, info.Role)
+			req.Place = roleAgentPlacer(repo.Root, project.OSEnv, t.Setup, out, req.Agent)
 		}
 	}
 	l := &launch.Launcher{Env: project.OSEnv, H: t.Control, Out: out, Cfg: cfg}
@@ -112,24 +112,15 @@ func restart(args []string) int {
 }
 
 // roleAgentPlacer is `obor restart <role agent>`'s Launch.Place for a role agent with no pane: a pane placed as
-// obor setup role <role> --start places it (setup's PlaceAgent), with a failed placement naming the command that
-// places one by hand. nil without a terminal setup.
-func roleAgentPlacer(cfg *config.Config, root string, env project.Env, ts port.TerminalSetup, out io.Writer, agent, role string) *port.Placer {
+// obor setup role <role> --start places it (setup's PlaceAgent, with its errors naming the command that places one by
+// hand). nil without a terminal setup.
+func roleAgentPlacer(root string, env project.Env, ts port.TerminalSetup, out io.Writer, agent string) *port.Placer {
 	if ts == nil {
 		return nil
 	}
 	return &port.Placer{Place: func(ctx context.Context, vars []string) (string, error) {
-		rc, _ := cfg.Role(role)
-		if rc.Type == "" {
-			return "", fmt.Errorf("roles.%s is not set (a model ref, e.g. <model>[:<effort>]): a new pane for %s needs it; "+
-				"obor setup role %s", role, agent, role)
-		}
-		s := &setup.Setup{Dir: root, Env: env, T: ts, Out: out}
-		pane, err := s.PlaceAgent(ctx, agent, vars)
-		if err != nil {
-			return "", fmt.Errorf("%w; obor setup role %s", err, role)
-		}
-		return pane, nil
+		s := &setup.Setup{Kit: project.KitRoot(env), Dir: root, Env: env, T: ts, Out: out}
+		return s.PlaceAgent(ctx, agent, vars)
 	}}
 }
 

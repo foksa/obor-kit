@@ -74,45 +74,86 @@ func TestRestartHandoffOnlyWithTheFlag(t *testing.T) {
 }
 
 // obor restart <role agent> with no pane places one as obor setup role <role> --start places it (a roles tab of the
-// project) and starts the agent in it.
+// project) and starts the agent in it. A triage agent's pane gets the kit's docs/BUGS.md before it is placed.
 func TestRestartRoleAgentWithNoPanePlacesOne(t *testing.T) {
 	t.Parallel()
+	for _, c := range []struct {
+		name, role, agent, seed string
+	}{
+		{"advisor", "advisor", "pj-advisor", ""},
+		{"triage", "triage", "pj-triage", "# Bugs"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p := testkit.NewPlain(t)
+			p.Config(testkit.Set("agents.roles", `{"advisor":"opus","lead":"opus","triage":"opus"}`))
+			f := p.Herdr()
+			f.Shell("w1:p1", "pj-lead", p.Root) // the project's workspace: the role pane goes in a roles tab
+			srv := herdrtest.Serve(t, f)
+			kitDir, _ := filepath.Abs("../..")
+			env := []string{"HERDR_SOCKET_PATH=" + srv.Path, "HOME=" + p.Base + "/home",
+				"OBOR_STATE_HOME=" + p.Base + "/state", "OBOR_RESTART_WAIT=1", callDown,
+				"OBOR_PLUGIN_ROOT=" + kitDir}
+			if c.seed != "" && p.Exists("docs/BUGS.md") {
+				t.Fatalf("precondition: docs/BUGS.md exists before the restart")
+			}
+			rc, stdout, stderr := run(t, p.Root, env, "restart", c.agent)
+			if rc != 0 || stderr != "" || !strings.HasPrefix(lastLine(stdout), "RESTARTED "+c.agent+" (pane ") {
+				t.Fatalf("obor restart %s with no pane: exit %d\n%s---\n%s", c.agent, rc, stdout, stderr)
+			}
+			var start string
+			for _, r := range srv.Requests() {
+				if r.Method == "agent.start" {
+					start = string(r.Params)
+				}
+			}
+			if start == "" {
+				t.Fatalf("precondition: no agent.start\n%s", stdout)
+			}
+			placed := ""
+			f.Locked(func() {
+				for _, q := range f.Panes {
+					if q.Label == c.agent && q.Kind == "claude" && q.Name == c.agent {
+						placed = q.ID
+					}
+				}
+			})
+			if placed == "" {
+				t.Fatalf("no pane labelled %s running its agent: %+v\n%s", c.agent, f.Panes, stdout)
+			}
+			if !strings.Contains(start, `"pane_id":"`+placed+`"`) {
+				t.Errorf("agent.start %s, want it in the placed pane %s", start, placed)
+			}
+			if !strings.HasPrefix(lastLine(stdout), "RESTARTED "+c.agent+" (pane "+placed+", ") {
+				t.Errorf("the result line %q does not name the placed pane %s", lastLine(stdout), placed)
+			}
+			if c.seed != "" && !strings.Contains(p.Read("docs/BUGS.md"), c.seed) {
+				t.Errorf("docs/BUGS.md = %q, want the kit's %q", p.Read("docs/BUGS.md"), c.seed)
+			}
+		})
+	}
+}
+
+// obor restart <role agent> with no model set is refused with the one placement text, naming `obor setup role <role>`,
+// and places nothing.
+func TestRestartRoleAgentMissingModelIsOneText(t *testing.T) {
+	t.Parallel()
 	p := testkit.NewPlain(t)
-	p.Config(testkit.Set("agents.roles", `{"advisor":"opus","lead":"opus"}`))
+	p.Config(testkit.Set("agents.roles", `{"lead":"opus","reviewer":""}`))
 	f := p.Herdr()
-	f.Shell("w1:p1", "pj-lead", p.Root) // the project's workspace: the role pane goes in a roles tab
 	srv := herdrtest.Serve(t, f)
 	env := []string{"HERDR_SOCKET_PATH=" + srv.Path, "HOME=" + p.Base + "/home",
 		"OBOR_STATE_HOME=" + p.Base + "/state", "OBOR_RESTART_WAIT=1", callDown}
-	rc, stdout, stderr := run(t, p.Root, env, "restart", "pj-advisor")
-	if rc != 0 || stderr != "" || !strings.HasPrefix(lastLine(stdout), "RESTARTED pj-advisor (pane ") {
-		t.Fatalf("obor restart pj-advisor with no pane: exit %d\n%s---\n%s", rc, stdout, stderr)
+	rc, stdout, stderr := run(t, p.Root, env, "restart", "pj-rev")
+	want := "FAIL roles.reviewer is not set (a model ref, e.g. <model>[:<effort>]): a new pane for pj-rev needs it; " +
+		"obor setup role reviewer"
+	if rc != 1 || lastLine(stdout) != want || stderr != "" {
+		t.Fatalf("obor restart pj-rev with no model: exit %d, %q, %q; want 1, last line %q, %q", rc, stdout, stderr, want, "")
 	}
-	var start string
 	for _, r := range srv.Requests() {
-		if r.Method == "agent.start" {
-			start = string(r.Params)
+		if r.Method == "tab.create" || r.Method == "pane.split" || r.Method == "agent.start" {
+			t.Errorf("a refused restart made %s: %s", r.Method, r.Params)
 		}
-	}
-	if start == "" {
-		t.Fatalf("precondition: no agent.start\n%s", stdout)
-	}
-	placed := ""
-	f.Locked(func() {
-		for _, q := range f.Panes {
-			if q.Label == "pj-advisor" && q.Kind == "claude" && q.Name == "pj-advisor" {
-				placed = q.ID
-			}
-		}
-	})
-	if placed == "" {
-		t.Fatalf("no pane labelled pj-advisor running its agent: %+v\n%s", f.Panes, stdout)
-	}
-	if !strings.Contains(start, `"pane_id":"`+placed+`"`) {
-		t.Errorf("agent.start %s, want it in the placed pane %s", start, placed)
-	}
-	if !strings.HasPrefix(lastLine(stdout), "RESTARTED pj-advisor (pane "+placed+", ") {
-		t.Errorf("the result line %q does not name the placed pane %s", lastLine(stdout), placed)
 	}
 }
 

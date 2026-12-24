@@ -35,8 +35,12 @@ func startRig(t *testing.T, pre func(r *loopRig), edits ...func(map[string]any))
 }
 
 // placeAgentPane is the Loop's PlaceAgent on the rig: a shell pane labelled agent in the project (obor setup role's
-// placement is setup's, which the app does not run), its created event sent.
+// placement is setup's, which the app does not run), its created event sent. A role with no model is refused as
+// setup.PlaceAgent refuses it (a project.NoTypeError naming `obor setup role <role>`).
 func (r *loopRig) placeAgentPane(_ context.Context, agent string, _ []string) (string, error) {
+	if info, ok := r.p.Cfg().AgentLookup(agent, ""); ok && info.Type == "" {
+		return "", fmt.Errorf("%w; obor setup role %s", project.NoTypeError{Role: info.Role, Agent: agent}, info.Role)
+	}
 	r.mu.Lock()
 	r.agentPlaces = append(r.agentPlaces, agent)
 	id := fmt.Sprintf("w1:p%d", 80+len(r.agentPlaces))
@@ -183,15 +187,16 @@ func TestAgentStartRefusals(t *testing.T) {
 	}
 	running := func(r *loopRig) { r.addPane(agentPane("w1:p6", "pj-rev", r.p.Root)) }
 	for _, c := range []struct {
-		name, agent, code string
-		pre               func(r *loopRig)
-		edits             []func(map[string]any)
-		launches          int
+		name, agent, code, text string
+		pre                     func(r *loopRig)
+		edits                   []func(map[string]any)
+		launches                int
 	}{
 		{name: "lane", agent: "pj-l-01", code: wire.StartLane},
 		{name: "running", agent: "pj-rev", code: wire.StartRunning, pre: running},
 		{name: "stopped project", agent: "pj-rev", code: wire.PromptStopped},
 		{name: "no type", agent: "pj-rev", code: wire.StartNoType, launches: 1,
+			text:  "start: roles.reviewer is not set (a model ref, e.g. <model>[:<effort>]): a new pane for pj-rev needs it",
 			edits: []func(map[string]any){testkit.Set("agents.roles.reviewer", "")}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -204,6 +209,9 @@ func TestAgentStartRefusals(t *testing.T) {
 				_, err := r.agentStart("s1", c.agent, false)
 				if refusalCode(err) != c.code {
 					t.Fatalf("start of %s: %v (code %q); want %q", c.agent, err, refusalCode(err), c.code)
+				}
+				if c.text != "" && err.Error() != c.text {
+					t.Errorf("start of %s: %q; want %q", c.agent, err.Error(), c.text)
 				}
 				if l, p, f := r.agents.Launches(), r.placedAgents(), r.ownerStarts(); len(l) != c.launches || len(p) != 0 || len(f) != 0 {
 					t.Errorf("a refused start launched %+v (want %d), placed %q, recorded %+v", l, c.launches, p, f)

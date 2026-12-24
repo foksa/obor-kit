@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -178,7 +179,7 @@ func TestRoleStartFailedPlacementIsNeedsYou(t *testing.T) {
 			bubble(t, func(t *testing.T) {
 				r := roleFlowRig(t, f)
 				r.placeAgent = func(context.Context, string, []string) (string, error) {
-					return "", errors.New(placeErr)
+					return "", fmt.Errorf("%s; obor setup role %s", placeErr, f.role)
 				}
 				r.start()
 				r.later(time.Minute)
@@ -215,6 +216,44 @@ func TestRoleStartFailedPlacementIsNeedsYou(t *testing.T) {
 				for _, p := range r.panes() {
 					if p.Label == f.agent && p.Agent != "" {
 						t.Errorf("a failed placement started %s in %s", f.agent, p.ID)
+					}
+				}
+			})
+		})
+	}
+}
+
+// Each automatic start of a role agent whose role has no model set is needs-you with the one placement text from
+// setup.PlaceAgent, naming `obor setup role <role>`; nothing is placed or started.
+func TestRoleStartMissingModelIsOneText(t *testing.T) {
+	t.Parallel()
+	for _, f := range roleStartFlows() {
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				f.edits = append(f.edits, testkit.Set("agents.roles."+f.role, ""))
+				r := roleFlowRig(t, f)
+				r.start()
+				r.later(time.Minute)
+				f.trigger(t, r)
+				r.waitFor("the missing model's needs-you", func() bool { return r.facts() == 1 })
+				var fact event.Record
+				for _, q := range r.app.Status().Project.Facts {
+					if q.Step == event.StepNeedsYou {
+						fact = q
+					}
+				}
+				want := "roles." + f.role + " is not set (a model ref, e.g. <model>[:<effort>]): a new pane for " +
+					f.agent + " needs it; obor setup role " + f.role
+				if reason := fact.Fact().Reason; !strings.Contains(reason, want) {
+					t.Errorf("the needs-you %q does not name %q", reason, want)
+				}
+				if len(r.placedAgents()) != 0 {
+					t.Errorf("a missing model placed %q; want none", r.placedAgents())
+				}
+				for _, p := range r.panes() {
+					if p.Label == f.agent && p.Agent != "" {
+						t.Errorf("a missing model started %s in %s", f.agent, p.ID)
 					}
 				}
 			})

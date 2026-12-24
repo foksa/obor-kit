@@ -468,6 +468,6 @@ func (a *App) startIntegrator(ctx context.Context, fx *Loop, root string, l port
 		}
 	}
 	l.Agent, l.Pane = p.integrator, ""
-	l.Place = rolePlacer(fx, p.integrator, errors.New) // a role agent with no pane gets one, as obor setup role does
+	l.Place = rolePlacer(fx, p.integrator) // a role agent with no pane gets one, as obor setup role does
 	return fx.Agents.Launch(ctx, l)
 }

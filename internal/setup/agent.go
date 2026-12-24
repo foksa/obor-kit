@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -173,7 +174,7 @@ func (s *Setup) role(ctx context.Context, args []string) error {
 }
 
 // rolePane places the role name's pane where w says, starting its agent when startNow (its model the launcher's:
-// roles.<role>).
+// roles.<role>), after preparing the role's seeds and ignore line.
 func (s *Setup) rolePane(ctx context.Context, name string, w where, startNow bool) (placed, error) {
 	if err := s.load(); err != nil {
 		return placed{}, err
@@ -196,18 +197,27 @@ func (s *Setup) rolePane(ctx context.Context, name string, w where, startNow boo
 		}
 	}
 
+	if err := s.prepareRole(role); err != nil {
+		return placed{}, err
+	}
+	return s.start(ctx, a, w)
+}
+
+// prepareRole copies role's seeded files and adds the reviews dir line to the project's .gitignore for the reviewer and
+// the deep dive before a pane is placed; a file or line already there is left alone. Its error is a failed placement.
+func (s *Setup) prepareRole(role roles.Role) error {
 	for _, rel := range slices.Sorted(maps.Keys(role.Seeds)) { // a custom role's seeded files (triage's docs/BUGS.md)
 		if err := s.copyFile(filepath.Join(s.Kit, "templates", role.Seeds[rel]), rel); err != nil {
-			return placed{}, err
+			return err
 		}
 	}
 	switch role.Name {
 	case "reviewer", "deep_dive": // the reviews dir is gitignored, also in a project init made before it was
 		if _, err := s.ignoreLines(s.reviewsIgnore()); err != nil {
-			return placed{}, err
+			return err
 		}
 	}
-	return s.start(ctx, a, w)
+	return nil
 }
 
 // LeadHere offers the caller's pane to the lead as its home (obor lead when the lead has no pane): the caller is no
@@ -335,10 +345,11 @@ func (s *Setup) place(ctx context.Context, a agent, w where, env []string) (stri
 }
 
 // PlaceAgent places a new pane for agent, the lead or a role agent on no lane, as obor setup role <role> --start places
-// it (a lead tab or a roles tab of the project, in the role's cwd), env the start's env for its shell: serve's start of
-// a stopped role agent with no pane and obor restart <role agent> call it (Launch.Place), and that start types its line
-// in the pane. An agent of no role of the config, a lane's agent or a role setup places none for (the worker, a drive)
-// is refused.
+// it (a lead tab or a roles tab of the project, in the role's cwd), after preparing the role's seeds and ignore line:
+// serve's start of a stopped role agent with no pane and obor restart <role agent> call it (Launch.Place), and that
+// start types its line in the pane. A role whose roles.<role> is not set is refused with a project.NoTypeError, and
+// every failure names `obor setup role <role>`. An agent of no role of the config, a lane's agent or a role setup
+// places none for (the worker, a drive) is refused.
 func (s *Setup) PlaceAgent(ctx context.Context, name string, env []string) (string, error) {
 	if err := s.load(); err != nil {
 		return "", err
@@ -348,11 +359,22 @@ func (s *Setup) PlaceAgent(ctx context.Context, name string, env []string) (stri
 	if !ok || info.Lane != "" || !known || rc.Role.Name == "worker" || rc.Role.Name == roles.Driver {
 		return "", project.Failf("%s is no role agent of %s: no pane placed", name, s.cfg.ProjectName())
 	}
+	if rc.Type == "" {
+		return "", fmt.Errorf("%w; obor setup role %s", project.NoTypeError{Role: info.Role, Agent: name}, info.Role)
+	}
+	if err := s.prepareRole(rc.Role); err != nil {
+		return "", fmt.Errorf("%w; obor setup role %s", err, info.Role)
+	}
 	// The layout is chosen against the panes as they are now: a long-lived terminal adapter keeps its last read.
 	if _, err := s.T.Panes(ctx); err != nil {
-		return "", project.Failf("terminal pane list failed (is the terminal running?)")
+		return "", fmt.Errorf("%w; obor setup role %s", project.Failf("terminal pane list failed (is the terminal running?)"),
+			info.Role)
 	}
-	return s.place(ctx, agent{name: name, cwd: s.cfg.RoleDir(rc.Role), role: rc.Role}, where{}, env)
+	pane, err := s.place(ctx, agent{name: name, cwd: s.cfg.RoleDir(rc.Role), role: rc.Role}, where{}, env)
+	if err != nil {
+		return "", fmt.Errorf("%w; obor setup role %s", err, info.Role)
+	}
+	return pane, nil
 }
 
 // --- placement -------------------------------------------------------------------------------------------
