@@ -1,6 +1,6 @@
 {
- "rex_version": "0.1.0-preview.23",
- "api_revision": 19,
+ "rex_version": "1.0.1",
+ "api_revision": 31,
  "command": "rex api describe --json <method>",
  "methods": [
   {
@@ -66,7 +66,7 @@
   },
   {
    "name": "server.status",
-   "description": "Get the server's identity, session count, configuration, and Tailscale status.",
+   "description": "Get the server's identity, session count, configuration, and Tailscale and pairing status.",
    "invoke": {
     "method": "server.status"
    },
@@ -163,6 +163,88 @@
        "additionalProperties": false
       },
       "description": "Each endpoint the server accepts connections on, primary first. Servers older than API revision 12 leave it out. Doesn't include built-in Tailscale, which the tailscale member describes."
+     },
+     "pairing": {
+      "type": "object",
+      "properties": {
+       "devices": {
+        "type": [
+         "null",
+         "array"
+        ],
+        "items": {
+         "type": "object",
+         "properties": {
+          "connected": {
+           "type": "boolean",
+           "description": "True while the device has a connection to the server open. Left out when it has none."
+          },
+          "id": {
+           "type": "string",
+           "description": "Identifies the device, such as nodekey:7a10…. Pass it to server.pairing.remove."
+          },
+          "name": {
+           "type": "string",
+           "description": "What the device called itself when it paired, such as Jack's iPhone. Left out when the device gave none."
+          },
+          "paired_at": {
+           "type": "string",
+           "description": "When the device paired, as an RFC 3339 timestamp. Left out when the server didn't record it."
+          }
+         },
+         "required": [
+          "id"
+         ],
+         "additionalProperties": false
+        },
+        "description": "The paired devices, oldest first. Left out when there are none."
+       },
+       "error": {
+        "type": "string",
+        "description": "Why pairing couldn't come online, such as no network. Left out when there is no problem."
+       },
+       "open_until": {
+        "type": "string",
+        "description": "Until when a new device can ask to pair, as an RFC 3339 timestamp. Left out when no new device can. Allowing a device closes the window early."
+       },
+       "request": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string",
+          "description": "Six digits that the device also shows. Confirm only if the device in hand shows the same code."
+         },
+         "device_id": {
+          "type": "string",
+          "description": "Identifies the device that asked, such as nodekey:2de6…. Pass it to server.pairing.confirm or server.pairing.reject."
+         },
+         "name": {
+          "type": "string",
+          "description": "What the device calls itself, such as Jack's iPhone. The device chose it, so it proves nothing. Left out when the device gave none."
+         },
+         "requested_at": {
+          "type": "string",
+          "description": "When the device asked, as an RFC 3339 timestamp."
+         }
+        },
+        "description": "The device that has asked to pair and is waiting for an answer. Left out when no device is waiting. Answer it with server.pairing.confirm or server.pairing.reject.",
+        "required": [
+         "device_id",
+         "code",
+         "requested_at"
+        ],
+        "additionalProperties": false
+       },
+       "state": {
+        "type": "string",
+        "description": "'off' (no device is paired and no pairing window is open), 'starting' (coming online), or 'on' (paired devices can connect). Treat a value you don't know as 'starting'."
+       }
+      },
+      "description": "The status of pairing: whether paired devices can reach the server, a device that is asking to pair, and the paired devices. Present only when the server can pair and the caller connected through the server's Unix socket or named pipe, where pairing is managed.",
+      "required": [
+       "state"
+      ],
+      "additionalProperties": false
      },
      "pid": {
       "type": "integer",
@@ -268,12 +350,13 @@
     ],
     "additionalProperties": false
    },
-   "response_example": "{\n  \"pid\": 1234,\n  \"instance_id\": \"7d7e9aca-9a92-41b1-b849-418e76d8f84b\",\n  \"host_id\": \"0e9d6c1f-4a3b-4a52-9c85-2f6d3f6f2f10\",\n  \"started_at\": \"2026-08-13T12:00:00Z\",\n  \"exit_empty\": false,\n  \"session_count\": 2,\n  \"tailscale\": {\n    \"state\": \"running\",\n    \"dns_name\": \"rex.tail1234.ts.net\",\n    \"account\": {\n      \"login_name\": \"alice@example.com\"\n    },\n    \"tailnet_name\": \"Superlogical\",\n    \"allow_tailnet_members\": false,\n    \"https\": {\n      \"state\": \"available\",\n      \"url\": \"https://rex.tail1234.ts.net\"\n    }\n  },\n  \"config\": {\n    \"generation\": 3,\n    \"hash\": \"a3f1c0de5b7e2a94c6d8f0e1b2a3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5\"\n  }\n}",
+   "response_example": "{\n  \"pid\": 1234,\n  \"instance_id\": \"7d7e9aca-9a92-41b1-b849-418e76d8f84b\",\n  \"host_id\": \"0e9d6c1f-4a3b-4a52-9c85-2f6d3f6f2f10\",\n  \"started_at\": \"2026-08-13T12:00:00Z\",\n  \"exit_empty\": false,\n  \"session_count\": 2,\n  \"tailscale\": {\n    \"state\": \"running\",\n    \"dns_name\": \"rex.tail1234.ts.net\",\n    \"account\": {\n      \"login_name\": \"alice@example.com\"\n    },\n    \"tailnet_name\": \"Superlogical\",\n    \"allow_tailnet_members\": false,\n    \"https\": {\n      \"state\": \"available\",\n      \"url\": \"https://rex.tail1234.ts.net\"\n    }\n  },\n  \"pairing\": {\n    \"state\": \"on\",\n    \"open_until\": \"2026-11-29T17:07:31Z\",\n    \"request\": {\n      \"device_id\": \"nodekey:2de6d32549084995e0bd5c6a8c0f5b6f6c2f5a8e0d4b7a1c9e3f2a6b8d0c4e71\",\n      \"name\": \"Jack's iPhone\",\n      \"code\": \"493817\",\n      \"requested_at\": \"2026-11-29T17:03:12Z\"\n    },\n    \"devices\": [\n      {\n        \"id\": \"nodekey:7a109845690c9307f1bd670b7e174241b8d395740237fe34abd5d20f010b9d26\",\n        \"name\": \"laptop\",\n        \"paired_at\": \"2026-11-28T09:12:40Z\",\n        \"connected\": true\n      }\n    ]\n  },\n  \"config\": {\n    \"generation\": 3,\n    \"hash\": \"a3f1c0de5b7e2a94c6d8f0e1b2a3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5\"\n  }\n}",
    "validation_notes": [
     "Two servers report the same `host_id` only when they see the same files, as two servers run by one user on one machine usually do. If the values differ, or either one is missing, assume the servers don't share files. The value means nothing else.",
     "`config` describes the last load of the configuration file. Its `generation` and `hash` match the `config` of a `client.keymap` result taken at the same moment.",
     "A client that saved a keymap can compare `config.hash` and `instance_id` with the values it saved. If either differs, call `client.keymap` again.",
-    "Later changes to `tailscale` arrive as `tailscale_status_changed` events, which only connections that called `session.attach_all` or `session.bootstrap` receive."
+    "Later changes to `tailscale` arrive as `tailscale_status_changed` events, which only connections that called `session.attach_all` or `session.bootstrap` receive.",
+    "`pairing` appears only for a caller that connected through the server's Unix socket or named pipe, because only those callers may manage pairing. Every other caller, such as one over built-in Tailscale or a paired device, gets no `pairing`, just as on a server that can't pair devices. No event reports changes to it, so call `server.status` again to see them. It never holds the pairing link."
    ]
   },
   {
@@ -646,6 +729,13 @@
          },
          "description": "The window's layers, from back to front. The first is the tiled layer, which holds the window's layout and fills the window."
         },
+        "tiled_zoomed_block_id": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "description": "The block of the tiled layer zoomed to fill the window, if any. Focus can be on it or in a floating layer. Draw it over the whole window, behind the floating layers. Layouts keep their normal sizes."
+        },
         "window_id": {
          "type": [
           "string",
@@ -658,7 +748,7 @@
           "string",
           "null"
          ],
-         "description": "The block zoomed to fill the window, if any. Layouts keep their normal sizes, so draw this block over the whole window."
+         "description": "The focused block, if it is zoomed to fill the window. If it equals tiled_zoomed_block_id, draw it as that field says. Otherwise it is in a floating layer, so draw it over the whole window, in front of every layer. Layouts keep their normal sizes."
         }
        },
        "required": [
@@ -695,6 +785,10 @@
    "input_schema": {
     "type": "object",
     "properties": {
+     "idempotency_key": {
+      "type": "string",
+      "description": "A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response."
+     },
      "initial_windows": {
       "type": [
        "null",
@@ -804,6 +898,10 @@
       ],
       "description": "Whether to make the new window the active window. Defaults to true. A session with no active window always makes the new one active."
      },
+     "idempotency_key": {
+      "type": "string",
+      "description": "A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response."
+     },
      "layout": {
       "type": [
        "null",
@@ -901,6 +999,10 @@
       "type": "boolean",
       "description": "Whether to make the anchor's window active and focus the first new block. Defaults to false."
      },
+     "idempotency_key": {
+      "type": "string",
+      "description": "A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response."
+     },
      "layout": {
       "type": [
        "null",
@@ -996,7 +1098,7 @@
     "The server picks the block to split before it starts the new blocks, so a focus change while they start doesn't move the split.",
     "A `block` node in `layout` starts one new block from a `flavor`, such as `com.superlogical.terminal.shell`. A `split` node divides its space in two and holds another node in each of `before` and `after`.",
     "In a `split` node, `direction` is `horizontal` to put `before` on the left of `after`, or `vertical` to put it on top. `ratio` is the fraction of the space that `before` gets, greater than 0 and less than 1. It defaults to 0.5.",
-    "Any zoom in the window ends, whether or not `focus` is set.",
+    "A new split doesn't end a zoom by itself. If `focus` is set, focus moves to the new block, and that ends a zoom as `session.focus_block` describes. Without `focus`, a zoomed block stays zoomed and the new blocks are hidden behind it.",
     "If `anchor_id` is a split ID, the new split takes that split's place. The old split, with everything under it, goes on one side and `layout` on the other. Anchoring a layer's top split makes the new blocks span the whole layer. A layer with one block has no split, so anchor its block instead.",
     "Splits that already existed keep their IDs.",
     "Either the whole layout is created or none of it is. If a block fails to start, the server closes the blocks it already started, and the call fails.",
@@ -1017,6 +1119,10 @@
      "flavor": {
       "type": "string",
       "description": "The flavor of block to create, such as com.superlogical.terminal.shell. block_creator.list lists them."
+     },
+     "idempotency_key": {
+      "type": "string",
+      "description": "A key of up to 128 bytes, chosen by the caller, that makes the call safe to retry. A call that repeats the key of an earlier successful call to the same method by the same principal, a short time later, creates nothing and returns the earlier response."
      },
      "label": {
       "type": "string",
@@ -1233,6 +1339,10 @@
      "session_id": {
       "type": "string",
       "description": "The session to destroy. Every block in it closes."
+     },
+     "undoable": {
+      "type": "boolean",
+      "description": "If true, hold the session for about a minute, hidden, so that the calling client can bring it back with client.undo_close. Send it when a person destroyed the session. It only has an effect for a client attached to the session, and for a session that has a window."
      }
     },
     "required": [
@@ -1249,6 +1359,7 @@
    "validation_notes": [
     "The server closes every window and block in the session. Closing a terminal hangs up the program running in it, as closing a terminal window does.",
     "The call returns once the session has closed. `session_destroyed` is the last event about the session, though a `client_script_events_dropped` event for it can still follow.",
+    "If `undoable` is true, the caller is attached to the session with `session.attach` or `session.bootstrap`, and the session has a window, the server instead keeps the session for about a minute, hidden, with its blocks running, so that `client.undo_close` can bring it back. To every client it is destroyed all the same: every client is detached, `session_destroyed` goes out, and requests that name it fail with `session_not_found`. No `block_closed` events go out, then or when the server closes the session for good.",
     "The connection must be attached to the session, with `session.attach`, `session.bootstrap`, or `session.attach_all`, or the call fails with `conflict`.",
     "If `session_id` names no session, the call fails with `session_not_found`."
    ]
@@ -1273,6 +1384,10 @@
      "session_id": {
       "type": "string",
       "description": "The session that holds the block."
+     },
+     "undoable": {
+      "type": "boolean",
+      "description": "If true, hold the block for about a minute so that the calling client can bring it back with client.undo_close. Send it when a person closed the block. It only has an effect for a client attached to the session, and for a block that is in a window and has started."
      },
      "window_id": {
       "type": "string",
@@ -1308,6 +1423,7 @@
    "validation_notes": [
     "Send exactly one of `block_id` and `window_id`. If you send both, or neither, the call fails with `bad_request`.",
     "The server sends `block_closed` when the block closes. If it was the last block in its window, the window closes too and the server sends `window_closed`.",
+    "If `undoable` is true and the caller is a client attached to the session, the server instead keeps the block running, out of every window, for about a minute, so that `client.undo_close` can put it back. The view changes at once, and `block_closed` arrives only once the block is freed. A block that is in no window, or is still starting, closes at once all the same.",
     "If `keep_last` is true and the block is the only one left in its window, counting blocks in floating layers, the call fails with `bad_request` and closes nothing.",
     "If the block's creator is still placing it, the call returns at once and the block closes when placement finishes.",
     "On one connection, `block.close` waits for earlier requests that can change focus, such as `session.new_split` and `session.focus_block`, to finish. A close by `window_id` therefore closes the block those requests left focused.",
@@ -2227,6 +2343,7 @@
     ],
     "additionalProperties": false
    },
+   "request_example": "{\n  \"session_id\": \"session:<uuid>\",\n  \"block_ids\": [\"block:<uuid>\"],\n  \"mode\": \"request\"\n}",
    "response_example": "{\n  \"blocks\": [\n    {\n      \"block_id\": \"block:<uuid>\",\n      \"owner\": \"client:<uuid>\"\n    }\n  ]\n}",
    "validation_notes": [
     "When the clients attached to a session want different things for a block, such as a terminal's size, the block follows its owner. Owning a block gives no other rights over it.",
@@ -2306,10 +2423,6 @@
    "output_schema": {
     "type": "object",
     "properties": {
-     "screen": {
-      "type": "string",
-      "description": "Which screen the terminal shows: 'primary', or 'alternate' while a full-screen program such as an editor has switched to it with mode 47, 1047, or 1049. Treat any other value as 'primary'."
-     },
      "modes": {
       "type": [
        "null",
@@ -2318,6 +2431,14 @@
       "items": {
        "type": "object",
        "properties": {
+        "ansi": {
+         "type": "boolean",
+         "description": "True for an ANSI mode, which a program sets with ESC [ number h. Left out for a DEC private mode, which a program sets with ESC [ ? number h. The two kinds are numbered separately, so the same number can name one mode of each kind."
+        },
+        "default": {
+         "type": "boolean",
+         "description": "True if the mode is on in a new terminal and after a reset. Left out if it is off. A mode whose set differs from its default was changed by a program."
+        },
         "name": {
          "type": "string",
          "description": "The mode's name, as Ghostty names it, such as 'bracketed_paste' or 'alt_screen_save_cursor_clear_enter'."
@@ -2328,17 +2449,9 @@
          "minimum": 0,
          "maximum": 65535
         },
-        "ansi": {
-         "type": "boolean",
-         "description": "True for an ANSI mode, which a program sets with ESC [ number h. Left out for a DEC private mode, which a program sets with ESC [ ? number h. The two kinds are numbered separately, so the same number can name one mode of each kind."
-        },
         "set": {
          "type": "boolean",
          "description": "True if the mode is on."
-        },
-        "default": {
-         "type": "boolean",
-         "description": "True if the mode is on in a new terminal and after a reset. Left out if it is off. A mode whose set differs from its default was changed by a program."
         }
        },
        "required": [
@@ -2349,6 +2462,10 @@
        "additionalProperties": false
       },
       "description": "Every mode the terminal tracks, ANSI modes first, each group by number. Newer servers can add modes, so look modes up by name or number and skip any you don't know."
+     },
+     "screen": {
+      "type": "string",
+      "description": "Which screen the terminal shows: 'primary', or 'alternate' while a full-screen program such as an editor has switched to it with mode 47, 1047, or 1049. Treat any other value as 'primary'."
      }
     },
     "required": [
@@ -2356,7 +2473,10 @@
      "modes"
     ],
     "additionalProperties": false
-   }
+   },
+   "validation_notes": [
+    "Call it as `com.superlogical.terminal.modes` with `session_id`, `block_id`, and this method's own arguments under `args`."
+   ]
   },
   {
    "name": "write",
@@ -2389,7 +2509,10 @@
      "bytes_written"
     ],
     "additionalProperties": false
-   }
+   },
+   "validation_notes": [
+    "Call it as `com.superlogical.terminal.write` with `session_id`, `block_id`, and this method's own arguments under `args`."
+   ]
   }
  ],
  "flavors": [
@@ -2432,7 +2555,7 @@
      },
      "interactive": {
       "type": "boolean",
-      "description": "Whether the shell that command runs through also reads its interactive startup files, such as ~/.zshrc, so the program finds what the user's terminals find. They can print output or ask questions before the program starts. Only applies to command run through a shell."
+      "description": "Whether the shell that command runs through also reads its interactive startup files, such as ~/.zshrc, and runs the hooks of its first prompt, so the program starts with what a command typed at the user's prompt would have. They can print output or ask questions before the program starts. Only applies to command run through a shell."
      },
      "cwd": {
       "type": "string",
@@ -2447,6 +2570,24 @@
        "type": "string"
       },
       "description": "Directories to put at the front of the program's PATH, in this order. A login shell's startup files can still change PATH."
+     },
+     "env": {
+      "type": "object",
+      "description": "Environment variables to set or remove for the program. A string sets a variable, a number sets it to the number's decimal text, and null or false removes it. The changes apply to the server's environment, and then Rex sets TERM, PWD, SHELL and the REX_ variables, and removes variables that other terminals set, such as TMUX. PATH is taken from here, with path_prepend in front. A login or interactive shell's startup files can still change any variable.",
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": [
+          "string",
+          "number",
+          "null"
+         ]
+        },
+        {
+         "const": false
+        }
+       ]
+      }
      },
      "size": {
       "type": [

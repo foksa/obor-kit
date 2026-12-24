@@ -2,11 +2,10 @@ package rex
 
 // Sent is every method this client calls and, for each, the params it puts in the call: the one list of what obor
 // depends on in Rex's API. TestSchemaHasSent checks it against the committed copy of `rex api describe --json` for
-// these methods (testdata/rex-api-19.describe.json, API revision 19; the modes and write methods' entries from Rex
-// 1.0.1, API revision 31), and TestSentCoversCallSites keeps it in step with
-// the call sites in this package. A block method (Terminal + ".process") takes its block's session_id and block_id and
-// its own args (Args) under args (blockParams). A call that sends a new method or param adds it here in the same
-// change.
+// these methods (testdata/rex-api-31.describe.json, Rex 1.0.1, API revision 31), and TestSentCoversCallSites keeps it
+// in step with the call sites in this package. A block method (Terminal + ".process") takes its block's session_id
+// and block_id and its own args (Args) under args (blockParams). A call that sends a new method or param adds it here
+// in the same change.
 var Sent = map[string][]string{
 	"server.version":             nil,
 	"server.status":              nil,
@@ -33,8 +32,8 @@ var Sent = map[string][]string{
 }
 
 // Lua is every method the owner script (fit.go's ownerLua) calls with rex.call and, for each, the params it puts in
-// the call, as Sent's. TestSchemaHasSent checks it against the same copy, whose entries for these two methods come
-// from Rex 1.0.1 (API revision 31), and TestLuaCoversScript keeps it in step with the script.
+// the call, as Sent's. TestSchemaHasSent checks it against the same copy, and TestLuaCoversScript keeps it in step
+// with the script.
 var Lua = map[string][]string{
 	"session.own_block":  {"session_id", "block_ids", "mode"},
 	Terminal + ".resize": {"session_id", "block_id", "args"},

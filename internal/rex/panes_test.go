@@ -269,11 +269,11 @@ func TestKindRecords(t *testing.T) {
 // The revision note names both revisions when the server's API revision differs from the one obor's calls are checked
 // against, and is empty when they match.
 func TestRevisionNote(t *testing.T) {
-	const want = "Rex 0.1.0-preview.14 speaks API revision 12; obor's calls are checked against revision 19"
+	const want = "Rex 0.1.0-preview.14 speaks API revision 12; obor's calls are checked against revision 31"
 	if got := revisionNote(serverVersion{Version: "0.1.0-preview.14", APIRevision: 12}); got != want {
 		t.Errorf("revision note %q, want %q", got, want)
 	}
-	if got := revisionNote(serverVersion{Version: "0.1.0-preview.21", APIRevision: APIRevision}); got != "" {
+	if got := revisionNote(serverVersion{Version: "1.0.1", APIRevision: APIRevision}); got != "" {
 		t.Errorf("note on obor's own revision %d: %q, want none", APIRevision, got)
 	}
 }
