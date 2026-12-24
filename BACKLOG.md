@@ -12,9 +12,11 @@ State, 2026-12-23 20:00. **v0.66.0 is shipped (tag, GitHub release, installed on
 - **To see live, not tried before the ship:** on the iPad's Home Screen obor web's Terminal in Full screen (is the toolbar sharp), an
   `obor show` link tapped on the phone, a tunnel-game dispatch to a lane with no pane in rex (a pane at once, T-2370), and the lead's line at
   the first real permission of a subagent (T-2378). Ask the owner how the first three went.
-- **T-2382 (next release, v0.66.1 or v0.67.0):** serve places a missing role pane itself at the start that needs it (usage-window-starter 12-24,
-  asked by the owner there). Next with it: one rule in the lead's and worker's instructions on when to use `obor show` (screenshots of UI
-  changes, reports the owner is to read), offered to the owner 12-23, not answered yet.
+- **Merged for the next release (v0.66.1 or v0.67.0):** serve and `obor restart` place a missing role pane themselves (T-2382, T-2383, RV-463
+  closed; asked through usage-window-starter 12-24). Tested on the rig and with fake terminals only: before that release, try it in a scratch
+  project on Rex (a review and a brief for a role whose pane was never made).
+- **Offered to the owner 12-23, not answered:** one rule in the lead's and worker's instructions on when to use `obor show` (screenshots of UI
+  changes, reports the owner is to read).
 - `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
   permission rule stays, T-2378). Before it: capture `blocked`/`idle`/`working` around a permission on hc and Rex (RV-460), and a dialog in a
