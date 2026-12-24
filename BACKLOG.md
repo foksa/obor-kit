@@ -73,8 +73,6 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Concerns (12-09)
-- (12-24, T-2387) **Kit files whose readers no per-merge check runs:** a change of only `docs/agents/**`, `docs/state-model.md`, `docs/module-map.md`, `AGENTS.md`
-  or `Makefile` runs the guard or `check_release` and not the packages that read them; the nightly does. Accepted while the nightly is daily.
 - (12-24, T-2388) After Rex restarts, a restore that meets an agent already started by a brief writes `FAIL <agent> is working` to restore.log: harmless, reads as
   a fault. Word it as a skip with the next change in `internal/launch`'s restore.
 - (12-23) **obor web and serve both read every lane's git state:** the page runs `git status` per lane at each refresh, serve keeps the same table
