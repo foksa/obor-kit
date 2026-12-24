@@ -12,6 +12,9 @@ State, 2026-12-23 20:00. **v0.66.0 is shipped (tag, GitHub release, installed on
 - **To see live, not tried before the ship:** on the iPad's Home Screen obor web's Terminal in Full screen (is the toolbar sharp), an
   `obor show` link tapped on the phone, a tunnel-game dispatch to a lane with no pane in rex (a pane at once, T-2370), and the lead's line at
   the first real permission of a subagent (T-2378). Ask the owner how the first three went.
+- **T-2382 (next release, v0.66.1 or v0.67.0):** serve places a missing role pane itself at the start that needs it (usage-window-starter 12-24,
+  asked by the owner there). Next with it: one rule in the lead's and worker's instructions on when to use `obor show` (screenshots of UI
+  changes, reports the owner is to read), offered to the owner 12-23, not answered yet.
 - `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
   permission rule stays, T-2378). Before it: capture `blocked`/`idle`/`working` around a permission on hc and Rex (RV-460), and a dialog in a
@@ -77,11 +80,6 @@ with the owner; nothing is removed until he says so.
 - (12-23) **obor web and serve both read every lane's git state:** the page runs `git status` per lane at each refresh, serve keeps the same table
   (`internal/app/lanescan.go`). On a loaded Mac both compete with the work. After T-2374: let the page take serve's table while serve is up, and
   drop its own read there (one source, fewer git runs).
-- (12-23, seen by the owner in tunnel-game on Rex; next small fix) **A lane's first pane comes a minute late:** `waitPane`
-  (`internal/app/workerstart.go`) waits `opt.Gone` for a missing pane before it reads the panes again and places one, also when the lane never
-  had a pane, and nothing says so (`dispatching`, 15:14:08 → 15:15:22). The owner took it for a lead that made no lanes. Fix: read again at the
-  first pass and place at once when no pane is there; keep the wait only where a pane was just lost. Every terminal, any project with more
-  than two lanes or whose terminal was moved.
 - (12-13, trial default: leave it) **macOS names obor for what serve's commands do:** since obor is signed, a gate,
   nightly job or git hook that changes an app shows "obor was prevented from modifying apps" (seen 12-13 02:14: the
   web test's Chrome updater; T-2152 moved our tests to Playwright's Chromium). Fix if a user sees it:
