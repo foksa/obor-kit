@@ -7,15 +7,15 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-State, 2026-12-24 11:00. **v0.66.0 is shipped and installed. `make release V=0.67.0` is built, untagged; it waits for the owner's `! make ship`.** Until then merge no code and
-no change to this release's notes, guide, `skills/` or `templates/`. Nothing is in flight; RV-463 to RV-466 are closed; the nightly by hand is GREEN on a4bdd3b, its one
-browser test timeout was the test's own fault (T-2392). Contract of `obor show`: `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
+State, 2026-12-24 12:10. **v0.67.0 is shipped and installed** (the owner's `! make ship`, 12:05). Nothing is in flight, code may merge again; RV-463 to RV-466 are closed; the nightly
+by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", look `docs/ui/shown.md`, reasons `docs/research/obor-show-advice.md`.
 - **To see live (v0.66.0's, asked of the owner 12-23):** on the iPad's Home Screen obor web's Terminal in Full screen (is the toolbar sharp), an
   `obor show` link tapped on the phone, a tunnel-game dispatch to a lane with no pane in rex (a pane at once, T-2370), and the lead's line at
   the first real permission of a subagent (T-2378). Ask the owner how the first three went.
-- **Merged for v0.67.0:** serve and `obor restart` place a missing role pane themselves (T-2382, T-2383, RV-463 closed; asked through usage-window-starter 12-24).
-  Seen working on a real throwaway Rex server with stub agents: rows RX-P1..P6 all pass (T-2388), and fail on a build without the fix.
-- **Also merged for the next release:** the agents' line says when to use `obor show` and that the lead gives the owner the link (T-2384), and several
+- **In v0.67.0:** serve and `obor restart` place a missing role pane themselves (T-2382, T-2383, RV-463 closed; asked through usage-window-starter 12-24).
+  Seen working on a real throwaway Rex server with stub agents: rows RX-P1..P6 all pass (T-2388), and fail on a build without the fix. To see live: a real
+  agent opening in such a pane, and a page of several images on the phone.
+- **Also in v0.67.0:** the agents' line says when to use `obor show` and that the lead gives the owner the link (T-2384), and several
   images go on one page, view only (T-2385; RV-464 closed; tried by the lead at 390 and 1440 px with city-defender's four title screens and mixed shapes).
 - `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
