@@ -16,8 +16,7 @@ State, 2026-12-23 20:00. **v0.66.0 is shipped (tag, GitHub release, installed on
   closed; asked through usage-window-starter 12-24). Tested on the rig and with fake terminals only: before that release, try it in a scratch
   project on Rex (a review and a brief for a role whose pane was never made).
 - **When to use `obor show`** (owner's yes, 12-24): one line every agent gets, T-2384.
-- **Shown sets** (owner 12-24: agents often present a few images to pick one from): design `docs/ui/shown-sets.md`. The advisor checks it against
-  the code, the owner looks at the design; then its three tasks, in order (Go, the page, the pick).
+- **Several images on one Shown page** (T-2385): view only (`docs/decisions.md` 12-24).
 - `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
   permission rule stays, T-2378). Before it: capture `blocked`/`idle`/`working` around a permission on hc and Rex (RV-460), and a dialog in a

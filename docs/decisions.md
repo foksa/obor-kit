@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-24 (owner): **several shown images are one page to look at, nothing more**: no picking and no message to an agent from it; the owner
+  says in the chat what they want. **The lead is the one who asks the owner**, also about images other agents made. Rejected: the pick page the designer drew
+  (`git show 5cceaf587:docs/ui/shown-sets.md`). Trial defaults with it: letters, at most 12 images and 40 MB, a new page for every call (T-2385).
 - 2026-12-23 (trial default: the owner took the recommendation, for v0.66.0, after probe T-2366): **one exception to "the terminal's `working`
   always wins"**: a subagent's permission reads `blocked` while its dialog is on the agent's screen, since herdr reads a named Claude session
   `working` through it (T-2378). It ends with the dialog, so a gone question holds nothing: the owner's reason for the rule on 12-22. Claude's
