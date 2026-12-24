@@ -327,7 +327,7 @@ func (l *Launcher) resolve(ctx context.Context, agent, asked, pane, typ string, 
 		return nil, err
 	}
 	if pane == "" {
-		return nil, project.Failf("no pane labelled %s (pass --pane)", agent)
+		return nil, l.noPaneRefusal(agent)
 	}
 	panes, err := l.H.Panes(ctx)
 	if err != nil {
@@ -351,6 +351,27 @@ func (l *Launcher) resolve(ctx context.Context, agent, asked, pane, typ string, 
 		return nil, err
 	}
 	return t, l.suspended(ctx, t)
+}
+
+// noPaneRefusal is the refusal of a start or stop with no pane for agent: for a role agent it names
+// `obor setup role <role>`, for a lane's `obor setup pane <LANE>`, beside `(pass --pane)` (the commands that print it,
+// obor restart and obor setup, take that flag).
+func (l *Launcher) noPaneRefusal(agent string) error {
+	hint := ""
+	if l.Cfg != nil {
+		if info, ok := l.Cfg.AgentLookup(agent, ""); ok {
+			switch {
+			case info.Lane != "":
+				hint = "obor setup pane " + info.Lane
+			case info.Role != "":
+				hint = "obor setup role " + info.Role
+			}
+		}
+	}
+	if hint != "" {
+		return project.Failf("no pane labelled %s (%s, or pass --pane)", agent, hint)
+	}
+	return project.Failf("no pane labelled %s (pass --pane)", agent)
 }
 
 // who is the agent's config entry and recorded session, pane its pane ("": none; an agent the config does not name is
@@ -765,7 +786,7 @@ func (l *Launcher) panesOnly(ctx context.Context, req Request) (port.Started, er
 			return port.Started{}, err
 		}
 	default:
-		return port.Started{}, project.Failf("no pane labelled %s (pass --pane)", req.Agent)
+		return port.Started{}, l.noPaneRefusal(req.Agent)
 	}
 	if loc.Label != req.Agent {
 		if err := l.H.RenamePane(ctx, t.pane, req.Agent); err != nil {

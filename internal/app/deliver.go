@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -102,7 +103,9 @@ func (a *App) route(p *proj, fx *Loop, q outbox.Line) (post, target string, ok b
 	return post, target, m.Held == ""
 }
 
-// routeOf is route's choice for q (under mu): its post and target, or why it is held ("": it goes out).
+// routeOf is route's choice for q (under mu): its post and target, or why it is held ("": it goes out). A role agent
+// with no pane is a fresh start on its brief: it waits while the terminal connection is younger than Gone, then the
+// start places a pane as obor setup role <role> --start places it.
 func (a *App) routeOf(p *proj, fx *Loop, q outbox.Line) (post, target, held string) {
 	to := q.Msg().To
 	lead := q.IsLead() || to == p.out.Lead() // a lead line, or a brief whose agent has since become the lead
@@ -126,6 +129,14 @@ func (a *App) routeOf(p *proj, fx *Loop, q outbox.Line) (post, target, held stri
 	case q.IsBrief() && to != p.integrator && fx.Agents != nil && w.State == Unavailable:
 		if pane, ok := a.shellPane(p, fx.Cfg, to); ok { // a stopped role agent: started fresh on the brief
 			return startRoute, pane.ID, ""
+		}
+		// A configured role agent with no pane waits for the terminal's panes while the connection is younger than
+		// Gone, before the delivery's intent: the wait raises no needs-you. Gone old, its fresh start places one.
+		if a.waitsForPane(p, fx, to) {
+			return "", "", to + " has no pane yet: waiting for the terminal's panes"
+		}
+		if p.roleAgentOf(fx.Cfg, to) && fx.PlaceAgent != nil && !a.hasPane(p, to) {
+			return startRoute, "", ""
 		}
 		return "", "", to + " is not running and no shell pane of it is there to start it in"
 	case w.State == Ambiguous:
@@ -298,7 +309,8 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 				}
 				p.launching[q.Msg().To] = true // this start's own report of itself keeps the mark (App.started)
 				a.mu.Unlock()
-				st, err := fx.Agents.Launch(ctx, port.Launch{Agent: q.Msg().To, Pane: target, Fresh: true, Prompt: q.Msg().Line})
+				st, err := fx.Agents.Launch(ctx, port.Launch{Agent: q.Msg().To, Pane: target, Fresh: true, Prompt: q.Msg().Line,
+					Place: rolePlacer(fx, q.Msg().To, errors.New)})
 				a.mu.Lock()
 				delete(p.launching, q.Msg().To)
 				a.mu.Unlock()

@@ -336,8 +336,9 @@ func (s *Setup) place(ctx context.Context, a agent, w where, env []string) (stri
 
 // PlaceAgent places a new pane for agent, the lead or a role agent on no lane, as obor setup role <role> --start places
 // it (a lead tab or a roles tab of the project, in the role's cwd), env the start's env for its shell: serve's start of
-// a stopped agent with no pane calls it (Launch.Place), and that start types its line in the pane. An agent of no role
-// of the config, a lane's agent or a role setup places none for (the worker, a drive) is refused.
+// a stopped role agent with no pane and obor restart <role agent> call it (Launch.Place), and that start types its line
+// in the pane. An agent of no role of the config, a lane's agent or a role setup places none for (the worker, a drive)
+// is refused.
 func (s *Setup) PlaceAgent(ctx context.Context, name string, env []string) (string, error) {
 	if err := s.load(); err != nil {
 		return "", err

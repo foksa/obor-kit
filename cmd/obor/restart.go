@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/help"
@@ -16,6 +17,7 @@ import (
 	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/settings"
+	"obor/internal/setup"
 	"obor/internal/store"
 )
 
@@ -80,6 +82,13 @@ func restart(args []string) int {
 		fmt.Fprintln(out, "FAIL "+err.Error())
 		return 1
 	}
+	// A role agent on no lane with no pane gets one, as obor setup role <role> --start places it; the lead's own
+	// starts and the lanes keep their paths.
+	if !stopIt {
+		if info, ok := cfg.AgentLookup(req.Agent, ""); ok && info.Role != "" && info.Role != "lead" && info.Lane == "" {
+			req.Place = roleAgentPlacer(cfg, repo.Root, project.OSEnv, t.Setup, out, req.Agent, info.Role)
+		}
+	}
 	l := &launch.Launcher{Env: project.OSEnv, H: t.Control, Out: out, Cfg: cfg}
 	if t.Panes != nil {
 		// A scheduled run's failure reaches the owner, as serve's notifications do, decided by the
@@ -100,6 +109,28 @@ func restart(args []string) int {
 		line, err = l.Restart(ctx, req)
 	}
 	return launchResult(out, line, err)
+}
+
+// roleAgentPlacer is `obor restart <role agent>`'s Launch.Place for a role agent with no pane: a pane placed as
+// obor setup role <role> --start places it (setup's PlaceAgent), with a failed placement naming the command that
+// places one by hand. nil without a terminal setup.
+func roleAgentPlacer(cfg *config.Config, root string, env project.Env, ts port.TerminalSetup, out io.Writer, agent, role string) *port.Placer {
+	if ts == nil {
+		return nil
+	}
+	return &port.Placer{Place: func(ctx context.Context, vars []string) (string, error) {
+		rc, _ := cfg.Role(role)
+		if rc.Type == "" {
+			return "", fmt.Errorf("roles.%s is not set (a model ref, e.g. <model>[:<effort>]): a new pane for %s needs it; "+
+				"obor setup role %s", role, agent, role)
+		}
+		s := &setup.Setup{Dir: root, Env: env, T: ts, Out: out}
+		pane, err := s.PlaceAgent(ctx, agent, vars)
+		if err != nil {
+			return "", fmt.Errorf("%w; obor setup role %s", err, role)
+		}
+		return pane, nil
+	}}
 }
 
 // restartNotifier is the detached run's notifier: it decides each note by the machine settings read

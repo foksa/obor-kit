@@ -338,7 +338,7 @@ func TestReplayStateText(t *testing.T) {
 	if d := firstDiff(before, replayState(old, "pj-lead")); d != "" {
 		t.Errorf("an older obor's review.fix and review.verify.request changed the state: %s", d)
 	}
-	if _, ok := r.a.recordBrief(r.p, loadCfg(t, r.p.root), "pj-rev", "obor", "verify", "", "", false,
+	if _, ok := r.a.recordBrief(r.p, loadCfg(t, r.p.root), "pj-rev", "obor", "verify", "", "", false, false,
 		&verifyBrief{tasks: []string{"T-a"}, head: headSHA}); !ok {
 		t.Fatal("the verify brief was not recorded")
 	}

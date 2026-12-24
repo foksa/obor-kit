@@ -85,19 +85,34 @@ func (a *App) agentStart(ctx context.Context, p *proj, c wire.AgentStartReq) (st
 	return reply, nil
 }
 
-// placerOf is the start's Launch.Place for agent: fx.PlaceAgent, behind the rule that a new pane needs the role's type
-// (no_type, as obor lead refuses a new lead pane without roles.lead); nil without a PlaceAgent.
-func placerOf(fx *Loop, agent string) *port.Placer {
+// rolePlacer is the Launch.Place every start of a role agent passes (the owner's Start and serve's starts of the
+// integrator, the reviewer and a brief's role agent): fx.PlaceAgent, behind the one rule that a new pane needs the
+// role's type (roles.<role> must be set), and with a failed placement naming `obor setup role <role>`. why words the
+// rule's refusal line for the caller; nil without a PlaceAgent.
+func rolePlacer(fx *Loop, agent string, why func(string) error) *port.Placer {
 	if fx.PlaceAgent == nil {
 		return nil
 	}
 	return &port.Placer{Place: func(ctx context.Context, env []string) (string, error) {
-		if info, _ := fx.Cfg.AgentLookup(agent, ""); info.Type == "" {
-			return "", refusal(wire.StartNoType, fmt.Sprintf("start: roles.%s is not set (a model ref, e.g. "+
-				"<model>[:<effort>]): a new pane for %s needs it", info.Role, agent))
+		info, _ := fx.Cfg.AgentLookup(agent, "")
+		if info.Type == "" {
+			return "", why(fmt.Sprintf("roles.%s is not set (a model ref, e.g. <model>[:<effort>]): a new pane for %s "+
+				"needs it", info.Role, agent))
 		}
-		return fx.PlaceAgent(ctx, agent, env)
+		pane, err := fx.PlaceAgent(ctx, agent, env)
+		if err != nil {
+			return "", fmt.Errorf("%w; obor setup role %s", err, info.Role)
+		}
+		return pane, nil
 	}}
+}
+
+// placerOf is the owner Start's Launch.Place for agent: rolePlacer with the start's own wording and its no_type
+// refusal code (as obor lead refuses a new lead pane without roles.lead).
+func placerOf(fx *Loop, agent string) *port.Placer {
+	return rolePlacer(fx, agent, func(text string) error {
+		return refusal(wire.StartNoType, "start: "+text)
+	})
 }
 
 // ownerStartRefused is a failed start's refusal with its code: a refusal keeps its own (the placement's no_type), the agent

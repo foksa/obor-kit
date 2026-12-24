@@ -149,7 +149,7 @@ func TestRoleDoneReminder(t *testing.T) {
 		}
 	}
 	brief := func(t *testing.T, h *harness) {
-		if _, ok := h.a.recordBrief(h.proj(), loadCfg(t, h.root), "pj-advisor", "pj-lead", "answer the question", "", "", false, nil); !ok {
+		if _, ok := h.a.recordBrief(h.proj(), loadCfg(t, h.root), "pj-advisor", "pj-lead", "answer the question", "", "", false, false, nil); !ok {
 			t.Fatal("precondition: the advisor's brief was not recorded")
 		}
 	}

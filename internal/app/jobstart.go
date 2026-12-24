@@ -50,12 +50,15 @@ func (a *App) job(ctx context.Context, p *proj, fx *Loop, mt mtask, jobStep stri
 	if fresh {
 		force, wait = a.integratorWait(p, mt.task, w)
 	}
+	// A role agent with no pane waits for the terminal's panes while the connection is younger than Gone: decided
+	// before the job's intent is written (no fact says the start began) and no counted failure.
+	waitPane := a.waitsForPane(p, fx, p.integrator)
 	a.mu.Unlock()
 	if w.State == Ambiguous && !replay { // no third pane started, nothing sent
 		return a.heldJob(ctx, p, fx, mt, key, w)
 	}
-	if wait {
-		return false // the running session answers another job, or ends its turn: a later pass starts this one
+	if wait || waitPane {
+		return false // the running session answers another job, or ends its turn; or the terminal's panes are coming back
 	}
 	if force {
 		a.logf("merge loop of %s: %s: integrator %s still %s %s after the last verdict: started fresh with force",

@@ -408,7 +408,8 @@ func (a *App) reviewDueTick(_ context.Context, p *proj, fx *Loop) {
 
 // reviewPass fires p's open review request when it is due, or ends it when a task of its --after ended unmerged. Due:
 // every --after task merged, no review open (review.Last.Open: the last start has no review.closed fact; one
-// open: the request waits, held) and the reviewer idle; a publish running does not hold it (the start reads the head once, roleworktree.go). A pass claims
+// open: the request waits, held), the reviewer idle, and not a no-pane reviewer on a connection younger than Gone
+// (waitsForPane: the wait comes before the fire fact); a publish running does not hold it (the start reads the head once, roleworktree.go). A pass claims
 // the request (reviewClaim) before it records: fired, its fact ends it and the claim holds until the start returned;
 // an ended line, its fold does.
 func (a *App) reviewPass(ctx context.Context, p *proj, fx *Loop) {
@@ -436,7 +437,10 @@ func (a *App) reviewPass(ctx context.Context, p *proj, fx *Loop) {
 	if merged && open != "" {
 		q.held = open
 	}
-	due := merged && open == "" && (cfgErr != nil || checked && a.roleIdle(p, setup.Agent))
+	// A reviewer with no pane waits for the terminal's panes while the connection is younger than Gone, before the
+	// fire fact is recorded: the wait is no counted failure and raises no needs-you.
+	due := merged && open == "" && (cfgErr != nil || checked && a.roleIdle(p, setup.Agent) &&
+		!a.waitsForPane(p, fx, setup.Agent))
 	switch {
 	case end != "":
 		p.rv.what = "ending"
@@ -479,8 +483,10 @@ func (a *App) roleIdle(p *proj, agent string) bool {
 	return true
 }
 
-// fireReview starts the review of the fired request q: the facts, the reviewer's fresh start on the brief, its brief recorded, fact review.started; a step failing records needs-you {<id>: <error>} instead and
-// starts nothing. A start held by a trust dialog (port.TrustDialog) is a start: its facts, then the trust needs-you. A fact after the launch the log refuses is logged and a needs-you {<id>: started but not recorded:
+// fireReview starts the review of the fired request q: the facts, the reviewer's fresh start on the brief in its pane
+// or a pane serve places as obor setup role reviewer --start places it, its brief recorded, fact review.started; a
+// step failing records needs-you {<id>: <error>} instead and starts nothing (a failed placement's error names
+// obor setup role reviewer before the retry command). A start held by a trust dialog (port.TrustDialog) is a start: its facts, then the trust needs-you. A fact after the launch the log refuses is logged and a needs-you {<id>: started but not recorded:
 // <error>} (the review runs, serve does not know it). The lead gets no line: obor status counts the
 // merges since the review's head.
 func (a *App) fireReview(ctx context.Context, p *proj, fx *Loop, q *reviewReq, s ReviewSetup, cfgErr error) {
@@ -488,7 +494,8 @@ func (a *App) fireReview(ctx context.Context, p *proj, fx *Loop, q *reviewReq, s
 	var trust *trustHold
 	if err == nil {
 		var st port.Started
-		st, err = fx.Agents.Launch(ctx, port.Launch{Agent: s.Agent, Fresh: true, Prompt: brief})
+		st, err = fx.Agents.Launch(ctx, port.Launch{Agent: s.Agent, Fresh: true, Prompt: brief,
+			Place: rolePlacer(fx, s.Agent, errors.New)})
 		trust, err = trustHeld(st, err) // held: started, the reviewer takes its brief once the dialog is answered
 	}
 	if err != nil {
@@ -508,7 +515,8 @@ func (a *App) fireReview(ctx context.Context, p *proj, fx *Loop, q *reviewReq, s
 		review.Data{Request: q.seq, ID: id, Head: head, Tasks: tasks}) {
 		lost = cmp.Or(p.log.Err(), errors.New("the event log refused fact "+event.StepReviewStarted))
 	}
-	if _, ok := a.recordBrief(p, fx.Cfg, s.Agent, "obor", "", "", brief, false, nil); !ok {
+	if _, ok := a.recordBrief(p, fx.Cfg, s.Agent, "obor", "", "", brief, false,
+		fx.Agents != nil && fx.PlaceAgent != nil, nil); !ok {
 		lost = cmp.Or(lost, p.log.Err(), errors.New("the event log refused the brief"))
 	}
 	if lost != nil {

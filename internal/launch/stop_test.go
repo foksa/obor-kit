@@ -55,7 +55,7 @@ func TestStopNoPanePlainFail(t *testing.T) {
 	}{{
 		name: "no pane labelled the agent",
 		prep: func(x *fx) {},
-		want: "no pane labelled pj-l-01 (pass --pane)",
+		want: "no pane labelled pj-l-01 (obor setup pane L-01, or pass --pane)",
 	}, {
 		name: "the terminal pane list failed",
 		prep: func(x *fx) { x.f.Fail("Panes", termError("panes", "", "boom")) },

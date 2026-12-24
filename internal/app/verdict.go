@@ -437,7 +437,8 @@ func Dash(s string) string {
 // Before the launch, while no turn runs under the move (no pane, or a fresh start over an idle one; a forced
 // start over a working one moves nothing), the integrator's role worktree is detached at the target branch's
 // head (integratorMove): its settings are the target's at the start. A failure there is this start's failure,
-// nothing launched. A Loop without a workflow detaches nothing.
+// nothing launched. A Loop without a workflow detaches nothing. The launch passes the role placer: a role agent with
+// no pane gets one placed as obor setup role integrator --start places it, its failed placement naming that command.
 func (a *App) startIntegrator(ctx context.Context, fx *Loop, root string, l port.Launch) (port.Started, error) {
 	a.mu.Lock()
 	p := a.projAt(root)
@@ -467,5 +468,6 @@ func (a *App) startIntegrator(ctx context.Context, fx *Loop, root string, l port
 		}
 	}
 	l.Agent, l.Pane = p.integrator, ""
+	l.Place = rolePlacer(fx, p.integrator, errors.New) // a role agent with no pane gets one, as obor setup role does
 	return fx.Agents.Launch(ctx, l)
 }

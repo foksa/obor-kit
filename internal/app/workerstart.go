@@ -270,6 +270,30 @@ func (a *App) waitPane(p *proj, mt mtask, cfg *config.Config) step {
 	}
 }
 
+// waitsForPane is whether serve's start of a role agent waits for the terminal to bring its panes back (under mu):
+// the terminal connection is younger than opt.Gone and the agent has no pane of p, with a placer to give it one. It is
+// decided before a fact says the start began, is no counted failure and raises no needs-you.
+func (a *App) waitsForPane(p *proj, fx *Loop, agent string) bool {
+	if fx == nil || fx.PlaceAgent == nil {
+		return false
+	}
+	return !a.connAt.IsZero() && a.opt.Now().Sub(a.connAt) < a.opt.Gone && !a.hasPane(p, agent)
+}
+
+// hasPane is whether agent has a pane of p now (under mu): identified or ambiguous by the registry, or a pane of p
+// labelled with its name (at its shell or otherwise).
+func (a *App) hasPane(p *proj, agent string) bool {
+	if w := a.whereIs(p, agent); w.State == Identified || w.State == Ambiguous {
+		return true
+	}
+	for _, o := range a.obs {
+		if o.pane.Label == agent && a.projectOf(o.pane) == p {
+			return true
+		}
+	}
+	return false
+}
+
 // placeLane is waitPane's answer to a lane the read finds no pane in: a pane for its worker, placed as obor setup pane
 // <LANE> places one (PlaceLane). The next pass starts the worker in it, as in a pane the read found. A failed placement
 // is needs-you{no pane in lane} with its error and the command that places a pane by hand.

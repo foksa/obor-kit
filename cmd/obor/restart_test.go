@@ -73,6 +73,76 @@ func TestRestartHandoffOnlyWithTheFlag(t *testing.T) {
 	}
 }
 
+// obor restart <role agent> with no pane places one as obor setup role <role> --start places it (a roles tab of the
+// project) and starts the agent in it.
+func TestRestartRoleAgentWithNoPanePlacesOne(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config(testkit.Set("agents.roles", `{"advisor":"opus","lead":"opus"}`))
+	f := p.Herdr()
+	f.Shell("w1:p1", "pj-lead", p.Root) // the project's workspace: the role pane goes in a roles tab
+	srv := herdrtest.Serve(t, f)
+	env := []string{"HERDR_SOCKET_PATH=" + srv.Path, "HOME=" + p.Base + "/home",
+		"OBOR_STATE_HOME=" + p.Base + "/state", "OBOR_RESTART_WAIT=1", callDown}
+	rc, stdout, stderr := run(t, p.Root, env, "restart", "pj-advisor")
+	if rc != 0 || stderr != "" || !strings.HasPrefix(lastLine(stdout), "RESTARTED pj-advisor (pane ") {
+		t.Fatalf("obor restart pj-advisor with no pane: exit %d\n%s---\n%s", rc, stdout, stderr)
+	}
+	var start string
+	for _, r := range srv.Requests() {
+		if r.Method == "agent.start" {
+			start = string(r.Params)
+		}
+	}
+	if start == "" {
+		t.Fatalf("precondition: no agent.start\n%s", stdout)
+	}
+	placed := ""
+	f.Locked(func() {
+		for _, q := range f.Panes {
+			if q.Label == "pj-advisor" && q.Kind == "claude" && q.Name == "pj-advisor" {
+				placed = q.ID
+			}
+		}
+	})
+	if placed == "" {
+		t.Fatalf("no pane labelled pj-advisor running its agent: %+v\n%s", f.Panes, stdout)
+	}
+	if !strings.Contains(start, `"pane_id":"`+placed+`"`) {
+		t.Errorf("agent.start %s, want it in the placed pane %s", start, placed)
+	}
+	if !strings.HasPrefix(lastLine(stdout), "RESTARTED pj-advisor (pane "+placed+", ") {
+		t.Errorf("the result line %q does not name the placed pane %s", lastLine(stdout), placed)
+	}
+}
+
+// obor restart <lead> with no pane keeps its path: refused, nothing placed or started (the lead's own starts place
+// its pane).
+func TestRestartLeadWithNoPaneIsRefused(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config(testkit.Set("agents.roles", `{"lead":"opus"}`))
+	f := p.Herdr()
+	srv := herdrtest.Serve(t, f)
+	env := []string{"HERDR_SOCKET_PATH=" + srv.Path, "HOME=" + p.Base + "/home",
+		"OBOR_STATE_HOME=" + p.Base + "/state", "OBOR_RESTART_WAIT=1", callDown}
+	rc, stdout, stderr := run(t, p.Root, env, "restart", "pj-lead")
+	if want := "FAIL no pane labelled pj-lead (obor setup role lead, or pass --pane)\n"; rc != 1 || stdout != want || stderr != "" {
+		t.Fatalf("obor restart pj-lead with no pane: exit %d, %q, %q; want %q", rc, stdout, stderr, want)
+	}
+	for _, r := range srv.Requests() {
+		switch r.Method {
+		case "pane.split", "tab.create", "workspace.create", "agent.start":
+			t.Errorf("a refused restart of the lead made %s: %s", r.Method, r.Params)
+		}
+	}
+	f.Locked(func() {
+		if len(f.Panes) != 0 {
+			t.Errorf("a refused restart of the lead made panes: %+v", f.Panes)
+		}
+	})
+}
+
 // --handoff is the lead's handoff restart: any other agent is refused in one line, with nothing started or typed.
 func TestRestartHandoffRefusedForANonLead(t *testing.T) {
 	t.Parallel()

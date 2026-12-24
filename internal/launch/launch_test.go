@@ -1128,7 +1128,12 @@ func TestRestartWhereRefusals(t *testing.T) {
 		name: "no pane labelled the agent",
 		prep: func(x *fx) { x.sid("pj-l-01", "sid-1"); x.shell("w1:p9", "", "/elsewhere") },
 		req:  launch.Request{Agent: "pj-l-01"},
-		line: "FAIL no pane labelled pj-l-01 (pass --pane)",
+		line: "FAIL no pane labelled pj-l-01 (obor setup pane L-01, or pass --pane)",
+	}, {
+		name: "no pane labelled a role agent",
+		prep: func(x *fx) {},
+		req:  launch.Request{Agent: "pj-rev"},
+		line: "FAIL no pane labelled pj-rev (obor setup role reviewer, or pass --pane)",
 	}, {
 		name: "--pane labelled for another agent",
 		prep: func(x *fx) { x.sid("pj-l-01", "sid-1"); x.shell("w1:p4", "pj-rev", "") },

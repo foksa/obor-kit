@@ -188,7 +188,7 @@ func TestNoAgentWithNoPaneAndNoPlacementIsRefused(t *testing.T) {
 	t.Parallel()
 	x := setup(t)
 	if _, _, err := x.noAgent(launch.Request{Agent: "pj-l-01"}); err == nil ||
-		err.Error() != "no pane labelled pj-l-01 (pass --pane)" {
-		t.Errorf("refusal %v, want no pane labelled pj-l-01 (pass --pane)", err)
+		err.Error() != "no pane labelled pj-l-01 (obor setup pane L-01, or pass --pane)" {
+		t.Errorf("refusal %v, want no pane labelled pj-l-01 (obor setup pane L-01, or pass --pane)", err)
 	}
 }

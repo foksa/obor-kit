@@ -292,7 +292,8 @@ func (a *App) briefCall(c wire.BriefReq) (string, error) {
 		}
 	}
 
-	reply, ok := a.recordBrief(p, fx.Cfg, c.To, from, c.Text, c.CallID, c.Prompt, c.Fresh, nil)
+	reply, ok := a.recordBrief(p, fx.Cfg, c.To, from, c.Text, c.CallID, c.Prompt, c.Fresh,
+		fx.Agents != nil && fx.PlaceAgent != nil, nil)
 	if !ok {
 		return "", fmt.Errorf("brief: the event log of %s refused it", p.name)
 	}
@@ -308,7 +309,7 @@ func (a *App) briefCall(c wire.BriefReq) (string, error) {
 // fresh: its line starts the agent fresh, the running agent stopped first. v: a verify's brief (nil: none;
 // reviewverify.go): its tasks and head in the fact (Task, Reviewed), and not recorded (false) while the agent has an
 // open brief, decided in the a.mu section that records it.
-func (a *App) recordBrief(p *proj, cfg *config.Config, to, from, note, call, prompt string, fresh bool, v *verifyBrief) (string, bool) {
+func (a *App) recordBrief(p *proj, cfg *config.Config, to, from, note, call, prompt string, fresh, place bool, v *verifyBrief) (string, bool) {
 	// A newer brief makes an older undelivered brief obsolete: the agent's undelivered brief lines are named
 	// in the new brief's fact, whose fold retires them (one append, so a crash or a refused append cannot
 	// bring one back). A line whose delivery is claimed (sending: it may have landed) stays; a lead line is
@@ -325,7 +326,7 @@ func (a *App) recordBrief(p *proj, cfg *config.Config, to, from, note, call, pro
 		}
 	}
 	m := event.Message{To: to, From: from, Call: call, Supersedes: old, Fresh: fresh && note != "",
-		Reply: "BRIEF RECORDED for " + to + " (" + a.unnamedIn(p, cfg, to, "the lead hears when it finishes") + ")"}
+		Reply: "BRIEF RECORDED for " + to + " (" + a.unnamedIn(p, cfg, to, "the lead hears when it finishes", place) + ")"}
 	if v != nil {
 		m.Task, m.Reviewed = strings.Join(v.tasks, ","), v.head
 	}
@@ -338,7 +339,7 @@ func (a *App) recordBrief(p *proj, cfg *config.Config, to, from, note, call, pro
 		if m.Fresh {
 			how = "serve stops it and starts it fresh with this brief; the lead hears when it finishes"
 		}
-		m.Reply = "BRIEFED " + to + " (" + a.unnamedIn(p, cfg, to, how) + ")"
+		m.Reply = "BRIEFED " + to + " (" + a.unnamedIn(p, cfg, to, how, place) + ")"
 	}
 	if len(old) > 0 {
 		briefs := "briefs"
@@ -373,17 +374,20 @@ func (a *App) recordBrief(p *proj, cfg *config.Config, to, from, note, call, pro
 func (a *App) unnamed(p *proj, cfg *config.Config, agent, note string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.unnamedIn(p, cfg, agent, note)
+	return a.unnamedIn(p, cfg, agent, note, false)
 }
 
-// unnamedIn is unnamed under mu.
-func (a *App) unnamedIn(p *proj, cfg *config.Config, agent, note string) string {
+// unnamedIn is unnamed under mu; place: serve's brief start places a pane for a role agent with none.
+func (a *App) unnamedIn(p *proj, cfg *config.Config, agent, note string, place bool) string {
 	switch w := a.whereIs(p, agent); {
 	case w.State == Ambiguous:
 		return "queued: " + notIdentified(agent, w)
 	case w.State == Unavailable && agent != p.integrator && a.stoppedAt(p, cfg, agent):
 		return "stopped: serve starts it fresh with this brief; the lead hears when it finishes"
 	case a.connected && w.State == Unavailable:
+		if place && p.roleAgentOf(cfg, agent) && !a.hasPane(p, agent) {
+			return "no pane: serve places one and starts it fresh with this brief; the lead hears when it finishes"
+		}
 		return "queued: no pane runs " + agent + "; `obor restart " + agent + "` starts it"
 	}
 	return note

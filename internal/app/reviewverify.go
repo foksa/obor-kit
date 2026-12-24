@@ -195,7 +195,8 @@ func verifyRule(_ context.Context, a *App, p *proj, fx *Loop, _ time.Time) (int6
 		if !idle {
 			return 0, action{}, false
 		}
-		key, act = newest, verifyAction(a, p, fx.Cfg, fx.Workflow, s, started.ID, tasks, notes, newest)
+		key, act = newest, verifyAction(a, p, fx.Cfg, fx.Workflow, s, started.ID, tasks, notes, newest,
+			fx.Agents != nil && fx.PlaceAgent != nil)
 	}
 	return key, act, true
 }
@@ -218,7 +219,8 @@ func fixRest(links []review.Link, task string) string {
 // (port.Review.Detach, idempotent), the verify brief recorded to the same session. Its git failing is the error
 // and, once per key, the lead's line (Of{ruleVerifyGit, key}); a brief to the reviewer recorded meanwhile skips it
 // (recordBrief).
-func verifyAction(a *App, p *proj, cfg *config.Config, g port.Review, s ReviewSetup, id string, tasks, notes []string, key int64) action {
+func verifyAction(a *App, p *proj, cfg *config.Config, g port.Review, s ReviewSetup, id string, tasks, notes []string,
+	key int64, place bool) action {
 	return action{call: func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(ctx, verifyGitWait)
 		defer cancel()
@@ -236,7 +238,7 @@ func verifyAction(a *App, p *proj, cfg *config.Config, g port.Review, s ReviewSe
 			}
 			return err
 		}
-		if _, ok := a.recordBrief(p, cfg, s.Agent, "obor", text, "", "", false, &verifyBrief{tasks: tasks, head: head}); !ok {
+		if _, ok := a.recordBrief(p, cfg, s.Agent, "obor", text, "", "", false, place, &verifyBrief{tasks: tasks, head: head}); !ok {
 			return fmt.Errorf("the verify brief of %s was not recorded (the log refused it, or the reviewer was briefed"+
 				" meanwhile)", id)
 		}

@@ -329,6 +329,11 @@ set` refuses a model the config lacks) puts those models first, then the level's
 - A lane with no pane (one added with `obor setup lane` after serve started) gets one from serve at the dispatch: a
   pane in a lanes tab, labelled the lane's worker, and the worker starts in it. A failed placement is a needs-you
   naming `obor setup pane <LANE>`.
+- A role agent other than the lead with no pane gets one from serve at the start that needs it (the integrator's job,
+  a review, a brief), in a roles tab as `obor setup role <role> --start` places it; `obor restart <role agent>` (not
+  the lead) places one the same way. While the terminal connection is younger than `opt.Gone` and the agent has no
+  pane, serve's start waits for the terminal's panes before recording that the start began. A failed placement is a
+  needs-you with the placement's error and `obor setup role <role>`, before the command that retries the work.
 - `obor dispatch <T-xx> --model a,b` — overrides the level (a smoke test's model); no free lane is
   a refusal, not a wait. A level's models are the config's `agents.difficulty` entry for it (every level has one;
   `obor config validate` fails on a missing level); `obor setup show` prints them and the models table.
