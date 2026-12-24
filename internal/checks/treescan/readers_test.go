@@ -49,7 +49,9 @@ var surveys = []survey{
 	{"web/src/lib/testdata/dialogs/**", []string{"cmd", "internal", "kinds", "tools"}, []string{`lib[^\n]*testdata[^\n]*dialogs`}, map[string]string{
 		"tools/affected": "main_test.go names a dialog capture as test input; it opens no file there",
 	}, false},
-	{"web/src/lib/testdata/questions/**", []string{"cmd", "internal", "kinds", "tools"}, []string{`lib[^\n]*testdata[^\n]*questions`}, nil, false},
+	{"web/src/lib/testdata/questions/**", []string{"cmd", "internal", "kinds", "tools"}, []string{`lib[^\n]*testdata[^\n]*questions`}, map[string]string{
+		"internal/checks": "classify_test.go lists a capture path for the classifier; it reads no capture",
+	}, false},
 	{"web/src/lib/testdata/screens/**", []string{"cmd", "internal", "kinds", "tools"}, []string{`lib[^\n]*testdata[^\n]*screens`}, nil, false},
 	{"web/**", []string{"cmd", "internal", "kinds", "tools"}, []string{
 		`webSource`,

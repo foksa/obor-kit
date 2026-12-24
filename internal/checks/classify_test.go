@@ -155,10 +155,12 @@ func TestCounts(t *testing.T) {
 // obor-kit's own merge.by_path.rules: docs-only merges are
 // partial neutral (guard only); Go-only merges partial go and run check_affected (the same heavy gate on the affected
 // packages); skills/, templates/, hooks/, .claude-plugin/, README.md, bin/obor, githooks/ and
-// opencode/ partial readers and run check_affected (tools/affected adds the packages that read them); web/src/ and the committed internal/web/dist partial web and run check_web; the kit's release tooling
-// (Makefile, scripts/, install.sh, RELEASING.md, the marketplace, tests/release/) partial release and runs
-// check_release; two of them in one merge are partial with both names (config order) and run both checks;
-// every other file still runs the full check.
+// opencode/ partial readers and run check_affected (tools/affected adds the packages that read them); web/src/lib/testdata/
+// partial captures and run check_web and check_affected; web/src/ and the committed internal/web/dist partial web and
+// run check_web; the kit's release tooling (Makefile, scripts/, install.sh, RELEASING.md, the marketplace,
+// tests/release/) partial release and runs check_release; two of them in one merge are partial with both names (config
+// order) and run both checks; every other file still runs the full check, which then runs captures', web's and
+// release's checks too (also_on_full).
 func TestOborKitConfig(t *testing.T) {
 	t.Parallel()
 	repo, _ := filepath.Abs("../..")
@@ -189,6 +191,9 @@ func TestOborKitConfig(t *testing.T) {
 		{"web", "check_web", [][]string{
 			{"web/src/lib/format.ts"}, {"internal/web/dist/index.html"},
 			{"web/src/pages/Project.svelte", "internal/web/dist/source.sha256"},
+		}},
+		{"captures", "check_web check_affected", [][]string{
+			{"web/src/lib/testdata/questions/claude-question-last.txt"},
 		}},
 		{"release", "check_release", [][]string{
 			{"Makefile"}, {"scripts/release"}, {"install.sh"}, {"RELEASING.md"},
@@ -241,17 +246,23 @@ func TestOborKitConfig(t *testing.T) {
 			t.Errorf("%s beside Go files: %s (want a full merge)", f, c.Mode())
 		}
 	}
-	// A full merge keeps the classes it matched, and release and web mark themselves also_on_full: the kit's own
-	// release or web files still run their checks beside an unmatched one; go's do not.
-	for _, c := range []struct{ files, name, checks string }{
-		{"Makefile go.mod", "release", "check_release"},
-		{"web/src/lib/format.ts go.mod", "web", "check_web"},
-		{"internal/app/loop.go go.mod", "go", ""},
+	// A full merge keeps the classes it matched, and captures, web and release mark themselves also_on_full: the
+	// kit's own capture, web or release files still run their checks beside an unmatched one or a forced full; go's
+	// do not.
+	for _, c := range []struct {
+		files, name, checks, mode string
+		forced                    bool
+	}{
+		{"Makefile go.mod", "release", "check_release", "full:unmatched go.mod", false},
+		{"web/src/lib/format.ts go.mod", "web", "check_web", "full:unmatched go.mod", false},
+		{"internal/app/loop.go go.mod", "go", "", "full:unmatched go.mod", false},
+		{"web/src/lib/testdata/questions/claude-question-last.txt go.mod", "captures", "check_web check_affected", "full:unmatched go.mod", false},
+		{"web/src/lib/testdata/questions/claude-question-last.txt", "captures", "check_web check_affected", "full:forced", true},
 	} {
 		files := strings.Fields(c.files)
-		got := Classify(m, files, false)
-		if got.Partial || got.Mode() != "full:unmatched go.mod" {
-			t.Errorf("%v: %s (want full:unmatched go.mod)", files, got.Mode())
+		got := Classify(m, files, c.forced)
+		if got.Partial || got.Mode() != c.mode {
+			t.Errorf("%v: %s (want %s)", files, got.Mode(), c.mode)
 			continue
 		}
 		if n := strings.Join(got.Names, "+"); n != c.name {

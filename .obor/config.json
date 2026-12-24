@@ -206,7 +206,8 @@
           "run": [
             "check_web",
             "check_affected"
-          ]
+          ],
+          "also_on_full": true
         },
         {
           "name": "web",
