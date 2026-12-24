@@ -152,10 +152,11 @@ check:
 	n=$$(printf '%s\n' "$$out" | grep -c '^ok' || true); f=$$(printf '%s\n' "$$out" | grep -c '^FAIL[[:space:]]' || true); \
 	echo "go test: $$n pass, $$f fail"; test "$$rc" = 0 || exit "$$rc"
 
-# AFFECTED_READS: the packages that read the non-Go files outside a Go import (tools/affected -reads <glob>=<dirs>): a
-# changed file matching a glob adds its packages to check-affected's list, beside the Go packages and their importers.
-# TestOborKitReaders greps the .go files under cmd/ and internal/ for each of the first four paths and fails when a
-# package reads one and its line lacks it, and when a listed package stopped. Per path:
+# AFFECTED_READS: the packages that read files outside a Go import (tools/affected -reads <glob>=<dirs>): a changed file
+# matching a glob adds its packages to check-affected's list, beside the Go packages and their importers.
+# TestOborKitReaders greps the .go files under the roots its table names for the surveyed paths (the four kit paths, the
+# shared captures, the docs, .obor/config.json, .agents/hooks.json, macos/ and the kit files) and fails when a package
+# reads one and its line lacks it, and when a listed package stopped. Per path:
 #   skills/**        cmd/obor (skills_test.go: the skill texts, their frontmatter and the files they point to),
 #                    internal/roles (roles.go: SkillFile, the skill file a role's start prompt names)
 #   templates/**     cmd/obor (skills_test.go), internal/app (fetch.go, dispatch.go: the role texts and the job prompt),
@@ -168,18 +169,49 @@ check:
 #                    exception
 #   .claude-plugin/  cmd/obor (plugin_wiring_test.go, shim_test.go), internal/setup (plugin.go, oborinit.go: install's
 #                    registration)
-#   README.md        cmd/obor (skills_test.go)
-#   bin/obor         cmd/obor (shim_test.go: the shim run as a script)
+#   README.md        cmd/obor (skills_test.go), internal/help (help_test.go), internal/web (help_test.go, web.go: the
+#                    /api/help intro and sections)
+#   bin/obor         cmd/obor (plugin_wiring_test.go, shim_integration_test.go: the shim run as a script), internal/setup
+#                    (githooks_integration_test.go: bin/* copied into a throwaway kit)
+#   bin/checksums.txt, bin/release-url  cmd/obor (plugin_wiring_test.go copies bin/), internal/setup
+#                    (githooks_integration_test.go copies bin/*)
 #   githooks/**      internal/setup (the hook tests), cmd/obor (githooks_integration_test.go), internal/checks
 #                    (scratch_integration_test.go: the kit's chain hooks in a scratch repo)
 #   opencode/**      cmd/obor (plugin_test.go: the plugin's package dir and its package.json)
 #   pi/**            cmd/obor (plugin_test.go: the extension's file)
+#   internal/**      cmd/obor (skills_test.go: TestNoReferenceToARemovedSkill reads every non-test file under internal;
+#                    main_test.go: internal/guard/testdata prompt files)
+#   web/**           internal/web (types_test.go: web/src/client and web/src/lib and web/src/pages), tokens_test.go
+#                    (web/src/app.css), dist_test.go (hashes all of web/ for internal/web/dist's source stamp)
+#   tests/conformance/testdata/waits/**   internal/app (rig_dialog_ext_test.go), kinds/agy/kind (hook_test.go),
+#                    kinds/claude/kind (wait_test.go), kinds/codex/kind (hook_test.go)
+#   tests/conformance/testdata/question/** internal/launch (stopdialog_test.go), internal/web (e2e_test.go),
+#                    kinds/agy/kind, kinds/claude/kind and kinds/opencode/kind (dialog_test.go)
+#   tests/conformance/testdata/guard/**   kinds/codex/kind (guard_test.go)
+#   web/src/lib/testdata/dialogs/**       internal/app (answer_ext_test.go), internal/launch (stopdialog_test.go),
+#                    kinds/agy/kind, kinds/claude/kind, kinds/codex/kind and kinds/opencode/kind (dialog_test.go)
+#   web/src/lib/testdata/questions/**     internal/app (answer_ext_test.go), kinds/claude/kind (screens_test.go)
+#   web/src/lib/testdata/screens/**       kinds/claude/kind, kinds/codex/kind and kinds/opencode/kind (screens_test.go)
+#   docs/agents/**   cmd/obor (skills_test.go), internal/app (fetch_test.go)
+#   docs/state-model.md internal/app (messages_test.go)
+#   docs/module-map.md internal/checks/treescan (modulemap_test.go)
+#   docs/UPGRADE-v*.md internal/launch (upgrade.go)
+#   AGENTS.md        cmd/obor (skills_test.go)
+#   VERSION          cmd/obor (plugin_wiring_test.go, shim_hashook_integration_test.go), internal/launch (upgrade.go),
+#                    internal/selfexec (selfexec.go), internal/setup (githooks_integration_test.go)
+#   Makefile         cmd/obor (shim_integration_test.go), internal/checks/treescan (readers_test.go), tools/affected
+#                    (main_test.go)
+#   .agents/hooks.json kinds/agy/kind (hook_test.go)
+#   .obor/config.json internal/checks (classify_test.go)
+#   macos/obor.app/Contents/Info.plist internal/service (service_test.go)
+#   tests/budget.json tests/budget (main.go: load, seeded)
 #   **/*.go          internal/checks/treescan (boundary_test.go: TestNoKindLiterals, TestImportBoundaries and the other
 #                    whole-tree scans; pkgstate_test.go, modulemap_test.go, foldwrite_test.go and readers_test.go in the
 #                    same package: they read every .go file, or a package's .go files, without importing its package, so
 #                    no Go import selects them: a change to any Go file runs them in the lane)
-# tests/conformance reads hooks/hooks.json too, but that suite is `make conformance`, nightly. docs/** is merge.by_path.no_check
-# (guard only): docs/agents/*.md, read by cmd/obor (skills_test.go) and internal/app (worktext_test.go), run no test.
+# tests/conformance, tests/release and tests/upgrade read kit files too, but those suites run as `make conformance`,
+# check-release and upgrade-check, not check-affected. docs/** and AGENTS.md are merge.by_path.no_check (guard only):
+# the doc paths above are read by the packages named here and a change to one runs no check while no_check names them.
 # In .obor/config.json the web class must stay before go (internal/web/dist/** lies under internal/**) and the release
 # class before readers (.claude-plugin/marketplace.json lies under readers' .claude-plugin/**), since the first class
 # whose glob matches owns the file.
@@ -188,11 +220,32 @@ AFFECTED_READS := \
 	-reads 'templates/**=cmd/obor,internal/app,internal/config,internal/guard,internal/setup' \
 	-reads 'hooks/**=cmd/obor,internal/agents,internal/agents/plugin,internal/checks,internal/launch' \
 	-reads '.claude-plugin/**=cmd/obor,internal/setup' \
-	-reads 'README.md=cmd/obor' \
-	-reads 'bin/obor=cmd/obor' \
+	-reads 'README.md=cmd/obor,internal/help,internal/web' \
+	-reads 'bin/obor=cmd/obor,internal/setup' \
+	-reads 'bin/checksums.txt=cmd/obor,internal/setup' \
+	-reads 'bin/release-url=cmd/obor,internal/setup' \
 	-reads 'githooks/**=cmd/obor,internal/checks,internal/setup' \
 	-reads 'opencode/**=cmd/obor' \
 	-reads 'pi/**=cmd/obor' \
+	-reads 'internal/**=cmd/obor' \
+	-reads 'web/**=internal/web' \
+	-reads 'tests/conformance/testdata/waits/**=internal/app,kinds/agy/kind,kinds/claude/kind,kinds/codex/kind' \
+	-reads 'tests/conformance/testdata/question/**=internal/launch,internal/web,kinds/agy/kind,kinds/claude/kind,kinds/opencode/kind' \
+	-reads 'tests/conformance/testdata/guard/**=kinds/codex/kind' \
+	-reads 'web/src/lib/testdata/dialogs/**=internal/app,internal/launch,kinds/agy/kind,kinds/claude/kind,kinds/codex/kind,kinds/opencode/kind' \
+	-reads 'web/src/lib/testdata/questions/**=internal/app,kinds/claude/kind' \
+	-reads 'web/src/lib/testdata/screens/**=kinds/claude/kind,kinds/codex/kind,kinds/opencode/kind' \
+	-reads 'docs/agents/**=cmd/obor,internal/app' \
+	-reads 'docs/state-model.md=internal/app' \
+	-reads 'docs/module-map.md=internal/checks/treescan' \
+	-reads 'docs/UPGRADE-v*.md=internal/launch' \
+	-reads 'AGENTS.md=cmd/obor' \
+	-reads 'VERSION=cmd/obor,internal/launch,internal/selfexec,internal/setup' \
+	-reads 'Makefile=cmd/obor,internal/checks/treescan,tools/affected' \
+	-reads '.agents/hooks.json=kinds/agy/kind' \
+	-reads '.obor/config.json=internal/checks' \
+	-reads 'macos/obor.app/Contents/Info.plist=internal/service' \
+	-reads 'tests/budget.json=tests/budget' \
 	-reads '**/*.go=internal/checks/treescan'
 
 # check-affected always runs TestImportBoundaries over ./internal/checks/treescan when its list lacks it (an empty list and the full suite included): an import break must fail the task that made it.

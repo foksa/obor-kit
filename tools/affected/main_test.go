@@ -87,6 +87,40 @@ func TestGoFixture(t *testing.T) {
 	}
 }
 
+// The Makefile's reads map names the shared captures' readers: a change to one capture selects each package whose
+// tests read it, though no import connects them.
+func TestMakefileReadsSelectCaptureReaders(t *testing.T) {
+	t.Parallel()
+	reads, full := makefileFlags(t)
+	root := fixture(t)
+	for _, dir := range []string{
+		"internal/app", "internal/launch", "internal/web",
+		"kinds/agy/kind", "kinds/claude/kind", "kinds/codex/kind", "kinds/opencode/kind",
+	} {
+		p := filepath.Join(root, dir, "p.go")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("package p\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ file, want string }{
+		{"tests/conformance/testdata/waits/claude-sub-yes-frame.txt",
+			"fx/internal/app fx/kinds/agy/kind fx/kinds/claude/kind fx/kinds/codex/kind"},
+		{"web/src/lib/testdata/dialogs/claude-herdr-question.txt",
+			"fx/internal/app fx/internal/launch fx/internal/web fx/kinds/agy/kind fx/kinds/claude/kind fx/kinds/codex/kind fx/kinds/opencode/kind"},
+	} {
+		res, err := Go(root, []string{c.file}, full, reads)
+		if err != nil {
+			t.Fatalf("%s: %v", c.file, err)
+		}
+		if got := strings.Join(res.Pkgs, " "); got != c.want || res.Full != "" {
+			t.Errorf("%s: pkgs %q full %q, want %q (the Makefile's reads)", c.file, got, res.Full, c.want)
+		}
+	}
+}
+
 // -reads: a changed non-Go file selects the packages that read it, themselves only (not their importers), once beside
 // the packages a changed Go file selects; no match leaves the list as it was.
 func TestGoReads(t *testing.T) {
@@ -129,11 +163,9 @@ func TestGoReads(t *testing.T) {
 	}
 }
 
-// The Makefile's own AFFECTED_READS and -full globs, parsed as the tool parses them: a change to any Go file, a Go file
-// outside internal/checks/treescan's imports included, selects internal/checks/treescan (its whole-tree scans read every
-// .go file without importing the package, so no import would select it), beside the file's own package and its importers.
-func TestMakefileReadsSelectTreescan(t *testing.T) {
-	t.Parallel()
+// makefileFlags is the Makefile's -reads and -full flags, parsed as the tool parses them.
+func makefileFlags(t *testing.T) (readFlag, globs) {
+	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
 	if err != nil {
 		t.Fatal(err)
@@ -151,10 +183,21 @@ func TestMakefileReadsSelectTreescan(t *testing.T) {
 	if len(reads) < 2 || len(full) == 0 {
 		t.Fatalf("precondition: the Makefile's -reads and -full flags parsed as %v and %v", reads, full)
 	}
+	return reads, full
+}
+
+// The Makefile's own AFFECTED_READS and -full globs, parsed as the tool parses them: a change to any Go file, a Go file
+// outside internal/checks/treescan's imports included, selects internal/checks/treescan (its whole-tree scans read every
+// .go file without importing the package, so no import would select it), beside the file's own package and its importers;
+// a change under internal/ also selects cmd/obor, whose removed-skill scan reads every non-test file there.
+func TestMakefileReadsSelectTreescan(t *testing.T) {
+	t.Parallel()
+	reads, full := makefileFlags(t)
 	root := fixture(t)
 	for name, text := range map[string]string{
 		"internal/checks/treescan/treescan.go": "package treescan\n",
 		"internal/guard/shell.go":              "package guard\n\nimport \"fx/leaf\"\n\nvar _ = leaf.F\n",
+		"cmd/obor/p.go":                        "package main\n",
 	} {
 		p := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -165,11 +208,11 @@ func TestMakefileReadsSelectTreescan(t *testing.T) {
 		}
 	}
 	for _, c := range []struct{ files, want string }{
-		{"internal/guard/shell.go", "fx/internal/checks/treescan fx/internal/guard"}, // nothing imports guard, treescan does not import it: still selected
-		{"cmd/app/app.go", "fx/cmd/app fx/internal/checks/treescan"},                 // any Go file, any package
+		{"internal/guard/shell.go", "fx/cmd/obor fx/internal/checks/treescan fx/internal/guard"}, // nothing imports guard or cmd/obor: both still selected
+		{"cmd/app/app.go", "fx/cmd/app fx/internal/checks/treescan"},                             // any Go file, any package
 		{"top/top.go", "fx/internal/checks/treescan fx/top"},
-		{"internal/guard/shell_test.go", "fx/internal/checks/treescan fx/internal/guard"}, // a test file too
-		{"internal/checks/treescan/treescan.go", "fx/internal/checks/treescan"},           // treescan's own change: once
+		{"internal/guard/shell_test.go", "fx/cmd/obor fx/internal/checks/treescan fx/internal/guard"}, // a test file too
+		{"internal/checks/treescan/treescan.go", "fx/cmd/obor fx/internal/checks/treescan"},           // treescan's own change: once
 		{"docs/a.md", ""}, // a non-Go file the map does not name selects nothing
 	} {
 		if strings.HasSuffix(c.files, "_test.go") {
