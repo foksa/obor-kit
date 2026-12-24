@@ -33,6 +33,7 @@ func TestDispatchDelivery(t *testing.T) {
 		r.waitStep("1 fact needs-you{job not delivered: T-1/1/work prompted twice to pj-l-01}")
 		r.waitFor("one notification", func() bool { return len(r.notifications()) == 1 })
 		r.needsYouState()
+		r.waitSettled()
 		r.mustResume("r1", "", "RESUMED T-1: retry (job not delivered)")
 		r.waitJob("pj-l-01", "T-1/1/work.2")
 		r.waitStep("1 result work.2")
@@ -60,6 +61,7 @@ func resumeFailedDelivery(t *testing.T) *loopRig {
 	r.promptBlocked("pj-l-01 is blocked")
 	r.later(5 * time.Minute)
 	r.waitStep("1 fact needs-you{job not delivered: T-1/1/work prompted twice to pj-l-01}")
+	r.waitSettled()
 	r.mustResume("r1", "", "RESUMED T-1: retry (job not delivered)")
 	r.waitPrefix("1 fact needs-you{work.2 failed: ") // work.2 refused: the resume's delivery failed
 	return r

@@ -25,6 +25,7 @@ func TestStatusStartedIsTheLastStartTry(t *testing.T) {
 		r.mustDispatch("d1")
 		r.waitPrefix("1 fact needs-you{start: pj-l-01 has background tasks")
 		r.needsYouState()
+		r.waitSettled()
 		if got := r.started(); got != first {
 			t.Fatalf("after the refused start: started %d, want the try's time %d", got, first)
 		}

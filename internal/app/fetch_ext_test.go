@@ -284,6 +284,7 @@ func TestFetchFixUndelivered(t *testing.T) {
 		r.later(5 * time.Minute)
 		r.waitStep("2 fact needs-you{job not delivered: T-1/2/fix prompted twice to pj-l-01}")
 		r.needsYouState()
+		r.waitSettled()
 		r.mustResume("r1", "", "RESUMED T-1: retry (job not delivered)")
 		r.waitStep("2 result fix.2")
 		eq(t, r.promptsTo("pj-l-01"), []string{wake("T-1/2/fix"), wake("T-1/2/fix"), wake("T-1/2/fix.2")},

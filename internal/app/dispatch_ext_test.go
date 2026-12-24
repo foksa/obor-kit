@@ -304,6 +304,7 @@ func TestDispatchNeedsYouThenResume(t *testing.T) {
 			r.waitPrefix("1 fact needs-you{start: pj-l-01 has background tasks")
 			r.disp.set(func(d *dispatch) { delete(d.fail, "start") })
 			r.needsYouState()
+			r.waitSettled()
 			r.mustResume("r1", "", "RESUMED T-1: retry (start)")
 			r.waitStep("1 result agent.start.2")
 			r.waitStep("1 result work")

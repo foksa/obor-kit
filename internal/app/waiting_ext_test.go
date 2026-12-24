@@ -291,6 +291,7 @@ func TestWaitingDependencyDroppedLater(t *testing.T) {
 		}
 		r.waitPrefix("1 fact needs-you{after: T-1 waits for T-2, which is dropped")
 		r.needsYouState()
+		r.waitSettled()
 		if n := r.taskStep("T-1", "fact dispatch"); n != 0 {
 			t.Errorf("dispatched after its dependency was dropped: %q", r.steps())
 		}

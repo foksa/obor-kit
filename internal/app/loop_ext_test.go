@@ -378,6 +378,7 @@ func TestRV37V2ResumeRetryKeepsTheJob(t *testing.T) {
 				}
 				r.promptTaken()
 				r.waitFor("the needs-you in force", func() bool { return r.facts() == 1 })
+				r.waitSettled()
 				r.mustResume("r1", "", "RESUMED T-1: retry ("+step+" failed)")
 				for i := 0; i < 50 && !r.has("1 result "+step); i++ {
 					r.later(time.Minute)
@@ -433,12 +434,14 @@ func TestLoopRejectUnpins(t *testing.T) {
 					}
 					heal()
 					r.waitFor("the needs-you in force", func() bool { return r.facts() == 1 })
+					r.waitSettled()
 					r.mustResume("r1", "", "RESUMED T-1: retry (unpin failed)")
 				}
 				r.waitStep("1 fact needs-you{rejected by the integrator: not this}")
 				if !r.has("1 result unpin") || len(r.scratch.Pins()) != 0 || r.mainMerges() != 0 {
 					t.Errorf("want unpinned, nothing merged: pins %q: %q", r.scratch.Pins(), r.steps())
 				}
+				r.waitSettled()
 				if _, err := r.resume("r2", ""); err == nil || !strings.Contains(err.Error(), "is rejected") {
 					t.Errorf("resume of the reject's needs-you: %v", err)
 				}
@@ -463,6 +466,7 @@ func TestLoopSubmitRefused(t *testing.T) {
 		}
 		r.scratch.Arm("Submit", nil)
 		r.waitFor("the needs-you in force", func() bool { return r.facts() == 1 })
+		r.waitSettled()
 		r.mustResume("r1", "", "RESUMED T-1: regate (gate)")
 		r.accept("c1", r.patch(r.waitJob("pj-int", "T-1/1/review")))
 		r.merged(1)
@@ -487,6 +491,7 @@ func TestLoopRegateRefusesAStray(t *testing.T) {
 		r.scratch.Arm("Submit", nil)
 		r.scratch.SetStrays("L-01", port.Stray{Path: "tool.bin", Why: "executable binary"})
 		r.waitFor("the needs-you in force", func() bool { return r.facts() == 1 })
+		r.waitSettled()
 		r.mustResume("r1", "", "RESUMED T-1: regate (gate)")
 		const stray = "1 fact needs-you{submit: FAIL lane L-01"
 		r.waitFor("the stray's needs-you", func() bool { return r.countPrefix(stray) == 1 })

@@ -725,6 +725,13 @@ func (r *loopRig) waitStep(step string) {
 	r.waitFor("record "+step, func() bool { return r.has(step) })
 }
 
+// waitSettled waits until no step holds T-1: a step records its needs-you before it returns, so a resume right after
+// needs-you is refused busy until the step ends.
+func (r *loopRig) waitSettled() {
+	r.t.Helper()
+	r.waitFor("T-1 settled", func() bool { return app.Settled(r.app, r.p.Root, "T-1") })
+}
+
 // TestMain is the hook testkit.New requires: it removes the project template the run copies. Run, not Main:
 // internal/app's tests re-exec their own binary carrying OBOR_TEST_DO_CRASH and rewrite goldens under OBOR_UPDATE_GOLDEN,
 // and Main's Isolate clears every OBOR_* variable.

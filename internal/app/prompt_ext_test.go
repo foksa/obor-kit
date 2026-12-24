@@ -264,6 +264,7 @@ func TestStartPromptDelivery(t *testing.T) {
 				r.waitStep("1 result retry.work")
 				r.later(5 * time.Minute)
 				r.needsYouState()
+				r.waitSettled()
 				r.mustResume("r1", "", "RESUMED T-1: retry (job not delivered)")
 				r.waitStep("1 result work.2")
 				same(t, r.disp.called("start"), 1, "precondition: no second start")

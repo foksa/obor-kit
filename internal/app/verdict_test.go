@@ -371,6 +371,8 @@ func TestDropFreeFailsAfterTheRecord(t *testing.T) {
 				if st != stDropping || r.row(p) != "T-2" || r.count("pj", "T-2", event.KindFact, event.StepDropped) != 0 {
 					t.Errorf("held: T-2 %s, L-02's row %q; want dropping, the row its own, not dropped", st, r.row(p))
 				}
+				// The refused free records its needs-you inside its step, which still holds T-2 until it returns.
+				r.waitFor("the drop's step ended", func() bool { return Settled(r.a, r.roots["pj"], "T-2") })
 				if reply, err := r.a.resume(wire.ResumeReq{Envelope: wire.Envelope{Root: r.roots["pj"], Agent: "lead",
 					Role: "lead", CallID: "r1"},
 					Task: "T-2"}); err != nil || reply != "RESUMED T-2: retry (lane.free failed)" {
