@@ -350,6 +350,10 @@ caf2f3862156f0d523f599f413a03b917fb6c6b1446177df7af9ade40ec0c6c1  dist/obor-0.65
 2e44dface0de615a9888eae09f702a346388cd6b90534252f19b68b57df59a72  dist/obor-0.66.0-darwin-arm64
 307c1c44e687da4e4ea2f434466f8ee25b2344feb7ca1b5c007ed96ca87f0184  dist/obor-0.66.0-linux-amd64
 a0156a1ec529ecf6b840c05a2fea1d76e330d731d29cc82baff2ae9ecf48bb56  dist/obor-0.66.0-linux-arm64
+f813b427cc0ac44cbdbe5599b7a4669b4b43b5bcf4299ef0ef05c02e66499a91  dist/obor-0.67.0-darwin-amd64
+d6f0d181478c1ad526a6922fddcb45f947244fe84e4c08adfb5eab0c2aafe192  dist/obor-0.67.0-darwin-arm64
+ba42f072ee854f403dd512e40fdf7211eb62cdd277bb5072f898b4f4f2dc7d0c  dist/obor-0.67.0-linux-amd64
+7f5df8cb74226d92d7ef90cb95c8077ec0b0ef0ab3b7c9e5ff3d12e91645ad6f  dist/obor-0.67.0-linux-arm64
 f53eda71d4148c8969530b8ff957c0a74d6ed0b82365c7c16522d9a1fade8a64  dist/obor-kind-agy-0.44.0-darwin-amd64
 2c43a345424ec1ee6e2f52b6baa24076ddca105569bacffda4960df4cdabf985  dist/obor-kind-agy-0.44.0-darwin-arm64
 a2e420a97f8a4ef7e6bbcf4b96cf1a65896f82f4ae90ed40940a455e311a8d0a  dist/obor-kind-agy-0.44.0-linux-amd64
