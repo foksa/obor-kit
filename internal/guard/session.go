@@ -21,14 +21,16 @@ import (
 // the config knows it; else the kind the agent runs as, sessionKind): this session's obor context on out (role, lane, task, the protected files
 // the task's spec unlocks, the role's hook summary, the role text to read, a lost-identity warning). No
 // project → nothing; unknown config keys → a WARN line first; a config that does not load → only that line (the
-// session's records are still written). Records the session id for obor restart (a kind that resumes) and its inbox
-// (recordInbox; a write that fails says so on errw). The session it returns is what cmd/obor reports to serve (ok
-// false: no project, no agent name or no session id).
+// session's records are still written). Records the session id for obor restart (a kind that resumes), its transcript
+// and scratch folder (scratchpad_dir, "" when the event names none) and its inbox (recordInbox; a write that fails
+// says so on errw). The session it returns is what cmd/obor reports to serve (ok false: no project, no agent name or
+// no session id).
 func SessionStart(input []byte, env project.Env, out, errw io.Writer) (Began, bool) {
 	var ev struct {
 		Cwd            string `json:"cwd"`
 		SessionID      string `json:"session_id"`
 		TranscriptPath string `json:"transcript_path"`
+		ScratchpadDir  string `json:"scratchpad_dir"`
 		AgentKind      string `json:"agent_kind"` // the kind whose transport ran the hook ("": the CLI's own hooks)
 	}
 	if json.Unmarshal(input, &ev) != nil {
@@ -114,7 +116,7 @@ func SessionStart(input []byte, env project.Env, out, errw io.Writer) (Began, bo
 	recordInbox(cfg, agent, project.InboxSlot(cfg, w.Role), ev.SessionID, env, errw)
 	pane, _ := project.PaneOf(cfg, env) // none: a session outside a pane, recorded without one
 	began := Began{Root: cfg.Root, Session: store.Session{Agent: agent, Kind: kind, ID: ev.SessionID,
-		Transcript: ev.TranscriptPath, Pane: pane, Lane: w.Role.Lane, Source: "SessionStart hook"}}
+		Transcript: ev.TranscriptPath, Scratch: ev.ScratchpadDir, Pane: pane, Lane: w.Role.Lane, Source: "SessionStart hook"}}
 	if w.State != nil {
 		began.Task = w.State.Task
 	}
@@ -122,8 +124,8 @@ func SessionStart(input []byte, env project.Env, out, errw io.Writer) (Began, bo
 }
 
 // Began is an agent session the SessionStart hook saw begin in the project at Root: the agent (project.Self:
-// derived), its kind, the session id and its transcript file ("": the event names none), the pane, lane and
-// task it began in, and its source; Started is the report's (cmd/obor stamps it).
+// derived), its kind, the session id and its transcript and scratch files ("" when the event names none), the pane,
+// lane and task it began in, and its source; Started is the report's (cmd/obor stamps it).
 type Began struct {
 	Root string
 	store.Session

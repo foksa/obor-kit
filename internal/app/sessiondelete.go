@@ -33,6 +33,11 @@ import (
 //     agent the config does not name, or one whose restart runs now (its restart lock held: the stop half of a
 //     restart that resumes).
 //
+// A kind also removes the session's scratch folder (SessionRef.Scratch) when its session record named one. A
+// session shared by two records, or a scratch path another live session still names (a resumed or cleared one),
+// passes no scratch path, so the folder stays: every delete's intent is folded before its kind runs, so the last
+// record deleted removes a folder two deleted sessions share, and a record kept keeps it.
+//
 // The delete holds the agent's restart lock (project.RestartLock), so a restart waits for it and then finds the
 // session deleted: its start is fresh. Its intent (task key store.SessionTask, step store.DeleteStep, data the session
 // record) is written before the kind runs and is the decision: every reader skips the session from then on (the
@@ -235,7 +240,18 @@ func (a *App) deleteSession(ctx context.Context, p *proj, cfg *config.Config, d 
 		if !can {
 			return store.Deleted{Warning: "kind " + s.Kind + " has no session delete"}, nil
 		}
-		said, err := del.DeleteSession(a.opt.Env, agents.SessionRef{ID: s.ID, Transcript: s.Transcript})
+		scratch := s.Scratch
+		if scratch != "" {
+			a.mu.Lock()
+			for _, o := range p.folded.sessions.Live() {
+				if o.Scratch == scratch || o.ID == s.ID {
+					scratch = ""
+					break
+				}
+			}
+			a.mu.Unlock()
+		}
+		said, err := del.DeleteSession(a.opt.Env, agents.SessionRef{ID: s.ID, Transcript: s.Transcript, Scratch: scratch})
 		if ctx.Err() != nil {
 			return nil, ctx.Err() // serve stops: the intent stays pending, the next serve runs it again
 		}

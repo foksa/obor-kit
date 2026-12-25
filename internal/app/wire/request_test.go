@@ -291,6 +291,34 @@ func TestRequestLinesDropOnlyUnreadKeys(t *testing.T) {
 	}
 }
 
+// A session request's scratch path travels as "scratch" when set and is absent when empty (an older serve reads the
+// rest as before).
+func TestSessionScratchKey(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		scratch string
+		want    string
+	}{
+		{"/tmp/claude-501/s/123/scratchpad", `"/tmp/claude-501/s/123/scratchpad"`},
+		{"", ""},
+	} {
+		r := SessionRequest("/p", store.Session{Agent: "ag", ID: "s1", Scratch: c.scratch})
+		call, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line, _ := json.Marshal(Request{Method: r.Method(), Call: call})
+		fact := callObject(t, r.Method(), string(line))["session_fact"]
+		var factObj map[string]json.RawMessage
+		if err := json.Unmarshal(fact, &factObj); err != nil {
+			t.Fatal(err)
+		}
+		if got := string(factObj["scratch"]); got != c.want {
+			t.Errorf("scratch %q: scratch = %q, want %q", c.scratch, got, c.want)
+		}
+	}
+}
+
 // A send's desktop key is present true for obor mcp --desktop's tell_lead, absent for a plain obor send: an older
 // serve reads a plain line as it did and ignores the key it knows nothing about.
 func TestDesktopSendKey(t *testing.T) {

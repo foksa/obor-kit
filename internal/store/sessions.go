@@ -31,13 +31,15 @@ type Deleted struct {
 }
 
 // Session is one agent session as obor recorded it: the agent, its kind, the session id and its transcript file
-// ("": not known), the pane, lane and task it started in, when it started (Unix seconds) and who reported it (the
-// SessionStart hook, launch's Codex rollout, OpenCode's plugin). Task is the task it started on.
+// ("": not known), its scratch folder ("" none recorded or the kind names none), the pane, lane and task it started
+// in, when it started (Unix seconds) and who reported it (the SessionStart hook, launch's Codex rollout, OpenCode's
+// plugin). Task is the task it started on.
 type Session struct {
 	Agent      string `json:"agent"`
 	Kind       string `json:"kind,omitempty"`
 	ID         string `json:"id"`
 	Transcript string `json:"transcript,omitempty"`
+	Scratch    string `json:"scratch,omitempty"`
 	Pane       string `json:"pane,omitempty"`
 	Lane       string `json:"lane,omitempty"`
 	Task       string `json:"task,omitempty"`
@@ -49,7 +51,7 @@ type Session struct {
 // their (agent, id) by their place in it, each agent's current session and each session id's owners. It is the rule's
 // only implementation: a record joins when its (agent, id) is unknown and no other agent's current session is its id,
 // and a known one (agent, id) takes its record's place only when it is the session's confirmation record, or moves its
-// recorded transcript when it names another non-empty one (the same holder rule applies to both). Its zero
+// recorded transcript or scratch folder when it names another non-empty one (the same holder rule applies to both). Its zero
 // value is an empty log, so a fold built record by record keeps its index (serve's replay calls Add, so the index is
 // not rebuilt for every fact).
 type SessionFold struct {
@@ -109,8 +111,9 @@ func (f SessionFold) Deleted(agent, id string) bool { return f.deleted[sessionKe
 
 // Add folds s: whether the rule admits it. A new (agent, id) is appended; a confirmation replaces its record in place,
 // so its position (and with it every tie-break) stays; a later report of a confirmed session with another transcript
-// (a resumed session that runs in a new file: the latest session-start is authoritative for its path) moves that
-// record's transcript only, its place, start and ownership as they were. An empty transcript never replaces one.
+// or scratch (a resumed session that runs in a new file or scratch folder: the latest session-start is authoritative
+// for its paths) moves that record's paths only, its place, start and ownership as they were. An empty transcript or
+// scratch never replaces one.
 func (f *SessionFold) Add(s Session) bool {
 	if s.Agent == "" || s.ID == "" {
 		return false
@@ -118,8 +121,13 @@ func (f *SessionFold) Add(s Session) bool {
 	f.init()
 	k := sessionKey{s.Agent, s.ID}
 	i, known := f.known[k]
-	if known && (s.Transcript == "" || s.Transcript == f.all[i].Transcript) {
-		return false
+	if known {
+		r := f.all[i]
+		movedTranscript := s.Transcript != "" && s.Transcript != r.Transcript
+		movedScratch := s.Scratch != "" && s.Scratch != r.Scratch
+		if !movedTranscript && !movedScratch {
+			return false
+		}
 	}
 	if f.Holder(s.Agent, s.ID) != "" {
 		return false
@@ -132,10 +140,18 @@ func (f *SessionFold) Add(s Session) bool {
 		if cur, ok := f.cur[s.Agent]; !ok || f.better(i, cur) {
 			f.setCurrent(i)
 		}
-	case f.all[i].Transcript != "":
-		f.all[i].Transcript = s.Transcript
-	default:
+	case f.all[i].Transcript == "" && s.Transcript != "":
+		if s.Scratch == "" {
+			s.Scratch = f.all[i].Scratch
+		}
 		f.confirm(i, s)
+	default:
+		if s.Transcript != "" {
+			f.all[i].Transcript = s.Transcript
+		}
+		if s.Scratch != "" {
+			f.all[i].Scratch = s.Scratch
+		}
 	}
 	return true
 }
@@ -171,6 +187,14 @@ func (f SessionFold) Transcript(agent, id string) string {
 		return f.all[i].Transcript
 	}
 	return ""
+}
+
+// SessionOf is agent's record of session id in f (ok false: not recorded, or obor deleted it).
+func (f SessionFold) SessionOf(agent, id string) (Session, bool) {
+	if i, ok := f.known[sessionKey{agent, id}]; ok && !f.Deleted(agent, id) {
+		return f.all[i], true
+	}
+	return Session{}, false
 }
 
 // Holder is the agent other than agent whose current session is id ("": none). The rule only asks whether
@@ -211,9 +235,9 @@ func (f *SessionFold) unown(id, agent string) {
 	}
 }
 
-// confirm replaces record i with s, a confirmation of it: the same (agent, id), its transcript now known. The
-// record keeps its place, so it stays its agent's current session unless the confirmation starts earlier than what it
-// replaces, which hands the choice to the agent's newest record (the same selection Current makes).
+// confirm replaces record i with s, a confirmation of it: the same (agent, id), its transcript and scratch now known.
+// The record keeps its place, so it stays its agent's current session unless the confirmation starts earlier than
+// what it replaces, which hands the choice to the agent's newest record (the same selection Current makes).
 func (f *SessionFold) confirm(i int, s Session) {
 	was := f.all[i].Started
 	f.all[i] = s

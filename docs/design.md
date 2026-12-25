@@ -336,8 +336,14 @@ a session through its kind's `delete-session` call once nothing of obor can resu
 merged (after-merge steps done) or was dropped, a role agent's when it is stopped with no open work, any session a newer
 one replaced; never the lead's, a session a pane runs, or one while a restart holds the agent's lock (rule
 `session.delete`, an intent/result pair per session, finished on replay). Readers skip a session from its delete's
-intent on: a start whose newest session is deleted starts fresh, never handed the deleted id. A failed delete is said
-once in serve's log and recorded with its warning; the stop, merge or drop goes on.
+intent on: a start whose newest session is deleted starts fresh, never handed the deleted id. A session also takes its
+scratch folder with it: the SessionStart hook records `scratchpad_dir` beside the transcript, and the kind removes the
+folder after the transcript. Claude's kind accepts only a path resolving to `<temp base>/s/<digits>/scratchpad` under
+the user's Claude temp dir (`CLAUDE_CODE_TMPDIR` when set, else `/tmp` on macOS and `TMPDIR` on Linux) with both
+folders the user's and neither a symlink; it removes the `<digits>` folder with `agents.RemovePaths`, and any other
+path removes nothing and says so. A session shared by two records, or a scratch path a session not being deleted also
+names (a resumed or cleared one), passes no scratch path, so the folder stays. A failed delete of the transcript or
+scratch is said once in serve's log and recorded with its warning; the stop, merge or drop goes on.
 
 ## State (`.obor/state/obor.db`)
 Task, lane and spec state is `obor serve`'s store, one SQLite database: the `events`, `lanes` and `specs` tables, serve their only

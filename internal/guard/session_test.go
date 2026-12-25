@@ -281,6 +281,35 @@ func TestSessionNoConfigOrBadInputSilent(t *testing.T) {
 	}
 }
 
+// The SessionStart event's scratchpad_dir is recorded beside the transcript in the session's record; an event that
+// names none records none (a kind that names none records none).
+func TestSessionScratchpad(t *testing.T) {
+	t.Parallel()
+	f, o1 := sessionFx(t, true)
+	run := func(scratch string) Began {
+		t.Helper()
+		ev := map[string]any{"hook_event_name": "SessionStart", "source": "startup", "cwd": o1, "session_id": "sid-s",
+			"transcript_path": "/t/sid-s.jsonl"}
+		if scratch != "" {
+			ev["scratchpad_dir"] = scratch
+		}
+		b, _ := json.Marshal(ev)
+		var out bytes.Buffer
+		began, ok := SessionStart(b, f.Env("OBOR_STATE_HOME="+f.Base+"/state"), &out, io.Discard)
+		if !ok {
+			t.Fatalf("no session began:\n%s", out.String())
+		}
+		return began
+	}
+	const scratch = "/private/tmp/claude-501/s/123456/scratchpad"
+	if began := run(scratch); began.Scratch != scratch || began.Transcript != "/t/sid-s.jsonl" || began.ID != "sid-s" {
+		t.Errorf("began %+v, want transcript /t/sid-s.jsonl and scratch %s", began, scratch)
+	}
+	if began := run(""); began.Scratch != "" || began.Transcript != "/t/sid-s.jsonl" {
+		t.Errorf("event without scratchpad_dir: began %+v, want no scratch", began)
+	}
+}
+
 // an OpenCode lane's session-start (its plugin's shared process carries no OBOR_AGENT) records the session
 // under the lane's agent (its Began names the agent, kind and session for serve).
 func TestSessionOpencodeBegan(t *testing.T) {

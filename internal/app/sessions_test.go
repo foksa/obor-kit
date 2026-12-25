@@ -214,6 +214,86 @@ func TestSessionConfirmation(t *testing.T) {
 	})
 }
 
+// The SessionStart hook's scratchpad path is recorded beside the transcript in the session's one record: the
+// confirmation fills a launch record in, a later event with another path moves it (same transcript, or with a new
+// transcript), an event naming none records none, and a kind that names none records none; the store reads the same.
+func TestSessionScratchRecord(t *testing.T) {
+	t.Parallel()
+	h, out := newIdentHarness(t)
+	h.connect()
+	now := time.Now().Unix()
+	report := func(s store.Session) string {
+		t.Helper()
+		reply, err := h.a.sessionCall(*wire.SessionRequest(h.root, s))
+		if err != nil {
+			t.Helper()
+			t.Fatalf("session %s: %v", s.ID, err)
+		}
+		return reply
+	}
+	records := func() int {
+		n := 0
+		for _, r := range h.records() {
+			if r.Task == store.SessionTask && r.Step == store.StepSession && r.Kind == event.KindFact {
+				n++
+			}
+		}
+		return n
+	}
+	launch := store.Session{Agent: "pj-l-01", Kind: "claude", ID: "chosen", Pane: "w1:p1", Lane: "L-01", Started: now,
+		Source: "launch"}
+	report(launch)
+	const first, second = "/tmp/claude-501/s/100/scratchpad", "/tmp/claude-501/s/200/scratchpad"
+	before := records()
+	reply := report(store.Session{Agent: "pj-l-01", Kind: "claude", ID: "chosen", Transcript: "/t/chosen.jsonl",
+		Scratch: first, Pane: "w1:p1", Lane: "L-01", Started: now + 1, Source: "SessionStart hook"})
+	eqs(t, reply, "SESSION pj-l-01 chosen", "the confirmation's reply")
+	h.a.mu.Lock()
+	all := h.proj().folded.sessions.All()
+	h.a.mu.Unlock()
+	if len(all) != 1 || all[0].Transcript != "/t/chosen.jsonl" || all[0].Scratch != first || all[0].Started != now+1 {
+		t.Fatalf("records after the launch record's confirmation %+v, want one with transcript, scratch and start", all)
+	}
+	if n := records() - before; n != 1 {
+		t.Errorf("the confirmation added %d session facts, want 1", n)
+	}
+	if strings.Contains(out.String(), "scratch path is moved") {
+		t.Errorf("the confirmation logged a move:\n%s", out)
+	}
+
+	before = records()
+	report(store.Session{Agent: "pj-l-01", Kind: "claude", ID: "chosen", Transcript: "/t/chosen.jsonl", Scratch: second,
+		Started: now + 2, Source: "SessionStart hook"})
+	h.a.mu.Lock()
+	all = h.proj().folded.sessions.All()
+	h.a.mu.Unlock()
+	if len(all) != 1 || all[0].Transcript != "/t/chosen.jsonl" || all[0].Scratch != second || all[0].Started != now+1 {
+		t.Errorf("after moving the scratch path %+v, want one record at the new path, its old start", all)
+	}
+	if n := records() - before; n != 1 {
+		t.Errorf("moving the scratch path added %d session facts, want 1", n)
+	}
+	line := "pj: pj-l-01's session chosen has scratch " + second + " now, not " + first + ": its scratch path is moved"
+	if n := strings.Count(out.String(), line); n != 1 {
+		t.Errorf("logged the scratch move %d times, want once:\n%s", n, out)
+	}
+
+	before = records()
+	report(store.Session{Agent: "pj-l-01", Kind: "claude", ID: "chosen", Transcript: "/t/chosen.jsonl", Started: now + 3})
+	if n := records() - before; n != 0 {
+		t.Errorf("a report naming no paths added %d session facts, want none", n)
+	}
+	report(store.Session{Agent: "pj-l-01", Kind: "claude", ID: "chosen", Transcript: "/t/new.jsonl", Started: now + 4})
+	if s, ok := store.CurrentAt(h.root, "pj-l-01"); !ok || s.ID != "chosen" || s.Transcript != "/t/new.jsonl" || s.Scratch != second {
+		t.Errorf("store's current %+v %v, want chosen at the new transcript with scratch %s kept", s, ok, second)
+	}
+	// A kind that names no scratch records none.
+	h.session("pj-l-01", "no-scratch", "/t/none.jsonl", now+5)
+	if s, ok := store.CurrentAt(h.root, "pj-l-01"); !ok || s.ID != "no-scratch" || s.Scratch != "" {
+		t.Errorf("a session naming no scratch reads %+v %v, want none", s, ok)
+	}
+}
+
 // A session restarted before its first brief runs in a new transcript (pi: the first start reports a path it never
 // writes, the resumed start a new one for the same id): the restart's report moves the recorded transcript, so the
 // brief's readers take the new file (sessionPane: its transcript and kind), as does a replay and the store's

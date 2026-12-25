@@ -14,10 +14,10 @@ import (
 )
 
 // An agent's sessions: obor records each session an agent starts itself, as fact session{agent, kind, id,
-// transcript, pane, lane, task, started} on task key store.SessionTask, one per (agent, id); the history stays (the
+// transcript, scratch, pane, lane, task, started} on task key store.SessionTask, one per (agent, id); the history stays (the
 // UI's list), the agent's current session is its newest (the fold's Current). The sources, per kind:
 //   - Claude: launch records the id it chose before the start (--session-id), and the SessionStart hook
-//     confirms it with its transcript_path (a different id is the session's, recorded with one log line; serve
+//     confirms it with its transcript_path and scratchpad_dir (a different id is the session's, recorded with one log line; serve
 //     down: the session is not recorded, said on the hook's log line);
 //   - Codex: launch, after a fresh start, reads the rollout the started agent's process holds open (its first
 //     line's session_meta) and reports it (in serve after the start returned: its own goroutine);
@@ -35,9 +35,10 @@ const refusedMark = "session already held by "
 
 // sessionCall answers the socket's session request: fact session, once per (agent, id) — a repeat (a resume, a second
 // report of one session) records nothing and gets the same reply, except the confirmation of a session obor chose
-// before its start, which fills in its transcript, and a report of a confirmed session with another transcript (a
-// resumed session in a new file: the latest report's path is the session's), which moves it. One session id belongs to one agent: an id that is
-// another agent's current session is refused, nothing recorded, the two agents logged.
+// before its start, which fills in its transcript and scratch folder, and a report of a confirmed session with another
+// transcript or scratch path (a resumed session in a new file or scratch folder: the latest report's path is the
+// session's), which moves it. One session id belongs to one agent: an id that is another agent's current session is
+// refused, nothing recorded, the two agents logged.
 func (a *App) sessionCall(c wire.SessionReq) (string, error) {
 	if c.Session == nil || c.Session.Agent == "" || c.Session.ID == "" {
 		return "", errors.New(wire.MethodSession + ": the agent and the session id are required")
@@ -50,10 +51,13 @@ func (a *App) sessionCall(c wire.SessionReq) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("%s: no served project at %s", wire.MethodSession, c.Root)
 	}
-	// A confirmed session's later report: a repeat (no transcript, the same one, or an id another agent holds now)
-	// records nothing; a new transcript (a resumed session in a new file) is recorded, the latest report's path.
-	if was := p.recordedTranscript(s.Agent, s.ID); was != "" {
-		if s.Transcript == "" || s.Transcript == was || p.holder(s.Agent, s.ID) != "" {
+	// A confirmed session's later report: a repeat (no path, the same ones, or an id another agent holds now) records
+	// nothing; a new transcript or scratch path (a resumed session in a new file or folder) is recorded, the latest
+	// report's path.
+	if was, ok := p.folded.sessions.SessionOf(s.Agent, s.ID); ok && (was.Transcript != "" || was.Scratch != "") {
+		movedTranscript := s.Transcript != "" && s.Transcript != was.Transcript
+		movedScratch := s.Scratch != "" && s.Scratch != was.Scratch
+		if (!movedTranscript && !movedScratch) || p.holder(s.Agent, s.ID) != "" {
 			return reply, nil
 		}
 		if s.Started == 0 {
@@ -62,8 +66,14 @@ func (a *App) sessionCall(c wire.SessionReq) (string, error) {
 		if !a.recordLocked(p, event.Record{Task: store.SessionTask, Step: store.StepSession, Kind: event.KindFact}, s) {
 			return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodSession, p.name)
 		}
-		a.logf("%s: %s's session %s runs in %s now, not %s: its transcript is moved", p.name, s.Agent, s.ID,
-			s.Transcript, was)
+		if movedTranscript {
+			a.logf("%s: %s's session %s runs in %s now, not %s: its transcript is moved", p.name, s.Agent, s.ID,
+				s.Transcript, was.Transcript)
+		}
+		if movedScratch {
+			a.logf("%s: %s's session %s has scratch %s now, not %s: its scratch path is moved", p.name, s.Agent, s.ID,
+				s.Scratch, was.Scratch)
+		}
 		return reply, nil
 	}
 	if holder := p.holder(s.Agent, s.ID); holder != "" {
@@ -111,8 +121,8 @@ func (a *App) Report(root string, s store.Session) error {
 
 // foldSession folds r, a session fact, when the ownership rule admits it (one session id belongs to one agent; a
 // log that holds a duplicate has one owner on replay, the earlier — except the confirmation of the id obor chose,
-// which takes its record's place with the transcript it reports, and a later transcript of a confirmed session, which
-// moves its record's). The fold keeps its index, so a replay
+// which takes its record's place with the transcript and scratch it reports, and a later transcript or scratch of a
+// confirmed session, which moves its record's). The fold keeps its index, so a replay
 // is one pass over the log, not one rebuild per fact.
 func (p *proj) foldSession(r event.Record) {
 	if r.Task != store.SessionTask || r.Kind != event.KindFact || r.Step != store.StepSession {
@@ -122,12 +132,6 @@ func (p *proj) foldSession(r event.Record) {
 	if json.Unmarshal(r.Data, &s) == nil {
 		p.folded.sessions.Add(s)
 	}
-}
-
-// recordedTranscript is the transcript p records for agent's session id ("" when none: a session recorded but not
-// confirmed by its SessionStart hook yet).
-func (p *proj) recordedTranscript(agent, id string) string {
-	return p.folded.sessions.Transcript(agent, id)
 }
 
 // holder is the agent other than agent whose current session is id ("": none; under mu).

@@ -477,6 +477,7 @@ export interface AgentSession {
   id: string;
   kind?: string;
   transcript?: string;
+  scratch?: string;
   last_write?: number;
   pane?: string;
   lane?: string;

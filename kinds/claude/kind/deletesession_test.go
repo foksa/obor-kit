@@ -51,7 +51,7 @@ func TestDeleteSessionFiles(t *testing.T) {
 			t.Errorf("%s removed: %v", f, err)
 		}
 	}
-	if said, err := del(id, ""); err != nil || said != "nothing of session "+id+" left; nothing of its file history left" {
+	if said, err := del(id, ""); err != nil || said != "nothing of session "+id+" left; nothing of its file history left; its scratch folder not removed: no scratch path" {
 		t.Errorf("again: %q, %v; want nothing left, no error", said, err)
 	}
 	if _, err := del(other, ""); err != nil {

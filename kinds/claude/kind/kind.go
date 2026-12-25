@@ -56,6 +56,7 @@ type request struct {
 	Record      string            `json:"record"`
 	ID          string            `json:"id"`
 	Transcript  string            `json:"transcript"`
+	Scratch     string            `json:"scratch"`
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -104,7 +105,7 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 	case "project-warnings":
 		reply = map[string]any{"warnings": projectWarnings(in.Dir)}
 	case "delete-session":
-		said, err := DeleteSession(in.Env, in.ID, in.Transcript)
+		said, err := DeleteSession(in.Env, in.ID, in.Transcript, in.Scratch)
 		if err != nil {
 			return nil, err
 		}
@@ -140,7 +141,7 @@ func describe() map[string]any {
 			"dialog": map[string]any{"permission": map[string]any{"digits": true},
 				"question": map[string]any{"digits": true, "text": true, "keyed": true}}},
 		"efforts_call": true,
-		"env":          []string{"HOME", "CLAUDE_CONFIG_DIR"},
+		"env":          []string{"HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_TMPDIR", "TMPDIR"},
 		"env_defaults": map[string]string{"CLAUDE_CONFIG_DIR": "${HOME}/.claude"},
 		"stop": map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"ctrl+u"},
 			"after_escape": []string{"ctrl+c"},
@@ -292,11 +293,14 @@ func deliver(text, record string) map[string]any {
 
 // DeleteSession removes session id's own files under Claude's config dir (env's CLAUDE_CONFIG_DIR, else
 // $HOME/.claude): its transcript <projects>/<dir>/<id>.jsonl (the recorded transcript's dir, else any project dir
-// holding it), that dir's <id>/ (its tool results) and file-history/<id>/. Claude has no verb for one session (its
+// holding it), that dir's <id>/ (its tool results) and file-history/<id>/. Then it removes the session's scratch
+// folder when scratch is a Claude scratchpad path (<temp base>/s/<digits>/scratchpad) owned by this user, with
+// removeScratch. Claude has no verb for one session (its
 // purge works per project, and on a worktree drops the main checkout's ~/.claude.json entry), so obor deletes the set
 // purge lists for the session; history.jsonl's prompt lines and ~/.claude.json stay. A file already gone is no
-// failure; nothing outside the config dir's projects and file-history is touched.
-func DeleteSession(env map[string]string, id, transcript string) (string, error) {
+// failure; nothing outside the config dir's projects and file-history is touched, and outside the scratch base
+// nothing is touched.
+func DeleteSession(env map[string]string, id, transcript, scratch string) (string, error) {
 	if err := agents.CheckSessionID(id); err != nil {
 		return "", err
 	}
@@ -329,5 +333,9 @@ func DeleteSession(env map[string]string, id, transcript string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	return said + "; " + hist, nil
+	sc, err := removeScratch(env, scratch)
+	if err != nil {
+		return "", err
+	}
+	return said + "; " + hist + "; " + sc, nil
 }

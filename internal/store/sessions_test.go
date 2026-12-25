@@ -158,6 +158,97 @@ func TestSessionTranscriptMoves(t *testing.T) {
 	})
 }
 
+// a session's scratch path follows its transcript's terms: a launch record has none, the confirmation fills it in,
+// a later report with another path moves it, one that names none keeps it, and a record without the field reads as
+// none; the folded value replays and folds like the scan.
+func TestSessionScratchPath(t *testing.T) {
+	t.Parallel()
+	launch := Session{Agent: "a", ID: "x", Pane: "w1:p1", Started: 10}
+	conf := Session{Agent: "a", ID: "x", Transcript: "/t/A.jsonl", Scratch: "/tmp/claude-501/s/1/scratchpad",
+		Pane: "w1:p1", Started: 20}
+	f := FoldSessions([]Session{launch})
+	if s, ok := f.SessionOf("a", "x"); !ok || s.Scratch != "" {
+		t.Fatalf("precondition: launch record %+v %v, want no scratch", s, ok)
+	}
+	if !f.Add(conf) {
+		t.Fatal("the hook's confirmation is not admitted")
+	}
+	if s, _ := f.SessionOf("a", "x"); s.Transcript != "/t/A.jsonl" || s.Scratch != conf.Scratch || s.Started != 20 {
+		t.Errorf("after confirmation %+v, want transcript and scratch filled in", s)
+	}
+	move := Session{Agent: "a", ID: "x", Transcript: "/t/A.jsonl", Scratch: "/tmp/claude-501/s/2/scratchpad", Started: 30}
+	if !f.Add(move) {
+		t.Fatal("a later report with another scratch path is not admitted")
+	}
+	if s, _ := f.SessionOf("a", "x"); s.Transcript != "/t/A.jsonl" || s.Scratch != move.Scratch || s.Pane != "w1:p1" || s.Started != 20 {
+		t.Errorf("after moving scratch %+v, want new path and old place and start", s)
+	}
+	if f.Add(Session{Agent: "a", ID: "x", Transcript: "/t/A.jsonl", Started: 40}) {
+		t.Error("a report naming no scratch path was admitted")
+	}
+	if s, _ := f.SessionOf("a", "x"); s.Scratch != move.Scratch {
+		t.Errorf("an empty scratch path replaced %q", s.Scratch)
+	}
+	if !f.Add(Session{Agent: "a", ID: "x", Transcript: "/t/B.jsonl", Started: 50}) || f.Transcript("a", "x") != "/t/B.jsonl" ||
+		func() string { s, _ := f.SessionOf("a", "x"); return s.Scratch }() != move.Scratch {
+		t.Errorf("a new transcript without a scratch path did not move the transcript alone")
+	}
+	if f.Add(Session{Agent: "b", ID: "x", Scratch: "/tmp/claude-501/s/3/scratchpad", Started: 60}) {
+		t.Error("another agent's report of a's current session was admitted")
+	}
+	// An old record without the field reads as no scratch.
+	if s, ok := FoldSessions([]Session{{Agent: "a", ID: "x", Transcript: "/t/A.jsonl", Started: 10}}).SessionOf("a", "x"); !ok || s.Scratch != "" {
+		t.Errorf("old record reads %+v %v, want no scratch", s, ok)
+	}
+	// The store's readers replay the move.
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(File(root)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	db, err := OpenRW(File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	putSessions(t, db, []Session{conf, move, {Agent: "a", ID: "x", Started: 60}}, []time.Time{at, at, at})
+	db.Close()
+	if s, ok := CurrentAt(root, "a"); !ok || s.ID != "x" || s.Scratch != move.Scratch {
+		t.Errorf("CurrentAt(a) %+v %v, want x at %s", s, ok, move.Scratch)
+	}
+}
+
+// the scratch path's fold matches the scan on every log of three over agents × ids × transcripts × scratch paths.
+func TestSessionScratchMatchesTheScan(t *testing.T) {
+	t.Parallel()
+	var kinds []Session
+	for _, agent := range []string{"a", "b"} {
+		for _, id := range []string{"x", "y"} {
+			for _, transcript := range []string{"", "/t"} {
+				for _, scratch := range []string{"", "/s"} {
+					kinds = append(kinds, Session{Agent: agent, ID: id, Started: 10, Transcript: transcript, Scratch: scratch})
+				}
+			}
+		}
+	}
+	var log []Session
+	var walk func(n int)
+	walk = func(n int) {
+		if n == 0 {
+			got, want := Owned(log), ownedSlow(log)
+			if !slices.Equal(got, want) {
+				t.Fatalf("Owned(%+v) = %+v, want %+v", log, got, want)
+			}
+			return
+		}
+		for _, s := range kinds {
+			log = append(log, s)
+			walk(n - 1)
+			log = log[:len(log)-1]
+		}
+	}
+	walk(3)
+}
+
 // the fold keeps every rule of the scans it replaces, one case each: the timestamp tie (of two at one second,
 // the later), the earlier owner's precedence (an id another agent's current session holds is refused, and free again
 // once it moved on), the confirmation, and an older record kept without ever being its agent's current session.
@@ -246,7 +337,8 @@ func admitsSlow(ss []Session, s Session) bool {
 		return false
 	}
 	for _, r := range ss {
-		if r.Agent == s.Agent && r.ID == s.ID && (s.Transcript == "" || s.Transcript == r.Transcript) {
+		if r.Agent == s.Agent && r.ID == s.ID &&
+			(s.Transcript == "" || s.Transcript == r.Transcript) && (s.Scratch == "" || s.Scratch == r.Scratch) {
 			return false
 		}
 	}
@@ -286,10 +378,18 @@ func ownedSlow(ss []Session) []Session {
 		placed := false
 		for i := range out {
 			if out[i].Agent == s.Agent && out[i].ID == s.ID {
-				if out[i].Transcript != "" { // a confirmed session's new transcript: the record's path alone
-					out[i].Transcript = s.Transcript
-				} else {
+				if out[i].Transcript == "" && s.Transcript != "" { // a confirmation replaces the record
+					if s.Scratch == "" {
+						s.Scratch = out[i].Scratch
+					}
 					out[i] = s
+				} else { // a confirmed session's new transcript or scratch: the record's paths alone
+					if s.Transcript != "" {
+						out[i].Transcript = s.Transcript
+					}
+					if s.Scratch != "" {
+						out[i].Scratch = s.Scratch
+					}
 				}
 				placed = true
 				break

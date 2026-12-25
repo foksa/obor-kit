@@ -473,11 +473,13 @@ func SessionDeleterOf(k Kind) (SessionDeleter, bool) {
 	return d, true
 }
 
-// SessionRef is a session a kind deletes: its id, and the transcript the session reported ("": none recorded; the
-// kind finds its own files by id).
+// SessionRef is a session a kind deletes: its id, the transcript the session reported ("" none recorded; the kind
+// finds its own files by id) and its scratch folder ("" none recorded, or a folder a session not being deleted still
+// names: a kind deletes only the files it owns and ignores a path it does not use).
 type SessionRef struct {
 	ID         string `json:"id"`
 	Transcript string `json:"transcript,omitempty"`
+	Scratch    string `json:"scratch,omitempty"`
 }
 
 // ProjectMCPFile is the project file where a kind registers MCP servers beside the project's own (Install's Where

@@ -208,7 +208,8 @@ func TestCalls(t *testing.T) {
 	}
 }
 
-// delete-session's request carries the manifest's env snapshot, the session's id and its recorded transcript; a
+// delete-session's request carries the manifest's env snapshot, the session's id, its recorded transcript and its
+// scratch path (a kind that does not know the field ignores it); a
 // kind whose manifest names no session_delete is asked nothing: HasSessionDelete is false and the call's error says so.
 func TestDeleteSessionRequest(t *testing.T) {
 	k, _ := kind(t, "cat >\"$REQ\"; echo '{\"version\":1}'")
@@ -216,18 +217,19 @@ func TestDeleteSessionRequest(t *testing.T) {
 		t.Fatal("precondition: the manifest names session_delete")
 	}
 	if _, err := k.DeleteSession(func(v string) string { return "/h/" + v }, agents.SessionRef{ID: "ses-1",
-		Transcript: "/t/ses-1.jsonl"}); err != nil {
+		Transcript: "/t/ses-1.jsonl", Scratch: "/tmp/claude-501/s/123/scratchpad"}); err != nil {
 		t.Fatalf("DeleteSession: %v", err)
 	}
 	var req struct {
 		Env        map[string]string `json:"env"`
 		ID         string            `json:"id"`
 		Transcript string            `json:"transcript"`
+		Scratch    string            `json:"scratch"`
 	}
 	b, _ := os.ReadFile(filepath.Join(stubDir, "req.json"))
 	if err := json.Unmarshal(b, &req); err != nil || req.ID != "ses-1" || req.Transcript != "/t/ses-1.jsonl" ||
-		req.Env["HOME"] != "/h/HOME" {
-		t.Errorf("request %s (%v), want id ses-1, its transcript and env HOME", b, err)
+		req.Scratch != "/tmp/claude-501/s/123/scratchpad" || req.Env["HOME"] != "/h/HOME" {
+		t.Errorf("request %s (%v), want id ses-1, its transcript and scratch, and env HOME", b, err)
 	}
 
 	stub(t, reply(strings.Replace(manifest, `"session_delete":true,`, "", 1)), "echo called >\"$REQ\"; exit 1")

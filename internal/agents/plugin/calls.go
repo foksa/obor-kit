@@ -339,9 +339,11 @@ func (k *Kind) ReleaseOrphanClaims(env func(string) string, recorded, keep []str
 	return k.releaseClaims("release-orphan-claims", map[string]any{"env": snapshot(m, env), "recorded": recorded, "keep": keep})
 }
 
-// DeleteSession (agents.SessionDeleter) runs delete-session {env, id, transcript}: the kind deletes that saved
-// session of its CLI (one already gone is a success). A kind whose manifest names no session_delete runs nothing: its
-// error says so (obor checks HasSessionDelete first). The reply's said line comes back; a failed call is the error.
+// DeleteSession (agents.SessionDeleter) runs delete-session {env, id, transcript, scratch}: the kind deletes that
+// saved session of its CLI (one already gone is a success). A kind whose manifest names no session_delete runs
+// nothing: its error says so (obor checks HasSessionDelete first). The reply's said line comes back; a failed call is
+// the error. scratch is the session's scratch folder ("" none, or kept by obor because another session still names
+// it); a kind that has none ignores it.
 func (k *Kind) DeleteSession(env func(string) string, ref agents.SessionRef) (string, error) {
 	m := k.cached()
 	if m == nil || !m.SessionDelete {
@@ -351,7 +353,7 @@ func (k *Kind) DeleteSession(env func(string) string, ref agents.SessionRef) (st
 		Said string `json:"said"`
 	}
 	if err := k.run("delete-session", map[string]any{"env": snapshot(m, env), "id": ref.ID,
-		"transcript": ref.Transcript}, &r); err != nil {
+		"transcript": ref.Transcript, "scratch": ref.Scratch}, &r); err != nil {
 		return "", err
 	}
 	return r.Said, nil
