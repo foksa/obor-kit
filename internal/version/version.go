@@ -41,6 +41,31 @@ func Older(v, min string) (older, ok bool) {
 // sit on release commits off main. A plain `go build` keeps "dev".
 var Version = "dev"
 
+// SkewSuffix is the parenthetical serve appends to a refusal when the caller's version differs from serve's: the
+// caller's name, its version as skew text ("obor v0.34.0", "an older obor") and this binary's version.
+func SkewSuffix(caller, skew string) string {
+	return fmt.Sprintf(" (caller %s runs %s, serve %s)", caller, skew, Version)
+}
+
+// IsSkewSuffix reports whether s is the parenthetical SkewSuffix writes for some caller, skew text and serve
+// version: a reader of another serve's refusal recognizes the suffix whatever versions that serve runs.
+func IsSkewSuffix(s string) bool {
+	rest, ok := strings.CutPrefix(s, " (caller ")
+	if !ok {
+		return false
+	}
+	caller, rest, ok := strings.Cut(rest, " runs ")
+	if !ok || caller == "" {
+		return false
+	}
+	skew, rest, ok := strings.Cut(rest, ", serve ")
+	if !ok || skew == "" {
+		return false
+	}
+	serve, ok := strings.CutSuffix(rest, ")")
+	return ok && serve != "" && !strings.ContainsAny(caller+skew+serve, "()")
+}
+
 // Release is the release a build belongs to: its version less the dev suffix ("v0.34.0-dev+21242f62-dirty" is
 // "v0.34.0"). A version without one (a tag, a plain "dev", a bare sha) is its own release. Two builds of one release
 // are not a skew worth showing: obor-kit's own dev builds differ after every merge.

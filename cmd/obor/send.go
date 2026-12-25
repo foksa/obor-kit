@@ -14,6 +14,7 @@ import (
 	"obor/internal/inbox"
 	"obor/internal/project"
 	"obor/internal/roles"
+	"obor/internal/version"
 )
 
 // sendCmd is `obor send <project> "<text>"`, a lead's or the owner's: a request to the target project's serve
@@ -66,13 +67,13 @@ func sendTarget(target string, env project.Env) (string, error) {
 // tellLeadAt is `obor mcp --desktop`'s tell_lead for the project at root: a line to that project's lead from the
 // owner's desktop app (SendReq.Desktop: from Claude desktop, no reply). The reply is serve's SENT … line; a refusal
 // is obor send's FAIL line as the error. A serve older than the desktop field refuses the send with the sender
-// refusal; the error says instead that the serve is an older version that takes no desktop message and how it
-// catches up. The owner's envelope names no role or agent.
+// refusal, bare or with serve's version-skew suffix; the error says instead that the serve is an older version that
+// takes no desktop message and how it catches up. The owner's envelope names no role or agent.
 func tellLeadAt(ctx context.Context, root, text string) (string, error) {
 	r := &wire.SendReq{Envelope: wire.Envelope{Root: root, CallID: wire.NewCallID()}, Text: text, Desktop: true}
 	reply, err := wire.Verdict(ctx, wire.SocketPath(root), r)
 	if err != nil {
-		if err.Error() == "send: the sender project is required" {
+		if oldServeRefusal(err.Error()) {
 			if name, ok := project.NameAt(root); ok && name != "" {
 				return "", fmt.Errorf("FAIL %s's obor serve is an older version that takes no message from the desktop "+
 					"app: it follows the installed obor when its work ends (30 minutes at most), or restart it", name)
@@ -81,6 +82,14 @@ func tellLeadAt(ctx context.Context, root, text string) (string, error) {
 		return "", fmt.Errorf("FAIL %v", err)
 	}
 	return reply, nil
+}
+
+// oldServeRefusal reports whether msg is the sender refusal a serve older than the desktop field gives: "send: the
+// sender project is required", bare or with the version-skew suffix serve appends when its caller runs another
+// version (version.SkewSuffix), and nothing else.
+func oldServeRefusal(msg string) bool {
+	rest, ok := strings.CutPrefix(msg, "send: the sender project is required")
+	return ok && (rest == "" || version.IsSkewSuffix(rest))
 }
 
 // briefCmd is `obor brief <role-agent> [--fresh] "<text>"`, the lead's or the owner's: the one way to brief a role

@@ -97,7 +97,7 @@ func (a *App) Listen(ln net.Listener) {
 			}
 			if ans.Error != "" && env != nil {
 				if skew := versionSkew(*env); skew != "" {
-					ans.Error += fmt.Sprintf(" (caller %s runs %s, serve %s)", callerOf(*env), skew, version.Version)
+					ans.Error += version.SkewSuffix(callerOf(*env), skew)
 				}
 			}
 			out, _ := json.Marshal(ans)

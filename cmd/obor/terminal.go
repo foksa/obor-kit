@@ -93,7 +93,8 @@ var terminalRows = []terminalKind{{
 
 // rexBuild is Rex's terminal build; noAutostart passes --autostart=false on every call of its client (rex.Client.NoAutostart):
 // a call to a server that does not run fails instead of starting one. The client's environment is obor's with
-// env's PATH (projectEnv's serve-definition PATH when a root read has one): rex is the terminal CLI on PATH.
+// env's PATH and Rex's connection variables (rexEnv; projectEnv's serve definition when a root read has one): rex
+// is the terminal CLI on PATH and reaches the caller's server.
 func rexBuild(noAutostart bool) func(string, project.Env, func() agents.Kinds) port.Terminal {
 	return func(_ string, env project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := &rex.Client{Kinds: kinds, NoAutostart: noAutostart, Env: rexEnv(env)}
@@ -103,24 +104,28 @@ func rexBuild(noAutostart bool) func(string, project.Env, func() agents.Kinds) p
 	}
 }
 
-// rexEnv is the rex CLI's environment: obor's own with PATH from env when it names one (nil env, or no PATH: obor's
-// own). rex.Client runs the CLI with this whole list, so the PATH it finds rex on is the one the caller gave.
+// rexEnv is the rex CLI's environment: obor's own with PATH and the connection variables of Rex's terminal entry
+// (terminals.Rex.Env: its server registry, XDG_RUNTIME_DIR), each from env when it names one, env's value winning
+// over obor's own (nil env, or a name env does not set: obor's own). rex.Client runs the CLI with this whole list,
+// so the PATH it finds rex on and the server it reaches are the caller's.
 func rexEnv(env project.Env) []string {
 	out := os.Environ()
 	if env == nil {
 		return out
 	}
-	path := env.Get("PATH")
-	if path == "" {
-		return out
-	}
-	for i, kv := range out {
-		if strings.HasPrefix(kv, "PATH=") {
-			out[i] = "PATH=" + path
-			return out
+	for _, name := range append([]string{"PATH"}, terminals.Rex.Env...) {
+		value := env.Get(name)
+		if value == "" {
+			continue
+		}
+		i := slices.IndexFunc(out, func(kv string) bool { return strings.HasPrefix(kv, name+"=") })
+		if i >= 0 {
+			out[i] = name + "=" + value
+		} else {
+			out = append(out, name+"="+value)
 		}
 	}
-	return append(out, "PATH="+path)
+	return out
 }
 
 // notifyBackend is one way a note reaches the owner: its name, as the serve log names it, and how it shows one.

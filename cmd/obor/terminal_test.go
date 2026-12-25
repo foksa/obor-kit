@@ -91,6 +91,60 @@ func TestTerminalSelectsRex(t *testing.T) {
 	}
 }
 
+// rexEnv is the rex CLI's environment: PATH and the connection variables of Rex's terminal entry (terminals.Rex.Env)
+// come from the environment it is given, the given value winning over obor's own, and the client Rex's terminal
+// builds runs the CLI with this list; a given environment that names neither keeps obor's own, and a variable
+// neither sets is absent.
+func TestRexEnv(t *testing.T) {
+	t.Setenv("PATH", "/own/bin")
+	t.Setenv("XDG_RUNTIME_DIR", "/own/run")
+	envOf := func(m map[string]string) project.Env {
+		return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+	}
+	split := func(list []string) (map[string]string, map[string]int) {
+		values, counts := map[string]string{}, map[string]int{}
+		for _, kv := range list {
+			name, value, _ := strings.Cut(kv, "=")
+			values[name], counts[name] = value, counts[name]+1
+		}
+		return values, counts
+	}
+
+	given := envOf(map[string]string{"PATH": "/given/bin", "XDG_RUNTIME_DIR": "/given/run", "KEEP": "caller"})
+	values, counts := split(rexEnv(given))
+	for _, name := range []string{"PATH", "XDG_RUNTIME_DIR"} {
+		if want := given.Get(name); values[name] != want || counts[name] != 1 {
+			t.Errorf("rexEnv %s = %q (%d times), want %q once", name, values[name], counts[name], want)
+		}
+	}
+	if values["KEEP"] != "" {
+		t.Errorf("rexEnv took KEEP = %q from the given environment, want obor's own", values["KEEP"])
+	}
+	term, err := terminal(config.OnTerminal(terminals.Rex.Name), given)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl, ok := term.Setup.(*rex.Client); !ok || !slices.Equal(cl.Env, rexEnv(given)) {
+		t.Errorf("Rex's client environment = %v (%T), want rexEnv's %v", cl.Env, term.Setup, rexEnv(given))
+	}
+
+	// A given environment that names neither keeps obor's own.
+	values, _ = split(rexEnv(envOf(map[string]string{"KEEP": "caller"})))
+	if values["PATH"] != "/own/bin" || values["XDG_RUNTIME_DIR"] != "/own/run" {
+		t.Errorf("rexEnv with neither named: PATH %q, XDG_RUNTIME_DIR %q; want obor's own", values["PATH"],
+			values["XDG_RUNTIME_DIR"])
+	}
+
+	// Neither obor nor the given environment sets XDG_RUNTIME_DIR: the subprocess gets none, as with PATH alone.
+	if err := os.Unsetenv("XDG_RUNTIME_DIR"); err != nil {
+		t.Fatal(err)
+	}
+	values, _ = split(rexEnv(envOf(map[string]string{"PATH": "/given/bin"})))
+	if _, ok := values["XDG_RUNTIME_DIR"]; ok || values["PATH"] != "/given/bin" {
+		t.Errorf("rexEnv with no XDG_RUNTIME_DIR anywhere: %v; want the given PATH and no XDG_RUNTIME_DIR", values)
+	}
+}
+
 // A serve launchd starts gets the terminal's own variables the caller has: hc's session names (HC_SOCKET, HC_SESSION,
 // the three XDG_ dirs) on hc, herdr's socket on herdr, the CLI's server registry (XDG_RUNTIME_DIR) on Rex; never
 // another kind's.

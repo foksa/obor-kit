@@ -14,6 +14,7 @@ import (
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
 	"obor/internal/testkit"
+	"obor/internal/version"
 )
 
 // obor send's argument check (a project and a text that is not blank) ends before the command reads its directory or
@@ -143,36 +144,41 @@ func TestSendToProjectWhoseConfigDoesNotLoad(t *testing.T) {
 	}
 }
 
-// tell_lead to a serve older than the desktop field: its sender refusal becomes a line saying the serve is an older
-// version that takes no message from the desktop app and how it catches up, with no other send tried; a current
-// serve's refusal is passed on unchanged.
+// tell_lead to a serve older than the desktop field: its sender refusal, bare or with the version-skew suffix serve
+// appends when the caller runs another version, becomes a line saying the serve is an older version that takes no
+// message from the desktop app and how it catches up, with no other send tried; any other refusal, decorated or
+// not, is passed on unchanged.
 func TestTellLeadOlderServeRefusal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	q := testkit.NewPlain(t)
 	q.Config(testkit.Set("project.name", "target"), testkit.Set("project.agent_prefix", "tg"))
 	const oldRefusal = "send: the sender project is required"
-	_, old := startFakeServe(t, q.Root, wire.Status{}, "", oldRefusal)
-	_, err := tellLeadAt(ctx, q.Root, "hello target")
-	want := "FAIL target's obor serve is an older version that takes no message from the desktop app: it follows " +
+	wantOlder := "FAIL target's obor serve is an older version that takes no message from the desktop app: it follows " +
 		"the installed obor when its work ends (30 minutes at most), or restart it"
-	if err == nil || err.Error() != want {
-		t.Errorf("tellLeadAt to an older serve: %v; want %q", err, want)
-	}
-	calls, _ := old.requests()
-	if len(calls) != 1 || old.sentMethods()[0] != wire.MethodSend || !calls[0].Desktop || calls[0].From != "" ||
-		calls[0].Note != "hello target" {
-		t.Errorf("tell_lead's send to an older serve: %+v %q; want one desktop send and no other", calls, old.sentMethods())
-	}
-
-	_, current := startFakeServe(t, q.Root, wire.Status{}, "", "send: a text is required")
-	_, err = tellLeadAt(ctx, q.Root, "hello target")
-	if err == nil || err.Error() != "FAIL send: a text is required" {
-		t.Errorf("tellLeadAt to a current serve: %v; want its refusal passed on unchanged", err)
-	}
-	calls, _ = current.requests()
-	if len(calls) != 1 || !calls[0].Desktop {
-		t.Errorf("tell_lead's send to a current serve: %+v; want one desktop send", calls)
+	skew := version.SkewSuffix("owner", "obor v0.68.0")
+	for _, c := range []struct {
+		name, refusal, want string
+	}{
+		{"older serve's sender refusal", oldRefusal, wantOlder},
+		{"older serve's sender refusal with serve's skew suffix", oldRefusal + skew, wantOlder},
+		{"current serve's refusal", "send: a text is required", "FAIL send: a text is required"},
+		{"another refusal with serve's skew suffix", "send: a text is required" + skew, "FAIL send: a text is required" + skew},
+		{"the sender refusal's words in a longer refusal", oldRefusal + " for a message", "FAIL " + oldRefusal + " for a message"},
+		{"the sender refusal inside another refusal", "send: another refusal: " + oldRefusal, "FAIL send: another refusal: " + oldRefusal},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, serve := startFakeServe(t, q.Root, wire.Status{}, "", c.refusal)
+			_, err := tellLeadAt(ctx, q.Root, "hello target")
+			if err == nil || err.Error() != c.want {
+				t.Errorf("tellLeadAt: %v; want %q", err, c.want)
+			}
+			calls, _ := serve.requests()
+			if len(calls) != 1 || serve.sentMethods()[0] != wire.MethodSend || !calls[0].Desktop || calls[0].From != "" ||
+				calls[0].Note != "hello target" {
+				t.Errorf("tell_lead's send: %+v %q; want one desktop send and no other", calls, serve.sentMethods())
+			}
+		})
 	}
 }
 
