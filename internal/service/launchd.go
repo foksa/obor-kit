@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,18 +26,19 @@ func (b launchdBackend) file(j job) string {
 	return filepath.Join(j.home, "Library", "LaunchAgents", j.id+".plist")
 }
 
-// definitionPATH is the PATH the installed plist holds ("" when there is no plist, it cannot be read, or it names
-// none): a caller reading the project through a bare environment gives its read the serve's own PATH.
-func (b launchdBackend) definitionPATH(j job) string {
+// definitionEnv is the variables the installed plist holds (nil when there is no plist, it cannot be read, or it
+// names none): a caller reading the project through a bare environment gives its read the environment the project's
+// serve runs with.
+func (b launchdBackend) definitionEnv(j job) []EnvVar {
 	bts, err := os.ReadFile(b.file(j))
 	if err != nil {
-		return ""
+		return nil
 	}
-	path, err := pathValue(bts)
+	env, err := plistEnv(bts)
 	if err != nil {
-		return ""
+		return nil
 	}
-	return path
+	return env
 }
 func (b launchdBackend) target(j job) string { return fmt.Sprintf("gui/%d/%s", j.uid, j.id) }
 
@@ -162,27 +164,108 @@ func installedRoot(path string) (string, error) {
 // plistPATH is a plist's PATH entry: its key and its value, on their own lines as plist writes them.
 var plistPATH = regexp.MustCompile(`(?ms)^[ \t]*<key>PATH</key>\n[ \t]*<string>.*?</string>\n`)
 
-// plistPATHValue is a plist's PATH entry with its value captured, as plist writes it.
-var plistPATHValue = regexp.MustCompile(`(?ms)^[ \t]*<key>PATH</key>\n[ \t]*<string>(.*?)</string>`)
-
 // withoutPATH is b with its PATH entry left out: the definition-current comparison, where a PATH difference
 // alone does not stale the plist (each shell's PATH differs, the agent it names does not); the check adds the
 // per-shell check below.
 func withoutPATH(b []byte) []byte { return plistPATH.ReplaceAll(b, nil) }
 
+// plistEnv is the EnvironmentVariables dict of a plist's text: its variables in order, XML-unescaped; none when
+// the plist names no EnvironmentVariables.
+func plistEnv(b []byte) ([]EnvVar, error) {
+	d := xml.NewDecoder(bytes.NewReader(b))
+	for {
+		tok, err := d.Token()
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok || se.Name.Local != "key" {
+			continue
+		}
+		var name string
+		if err := d.DecodeElement(&name, &se); err != nil {
+			return nil, err
+		}
+		if name != "EnvironmentVariables" {
+			continue
+		}
+		for {
+			tok, err := d.Token()
+			if errors.Is(err, io.EOF) {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			if se, ok := tok.(xml.StartElement); ok {
+				if se.Name.Local != "dict" {
+					return nil, nil
+				}
+				return plistEnvDict(d)
+			}
+		}
+	}
+}
+
+// plistEnvDict reads the key/string pairs of an EnvironmentVariables dict until its closing tag.
+func plistEnvDict(d *xml.Decoder) ([]EnvVar, error) {
+	var out []EnvVar
+	var name string
+	named := false
+	for {
+		tok, err := d.Token()
+		if err != nil {
+			return nil, err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "key":
+				if err := d.DecodeElement(&name, &t); err != nil {
+					return nil, err
+				}
+				named = true
+			case "string":
+				if !named {
+					if err := d.Skip(); err != nil {
+						return nil, err
+					}
+					continue
+				}
+				var value string
+				if err := d.DecodeElement(&value, &t); err != nil {
+					return nil, err
+				}
+				out = append(out, EnvVar{Name: name, Value: value})
+				named = false
+			default:
+				if err := d.Skip(); err != nil {
+					return nil, err
+				}
+			}
+		case xml.EndElement:
+			if t.Name.Local == "dict" {
+				return out, nil
+			}
+		}
+	}
+}
+
 // pathValue is b's PATH entry, unescaped; "" when b has no PATH entry.
 func pathValue(b []byte) (string, error) {
-	m := plistPATHValue.FindSubmatch(b)
-	if m == nil {
-		return "", nil
-	}
-	var v struct {
-		S string `xml:",chardata"`
-	}
-	if err := xml.Unmarshal([]byte("<s>"+string(m[1])+"</s>"), &v); err != nil {
+	env, err := plistEnv(b)
+	if err != nil {
 		return "", err
 	}
-	return v.S, nil
+	for _, v := range env {
+		if v.Name == "PATH" {
+			return v.Value, nil
+		}
+	}
+	return "", nil
 }
 
 // systemPATH is the PATH macOS gives an app: a plist written by a click on the obor app has it, and a terminal's CLI

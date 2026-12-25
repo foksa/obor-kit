@@ -39,15 +39,14 @@ func (b systemdBackend) file(j job) string {
 	return filepath.Join(b.dir, unit)
 }
 
-// definitionPATH is the PATH the installed unit holds ("" when there is no unit, it cannot be read, or it names
-// none): the same read as launchd's definitionPATH.
-func (b systemdBackend) definitionPATH(j job) string {
+// definitionEnv is the variables the installed unit holds (nil when there is no unit, it cannot be read, or it
+// names none): the same read as launchd's definitionEnv.
+func (b systemdBackend) definitionEnv(j job) []EnvVar {
 	bts, err := os.ReadFile(b.file(j))
 	if err != nil {
-		return ""
+		return nil
 	}
-	_, path := unitPATH(bts)
-	return path
+	return unitEnvVars(bts)
 }
 
 // ExecSystemctl runs systemctl (from PATH) with args under ctx: its stdout, and an error carrying its stderr. The
@@ -269,16 +268,38 @@ func unitRoot(b []byte) (string, error) {
 	return "", errors.New("the unit file names no WorkingDirectory")
 }
 
-// unitPATHPrefix begins the unit's PATH line, as bytes writes it.
-const unitPATHPrefix = `Environment="PATH=`
+// unitEnvLine parses one Environment= line as bytes writes it: one quoted, C-escaped NAME=VALUE assignment (the
+// unescaped name and value), ok false for any other line.
+func unitEnvLine(line string) (EnvVar, bool) {
+	v, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), `Environment="`)
+	if !ok || len(v) < 2 || !strings.HasSuffix(v, `"`) {
+		return EnvVar{}, false
+	}
+	name, value, ok := strings.Cut(unquoteUnitEnv(v[:len(v)-1]), "=")
+	if !ok || name == "" {
+		return EnvVar{}, false
+	}
+	return EnvVar{Name: name, Value: value}, true
+}
+
+// unitEnvVars is a unit's Environment lines in order, unescaped.
+func unitEnvVars(b []byte) []EnvVar {
+	var out []EnvVar
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := unitEnvLine(line); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
 
 // unitPATH splits a unit's text into the text without its PATH line and that line's value, unescaped ("" with
 // no PATH line).
 func unitPATH(b []byte) (rest, path string) {
 	var kept []string
 	for _, line := range strings.SplitAfter(string(b), "\n") {
-		if v, ok := strings.CutPrefix(line, unitPATHPrefix); ok && path == "" {
-			path = unquoteUnitEnv(strings.TrimSuffix(strings.TrimSuffix(v, "\n"), `"`))
+		if v, ok := unitEnvLine(line); ok && v.Name == "PATH" && path == "" {
+			path = v.Value
 			continue
 		}
 		kept = append(kept, line)

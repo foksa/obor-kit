@@ -6,6 +6,7 @@ import (
 	"obor/internal/app/port"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"obor/internal/hc/hctest"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/rex"
+	"obor/internal/service"
 	"obor/internal/testkit"
 )
 
@@ -109,6 +111,60 @@ esac
 			t.Errorf("printed %q, want the screen's last 2 lines", buf.String())
 		}
 	})
+}
+
+// projectEnv lays every variable of the project's installed serve definition over the caller's environment (PATH,
+// the terminal's connection variables, whatever the installer wrote; the app's own lose to the definition's), keeps
+// the caller's other variables, takes no OBOR_ role variable from the definition except OBOR_PLUGIN_ROOT, and with
+// no definition is the caller's environment as it is.
+func TestProjectEnvOverlaysDefinitionVariables(t *testing.T) {
+	p := testkit.NewPlain(t)
+	p.Config(testkit.Set("project.name", "proj"))
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := testkit.MapEnv(map[string]string{
+		"HOME": t.TempDir(), "PATH": "/usr/bin:/bin", "KEEP": "caller",
+		"HERDR_SOCKET_PATH": "/app/herdr.sock", "OBOR_ROLE": "lead",
+	})
+	if got := projectEnv(cfg, base); got.Get("HERDR_SOCKET_PATH") != "/app/herdr.sock" || got.Get("KEEP") != "caller" {
+		t.Errorf("projectEnv with no definition: HERDR_SOCKET_PATH %q, KEEP %q; want the caller's environment",
+			got.Get("HERDR_SOCKET_PATH"), got.Get("KEEP"))
+	}
+	home := base.Get("HOME")
+	if runtime.GOOS == "linux" {
+		unitDir := filepath.Join(home, ".config", "systemd", "user")
+		old := service.ExecSystemctl
+		service.ExecSystemctl = func(context.Context, ...string) ([]byte, error) {
+			return []byte("UnitPath=" + unitDir + "\n"), nil
+		}
+		t.Cleanup(func() { service.ExecSystemctl = old })
+	}
+	writeServeDefinition(t, home, "proj", []service.EnvVar{
+		{Name: "PATH", Value: "/opt/bin:/usr/bin"},
+		{Name: "HERDR_SOCKET_PATH", Value: "/def/herdr.sock"},
+		{Name: "HC_SOCKET", Value: "/def/hc.sock"},
+		{Name: "OBOR_ROLE", Value: "worker"},
+		{Name: "OBOR_LANE", Value: "L-01"},
+		{Name: "OBOR_PLUGIN_ROOT", Value: "/def/kit"},
+	})
+	got := projectEnv(cfg, base)
+	for _, c := range []struct{ key, want string }{
+		{"PATH", "/opt/bin:/usr/bin"},
+		{"HERDR_SOCKET_PATH", "/def/herdr.sock"},
+		{"HC_SOCKET", "/def/hc.sock"},
+		{"OBOR_PLUGIN_ROOT", "/def/kit"},
+		{"OBOR_ROLE", "lead"}, // the caller's, not the definition's
+		{"KEEP", "caller"},
+	} {
+		if v := got.Get(c.key); v != c.want {
+			t.Errorf("projectEnv %s = %q; want %q", c.key, v, c.want)
+		}
+	}
+	if v, ok := got("OBOR_LANE"); ok {
+		t.Errorf("projectEnv took OBOR_LANE = %q from the definition; want the caller's (unset)", v)
+	}
 }
 
 // The command's wiring: obor read <agent> builds the project's terminal and prints its pane's screen; --lines reaches

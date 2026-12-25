@@ -99,10 +99,13 @@ same root-taking functions passed into `internal/mcp` as `Options.Desktop`;
 line and exit 2 when `OBOR_ROLE` is set or the cwd is in a lane's or role's worktree; `obor mcp --desktop --check`
 prints the doctor line with the five tools, and `obor help mcp` shows the desktop app's config entry
 (`~/.obor/bin/obor` with `mcp --desktop`); obor writes nothing into that config. A project's read from the app's bare
-PATH takes the PATH its installed serve definition names (`service.Service.DefinitionPATH`: the launchd plist's or
-systemd unit's) when there is one, else the server's own PATH, so the project's terminal CLI is found without a PATH
-in the app's config. The lead's chat commands are `dispatch`, `resume`, `drop`, `spec`,
-`watch`, `pause`, `send` and `brief`; `pause`, `send` and `brief` are requests to obor serve. Every task command
+environment takes the variables its installed serve definition names (`service.Service.DefinitionEnv`: the launchd
+plist's or systemd unit's `PATH`, the terminal's connection variables, whatever the installer wrote) laid over the
+server's own; the app's own terminal variables lose to the definition's, no `OBOR_` variable is taken from the
+definition except `OBOR_PLUGIN_ROOT` (which the kit choice reads), and with no definition the server's own environment
+stays. The project's terminal CLI is found without a PATH or terminal variables in the app's config. The lead's chat
+commands are `dispatch`, `resume`, `drop`, `spec`, `watch`, `pause`, `send` and `brief`; `pause`, `send` and `brief`
+are requests to obor serve. Every task command
 (`drop`, `resume`, `drive`, `land`, `watch`) takes a task id, never a lane: serve knows the lane. `obor resume
 <T-xx> ["<text>"] [--regate|--sendback]` is the one verb that sends the lead's word to a task: serve picks the action
 from the task's state (a question's answer, a stalled or stopped worker's line, a drive's line, a sendback of a green
@@ -1408,7 +1411,10 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   reply: answer the owner in your chat)` to its lead; the reply is the `SENT …` line. The text is required and at most
   4000 characters. The line is not the owner's typed prompt: it ends no owner wait and is no approval. The desktop
   server refuses with one line and exit 2 when `OBOR_ROLE` is set or the cwd is in a lane's or role's worktree, so an
-  agent never sends as the owner's app.
+  agent never sends as the owner's app. A serve too old for the desktop field refuses with `send: the sender project
+  is required`; `tell_lead` reports `FAIL <project>'s obor serve is an older version that takes no message from the
+  desktop app: it follows the installed obor when its work ends (30 minutes at most), or restart it` and sends
+  nothing else.
 - **The machine's project list** (`${OBOR_STATE_HOME:-~/.obor}/projects.json`, `{"<name>": "<root>"}`, `internal/project`
   `projects.go`): obor init, obor serve's start and obor start register a project; obor uninstall removes its entry.
   A stopped project (`obor stop`, its `.obor/state/stopped` marker) keeps its entry: `obor projects`, `obor send

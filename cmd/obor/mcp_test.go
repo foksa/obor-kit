@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"os"
 	"os/exec"
@@ -136,7 +137,8 @@ esac
 		if err := os.MkdirAll(filepath.Dir(defFile), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		plist := "<plist version=\"1.0\">\n<dict>\n<key>PATH</key>\n<string>" + binDir + ":" + barePATH + "</string>\n</dict>\n</plist>\n"
+		plist := "<plist version=\"1.0\">\n<dict>\n<key>EnvironmentVariables</key>\n<dict>\n<key>PATH</key>\n<string>" +
+			binDir + ":" + barePATH + "</string>\n</dict>\n</dict>\n</plist>\n"
 		if err := os.WriteFile(defFile, []byte(plist), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -246,9 +248,137 @@ func TestMcpDesktopRefusedForAgents(t *testing.T) {
 	}
 }
 
-// TestMcpDesktopServes: the binary as the app starts it (cwd /, bare PATH/HOME, only the project list's state home
-// and a fake herdr socket) lists the five tools and answers projects, project_status, task_report, agent_screen and
-// tell_lead with what the CLI commands print; tell_lead sends a desktop SendReq to the target project's serve.
+// mcpAnswer is one answer of the desktop MCP server on stdout.
+type mcpAnswer struct {
+	ID     int             `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  json.RawMessage `json:"error"`
+}
+
+// mcpToolResult is a tool call's answer text.
+type mcpToolResult struct {
+	Content []struct {
+		Text string `json:"text"`
+	} `json:"content"`
+	IsError bool `json:"isError"`
+}
+
+// runDesktopMCP runs `obor mcp --desktop` with env, sends lines on stdin and returns its answers by id; it checks
+// the process exits 0 with no stderr at EOF. want is the number of answers expected.
+func runDesktopMCP(t *testing.T, env []string, lines []string, want int) map[int]mcpAnswer {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, oborBin, "mcp", "--desktop")
+	cmd.Dir, cmd.WaitDelay = "/", 5*time.Second
+	cmd.Env = env
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(stdin, strings.Join(append(lines, ""), "\n"))
+	answers := map[int]mcpAnswer{}
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(nil, 1<<20)
+	for len(answers) < want && sc.Scan() {
+		var a mcpAnswer
+		if err := json.Unmarshal(sc.Bytes(), &a); err != nil || a.ID < 1 || a.Error != nil {
+			t.Fatalf("answer %q: %v; want an answer for one of ids 1-%d", sc.Text(), err, want)
+		}
+		if _, dup := answers[a.ID]; dup {
+			t.Fatalf("a second answer for id %d: %s", a.ID, sc.Text())
+		}
+		answers[a.ID] = a
+	}
+	stdin.Close()
+	if len(answers) != want {
+		t.Fatalf("obor mcp --desktop: %d answers; want %d", len(answers), want)
+	}
+	if err := cmd.Wait(); err != nil || stderr.Len() > 0 {
+		t.Fatalf("obor mcp --desktop at EOF: %v, stderr %q; want exit 0 and no stderr", err, stderr.String())
+	}
+	return answers
+}
+
+// mcpToolText is the one text of tool answer id.
+func mcpToolText(t *testing.T, answers map[int]mcpAnswer, id int) string {
+	t.Helper()
+	var r mcpToolResult
+	if err := json.Unmarshal(answers[id].Result, &r); err != nil || r.IsError || len(r.Content) != 1 {
+		t.Fatalf("tool answer %d: %s; want one text", id, answers[id].Result)
+	}
+	return r.Content[0].Text
+}
+
+// writeServeDefinition writes name's installed serve definition under home with vars as its environment: a launchd
+// plist on darwin, a systemd user unit on linux (with a fake systemctl naming its unit directory, a binary test host
+// having no user manager). It returns the PATH the app runs with: the bare system PATH, plus that fake on linux.
+func writeServeDefinition(t *testing.T, home, name string, vars []service.EnvVar) string {
+	t.Helper()
+	const barePATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+	escape := func(s string) string {
+		var b bytes.Buffer
+		_ = xml.EscapeText(&b, []byte(s))
+		return b.String()
+	}
+	quoteUnitEnv := func(v string) string {
+		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`).Replace(v) + `"`
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		dir := filepath.Join(home, "Library", "LaunchAgents")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		b.WriteString("<plist version=\"1.0\">\n<dict>\n<key>EnvironmentVariables</key>\n<dict>\n")
+		for _, v := range vars {
+			b.WriteString("<key>" + escape(v.Name) + "</key>\n<string>" + escape(v.Value) + "</string>\n")
+		}
+		b.WriteString("</dict>\n</dict>\n</plist>\n")
+		if err := os.WriteFile(filepath.Join(dir, "obor.serve."+name+".plist"), []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return barePATH
+	case "linux":
+		unitDir := filepath.Join(home, ".config", "systemd", "user")
+		if err := os.MkdirAll(unitDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		b.WriteString("[Service]\n")
+		for _, v := range vars {
+			b.WriteString("Environment=" + quoteUnitEnv(v.Name+"="+v.Value) + "\n")
+		}
+		if err := os.WriteFile(filepath.Join(unitDir, "obor-serve-"+name+".service"), []byte(b.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		binDir := t.TempDir()
+		script := "#!/bin/sh\nprintf 'UnitPath=" + unitDir + "\\n'\n"
+		if err := os.WriteFile(filepath.Join(binDir, "systemctl"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return binDir + ":" + barePATH
+	default:
+		t.Skip("no launchd or systemd serve definition on " + runtime.GOOS)
+		return ""
+	}
+}
+
+// TestMcpDesktopServes: the binary as the app starts it (cwd /, HOME and the bare PATH, only the project list's state
+// home; the project's serve definition names its terminal's socket; on linux a temp PATH entry holds only a fake
+// systemctl naming the unit directory) lists the five tools and answers projects, project_status, task_report,
+// agent_screen and tell_lead with what the CLI commands print; tell_lead sends a desktop SendReq to the target
+// project's serve.
 func TestMcpDesktopServes(t *testing.T) {
 	t.Parallel()
 	p := testkit.New(t)
@@ -276,31 +406,16 @@ func TestMcpDesktopServes(t *testing.T) {
 	stateHome := t.TempDir()
 	writeProjects(t, testkit.MapEnv(map[string]string{"OBOR_STATE_HOME": stateHome}),
 		map[string]string{"proj": p.Root, "target": q.Root})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, oborBin, "mcp", "--desktop")
-	cmd.Dir, cmd.WaitDelay = "/", 5*time.Second
-	cmd.Env = []string{
-		"HOME=" + t.TempDir(),
-		"PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+	home := t.TempDir()
+	path := writeServeDefinition(t, home, "proj", []service.EnvVar{
+		{Name: "PATH", Value: "/usr/bin:/bin:/usr/sbin:/sbin"},
+		{Name: "HERDR_SOCKET_PATH", Value: srv.Path},
+	})
+	answers := runDesktopMCP(t, []string{
+		"HOME=" + home,
+		"PATH=" + path,
 		"OBOR_STATE_HOME=" + stateHome,
-		"HERDR_SOCKET_PATH=" + srv.Path,
-	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.WriteString(stdin, strings.Join([]string{
+	}, []string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
@@ -309,39 +424,7 @@ func TestMcpDesktopServes(t *testing.T) {
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"task_report","arguments":{"project":"proj","task":"T-01"}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"agent_screen","arguments":{"project":"proj","agent":"` + agent + `","lines":5}}}`,
 		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tell_lead","arguments":{"project":"target","text":"hello target"}}}`,
-		"",
-	}, "\n"))
-	type answer struct {
-		ID     int             `json:"id"`
-		Result json.RawMessage `json:"result"`
-		Error  json.RawMessage `json:"error"`
-	}
-	type toolResult struct {
-		Content []struct {
-			Text string `json:"text"`
-		} `json:"content"`
-		IsError bool `json:"isError"`
-	}
-	answers := map[int]answer{}
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(nil, 1<<20)
-	for len(answers) < 7 && sc.Scan() {
-		var a answer
-		if err := json.Unmarshal(sc.Bytes(), &a); err != nil || a.ID < 1 || a.ID > 7 || a.Error != nil {
-			t.Fatalf("answer %q: %v; want an answer for one of ids 1-7", sc.Text(), err)
-		}
-		if _, dup := answers[a.ID]; dup {
-			t.Fatalf("a second answer for id %d: %s", a.ID, sc.Text())
-		}
-		answers[a.ID] = a
-	}
-	stdin.Close()
-	if len(answers) != 7 {
-		t.Fatalf("obor mcp --desktop: %d answers; want 7", len(answers))
-	}
-	if err := cmd.Wait(); err != nil || stderr.Len() > 0 {
-		t.Fatalf("obor mcp --desktop at EOF: %v, stderr %q; want exit 0 and no stderr", err, stderr.String())
-	}
+	}, 7)
 	var list struct {
 		Tools []struct {
 			Name string `json:"name"`
@@ -357,28 +440,20 @@ func TestMcpDesktopServes(t *testing.T) {
 	if strings.Join(names, ",") != "agent_screen,project_status,projects,task_report,tell_lead" {
 		t.Errorf("tools/list %q; want the five desktop tools", names)
 	}
-	toolText := func(id int) string {
-		t.Helper()
-		var r toolResult
-		if err := json.Unmarshal(answers[id].Result, &r); err != nil || r.IsError || len(r.Content) != 1 {
-			t.Fatalf("tool answer %d: %s; want one text", id, answers[id].Result)
-		}
-		return r.Content[0].Text
-	}
-	if got := toolText(3); !strings.Contains(got, "project proj ("+p.Root+")") || !strings.Contains(got, "serve: down (") {
+	if got := mcpToolText(t, answers, 3); !strings.Contains(got, "project proj ("+p.Root+")") || !strings.Contains(got, "serve: down (") {
 		t.Errorf("projects: %q; want the project's block and its serve-down line", got)
 	}
-	if got := toolText(4); !strings.Contains(got, "serve: down (") || !strings.Contains(got, "L-01") {
+	if got := mcpToolText(t, answers, 4); !strings.Contains(got, "serve: down (") || !strings.Contains(got, "L-01") {
 		t.Errorf("project_status: %q; want obor status' text with the lane", got)
 	}
-	if got := toolText(5); !strings.HasPrefix(got, "T-01 — Desktop reads\nstate: ") ||
+	if got := mcpToolText(t, answers, 5); !strings.HasPrefix(got, "T-01 — Desktop reads\nstate: ") ||
 		!strings.Contains(got, "Summary: desktop report.") {
 		t.Errorf("task_report: %q; want the title, its state and the latest report", got)
 	}
-	if got := toolText(6); got != "the pane's screen\n" {
+	if got := mcpToolText(t, answers, 6); got != "the pane's screen\n" {
 		t.Errorf("agent_screen: %q; want the pane's screen as obor read prints it", got)
 	}
-	if got := toolText(7); got != "SENT to tg-lead in target (posted to its session)" {
+	if got := mcpToolText(t, answers, 7); got != "SENT to tg-lead in target (posted to its session)" {
 		t.Errorf("tell_lead: %q; want serve's SENT reply", got)
 	}
 	calls, _ := target.requests()
@@ -386,6 +461,59 @@ func TestMcpDesktopServes(t *testing.T) {
 		calls[0].From != "" || calls[0].Role != "" || calls[0].Agent != "" || calls[0].Root != project.Physical(q.Root) {
 		t.Errorf("tell_lead's send request: %+v %q; want a desktop send from the owner to target", calls,
 			target.sentMethods())
+	}
+}
+
+// A project's read takes its installed serve definition's variables: the app's own terminal variable, if it has
+// one, loses to the definition's.
+func TestMcpDesktopServeDefinitionWinsOverAppTerminal(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	lane := p.PlainLane("L-01", "task/T-01")
+	p.Config(testkit.Set("project.name", "proj"))
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := cfg.LaneAgent("L-01")
+	if agent == "" {
+		t.Fatal("precondition: no agent for L-01")
+	}
+	h := p.Herdr()
+	h.Agent("w1:p1", agent, "blocked", lane, func(p *herdrtest.Pane) {
+		p.Label, p.Screen = agent, "the definition's pane"
+	})
+	defSrv := herdrtest.Serve(t, h)
+	appH := herdrtest.New()
+	appH.Agent("w1:p1", agent, "blocked", lane, func(p *herdrtest.Pane) {
+		p.Label, p.Screen = agent, "the app's pane"
+	})
+	appSrv := herdrtest.Serve(t, appH)
+	stateHome := t.TempDir()
+	writeProjects(t, testkit.MapEnv(map[string]string{"OBOR_STATE_HOME": stateHome}),
+		map[string]string{"proj": p.Root})
+	home := t.TempDir()
+	path := writeServeDefinition(t, home, "proj", []service.EnvVar{
+		{Name: "PATH", Value: "/usr/bin:/bin:/usr/sbin:/sbin"},
+		{Name: "HERDR_SOCKET_PATH", Value: defSrv.Path},
+	})
+	answers := runDesktopMCP(t, []string{
+		"HOME=" + home,
+		"PATH=" + path,
+		"OBOR_STATE_HOME=" + stateHome,
+		"HERDR_SOCKET_PATH=" + appSrv.Path,
+	}, []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"agent_screen","arguments":{"project":"proj","agent":"` + agent + `","lines":5}}}`,
+	}, 2)
+	if got := mcpToolText(t, answers, 2); got != "the definition's pane\n" {
+		t.Errorf("agent_screen: %q; want the definition's socket's pane", got)
+	}
+	for _, r := range appSrv.Requests() {
+		if r.Method == "pane.read" {
+			t.Errorf("the app's HERDR_SOCKET_PATH was read: %+v; want the definition's socket", r)
+		}
 	}
 }
 

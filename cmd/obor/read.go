@@ -76,17 +76,24 @@ func readArgs(args []string) (agent string, lines int, ok bool) {
 	return agent, lines, true
 }
 
-// projectEnv is env with PATH from the project's installed serve definition when it names one: a read from the
-// desktop app's bare environment uses the terminal CLI the project's serve was installed with. No definition, or one
-// with no PATH: env's own PATH.
+// projectEnv is env with the variables of the project's installed serve definition laid over it (PATH, the
+// terminal's connection variables, whatever the installer wrote): a read from the desktop app's bare environment
+// uses the environment the project's serve runs with. No definition: env. Role variables (OBOR_…) are never taken
+// from the definition, except OBOR_PLUGIN_ROOT, which the kit choice reads.
 func projectEnv(cfg *config.Config, env project.Env) project.Env {
-	path := serviceOf(cfg, env).DefinitionPATH()
-	if path == "" {
+	def := map[string]string{}
+	for _, v := range serviceOf(cfg, env).DefinitionEnv() {
+		if v.Name == "" || strings.HasPrefix(v.Name, "OBOR_") && v.Name != "OBOR_PLUGIN_ROOT" {
+			continue
+		}
+		def[v.Name] = v.Value
+	}
+	if len(def) == 0 {
 		return env
 	}
 	return func(k string) (string, bool) {
-		if k == "PATH" {
-			return path, true
+		if v, ok := def[k]; ok {
+			return v, true
 		}
 		return env(k)
 	}

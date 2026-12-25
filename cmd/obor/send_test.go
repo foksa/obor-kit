@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -139,6 +140,39 @@ func TestSendToProjectWhoseConfigDoesNotLoad(t *testing.T) {
 	}
 	if changed, err := project.Register(q.Root, penv); err != nil || changed {
 		t.Errorf("registering the target again: changed %v, %v; want its entry kept as it was", changed, err)
+	}
+}
+
+// tell_lead to a serve older than the desktop field: its sender refusal becomes a line saying the serve is an older
+// version that takes no message from the desktop app and how it catches up, with no other send tried; a current
+// serve's refusal is passed on unchanged.
+func TestTellLeadOlderServeRefusal(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	q := testkit.NewPlain(t)
+	q.Config(testkit.Set("project.name", "target"), testkit.Set("project.agent_prefix", "tg"))
+	const oldRefusal = "send: the sender project is required"
+	_, old := startFakeServe(t, q.Root, wire.Status{}, "", oldRefusal)
+	_, err := tellLeadAt(ctx, q.Root, "hello target")
+	want := "FAIL target's obor serve is an older version that takes no message from the desktop app: it follows " +
+		"the installed obor when its work ends (30 minutes at most), or restart it"
+	if err == nil || err.Error() != want {
+		t.Errorf("tellLeadAt to an older serve: %v; want %q", err, want)
+	}
+	calls, _ := old.requests()
+	if len(calls) != 1 || old.sentMethods()[0] != wire.MethodSend || !calls[0].Desktop || calls[0].From != "" ||
+		calls[0].Note != "hello target" {
+		t.Errorf("tell_lead's send to an older serve: %+v %q; want one desktop send and no other", calls, old.sentMethods())
+	}
+
+	_, current := startFakeServe(t, q.Root, wire.Status{}, "", "send: a text is required")
+	_, err = tellLeadAt(ctx, q.Root, "hello target")
+	if err == nil || err.Error() != "FAIL send: a text is required" {
+		t.Errorf("tellLeadAt to a current serve: %v; want its refusal passed on unchanged", err)
+	}
+	calls, _ = current.requests()
+	if len(calls) != 1 || !calls[0].Desktop {
+		t.Errorf("tell_lead's send to a current serve: %+v; want one desktop send", calls)
 	}
 }
 
