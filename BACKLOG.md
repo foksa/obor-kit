@@ -18,8 +18,9 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
 - **Also in v0.67.0:** the agents' line says when to use `obor show` and that the lead gives the owner the link (T-2384), and several
   images go on one page, view only (T-2385; RV-464 closed; tried by the lead at 390 and 1440 px with city-defender's four title screens and mixed shapes).
 - `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
-- **In work for the next release: `obor mcp --desktop`** (T-2393, owner 12-25), five tools for Claude's desktop app. After its merge and review: a dev build tried in the real
-  app (does it ask per tool, do its other tabs see the server), then notes and guide.
+- **Merged for the next release: `obor mcp --desktop`** (T-2393, T-2395..T-2397, RV-467 closed; owner 12-25), five tools for Claude's desktop app. Tried by the lead over stdio in the app's bare
+  environment: every read, every refusal, a line to its own lead, the refusal of a serve on v0.67.0. **Next: the owner's trial in the real app with the dev build** (entry: this checkout's `bin/obor`, args
+  `mcp --desktop`): does the app ask per tool, do its other tabs see the server. Then notes and guide with those answers, and the entry changed to `~/.obor/bin/obor` after the ship.
 - **Merged for the next release (86f7bdf, looked at by the lead):** the sidebar's dot says working while anything works, the waiting badge and the lane count beside it (T-2394, owner 12-25).
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
