@@ -20,7 +20,7 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
 - `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **In work for the next release: `obor mcp --desktop`** (T-2393, owner 12-25), five tools for Claude's desktop app. After its merge and review: a dev build tried in the real
   app (does it ask per tool, do its other tabs see the server), then notes and guide.
-- **Also in work:** the sidebar's dot says working while anything works, the waiting badge and the lane count beside it (T-2394, owner 12-25).
+- **Merged for the next release (86f7bdf, looked at by the lead):** the sidebar's dot says working while anything works, the waiting badge and the lane count beside it (T-2394, owner 12-25).
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
