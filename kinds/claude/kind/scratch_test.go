@@ -451,3 +451,142 @@ func TestDeleteSessionScratchReplay(t *testing.T) {
 		}
 	})
 }
+
+// The detached remover gives the owner u+rwx to each directory that lacks it, top down, before removing the paths:
+// a file in a 0500 directory, nested 0500 directories and content of a 0000 directory are all removed.
+func TestDeleteSessionScratchReadOnlyDirectories(t *testing.T) {
+	t.Parallel()
+	const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, fx *scratchFx, scratch string)
+	}{
+		{"a file in a 0500 directory", func(t *testing.T, fx *scratchFx, scratch string) {
+			fx.file(filepath.Join(scratch, "file.txt"))
+			if err := os.Chmod(scratch, 0o500); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"nested 0500 in 0500", func(t *testing.T, fx *scratchFx, scratch string) {
+			inner := filepath.Join(scratch, "inner")
+			fx.file(filepath.Join(inner, "file.txt"))
+			if err := os.Chmod(inner, 0o500); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(scratch, 0o500); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a 0000 directory with content", func(t *testing.T, fx *scratchFx, scratch string) {
+			fx.file(filepath.Join(scratch, "content", "file.txt"))
+			if err := os.Chmod(scratch, 0o000); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newScratchFx(t)
+			scratch := fx.scratch("1001")
+			if err := os.MkdirAll(scratch, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			c.setup(t, fx, scratch)
+			defer func() {
+				_ = filepath.Walk(filepath.Join(fx.base, "s"), func(p string, fi os.FileInfo, err error) error {
+					if err == nil && fi.IsDir() {
+						_ = os.Chmod(p, 0o755)
+					}
+					return nil
+				})
+			}()
+			said, err := fx.del(id, "", scratch)
+			if err != nil || !strings.Contains(said, "its scratch folder is being removed") {
+				t.Fatalf("delete-session = %q, %v; want the scratch folder being removed", said, err)
+			}
+			waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-1001"), "the renamed <digits> folder")
+		})
+	}
+}
+
+// A symlink inside the folder to a 0500 directory outside is removed without following it: the target and its mode
+// stay.
+func TestDeleteSessionScratchSymlinkToReadOnlyDirectory(t *testing.T) {
+	t.Parallel()
+	const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+	fx := newScratchFx(t)
+	outside := filepath.Join(fx.root, "outside")
+	fx.file(filepath.Join(outside, "keep.txt"))
+	if err := os.Chmod(outside, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(outside, 0o755) }()
+	scratch := fx.scratch("1001")
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(scratch, "link")); err != nil {
+		t.Fatal(err)
+	}
+	said, err := fx.del(id, "", scratch)
+	if err != nil || !strings.Contains(said, "its scratch folder is being removed") {
+		t.Fatalf("delete-session = %q, %v; want the scratch folder being removed", said, err)
+	}
+	waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-1001"), "the renamed <digits> folder")
+	fi, err := os.Stat(outside)
+	if err != nil {
+		t.Fatalf("the symlink's target removed: %v", err)
+	}
+	if fi.Mode().Perm() != 0o500 {
+		t.Errorf("the symlink's target mode = %o, want 500", fi.Mode().Perm())
+	}
+	if _, err := os.Stat(filepath.Join(outside, "keep.txt")); err != nil {
+		t.Errorf("the symlink target's file removed: %v", err)
+	}
+}
+
+// A file inside hard-linked to one outside with mode 0444 is not chmodded: the outside file stays with mode 0444.
+func TestDeleteSessionScratchHardLinkMode(t *testing.T) {
+	t.Parallel()
+	const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+	fx := newScratchFx(t)
+	outside := filepath.Join(fx.root, "outside.txt")
+	fx.file(outside)
+	if err := os.Chmod(outside, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	scratch := fx.scratch("1001")
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(outside, filepath.Join(scratch, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	said, err := fx.del(id, "", scratch)
+	if err != nil || !strings.Contains(said, "its scratch folder is being removed") {
+		t.Fatalf("delete-session = %q, %v; want the scratch folder being removed", said, err)
+	}
+	waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-1001"), "the renamed <digits> folder")
+	fi, err := os.Stat(outside)
+	if err != nil {
+		t.Fatalf("the hard link's outside file removed: %v", err)
+	}
+	if fi.Mode().Perm() != 0o444 {
+		t.Errorf("the outside file's mode = %o, want 444", fi.Mode().Perm())
+	}
+}
+
+// A folder path with a space, a quote and a leading dash inside it is removed, the paths arriving as arguments and
+// never spliced into the script's text.
+func TestDeleteSessionScratchNamesNeedQuoting(t *testing.T) {
+	t.Parallel()
+	const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+	fx := newScratchFx(t)
+	scratch := fx.scratch("1001")
+	fx.file(filepath.Join(scratch, `-rf dir with space and 'quote'`, `-file with space and "quote"`))
+	said, err := fx.del(id, "", scratch)
+	if err != nil || !strings.Contains(said, "its scratch folder is being removed") {
+		t.Fatalf("delete-session = %q, %v; want the scratch folder being removed", said, err)
+	}
+	waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-1001"), "the renamed <digits> folder")
+}

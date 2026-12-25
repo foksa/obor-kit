@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 )
 
 // scratchDigitsRe is the <digits> folder name Claude gives one session under <temp base>/s/: digits only.
@@ -36,18 +37,20 @@ func claudeTempBase(env map[string]string) string {
 }
 
 // removeScratch renames the <digits> folder of scratch, a session's Claude scratchpad path, to a free
-// obor-deleted-<digits> name in <temp base>/s/ and starts one detached `/bin/rm -rf --` for it and the leftovers in
-// s/ (this user's plain folders named obor-deleted-<digits>, never a symlink), returning without waiting. The path
-// comes from outside, so it is accepted only when it is <temp base>/s/<digits>/scratchpad after symlinks are
-// resolved, neither folder is a symlink, and both are folders of this user; any other path removes nothing and says
-// why. A folder already gone or renamed is a success, and a failed rename or start is an error. said tells that the
-// folder is being removed, not that it was.
+// obor-deleted-<digits> name in <temp base>/s/ and starts one detached remover for it and the leftovers in s/ (this
+// user's plain folders named obor-deleted-<digits>, never a symlink), returning without waiting. The remover gives
+// the owner u+rwx to each directory under the paths that lacks it, top down, then removes them. The path comes from
+// outside, so it is accepted only when it is <temp base>/s/<digits>/scratchpad after symlinks are resolved, neither
+// folder is a symlink, and both are folders of this user; any other path removes nothing and says why. A folder
+// already gone or renamed is a success, and a failed rename or start is an error. said tells that the folder is being
+// removed, names any leftover older than an hour, not that it was.
 func removeScratch(env map[string]string, scratch string) (string, error) {
-	return removeScratchUsing(env, scratch, startScratchRemove)
+	return removeScratchUsing(env, scratch, startScratchRemove, scratchChanged)
 }
 
-// removeScratchUsing is removeScratch with start launching the detached remover of its paths.
-func removeScratchUsing(env map[string]string, scratch string, start func([]string) error) (string, error) {
+// removeScratchUsing is removeScratch with start launching the detached remover of its paths and changed giving a
+// folder's change time.
+func removeScratchUsing(env map[string]string, scratch string, start func([]string) error, changed func(os.FileInfo) time.Time) (string, error) {
 	refuse := func(why string) (string, error) { return "its scratch folder not removed: " + why, nil }
 	if scratch == "" {
 		return refuse("no scratch path")
@@ -102,7 +105,7 @@ func removeScratchUsing(env map[string]string, scratch string, start func([]stri
 	sDir := filepath.Join(base, "s")
 	resolvedDir := filepath.Join(sDir, digits)
 	if !scratchExist && !digitsExist {
-		leftovers, err := scratchLeftovers(sDir)
+		leftovers, old, err := scratchLeftovers(sDir, changed)
 		if err != nil {
 			return "", err
 		}
@@ -112,16 +115,16 @@ func removeScratchUsing(env map[string]string, scratch string, start func([]stri
 			}
 			for _, p := range leftovers {
 				if filepath.Base(p) == "obor-deleted-"+digits {
-					return "its scratch folder is being removed", nil
+					return scratchSaid("its scratch folder is being removed", old), nil
 				}
 			}
 		}
-		return "nothing of its scratch folder left", nil
+		return scratchSaid("nothing of its scratch folder left", old), nil
 	}
 	if scratchExist && !digitsExist {
 		return refuse("its folder is missing")
 	}
-	leftovers, err := scratchLeftovers(sDir)
+	leftovers, old, err := scratchLeftovers(sDir, changed)
 	if err != nil {
 		return "", err
 	}
@@ -138,7 +141,19 @@ func removeScratchUsing(env map[string]string, scratch string, start func([]stri
 			return "", err
 		}
 	}
-	return "its scratch folder is being removed", nil
+	return scratchSaid("its scratch folder is being removed", old), nil
+}
+
+// scratchSaid is said with a note naming how many old leftovers there are and one of their paths, when any.
+func scratchSaid(said string, old []string) string {
+	if len(old) == 0 {
+		return said
+	}
+	noun := "leftovers"
+	if len(old) == 1 {
+		noun = "leftover"
+	}
+	return fmt.Sprintf("%s; %d %s older than an hour, %s", said, len(old), noun, old[0])
 }
 
 // renameScratchFolder renames digitsDir to a free obor-deleted-<digits> name in sDir (a different name of that shape
@@ -176,16 +191,17 @@ func deletedScratchName(digits string, n int) string {
 }
 
 // scratchLeftovers is the leftovers in sDir: entries named exactly obor-deleted-<digits> that are this user's plain
-// folders, never a symlink; any other entry is not one.
-func scratchLeftovers(sDir string) ([]string, error) {
+// folders, never a symlink; any other entry is not one. It returns their paths and those older than an hour by their
+// change time.
+func scratchLeftovers(sDir string, changed func(os.FileInfo) time.Time) (paths, old []string, err error) {
 	entries, err := os.ReadDir(sDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []string
+	now := time.Now()
 	for _, e := range entries {
 		if !scratchDeletedRe.MatchString(e.Name()) {
 			continue
@@ -198,15 +214,49 @@ func scratchLeftovers(sDir string) ([]string, error) {
 		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() || !ownedByMe(fi) {
 			continue
 		}
-		out = append(out, p)
+		paths = append(paths, p)
+		if now.Sub(changed(fi)) > time.Hour {
+			old = append(old, p)
+		}
 	}
-	return out, nil
+	return paths, old, nil
 }
 
-// startScratchRemove starts `/bin/rm -rf -- paths` in a detached process (its own session, no terminal, output
-// discarded) and returns once it started; a goroutine reaps it, so no zombie stays under serve.
+// scratchChanged is fi's change time: the rename to obor-deleted-<digits> sets it.
+func scratchChanged(fi os.FileInfo) time.Time {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return time.Time{}
+	}
+	return statChangeTime(st)
+}
+
+// scratchRemoveScript is run by /bin/sh as one detached process for the paths passed as its arguments, never spliced
+// into this text. It first gives the owner u+rwx to each directory at or below a path that lacks it, top down and
+// before descending into it; directories only, because a file can be a hard link whose mode belongs to its store,
+// and symlinks are never followed. A failure in that walk does not stop the removal.
+const scratchRemoveScript = `
+chmod_dirs() {
+	for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+		[ ! -L "$f" ] && [ -d "$f" ] || continue
+		[ -r "$f" ] && [ -w "$f" ] && [ -x "$f" ] || /bin/chmod u+rwx "$f" 2>/dev/null
+		chmod_dirs "$f"
+	done
+}
+for p do
+	[ ! -L "$p" ] && [ -d "$p" ] || continue
+	[ -r "$p" ] && [ -w "$p" ] && [ -x "$p" ] || /bin/chmod u+rwx "$p" 2>/dev/null
+	chmod_dirs "$p"
+done
+exec /bin/rm -rf -- "$@"
+`
+
+// startScratchRemove starts the scratchRemoveScript in a detached process (its own session, no terminal, output
+// discarded) with paths as its arguments and returns once it started; a goroutine reaps it, so no zombie stays
+// under serve.
 func startScratchRemove(paths []string) error {
-	cmd := exec.Command("/bin/rm", append([]string{"-rf", "--"}, paths...)...)
+	args := append([]string{"-c", scratchRemoveScript, "obor-scratch-remove"}, paths...)
+	cmd := exec.Command("/bin/sh", args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return err

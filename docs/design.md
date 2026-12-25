@@ -341,12 +341,16 @@ scratch folder with it: the SessionStart hook records `scratchpad_dir` beside th
 folder after the transcript. Claude's kind accepts only a path resolving to `<temp base>/s/<digits>/scratchpad` under
 the user's Claude temp dir (`CLAUDE_CODE_TMPDIR` when set, else `/tmp` on macOS and `TMPDIR` on Linux) with both
 folders the user's and neither a symlink; it renames the `<digits>` folder to a free `obor-deleted-<digits>` name in
-`s/` and starts one detached `/bin/rm -rf --` for it and the `obor-deleted-<digits>` leftovers in `s/` (this user's
-plain folders, never a symlink), returning without waiting; `said` says the folder is being removed, and any other
-path removes nothing and says so. A folder already gone or renamed is a success, and a failed rename or start is the
-warning. A session shared by two records, or a scratch path a session not being deleted also names (a resumed or
-cleared one), passes no scratch path, so the folder stays. A failed delete of the transcript or scratch is said once
-in serve's log and recorded with its warning; the stop, merge or drop goes on.
+`s/` and starts one detached `/bin/sh` with the paths as its arguments for it and the `obor-deleted-<digits>` leftovers
+in `s/` (this user's plain folders, never a symlink), returning without waiting. The process first gives the owner
+`u+rwx` to each directory at or below those paths that lacks it, top down and before descending into it (directories
+only, never following symlinks), then removes the paths with `/bin/rm -rf --`; a failure in the walk does not stop the
+removal. `said` says the folder is being removed, names how many `obor-deleted-<digits>` leftovers in `s/` are older
+than an hour by their change time and one of their paths, and any other path removes nothing and says so. A folder
+already gone or renamed is a success, and a failed rename or start is the warning. A session shared by two records,
+or a scratch path a session not being deleted also names (a resumed or cleared one), passes no scratch path, so the
+folder stays. A failed delete of the transcript or scratch is said once in serve's log and recorded with its warning;
+the stop, merge or drop goes on.
 
 ## State (`.obor/state/obor.db`)
 Task, lane and spec state is `obor serve`'s store, one SQLite database: the `events`, `lanes` and `specs` tables, serve their only

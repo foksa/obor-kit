@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // claudeTempBase follows the docs' rule: CLAUDE_CODE_TMPDIR overrides the temp dir; else /tmp on macOS and TMPDIR
@@ -74,7 +75,7 @@ func TestRemoveScratchDoesNotWaitForRemover(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	said, err := removeScratchUsing(env, scratch, func(paths []string) error { got = paths; return nil })
+	said, err := removeScratchUsing(env, scratch, func(paths []string) error { got = paths; return nil }, scratchChanged)
 	if err != nil || !strings.Contains(said, "is being removed") {
 		t.Fatalf("removeScratchUsing = %q, %v; want the folder being removed", said, err)
 	}
@@ -118,7 +119,7 @@ func TestRemoveScratchTargetExistsPicksFreeName(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	if _, err := removeScratchUsing(env, scratch, func(paths []string) error { got = paths; return nil }); err != nil {
+	if _, err := removeScratchUsing(env, scratch, func(paths []string) error { got = paths; return nil }, scratchChanged); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 {
@@ -159,5 +160,79 @@ func TestOwnedByMe(t *testing.T) {
 	}
 	if ownedByMe(otherOwner{fi}) {
 		t.Error("another user's file is ownedByMe")
+	}
+}
+
+// waitScratchGone waits for path to be gone after a real remover started.
+func waitScratchGone(t *testing.T, path, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s %s still there after 5s", what, path)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Leftovers older than an hour by their change time are said with their count and one of their paths; a fresh one
+// is not said; both old and fresh are handed to the real remover and removed.
+func TestRemoveScratchOldLeftoversSaid(t *testing.T) {
+	root := t.TempDir()
+	home, tmp := filepath.Join(root, "home"), filepath.Join(root, "tmp")
+	env := map[string]string{"HOME": home, "CLAUDE_CODE_TMPDIR": tmp}
+	base := filepath.Join(tmp, fmt.Sprintf("claude-%d", os.Getuid()))
+	sDir := filepath.Join(base, "s")
+	for _, name := range []string{"obor-deleted-100", "obor-deleted-200", "obor-deleted-300"} {
+		p := filepath.Join(sDir, name)
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p, "file.txt"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scratch := filepath.Join(sDir, "1001", "scratchpad")
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(scratch, "file.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	changed := func(fi os.FileInfo) time.Time {
+		switch fi.Name() {
+		case "obor-deleted-100", "obor-deleted-200":
+			return now.Add(-2 * time.Hour)
+		default:
+			return now
+		}
+	}
+	realBase := base
+	if r, err := filepath.EvalSymlinks(base); err == nil {
+		realBase = r
+	}
+	oldA := filepath.Join(realBase, "s", "obor-deleted-100")
+	oldB := filepath.Join(realBase, "s", "obor-deleted-200")
+	fresh := filepath.Join(realBase, "s", "obor-deleted-300")
+	said, err := removeScratchUsing(env, scratch, startScratchRemove, changed)
+	if err != nil {
+		t.Fatalf("removeScratchUsing: %v", err)
+	}
+	want := "its scratch folder is being removed; 2 leftovers older than an hour, " + oldA
+	if said != want {
+		t.Errorf("said = %q, want %q", said, want)
+	}
+	for _, p := range []string{oldB, fresh} {
+		if strings.Contains(said, p) {
+			t.Errorf("said names %s, want one old leftover's path only", p)
+		}
+	}
+	waitScratchGone(t, filepath.Join(realBase, "s", "obor-deleted-1001"), "the renamed <digits> folder")
+	for _, p := range []string{oldA, oldB, fresh} {
+		waitScratchGone(t, p, "the leftover")
 	}
 }
