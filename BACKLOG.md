@@ -22,8 +22,9 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
   environment: every read, every refusal, a line to its own lead, the refusal of a serve on v0.67.0. **Next: the owner's trial in the real app with the dev build** (entry: this checkout's `bin/obor`, args
   `mcp --desktop`): does the app ask per tool, do its other tabs see the server. Then notes and guide with those answers, and the entry changed to `~/.obor/bin/obor` after the ship.
 - **Merged for the next release (86f7bdf, looked at by the lead):** the sidebar's dot says working while anything works, the waiting badge and the lane count beside it (T-2394, owner 12-25).
-- **Merged for the next release: a session's scratch folder goes with it** (T-2398, a9a9b42; RV-468 is reading it). **To see live:** a Claude worker or integrator that starts and ends under the new serve, its `scratch` recorded and its
-  folder gone. The worker's concern: 100,000 small files took 6 s, over the 5 s `deleteBudget`.
+- **Merged for the next release: a session's scratch folder goes with it** (T-2398, T-2399, T-2400; RV-468). The folder is renamed at once and emptied by a detached process, so its size holds nothing up.
+  **Not seen live yet:** the first try (12-25 22:19, ob-int) recorded no scratch path, because Claude's marketplace `obor-kit-dev` points at `../obor-kit-wt/L-01` (`~/.claude/settings.json`, `~/.claude/plugins/known_marketplaces.json`),
+  so this project's Claude hooks and skills run that lane's build, not the main checkout's. **The owner is asked (12-25)** to have both changed to this checkout; then repeat the check on the next Claude session that ends.
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
