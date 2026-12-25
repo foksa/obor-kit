@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-25 (owner: build it; the shape is a trial default, the lead's proposal): **the owner's Claude desktop app gets obor through a local MCP server**
+  (`obor mcp --desktop`, T-2393): it looks at every project and can send a line to a lead. No dispatch, no answers to permissions, no settings: those stay with each
+  project's lead. Trial defaults: a sent line is marked as from the desktop app and is not the owner's typed word, so it approves nothing; obor does not write the
+  app's config. Rejected: a remote server for the phone (obor would have to be on the public internet).
 - 2026-12-24 (owner): **several shown images are one page to look at, nothing more**: no picking and no message to an agent from it; the owner
   says in the chat what they want. **The lead is the one who asks the owner**, also about images other agents made. Rejected: the pick page the designer drew
   (`git show 5cceaf587:docs/ui/shown-sets.md`). Trial defaults with it: letters, at most 12 images and 40 MB, a new page for every call (T-2385).
