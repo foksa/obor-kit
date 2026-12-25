@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-25 (owner: yes, to the lead's proposal): **obor deletes a finished session's scratch folder with the session; agents are not asked to clean up** (T-2398). Measured that day:
+  about 12 GB in 919 folders under `/private/tmp/claude-501/s`, about 97 % of it from obor's worker lanes (matched by creation time), project copies, browser profiles and `node_modules`. By Claude Code's docs its own
+  sweep removes a scratch folder together with that session's transcript; serve deleted the transcript first, so probably nothing removed the folder. An agent forgets, is stopped halfway, or needs the files for a sendback;
+  serve knows when a task is over. 595 old folders (8.2 GB) deleted by the lead on the owner's yes.
 - 2026-12-25 (owner: build it; the shape is a trial default, the lead's proposal): **the owner's Claude desktop app gets obor through a local MCP server**
   (`obor mcp --desktop`, T-2393): it looks at every project and can send a line to a lead. No dispatch, no answers to permissions, no settings: those stay with each
   project's lead. Trial defaults: a sent line is marked as from the desktop app and is not the owner's typed word, so it approves nothing; obor does not write the

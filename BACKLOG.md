@@ -22,6 +22,8 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
   environment: every read, every refusal, a line to its own lead, the refusal of a serve on v0.67.0. **Next: the owner's trial in the real app with the dev build** (entry: this checkout's `bin/obor`, args
   `mcp --desktop`): does the app ask per tool, do its other tabs see the server. Then notes and guide with those answers, and the entry changed to `~/.obor/bin/obor` after the ship.
 - **Merged for the next release (86f7bdf, looked at by the lead):** the sidebar's dot says working while anything works, the waiting badge and the lane count beside it (T-2394, owner 12-25).
+- **Merged for the next release: a session's scratch folder goes with it** (T-2398, a9a9b42; RV-468 is reading it). **To see live:** a Claude worker or integrator that starts and ends under the new serve, its `scratch` recorded and its
+  folder gone. The worker's concern: 100,000 small files took 6 s, over the 5 s `deleteBudget`.
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
@@ -57,7 +59,9 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
   phone image paste; `obor doctor`; the Docs page's shape. After the owner has opened obor web from the phone through the
   `tailscale serve` rule: delete `obor web --listen` on a Tailscale address.
 - **Ask the owner first:** agents and their credentials in the Linux guest. Rex's server licence: none found online.
-- **Disk:** another `needs-you disk` → `make -s trim-go-cache` and stale `container image list` tags, and tell the owner.
+- **Disk:** another `needs-you disk` → `make -s trim-go-cache` and stale `container image list` tags, and tell the owner. The large ones on 12-25: Claude's scratch folders (T-2398 ends their growth; ask before
+  deleting, leave out live and lead sessions' folders), the stopped `buildkit` builder (`container builder delete`, 9 GB, the next Linux image build starts cold), `dist/`'s files of published releases (1.9 GB, still there;
+  keep 0.48.1, it has no GitHub release), swap (a restart of the Mac).
 - Unchanged: never probe launchd/sfltool; cleanup list B open (B11 decided: reset); foksa.dev post with foksa-dev's lead.
 
 ## Owner decisions pending
