@@ -26,19 +26,21 @@ import (
 
 // Options is one server run: the environment the agent's session exports (launch.EnvVars: a client with a stripped
 // environment must forward them), the cwd the server was started in (each call's Root is that cwd's project), and the
-// streams. Err gets the one startup warning (nil: os.Stderr).
+// streams. Err gets the one startup warning (nil: os.Stderr). Desktop non-nil is `obor mcp --desktop`: the owner's
+// desktop app's five tools instead of the role's (Desktop is the reads and the send, given roots).
 type Options struct {
-	Env project.Env
-	Cwd string
-	In  io.Reader
-	Out io.Writer
-	Err io.Writer
+	Env     project.Env
+	Cwd     string
+	In      io.Reader
+	Out     io.Writer
+	Err     io.Writer
+	Desktop *Desktop
 }
 
 // Serve runs the server on o.In/o.Out, one JSON-RPC message per line, until the input ends.
 func Serve(ctx context.Context, o Options) error {
-	s := &server{ctx: ctx, env: o.Env, cwd: o.Cwd}
-	if s.role() == "" {
+	s := &server{ctx: ctx, env: o.Env, cwd: o.Cwd, desktop: o.Desktop}
+	if s.desktop == nil && s.role() == "" {
 		w := o.Err
 		if w == nil {
 			w = os.Stderr
@@ -62,19 +64,25 @@ func (nopWriteCloser) Close() error { return nil }
 // first, and job_next's reply is the only place the server learns them). The SDK runs calls concurrently: mu guards
 // task and job.
 type server struct {
-	ctx  context.Context
-	env  project.Env
-	cwd  string
-	mu   sync.Mutex
-	task string
-	job  string
+	ctx     context.Context
+	env     project.Env
+	cwd     string
+	desktop *Desktop
+	mu      sync.Mutex
+	task    string
+	job     string
 }
 
-// sdkServer is the SDK server with the role's tools; the tools capability is announced even when the role has none.
+// sdkServer is the SDK server with the role's tools (or the desktop app's, when Options.Desktop is set); the tools
+// capability is announced even when the role has none.
 func (s *server) sdkServer() *sdk.Server {
 	srv := sdk.NewServer(&sdk.Implementation{Name: "obor", Version: version.Version},
 		&sdk.ServerOptions{Capabilities: &sdk.ServerCapabilities{Tools: &sdk.ToolCapabilities{}}})
-	s.register(srv)
+	if s.desktop != nil {
+		s.registerDesktop(srv)
+	} else {
+		s.register(srv)
+	}
 	return srv
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -57,26 +58,11 @@ func status(args []string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	ss, err := wire.Ask(ctx, wire.SocketPath(cfg.Root))
-	if wire.Permission(err) {
+	st, err := statusView(ctx, context.Background(), cfg, warn, project.OSEnv)
+	if err != nil {
 		errf("obor status: %v", err)
 		return 1
 	}
-	// A terminal obor cannot build (an unknown kind in .obor/state/terminal-kind) shows no background processes: the rest of the
-	// read is the config's and serve's, which say what is wrong.
-	var info func(context.Context, string) (port.ProcessInfo, error)
-	if t, terr := terminal(cfg, project.OSEnv); terr == nil {
-		info = t.Control.ProcessInfo
-	}
-	db := openStore(cfg.Root)
-	if db != nil {
-		defer db.Close()
-	}
-	st := view.Build(view.Input{Status: ss, Err: err, Lanes: checks.NewLaneTable(context.Background(), cfg), DB: db, Now: time.Now(),
-		Events: statusEvents, Notes: view.Notes(cfg.Root, warn),
-		Background: view.ScanBackground(ctx, cfg.Root, ss, err, info)})
-	st.Serve.PID, st.Serve.Backend, st.Serve.State, st.Serve.Launchd = serveProcess(ctx, cfg, st.Serve.Up)
-	st.Web = webStatus(ctx, project.OSEnv)
 	if !asJSON {
 		switch {
 		case short:
@@ -97,6 +83,80 @@ func status(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// statusView is cfg's view as `obor status` reads it: serve asked under ctx (a permission refusal is returned; any
+// other failure is serve's down line in the view), the lane table under laneCtx, the store, the background processes,
+// serve's and web's service lines. laneCtx is separate from ctx so a serve that spends ctx's deadline leaves the
+// lane reads their own budget. It changes nothing.
+func statusView(ctx, laneCtx context.Context, cfg *config.Config, warn string, env project.Env) (view.Project, error) {
+	ss, err := wire.Ask(ctx, wire.SocketPath(cfg.Root))
+	if wire.Permission(err) {
+		return view.Project{}, err
+	}
+	// A terminal obor cannot build (an unknown kind in .obor/state/terminal-kind) shows no background processes: the rest of the
+	// read is the config's and serve's, which say what is wrong.
+	var info func(context.Context, string) (port.ProcessInfo, error)
+	if t, terr := terminal(cfg, env); terr == nil {
+		info = t.Control.ProcessInfo
+	}
+	db := openStore(cfg.Root)
+	if db != nil {
+		defer db.Close()
+	}
+	st := view.Build(view.Input{Status: ss, Err: err, Lanes: checks.NewLaneTable(laneCtx, cfg), DB: db, Now: time.Now(),
+		Events: statusEvents, Notes: view.Notes(cfg.Root, warn),
+		Background: view.ScanBackground(ctx, cfg.Root, ss, err, info)})
+	st.Serve.PID, st.Serve.Backend, st.Serve.State, st.Serve.Launchd = serveProcess(ctx, cfg, st.Serve.Up)
+	st.Web = webStatus(ctx, env)
+	return st, nil
+}
+
+// statusAt is `obor mcp --desktop`'s project_status: `obor status`'s text for the project at root. A read that fails
+// (a config that does not load, a permission refusal of serve's socket) is the CLI's FAIL line as the error.
+func statusAt(ctx context.Context, root string) (string, error) {
+	cfg, warn, err := config.LoadReader(root)
+	if err != nil {
+		if errors.Is(err, config.ErrNoConfig) {
+			return "", fmt.Errorf("FAIL obor status: %s", strings.TrimSuffix(err.Error(), ": "+config.ErrNoConfig.Error()))
+		}
+		return "", fmt.Errorf("FAIL obor status: %v", err)
+	}
+	laneCtx := ctx
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	st, err := statusView(ctx, laneCtx, cfg, warn, projectEnv(cfg, project.OSEnv))
+	if err != nil {
+		return "", fmt.Errorf("FAIL obor status: %v", err)
+	}
+	var b strings.Builder
+	writeStatus(&b, st, time.Now())
+	return b.String(), nil
+}
+
+// statusShortAt is `obor mcp --desktop`'s projects line for the project at root: what `obor status --short` prints of
+// it, then the lead's owner wait when one is in force. Its errors are statusAt's FAIL lines.
+func statusShortAt(ctx context.Context, root string) (string, error) {
+	cfg, warn, err := config.LoadReader(root)
+	if err != nil {
+		if errors.Is(err, config.ErrNoConfig) {
+			return "", fmt.Errorf("FAIL obor status: %s", strings.TrimSuffix(err.Error(), ": "+config.ErrNoConfig.Error()))
+		}
+		return "", fmt.Errorf("FAIL obor status: %v", err)
+	}
+	laneCtx := ctx
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	st, err := statusView(ctx, laneCtx, cfg, warn, projectEnv(cfg, project.OSEnv))
+	if err != nil {
+		return "", fmt.Errorf("FAIL obor status: %v", err)
+	}
+	var b strings.Builder
+	writeStatusShort(&b, st, time.Now())
+	if w := st.OwnerWait; w != nil {
+		fmt.Fprintln(&b, ownerWaitLine(w))
+	}
+	return b.String(), nil
 }
 
 // statusEvents is how many worded events obor status --json carries (the text prints none).
@@ -328,6 +388,11 @@ func fullCheckSection(st view.Project, now time.Time) []string {
 		describe.Age(max(now.Sub(time.Unix(fc.At, 0)), 0)), fc.Summary)}
 }
 
+// ownerWaitLine is the owner-wait in force as obor status words it: what the lead waits on and since when.
+func ownerWaitLine(w *wire.OwnerWaitStatus) string {
+	return "waiting on owner: " + w.Why + " (since " + time.Unix(w.Since, 0).Local().Format("Jan 2 15:04") + ")"
+}
+
 // queueSection is what waits, one line per item, in the order of urgency: a merge open in serve's worktree
 // (a gate or publish there is on the running line), the merge loop's tasks in its order with their stage and
 // what each waits for, where serve's scheduler knows of one (it names no task as next), the dispatches waiting
@@ -345,7 +410,7 @@ func queueSection(st view.Project, now time.Time) []string {
 		}
 	}
 	if w := st.OwnerWait; w != nil { // in force whatever the pipeline does, beside the idle line when both apply
-		out = append(out, "waiting on owner: "+w.Why+" (since "+time.Unix(w.Since, 0).Local().Format("Jan 2 15:04")+")")
+		out = append(out, ownerWaitLine(w))
 	}
 	if s := q.Scratch; s != nil && s.Why != wire.ScratchGating && s.Why != wire.ScratchPublishing {
 		out = append(out, "scratch "+s.Task+": "+s.Why)

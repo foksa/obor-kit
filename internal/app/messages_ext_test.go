@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -61,6 +62,78 @@ func TestSendPostedOnceToTheLead(t *testing.T) {
 			t.Errorf("keys sent: %d calls", n)
 		}
 	})
+}
+
+// TestDesktopSendLine: a desktop send (SendReq.Desktop) is obor mcp --desktop's line to a lead: From "Claude
+// desktop", the line saying who wrote it and that it takes no reply, posted like any sent line; an empty text is
+// refused; a repeated call id gets the stored reply and records nothing; a plain send keeps its line and still needs
+// its From.
+func TestDesktopSendLine(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := lineRig(t, "working", "idle")
+		r.start()
+		if reply, err := r.line("d0", &wire.SendReq{Desktop: true, Text: "  "}); err == nil ||
+			err.Error() != "send: a text is required" || reply != "" {
+			t.Errorf("desktop send with blank text: %q, %v; want the text refusal", reply, err)
+		}
+		const text = "tell city-defender's lead I like image B"
+		reply, err := r.line("d1", &wire.SendReq{Desktop: true, Text: text})
+		if err != nil || reply != "SENT to pj-lead in proj (posted to its session)" {
+			t.Fatalf("desktop send: %q, %v; want the SENT reply", reply, err)
+		}
+		if again, err := r.line("d1", &wire.SendReq{Desktop: true, Text: "different"}); err != nil || again != reply {
+			t.Errorf("the same desktop call id: %q, %v; want the stored reply", again, err)
+		}
+		if n := r.taskStep(event.MsgTask, "fact message"); n != 1 {
+			t.Fatalf("message facts %d, want 1", n)
+		}
+		want := "[obor Claude desktop] " + text + " (sent from the owner's Claude desktop app; it takes no reply: answer the owner in your chat)"
+		messages := desktopMessages(t, r)
+		if len(messages) != 1 || messages[0].From != "Claude desktop" || messages[0].Line != want ||
+			messages[0].Call != "d1" || messages[0].Reply != reply {
+			t.Errorf("the message fact %+v; want From Claude desktop, the no-reply line and the reply", messages)
+		}
+		r.waitFor("the desktop line posted to the lead", func() bool { return r.inbox.count("pj-lead", leadText(want)) == 1 })
+		if n := r.typedTo("pj-lead", want); n != 0 {
+			t.Errorf("typed %d times into the lead's pane, want 0", n)
+		}
+
+		// A plain send is unchanged: From required, its own line and From.
+		if reply, err := r.line("p0", &wire.SendReq{Text: "x"}); err == nil ||
+			err.Error() != "send: the sender project is required" || reply != "" {
+			t.Errorf("plain send without From: %q, %v; want the sender refusal", reply, err)
+		}
+		const plainText = "release v0.12 is out"
+		if reply, err := r.line("p1", &wire.SendReq{From: "other", Text: plainText}); err != nil ||
+			reply != "SENT to pj-lead in proj (posted to its session)" {
+			t.Fatalf("plain send: %q, %v", reply, err)
+		}
+		messages = desktopMessages(t, r)
+		if len(messages) != 2 || messages[1].From != "other" || messages[1].Line != sentLine("other", plainText) {
+			t.Errorf("messages after a plain send %+v; want the plain line and From unchanged", messages)
+		}
+		if n := r.taskStep(event.MsgTask, "fact message"); n != 2 {
+			t.Errorf("message facts %d, want 2", n)
+		}
+	})
+}
+
+// desktopMessages is the project's message facts in order, each read as the event's Message.
+func desktopMessages(t *testing.T, r *loopRig) []event.Message {
+	t.Helper()
+	var out []event.Message
+	for _, rec := range r.records() {
+		if rec.Task != event.MsgTask || rec.Kind != event.KindFact || rec.Step != event.StepMessage {
+			continue
+		}
+		var m event.Message
+		if err := json.Unmarshal(rec.Data, &m); err != nil {
+			t.Fatalf("message fact %d: %v", rec.Seq, err)
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // DD-v0.12 A3: obor send and obor brief to a project without a merge loop (no integrator role) are refused as obor

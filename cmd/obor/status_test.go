@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -934,6 +936,52 @@ func TestStatusAndStopCustomRole(t *testing.T) {
 	rc, stdout, _ = run(t, p.Root, env, "restart", "pj-designer", "--stop")
 	if rc != 1 || !strings.Contains(stdout, "FAIL unknown agent pj-designer") {
 		t.Errorf("restart of a removed role's agent: exit %d\n%s", rc, stdout)
+	}
+}
+
+// A serve that accepts the status ask and never answers spends the ask's deadline; the lane table's reads run on
+// their own context and still report the lane's state, not unknown from the spent deadline.
+func TestStatusViewReadsLanesAfterServeTimesOut(t *testing.T) {
+	t.Parallel()
+	p := testkit.New(t)
+	p.Lane("L-01", "task/T-01")
+	p.Config(testkit.Set("project.name", "proj"))
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock := wire.SocketPath(p.Root)
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = io.Copy(io.Discard, c)
+	}()
+	ask, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	st, err := statusView(ask, context.Background(), cfg, "", project.OSEnv)
+	if err != nil {
+		t.Fatalf("statusView: %v", err)
+	}
+	if st.Serve.Up {
+		t.Fatalf("precondition: the silent serve answered up: %+v", st.Serve)
+	}
+	if len(st.Lanes) != 1 || st.Lanes[0].Name != "L-01" {
+		t.Fatalf("lanes %+v; want L-01", st.Lanes)
+	}
+	lane := st.Lanes[0]
+	if lane.State == "unknown" || lane.Column == "unknown" || strings.Contains(lane.Reason, "deadline") {
+		t.Errorf("lane %+v; want its state read on its own context, not unknown from the spent ask deadline", lane)
 	}
 }
 

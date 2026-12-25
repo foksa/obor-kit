@@ -92,14 +92,35 @@ var terminalRows = []terminalKind{{
 }}
 
 // rexBuild is Rex's terminal build; noAutostart passes --autostart=false on every call of its client (rex.Client.NoAutostart):
-// a call to a server that does not run fails instead of starting one.
+// a call to a server that does not run fails instead of starting one. The client's environment is obor's with
+// env's PATH (projectEnv's serve-definition PATH when a root read has one): rex is the terminal CLI on PATH.
 func rexBuild(noAutostart bool) func(string, project.Env, func() agents.Kinds) port.Terminal {
-	return func(_ string, _ project.Env, kinds func() agents.Kinds) port.Terminal {
-		cl := &rex.Client{Kinds: kinds, NoAutostart: noAutostart}
+	return func(_ string, env project.Env, kinds func() agents.Kinds) port.Terminal {
+		cl := &rex.Client{Kinds: kinds, NoAutostart: noAutostart, Env: rexEnv(env)}
 		p := rex.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds), inputRule(kinds)), Setup: cl, Check: cl.Check,
 			Note: p.Note, Stream: cl, Size: cl}
 	}
+}
+
+// rexEnv is the rex CLI's environment: obor's own with PATH from env when it names one (nil env, or no PATH: obor's
+// own). rex.Client runs the CLI with this whole list, so the PATH it finds rex on is the one the caller gave.
+func rexEnv(env project.Env) []string {
+	out := os.Environ()
+	if env == nil {
+		return out
+	}
+	path := env.Get("PATH")
+	if path == "" {
+		return out
+	}
+	for i, kv := range out {
+		if strings.HasPrefix(kv, "PATH=") {
+			out[i] = "PATH=" + path
+			return out
+		}
+	}
+	return append(out, "PATH="+path)
 }
 
 // notifyBackend is one way a note reaches the owner: its name, as the serve log names it, and how it shows one.

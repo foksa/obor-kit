@@ -75,6 +75,14 @@ func main() {
 	}
 	switch sub {
 	case "help", "-h", "--help":
+		if sub == "help" && len(args) == 1 && args[0] == "mcp" {
+			home := project.OSEnv.Get("HOME")
+			if home == "" {
+				home, _ = os.UserHomeDir()
+			}
+			fmt.Fprint(out, help.MCPHelp(home))
+			exit(0)
+		}
 		usage()
 		exit(0)
 	case "whoami":

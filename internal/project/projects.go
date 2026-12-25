@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -62,6 +63,19 @@ func Projects(env Env) []Project {
 		}
 	}
 	return out
+}
+
+// UnknownProject is the refusal of a name this machine knows no running project by: the names it does know. obor
+// send and obor mcp --desktop name their target this way.
+func UnknownProject(name string, env Env) error {
+	var known []string
+	for _, p := range Projects(env) {
+		known = append(known, p.Name)
+	}
+	if len(known) == 0 {
+		return fmt.Errorf("no obor project named %s (known: none: obor serve and obor init register a project)", name)
+	}
+	return fmt.Errorf("no obor project named %s (known: %s)", name, strings.Join(known, ", "))
 }
 
 // ListedProject is one project of the machine's list and whether it is stopped (Stopped(Root)).

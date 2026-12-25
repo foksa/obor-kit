@@ -5,9 +5,11 @@
 package help
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"obor/internal/terminal"
@@ -103,7 +105,8 @@ var Commands = []Command{
 		"the agents' hooks (each kind with hooks runs them)", "internals"},
 	{"kind", "obor kind <kit kind> [args…]",
 		"run a kit kind's call in this obor (a kind's hooks run obor kind <kind> hook)", "internals"},
-	{"mcp", "obor mcp [--check]", "the agents' MCP server of job tools (--check: one line on whether it answers)", "internals"},
+	{"mcp", "obor mcp [--desktop] [--check]",
+		"the agents' MCP server of job tools (--desktop: the owner's desktop app's project reads and tell_lead; --check: one line on whether it answers)", "internals"},
 	{"has", "obor has <subcommand> [<sub-subcommand>]", "exit 0 when this binary implements it (the shim asks)", "internals"},
 	{"from", "obor from <kit> <args…>",
 		"launchd's entry, not a command to type: replace this process with <kit>/bin/obor <args…> (the signed binary at ~/.obor/bin/obor hands over to the kit's shim this way)", "internals"},
@@ -152,6 +155,22 @@ func Usage(name string) string {
 		return "usage: " + line
 	}
 	panic("help: no usage line for " + name)
+}
+
+// MCPHelp is `obor help mcp`: the usage line and description, then the entry to add to the Claude desktop app's MCP
+// config with the stable signed binary (~/.obor/bin/obor, expanded for home), which an update replaces in place. obor
+// writes nothing into the app's config. mcp is Commands' row.
+func MCPHelp(home string) string {
+	var row Command
+	for _, c := range Commands {
+		if c.Name == "mcp" {
+			row = c
+		}
+	}
+	bin, _ := json.Marshal(filepath.Join(home, ".obor", "bin", "obor"))
+	return Usage("mcp") + "\n" + row.Desc + "\n\n" +
+		"Claude desktop app (add to its MCP config; obor writes nothing there):\n" +
+		fmt.Sprintf(`{"mcpServers": {"obor": {"command": %s, "args": ["mcp", "--desktop"]}}}`, bin) + "\n"
 }
 
 // Write is `obor help`: the usage line, then each group's commands, each its usage line and description.

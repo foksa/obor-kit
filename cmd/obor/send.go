@@ -60,19 +60,19 @@ func sendTarget(target string, env project.Env) (string, error) {
 		return "", fmt.Errorf("%s is not a directory: obor send takes a known project name (obor projects) or a path "+
 			"into the target project", target)
 	}
-	return "", unknownProject(name, env)
+	return "", project.UnknownProject(name, env)
 }
 
-// unknownProject is the refusal of a name this machine knows no project by: the names it does know.
-func unknownProject(name string, env project.Env) error {
-	var known []string
-	for _, p := range project.Projects(env) {
-		known = append(known, p.Name)
+// tellLeadAt is `obor mcp --desktop`'s tell_lead for the project at root: a line to that project's lead from the
+// owner's desktop app (SendReq.Desktop: from Claude desktop, no reply). The reply is serve's SENT … line; a refusal
+// is obor send's FAIL line as the error. The owner's envelope names no role or agent.
+func tellLeadAt(ctx context.Context, root, text string) (string, error) {
+	r := &wire.SendReq{Envelope: wire.Envelope{Root: root, CallID: wire.NewCallID()}, Text: text, Desktop: true}
+	reply, err := wire.Verdict(ctx, wire.SocketPath(root), r)
+	if err != nil {
+		return "", fmt.Errorf("FAIL %v", err)
 	}
-	if len(known) == 0 {
-		return fmt.Errorf("no obor project named %s (known: none: obor serve and obor init register a project)", name)
-	}
-	return fmt.Errorf("no obor project named %s (known: %s)", name, strings.Join(known, ", "))
+	return reply, nil
 }
 
 // briefCmd is `obor brief <role-agent> [--fresh] "<text>"`, the lead's or the owner's: the one way to brief a role

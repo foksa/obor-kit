@@ -22,6 +22,7 @@ type sentCall struct {
 	Task    string              `json:"task"`
 	Job     string              `json:"job"`
 	Note    string              `json:"note"`
+	Desktop bool                `json:"desktop"`
 	To      string              `json:"to"`
 	Lane    string              `json:"lane"`
 	Types   []string            `json:"types"`

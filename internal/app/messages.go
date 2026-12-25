@@ -129,6 +129,17 @@ func sendLine(from, text string) string {
 	return "[obor " + from + "] " + text + ` (reply: obor send ` + from + ` "…")`
 }
 
+// desktopFrom is the From of a desktop app's line (SendReq.Desktop): the app is not a project, so it has no project
+// name to reply to, and this is the sender every reader prints.
+const desktopFrom = "Claude desktop"
+
+// desktopLine is the line obor mcp --desktop's tell_lead posts in the target project: it says who wrote it and that
+// there is no way to reply (the owner answers in the app's chat).
+func desktopLine(text string) string {
+	return "[obor " + desktopFrom + "] " + text +
+		" (sent from the owner's Claude desktop app; it takes no reply: answer the owner in your chat)"
+}
+
 // sendCall answers the socket's send request (a lead or the owner of another project): the line for this project's
 // lead, posted to its Claude session. A call id is required and a repeated one gets the stored reply.
 func (a *App) sendCall(c wire.SendReq) (string, error) {
@@ -150,10 +161,14 @@ func (a *App) sendCall(c wire.SendReq) (string, error) {
 	switch {
 	case strings.TrimSpace(c.Text) == "":
 		return "", errors.New("send: a text is required")
-	case c.From == "":
+	case !c.Desktop && c.From == "":
 		return "", errors.New("send: the sender project is required")
 	}
-	m := event.Message{To: p.out.Lead(), Line: sendLine(c.From, c.Text), From: c.From, Call: c.CallID,
+	from, line := c.From, sendLine(c.From, c.Text)
+	if c.Desktop {
+		from, line = desktopFrom, desktopLine(c.Text)
+	}
+	m := event.Message{To: p.out.Lead(), Line: line, From: from, Call: c.CallID,
 		Reply: "SENT to " + p.out.Lead() + " in " + p.name + " (posted to its session)"}
 	a.mu.Lock()
 	mode, inbox := a.leadLines(p)

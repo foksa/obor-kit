@@ -24,6 +24,20 @@ func (launchdBackend) available() bool { return true }
 func (b launchdBackend) file(j job) string {
 	return filepath.Join(j.home, "Library", "LaunchAgents", j.id+".plist")
 }
+
+// definitionPATH is the PATH the installed plist holds ("" when there is no plist, it cannot be read, or it names
+// none): a caller reading the project through a bare environment gives its read the serve's own PATH.
+func (b launchdBackend) definitionPATH(j job) string {
+	bts, err := os.ReadFile(b.file(j))
+	if err != nil {
+		return ""
+	}
+	path, err := pathValue(bts)
+	if err != nil {
+		return ""
+	}
+	return path
+}
 func (b launchdBackend) target(j job) string { return fmt.Sprintf("gui/%d/%s", j.uid, j.id) }
 
 // agent is what a launchd job's plist carries: its label, the program and its arguments, the working directory,

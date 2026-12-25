@@ -180,6 +180,11 @@ func installedAt(file string) bool {
 // Installed is whether the job's definition file is there.
 func (s Service) Installed() bool { return installedAt(s.File()) }
 
+// DefinitionPATH is the PATH the project's installed serve definition holds (the plist's PATH on launchd, the user
+// unit's on systemd), "" when there is no definition or it names no PATH: a read from a bare environment gives the
+// project's terminal this PATH, the one the project's serve was installed with.
+func (s Service) DefinitionPATH() string { return s.backend().definitionPATH(s.job()) }
+
 // Installed is whether the job's definition file is there.
 func (w Web) Installed() bool { return installedAt(w.File()) }
 

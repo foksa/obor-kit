@@ -94,32 +94,12 @@ func specShow(task string, report bool) int {
 		return 2
 	}
 	if report {
-		a, err := view.Detail{Root: cfg.Root}.LatestReport(task, time.Now())
-		// An end past the keep answers with gone: the prune's own record is the only thing left there, so nothing says
-		// whether the report was pruned or never submitted.
-		const gone = "unavailable; may have been pruned"
-		switch {
-		case err != nil:
+		text, err := specReportAt(cfg.Root, task, time.Now())
+		if err != nil {
 			fmt.Fprintln(out, "FAIL "+err.Error())
 			return 2
-		case a.Has:
-			fmt.Fprintf(out, "%s attempt %d submitted %s\n\n%s\n", a.Task, a.Attempt, a.At, a.Text)
-		case a.Ended == event.StepMerged && a.Merged != "" && a.Pruned:
-			fmt.Fprintf(out, "%s report: %s (merged %s on %s; the log keeps 30 days): git log -1 --format=%%B %s may carry its Summary\n",
-				task, gone, a.Merged, a.EndedOn, a.Merged)
-		case a.Ended == event.StepMerged && a.Pruned:
-			fmt.Fprintf(out, "%s report: %s (merged outside obor serve on %s; the log keeps 30 days)\n", task, gone, a.EndedOn)
-		case a.Ended == event.StepDropped && a.Pruned:
-			fmt.Fprintf(out, "%s report: %s (dropped on %s; the log keeps 30 days)\n", task, gone, a.EndedOn)
-		case a.Ended == event.StepMerged && a.Merged != "":
-			fmt.Fprintf(out, "%s report: none (merged %s on %s with no report)\n", task, a.Merged, a.EndedOn)
-		case a.Ended == event.StepMerged:
-			fmt.Fprintf(out, "%s report: none (merged outside obor serve on %s with no report)\n", task, a.EndedOn)
-		case a.Ended == event.StepDropped:
-			fmt.Fprintf(out, "%s report: none (dropped on %s before a report)\n", task, a.EndedOn)
-		default:
-			fmt.Fprintf(out, "%s report: none yet\n", task)
 		}
+		fmt.Fprint(out, text)
 		return 0
 	}
 	row, ok, err := store.ReadSpecAt(cfg.Root, task)
@@ -133,6 +113,71 @@ func specShow(task string, report bool) int {
 	}
 	fmt.Fprint(out, row.Text)
 	return 0
+}
+
+// specReportAt is what `obor spec show <task> --report` prints for the project at root: its latest task_done report
+// with its attempt and time, or why there is none. An error is the store read failure the CLI prints after FAIL.
+func specReportAt(root, task string, now time.Time) (string, error) {
+	a, err := view.Detail{Root: root}.LatestReport(task, now)
+	if err != nil {
+		return "", err
+	}
+	// An end past the keep answers with gone: the prune's own record is the only thing left there, so nothing says
+	// whether the report was pruned or never submitted.
+	var b strings.Builder
+	const gone = "unavailable; may have been pruned"
+	switch {
+	case a.Has:
+		fmt.Fprintf(&b, "%s attempt %d submitted %s\n\n%s\n", a.Task, a.Attempt, a.At, a.Text)
+	case a.Ended == event.StepMerged && a.Merged != "" && a.Pruned:
+		fmt.Fprintf(&b, "%s report: %s (merged %s on %s; the log keeps 30 days): git log -1 --format=%%B %s may carry its Summary\n",
+			task, gone, a.Merged, a.EndedOn, a.Merged)
+	case a.Ended == event.StepMerged && a.Pruned:
+		fmt.Fprintf(&b, "%s report: %s (merged outside obor serve on %s; the log keeps 30 days)\n", task, gone, a.EndedOn)
+	case a.Ended == event.StepDropped && a.Pruned:
+		fmt.Fprintf(&b, "%s report: %s (dropped on %s; the log keeps 30 days)\n", task, gone, a.EndedOn)
+	case a.Ended == event.StepMerged && a.Merged != "":
+		fmt.Fprintf(&b, "%s report: none (merged %s on %s with no report)\n", task, a.Merged, a.EndedOn)
+	case a.Ended == event.StepMerged:
+		fmt.Fprintf(&b, "%s report: none (merged outside obor serve on %s with no report)\n", task, a.EndedOn)
+	case a.Ended == event.StepDropped:
+		fmt.Fprintf(&b, "%s report: none (dropped on %s before a report)\n", task, a.EndedOn)
+	default:
+		fmt.Fprintf(&b, "%s report: none yet\n", task)
+	}
+	return b.String(), nil
+}
+
+// taskReportAt is `obor mcp --desktop`'s task_report for the project at root and task: the task's title and state
+// (the tasks page's) and obor spec show --report's text. A task the project does not know is the spec show refusal
+// line; a store that cannot be read is its FAIL line.
+func taskReportAt(ctx context.Context, root, task string) (string, error) {
+	report, err := specReportAt(root, task, time.Now())
+	if err != nil {
+		return "", fmt.Errorf("FAIL %v", err)
+	}
+	lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	d, err := view.LoadTask(lctx, root)
+	if err != nil {
+		return "", fmt.Errorf("FAIL %v", err)
+	}
+	var row view.TaskRow
+	found := false
+	for _, r := range d.TaskList() {
+		if r.Task == task {
+			row, found = r, true
+			break
+		}
+	}
+	if !found {
+		return "", fmt.Errorf("FAIL no spec for %s in obor serve's store (obor spec set %s <path>)", task, task)
+	}
+	title := row.Title
+	if title == "" {
+		title = "(no title)"
+	}
+	return fmt.Sprintf("%s — %s\nstate: %s\n\n%s", task, title, row.State, report), nil
 }
 
 // specList is `obor spec list`: one line per stored spec, by task: "<task> rev <n> <set_at> <set_by> <title>".

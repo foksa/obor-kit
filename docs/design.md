@@ -86,7 +86,21 @@ docs/                           this repo's own process — not shipped
 Subcommands: `obor help` lists them. The integrator's verdicts (`accept`, `reject`, `resolved`,
 `hold`, `sendback`) are MCP tools only, as are the worker's `job_next`, `task_done` and `merge_preview` (the lane's
 work, uncommitted changes included, merged onto the target's head now by `git merge-tree`: clean or the conflicted
-paths; read-only, the gate still decides); the lead's chat commands are `dispatch`, `resume`, `drop`, `spec`,
+paths; read-only, the gate still decides); `obor mcp --desktop` serves the owner's desktop app five tools and no role
+tools: `projects` (every running project of the machine with what `obor status --short` says of it, its needs-you and
+the lead's owner wait, each project read at the same time under its own bound; an unreadable one is one line saying
+why), `project_status` (that project's `obor status`), `task_report` (its title, state and latest `task_done` report,
+as `obor spec show <task> --report` finds it), `agent_screen` (`obor read`'s text, 60 lines by default, at most 200)
+and `tell_lead` (a line to that project's lead by name, as `obor send` sends it, at most 4000 characters). The tools
+return what the CLI commands print, from the same root-taking functions passed into `internal/mcp` as `Options.Desktop`;
+`project` is a name of the machine's list, never a path. The four reads carry `readOnlyHint: true`, `tell_lead`
+`readOnlyHint: false` and `destructiveHint: false`, all `openWorldHint: false`. `obor mcp --desktop` refuses with one
+line and exit 2 when `OBOR_ROLE` is set or the cwd is in a lane's or role's worktree; `obor mcp --desktop --check`
+prints the doctor line with the five tools, and `obor help mcp` shows the desktop app's config entry
+(`~/.obor/bin/obor` with `mcp --desktop`); obor writes nothing into that config. A project's read from the app's bare
+PATH takes the PATH its installed serve definition names (`service.Service.DefinitionPATH`: the launchd plist's or
+systemd unit's) when there is one, else the server's own PATH, so the project's terminal CLI is found without a PATH
+in the app's config. The lead's chat commands are `dispatch`, `resume`, `drop`, `spec`,
 `watch`, `pause`, `send` and `brief`; `pause`, `send` and `brief` are requests to obor serve. Every task command
 (`drop`, `resume`, `drive`, `land`, `watch`) takes a task id, never a lane: serve knows the lane. `obor resume
 <T-xx> ["<text>"] [--regate|--sendback]` is the one verb that sends the lead's word to a task: serve picks the action
@@ -1384,6 +1398,13 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   `<root>/.obor/state/serve.sock`, so the request goes to `<target root>/.obor/state/serve.sock`. That serve records
   fact `message` (task key `msg`) and posts `[obor <sender project>] <text>` to its lead's session.
   The own project is refused. A repeated call id gets the stored reply.
+- **`tell_lead`** (`obor mcp --desktop`, the owner's desktop app): `<project>` is a running project's name in the
+  machine's list only (`project.Projects`; never a path). Serve records the same `message` fact with `From`
+  `Claude desktop` and posts `[obor Claude desktop] <text> (sent from the owner's Claude desktop app; it takes no
+  reply: answer the owner in your chat)` to its lead; the reply is the `SENT …` line. The text is required and at most
+  4000 characters. The line is not the owner's typed prompt: it ends no owner wait and is no approval. The desktop
+  server refuses with one line and exit 2 when `OBOR_ROLE` is set or the cwd is in a lane's or role's worktree, so an
+  agent never sends as the owner's app.
 - **The machine's project list** (`${OBOR_STATE_HOME:-~/.obor}/projects.json`, `{"<name>": "<root>"}`, `internal/project`
   `projects.go`): obor init, obor serve's start and obor start register a project; obor uninstall removes its entry.
   A stopped project (`obor stop`, its `.obor/state/stopped` marker) keeps its entry: `obor projects`, `obor send

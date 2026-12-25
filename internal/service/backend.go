@@ -32,6 +32,9 @@ type backend interface {
 	// lockWeb serializes the web job's changes across projects where the manager needs it: the returned func
 	// releases it. It wraps one verb's manager calls, never a wait for a serve (a serve's start ensures web).
 	lockWeb(ctx context.Context, j job) (func(), error)
+	// definitionPATH is the PATH the job's installed definition holds (the plist's PATH on launchd, the unit's
+	// PATH line on systemd), "" when there is no definition or it names none.
+	definitionPATH(j job) string
 	// missingAppLine is the backend's missing-app warning: "" unless its definitions name an app it cannot find.
 	missingAppLine(j job) string
 }
@@ -92,4 +95,5 @@ func (noneBackend) uninstall(context.Context, job) (string, error) {
 }
 func (noneBackend) listServes(job) ([]string, error)             { return nil, nil }
 func (noneBackend) lockWeb(context.Context, job) (func(), error) { return func() {}, nil }
+func (noneBackend) definitionPATH(job) string                    { return "" }
 func (noneBackend) missingAppLine(job) string                    { return "" }

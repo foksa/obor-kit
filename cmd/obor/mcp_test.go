@@ -8,10 +8,18 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"obor/internal/app/event"
+	"obor/internal/app/wire"
+	"obor/internal/config"
+	"obor/internal/herdr/herdrtest"
+	"obor/internal/project"
+	"obor/internal/service"
 	"obor/internal/testkit"
 )
 
@@ -24,11 +32,360 @@ func TestMcpCheck(t *testing.T) {
 	if rc, stdout, stderr := run(t, dir, []string{"OBOR_ROLE=worker"}, "mcp", "--check"); rc != 0 || stdout != want || stderr != "" {
 		t.Errorf("obor mcp --check as a worker: exit %d, %q, %q; want 0, %q", rc, stdout, stderr, want)
 	}
-	if rc, _, stderr := run(t, dir, nil, "mcp", "--bogus"); rc != 2 || !strings.Contains(stderr, "usage: obor mcp [--check]") {
+	if rc, _, stderr := run(t, dir, nil, "mcp", "--bogus"); rc != 2 || !strings.Contains(stderr,
+		"usage: obor mcp [--desktop] [--check]") {
 		t.Errorf("obor mcp --bogus: exit %d, %q; want 2 and the usage", rc, stderr)
+	}
+	if rc, stdout, stderr := run(t, dir, []string{"OBOR_ROLE="}, "mcp", "--desktop", "--check"); rc != 0 ||
+		stdout != "MCP OK (desktop: agent_screen, project_status, projects, task_report, tell_lead)\n" || stderr != "" {
+		t.Errorf("obor mcp --desktop --check: exit %d, %q, %q; want the desktop doctor line", rc, stdout, stderr)
+	}
+	if rc, stdout, stderr := run(t, dir, []string{"HOME=/Users/tester"}, "help", "mcp"); rc != 0 || stderr != "" ||
+		!strings.Contains(stdout, "usage: obor mcp [--desktop] [--check]\n") ||
+		!strings.Contains(stdout, `{"mcpServers": {"obor": {"command": "/Users/tester/.obor/bin/obor", "args": ["mcp", "--desktop"]}}}`) {
+		t.Errorf("obor help mcp: exit %d, %q, %q; want the usage line and the desktop app entry with HOME expanded", rc,
+			stdout, stderr)
 	}
 	if rc, stdout, stderr := run(t, dir, nil, "has", "mcp"); rc != 0 || stdout+stderr != "" {
 		t.Errorf("obor has mcp: exit %d, %q %q; want 0 and nothing", rc, stdout, stderr)
+	}
+}
+
+// TestDesktopStatusShortNeedsYouAndOwnerWait: the projects tool's per-project text is obor status --short plus the
+// lead's owner wait when one is in force: its needs-you lines and the owner wait, and nothing of the long status.
+func TestDesktopStatusShortNeedsYouAndOwnerWait(t *testing.T) {
+	p := testkit.NewDir(t)
+	p.Config(testkit.Set("project.name", "proj"))
+	now := time.Now()
+	ss := wire.Status{Connected: true, Since: now.Add(-time.Hour).UTC().Format(time.RFC3339), Project: &wire.ProjectStatus{
+		Name: "proj", Root: p.Root, Merging: true,
+		Facts: []event.Record{{Seq: 1, Task: "T-03", Attempt: 1, Step: event.StepNeedsYou, Kind: event.KindFact,
+			Data: []byte(`{"lane":"L-03","reason":"stalled"}`)}},
+		OwnerWait: &wire.OwnerWaitStatus{Why: "the API key", Since: now.Add(-5 * time.Minute).Unix()},
+	}}
+	startFakeServe(t, p.Root, ss, "", "")
+	got, err := statusShortAt(context.Background(), p.Root)
+	if err != nil {
+		t.Fatalf("statusShortAt: %v", err)
+	}
+	for _, want := range []string{
+		"serve: up since ",
+		"running: nothing",
+		"needs-you T-03 (L-03): stalled",
+		"waiting on owner: the API key (since ",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("statusShortAt:\n%s\nwant %q", got, want)
+		}
+	}
+	for _, absent := range []string{"full check", "queue", "task T-03"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("statusShortAt prints %q:\n%s\nwant only status --short's lines and the owner wait", absent, got)
+		}
+	}
+}
+
+// TestDesktopReadUsesServeDefinitionPath: the desktop app's bare PATH has no rex; a project on Rex is read with the
+// PATH its own serve definition holds (launchd's plist or systemd's unit), and with no definition the server's own
+// PATH is kept (no rex on PATH).
+func TestDesktopReadUsesServeDefinitionPath(t *testing.T) {
+	switch runtime.GOOS {
+	case "darwin", "linux":
+	default:
+		t.Skip("no launchd or systemd serve definition on " + runtime.GOOS)
+	}
+	p := testkit.NewPlain(t)
+	lane := p.PlainLane("L-01", "task/T-01")
+	p.Config(testkit.Set("project.name", "proj"))
+	if err := project.RecordKind(p.Root, "rex"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := cfg.LaneAgent("L-01")
+	if agent == "" {
+		t.Fatal("precondition: no agent for L-01")
+	}
+	const barePATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+	binDir := t.TempDir()
+	script := `#!/bin/sh
+case "$3" in
+server.version) printf '%s\n' '{"rex_version":"0.1.0","api_revision":31}' ;;
+server.status) printf '%s\n' '{"instance_id":"i1"}' ;;
+session.list) printf '%s\n' '{"sessions":[{"session_id":"s1","label":"work"}]}' ;;
+session.list_blocks) printf '%s\n' '{"blocks":[{"block_id":"block:1","label":"` + agent + `","creator_name":"com.superlogical.terminal"}]}' ;;
+com.superlogical.terminal.process) printf '%s\n' '{"child":{"pid":10,"name":"claude"},"foreground":{"pid":20,"name":"zsh","cwd":"` + lane + `"}}' ;;
+com.superlogical.terminal.program_status) printf '%s\n' '{"records":[]}' ;;
+target.resolve) printf '%s\n' '{"results":[{"status":"resolved","target":{"session_id":"s1","window_id":"w1"}}]}' ;;
+com.superlogical.terminal.format) printf '%s\n' '{"content":"one\ntwo\nthree"}' ;;
+*) echo "unexpected method $3" >&2; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(binDir, "rex"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("PATH", barePATH)
+	var defFile string
+	if runtime.GOOS == "darwin" {
+		defFile = filepath.Join(home, "Library", "LaunchAgents", "obor.serve.proj.plist")
+		if err := os.MkdirAll(filepath.Dir(defFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		plist := "<plist version=\"1.0\">\n<dict>\n<key>PATH</key>\n<string>" + binDir + ":" + barePATH + "</string>\n</dict>\n</plist>\n"
+		if err := os.WriteFile(defFile, []byte(plist), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		unitDir := filepath.Join(home, ".config", "systemd", "user")
+		if err := os.MkdirAll(unitDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		defFile = filepath.Join(unitDir, "obor-serve-proj.service")
+		unit := "[Service]\nEnvironment=\"PATH=" + binDir + ":" + barePATH + "\"\n"
+		if err := os.WriteFile(defFile, []byte(unit), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		old := service.ExecSystemctl
+		service.ExecSystemctl = func(context.Context, ...string) ([]byte, error) {
+			return []byte("UnitPath=" + unitDir + "\n"), nil
+		}
+		t.Cleanup(func() { service.ExecSystemctl = old })
+	}
+	ctx := context.Background()
+	if got, err := readAt(ctx, p.Root, agent, 5); err != nil || got != "one\ntwo\nthree\n" {
+		t.Errorf("readAt with the serve definition's PATH: %q, %v; want the pane read through rex", got, err)
+	}
+	if err := os.Remove(defFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readAt(ctx, p.Root, agent, 5); err == nil || !strings.Contains(err.Error(), "no rex on PATH") {
+		t.Errorf("readAt with no definition: %v; want the server's own PATH and its no-rex refusal", err)
+	}
+}
+
+// TestDesktopRootRefusals: the root-taking reads return obor read's, obor spec show's and obor send's own refusal
+// lines as errors: a missing agent or task, a store with no record, serve down; and the task report text carries the
+// stored title, the task's state and the latest report.
+func TestDesktopRootRefusals(t *testing.T) {
+	p := testkit.New(t)
+	lane := p.Lane("L-01", "task/T-01")
+	p.Config(testkit.Set("project.name", "proj"), testkit.Set("agents.roles.integrator", ""))
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := cfg.LaneAgent("L-01")
+	h := p.Herdr()
+	h.Agent("w1:p1", agent, "idle", lane, func(p *herdrtest.Pane) {
+		p.Label, p.Screen = agent, "the pane's screen"
+	})
+	srv := herdrtest.Serve(t, h)
+	t.Setenv("HERDR_SOCKET_PATH", srv.Path)
+	ctx := context.Background()
+	if _, err := readAt(ctx, p.Root, "pj-nobody", 10); err == nil ||
+		err.Error() != "FAIL unknown agent pj-nobody (no lane, role or recorded session)" {
+		t.Errorf("readAt unknown agent: %v; want obor read's FAIL line", err)
+	}
+	if got, err := readAt(ctx, p.Root, agent, 5); err != nil || got != "the pane's screen\n" {
+		t.Errorf("readAt known agent: %q, %v; want the pane's screen", got, err)
+	}
+	if _, err := taskReportAt(ctx, p.Root, "T-99"); err == nil ||
+		!strings.HasPrefix(err.Error(), "FAIL no store for T-99 at ") {
+		t.Errorf("taskReportAt no store: %v; want obor spec show --report's FAIL line", err)
+	}
+	p.Spec("T-01", "# T-01 — Desktop reads\n\nDifficulty: easy\n")
+	if _, err := taskReportAt(ctx, p.Root, "T-99"); err == nil ||
+		err.Error() != "FAIL no spec for T-99 in obor serve's store (obor spec set T-99 <path>)" {
+		t.Errorf("taskReportAt unknown task: %v; want obor spec show's refusal line", err)
+	}
+	if got, err := taskReportAt(ctx, p.Root, "T-01"); err != nil ||
+		got != "T-01 — Desktop reads\nstate: never dispatched\n\nT-01 report: none yet\n" {
+		t.Errorf("taskReportAt: %q, %v; want title, state and the none-yet report", got, err)
+	}
+	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	if _, err := tellLeadAt(short, p.Root, "hi"); err == nil ||
+		!strings.HasPrefix(err.Error(), "FAIL obor serve is not running") {
+		t.Errorf("tellLeadAt serve down: %v; want obor send's FAIL line", err)
+	}
+}
+
+// `obor mcp --desktop` is the owner's own: started with OBOR_ROLE or from inside a lane's or role's worktree it
+// prints one line and exits 2, sending nothing.
+func TestMcpDesktopRefusedForAgents(t *testing.T) {
+	t.Parallel()
+	dir := testkit.Dir(t)
+	if rc, stdout, stderr := run(t, dir, []string{"OBOR_ROLE=worker"}, "mcp", "--desktop"); rc != 2 ||
+		stdout != "" || strings.Count(stderr, "\n") != 1 ||
+		stderr != "obor mcp --desktop is only for the owner's own session: OBOR_ROLE=worker is set\n" {
+		t.Errorf("--desktop with OBOR_ROLE: exit %d, %q, %q; want 2, no stdout and one refusal line", rc, stdout, stderr)
+	}
+	if rc, stdout, stderr := run(t, dir, []string{"OBOR_ROLE=lead"}, "mcp", "--desktop", "--check"); rc != 2 ||
+		stdout != "" || strings.Count(stderr, "\n") != 1 ||
+		!strings.Contains(stderr, "OBOR_ROLE=lead is set") {
+		t.Errorf("--desktop --check with OBOR_ROLE: exit %d, %q, %q; want 2 and one refusal line", rc, stdout, stderr)
+	}
+	p := testkit.NewPlain(t)
+	p.PlainLane("L-01", "task/T-01")
+	p.Config()
+	env := []string{"OBOR_ROLE="}
+	if rc, stdout, stderr := run(t, p.LaneDir("L-01"), env, "mcp", "--desktop"); rc != 2 || stdout != "" ||
+		strings.Count(stderr, "\n") != 1 || !strings.Contains(stderr, "lane L-01's worktree") {
+		t.Errorf("--desktop from a lane worktree: exit %d, %q, %q; want 2 and one refusal line naming the lane", rc,
+			stdout, stderr)
+	}
+	if rc, stdout, stderr := run(t, p.LaneDir("reviewer"), env, "mcp", "--desktop"); rc != 2 || stdout != "" ||
+		strings.Count(stderr, "\n") != 1 || !strings.Contains(stderr, "a role's worktree") {
+		t.Errorf("--desktop from a role worktree: exit %d, %q, %q; want 2 and one refusal line naming the role worktree",
+			rc, stdout, stderr)
+	}
+}
+
+// TestMcpDesktopServes: the binary as the app starts it (cwd /, bare PATH/HOME, only the project list's state home
+// and a fake herdr socket) lists the five tools and answers projects, project_status, task_report, agent_screen and
+// tell_lead with what the CLI commands print; tell_lead sends a desktop SendReq to the target project's serve.
+func TestMcpDesktopServes(t *testing.T) {
+	t.Parallel()
+	p := testkit.New(t)
+	lane := p.Lane("L-01", "task/T-01")
+	p.Config(testkit.Set("project.name", "proj"), testkit.Set("agents.roles.integrator", ""))
+	p.Spec("T-01", "# T-01 — Desktop reads\n\nDifficulty: easy\n")
+	p.SubmitAgo("L-01", 60, "Summary: desktop report.")
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := cfg.LaneAgent("L-01")
+	if agent == "" {
+		t.Fatal("precondition: no agent for L-01")
+	}
+	h := p.Herdr()
+	h.Agent("w1:p1", agent, "blocked", lane, func(p *herdrtest.Pane) {
+		p.Label, p.Screen = agent, "the pane's screen"
+	})
+	srv := herdrtest.Serve(t, h)
+	q := testkit.NewPlain(t)
+	q.Config(testkit.Set("project.name", "target"), testkit.Set("agents.roles.integrator", ""),
+		testkit.Set("project.agent_prefix", "tg"))
+	_, target := startFakeServe(t, q.Root, wire.Status{}, "SENT to tg-lead in target (posted to its session)", "")
+	stateHome := t.TempDir()
+	writeProjects(t, testkit.MapEnv(map[string]string{"OBOR_STATE_HOME": stateHome}),
+		map[string]string{"proj": p.Root, "target": q.Root})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, oborBin, "mcp", "--desktop")
+	cmd.Dir, cmd.WaitDelay = "/", 5*time.Second
+	cmd.Env = []string{
+		"HOME=" + t.TempDir(),
+		"PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+		"OBOR_STATE_HOME=" + stateHome,
+		"HERDR_SOCKET_PATH=" + srv.Path,
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(stdin, strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"projects","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"project_status","arguments":{"project":"proj"}}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"task_report","arguments":{"project":"proj","task":"T-01"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"agent_screen","arguments":{"project":"proj","agent":"` + agent + `","lines":5}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"tell_lead","arguments":{"project":"target","text":"hello target"}}}`,
+		"",
+	}, "\n"))
+	type answer struct {
+		ID     int             `json:"id"`
+		Result json.RawMessage `json:"result"`
+		Error  json.RawMessage `json:"error"`
+	}
+	type toolResult struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		IsError bool `json:"isError"`
+	}
+	answers := map[int]answer{}
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(nil, 1<<20)
+	for len(answers) < 7 && sc.Scan() {
+		var a answer
+		if err := json.Unmarshal(sc.Bytes(), &a); err != nil || a.ID < 1 || a.ID > 7 || a.Error != nil {
+			t.Fatalf("answer %q: %v; want an answer for one of ids 1-7", sc.Text(), err)
+		}
+		if _, dup := answers[a.ID]; dup {
+			t.Fatalf("a second answer for id %d: %s", a.ID, sc.Text())
+		}
+		answers[a.ID] = a
+	}
+	stdin.Close()
+	if len(answers) != 7 {
+		t.Fatalf("obor mcp --desktop: %d answers; want 7", len(answers))
+	}
+	if err := cmd.Wait(); err != nil || stderr.Len() > 0 {
+		t.Fatalf("obor mcp --desktop at EOF: %v, stderr %q; want exit 0 and no stderr", err, stderr.String())
+	}
+	var list struct {
+		Tools []struct {
+			Name string `json:"name"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(answers[2].Result, &list); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range list.Tools {
+		names = append(names, tool.Name)
+	}
+	if strings.Join(names, ",") != "agent_screen,project_status,projects,task_report,tell_lead" {
+		t.Errorf("tools/list %q; want the five desktop tools", names)
+	}
+	toolText := func(id int) string {
+		t.Helper()
+		var r toolResult
+		if err := json.Unmarshal(answers[id].Result, &r); err != nil || r.IsError || len(r.Content) != 1 {
+			t.Fatalf("tool answer %d: %s; want one text", id, answers[id].Result)
+		}
+		return r.Content[0].Text
+	}
+	if got := toolText(3); !strings.Contains(got, "project proj ("+p.Root+")") || !strings.Contains(got, "serve: down (") {
+		t.Errorf("projects: %q; want the project's block and its serve-down line", got)
+	}
+	if got := toolText(4); !strings.Contains(got, "serve: down (") || !strings.Contains(got, "L-01") {
+		t.Errorf("project_status: %q; want obor status' text with the lane", got)
+	}
+	if got := toolText(5); !strings.HasPrefix(got, "T-01 — Desktop reads\nstate: ") ||
+		!strings.Contains(got, "Summary: desktop report.") {
+		t.Errorf("task_report: %q; want the title, its state and the latest report", got)
+	}
+	if got := toolText(6); got != "the pane's screen\n" {
+		t.Errorf("agent_screen: %q; want the pane's screen as obor read prints it", got)
+	}
+	if got := toolText(7); got != "SENT to tg-lead in target (posted to its session)" {
+		t.Errorf("tell_lead: %q; want serve's SENT reply", got)
+	}
+	calls, _ := target.requests()
+	if len(calls) != 1 || target.sentMethods()[0] != wire.MethodSend || !calls[0].Desktop || calls[0].Note != "hello target" ||
+		calls[0].From != "" || calls[0].Role != "" || calls[0].Agent != "" || calls[0].Root != project.Physical(q.Root) {
+		t.Errorf("tell_lead's send request: %+v %q; want a desktop send from the owner to target", calls,
+			target.sentMethods())
 	}
 }
 

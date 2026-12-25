@@ -39,6 +39,17 @@ func (b systemdBackend) file(j job) string {
 	return filepath.Join(b.dir, unit)
 }
 
+// definitionPATH is the PATH the installed unit holds ("" when there is no unit, it cannot be read, or it names
+// none): the same read as launchd's definitionPATH.
+func (b systemdBackend) definitionPATH(j job) string {
+	bts, err := os.ReadFile(b.file(j))
+	if err != nil {
+		return ""
+	}
+	_, path := unitPATH(bts)
+	return path
+}
+
 // ExecSystemctl runs systemctl (from PATH) with args under ctx: its stdout, and an error carrying its stderr. The
 // systemd backend's every call goes through it, --user first, so a test answers for the user manager in process
 // and records the calls. A test replaces it (and puts it back).

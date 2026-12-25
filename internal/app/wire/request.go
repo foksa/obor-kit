@@ -246,12 +246,14 @@ func ParsePruneReply(reply string) (PruneReply, error) {
 	return r, nil
 }
 
-// SendReq is a line to another project's lead (obor send; messages.go): the envelope's Root the target project, From
-// the sender project's name, Text the text.
+// SendReq is a line to another project's lead (obor send, obor mcp --desktop's tell_lead; messages.go): the
+// envelope's Root the target project, From the sender project's name, Text the text. Desktop marks a line from the
+// owner's desktop app: serve names its From "Claude desktop" and posts it with no reply (obor mcp --desktop).
 type SendReq struct {
 	Envelope
-	Text string `json:"note,omitempty"`
-	From string `json:"from,omitempty"`
+	Text    string `json:"note,omitempty"`
+	From    string `json:"from,omitempty"`
+	Desktop bool   `json:"desktop,omitempty"`
 }
 
 func (SendReq) Method() string { return MethodSend }

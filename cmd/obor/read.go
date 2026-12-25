@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -73,6 +74,44 @@ func readArgs(args []string) (agent string, lines int, ok bool) {
 		return "", 0, false
 	}
 	return agent, lines, true
+}
+
+// projectEnv is env with PATH from the project's installed serve definition when it names one: a read from the
+// desktop app's bare environment uses the terminal CLI the project's serve was installed with. No definition, or one
+// with no PATH: env's own PATH.
+func projectEnv(cfg *config.Config, env project.Env) project.Env {
+	path := serviceOf(cfg, env).DefinitionPATH()
+	if path == "" {
+		return env
+	}
+	return func(k string) (string, bool) {
+		if k == "PATH" {
+			return path, true
+		}
+		return env(k)
+	}
+}
+
+// readAt is `obor mcp --desktop`'s agent_screen for the project at root: `obor read`'s text for agent, the pane's
+// last lines (the CLI's 60 by default, its --lines value bounded by the tool). A refusal is the FAIL line obor read
+// prints as the error.
+func readAt(ctx context.Context, root, agent string, lines int) (string, error) {
+	cfg, err := config.Load(root)
+	if err != nil {
+		if errors.Is(err, config.ErrNoConfig) {
+			return "", fmt.Errorf("FAIL %s", strings.TrimSuffix(err.Error(), ": "+config.ErrNoConfig.Error()))
+		}
+		return "", fmt.Errorf("FAIL the config does not load: %v (obor config validate)", err)
+	}
+	t, terr := terminal(cfg, projectEnv(cfg, project.OSEnv))
+	if terr != nil {
+		return "", errors.New("FAIL " + terr.Error())
+	}
+	var b bytes.Buffer
+	if rc := readOn(ctx, &b, cfg, t.Control, agent, lines); rc != 0 {
+		return "", errors.New(strings.TrimSuffix(b.String(), "\n"))
+	}
+	return b.String(), nil
 }
 
 // readOn is readCmd after its arguments: the agent's pane's recent text, printed; a FAIL line and 1 when the agent

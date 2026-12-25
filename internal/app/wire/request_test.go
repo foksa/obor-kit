@@ -291,6 +291,29 @@ func TestRequestLinesDropOnlyUnreadKeys(t *testing.T) {
 	}
 }
 
+// A send's desktop key is present true for obor mcp --desktop's tell_lead, absent for a plain obor send: an older
+// serve reads a plain line as it did and ignores the key it knows nothing about.
+func TestDesktopSendKey(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		desktop bool
+		want    string
+	}{
+		{true, "true"},
+		{false, ""},
+	} {
+		r := &SendReq{Envelope: env, Text: "hi", From: "other", Desktop: c.desktop}
+		call, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line, _ := json.Marshal(Request{Method: r.Method(), Call: call})
+		if got := string(callObject(t, r.Method(), string(line))["desktop"]); got != c.want {
+			t.Errorf("desktop %v: desktop = %q, want %q", c.desktop, got, c.want)
+		}
+	}
+}
+
 // A lead_lines request's deadline is the call's "until_ms", epoch milliseconds (serve reads it: past it the lines
 // stay queued).
 func TestLeadLinesDeadlineKey(t *testing.T) {
