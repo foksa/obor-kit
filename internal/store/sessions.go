@@ -23,8 +23,9 @@ const (
 // DeleteStep is the key step of agent's session id's delete: StepDelete:<agent>:<id>.
 func DeleteStep(agent, id string) string { return StepDelete + ":" + agent + ":" + id }
 
-// Deleted is a session delete's result: what the kind said it removed ("": nothing to say), or the kind's failure
-// (Warning: the session's files may still be there; obor is done with it either way).
+// Deleted is a session delete's result: what the kind said it did ("": nothing to say; a kind may say a file is being
+// removed), or the kind's failure (Warning: the session's files may still be there; obor is done with it either
+// way).
 type Deleted struct {
 	Said    string `json:"said,omitempty"`
 	Warning string `json:"warning,omitempty"`
@@ -179,14 +180,6 @@ func (f SessionFold) Newest(agent string) (Session, bool) {
 		return f.all[i], true
 	}
 	return Session{}, false
-}
-
-// Transcript is the recorded transcript of agent's session id ("": none recorded, or obor deleted it).
-func (f SessionFold) Transcript(agent, id string) string {
-	if i, ok := f.known[sessionKey{agent, id}]; ok && !f.Deleted(agent, id) {
-		return f.all[i].Transcript
-	}
-	return ""
 }
 
 // SessionOf is agent's record of session id in f (ok false: not recorded, or obor deleted it).

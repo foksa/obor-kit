@@ -340,10 +340,13 @@ intent on: a start whose newest session is deleted starts fresh, never handed th
 scratch folder with it: the SessionStart hook records `scratchpad_dir` beside the transcript, and the kind removes the
 folder after the transcript. Claude's kind accepts only a path resolving to `<temp base>/s/<digits>/scratchpad` under
 the user's Claude temp dir (`CLAUDE_CODE_TMPDIR` when set, else `/tmp` on macOS and `TMPDIR` on Linux) with both
-folders the user's and neither a symlink; it removes the `<digits>` folder with `agents.RemovePaths`, and any other
-path removes nothing and says so. A session shared by two records, or a scratch path a session not being deleted also
-names (a resumed or cleared one), passes no scratch path, so the folder stays. A failed delete of the transcript or
-scratch is said once in serve's log and recorded with its warning; the stop, merge or drop goes on.
+folders the user's and neither a symlink; it renames the `<digits>` folder to a free `obor-deleted-<digits>` name in
+`s/` and starts one detached `/bin/rm -rf --` for it and the `obor-deleted-<digits>` leftovers in `s/` (this user's
+plain folders, never a symlink), returning without waiting; `said` says the folder is being removed, and any other
+path removes nothing and says so. A folder already gone or renamed is a success, and a failed rename or start is the
+warning. A session shared by two records, or a scratch path a session not being deleted also names (a resumed or
+cleared one), passes no scratch path, so the folder stays. A failed delete of the transcript or scratch is said once
+in serve's log and recorded with its warning; the stop, merge or drop goes on.
 
 ## State (`.obor/state/obor.db`)
 Task, lane and spec state is `obor serve`'s store, one SQLite database: the `events`, `lanes` and `specs` tables, serve their only

@@ -67,8 +67,10 @@ settings approve, unless a config of the args names obor already; `--resume` or 
 (its `mcp-lane` reads the start's argv). Its inbox is Claude Code's messaging socket (`inbox_socket`), its server
 definitions belong in `.mcp.json` (`mcp_project_file`), and its status is `terminal`. Its `delete-session` removes the
 session's transcript, tool results and file history under the config dir and, when `scratch` names a Claude
-scratchpad path (`<temp base>/s/<digits>/scratchpad`, owned by the user, no symlink in its way), that `<digits>` folder
-through `agents.RemovePaths`.
+scratchpad path (`<temp base>/s/<digits>/scratchpad`, owned by the user, no symlink in its way), renames that
+`<digits>` folder to a free `obor-deleted-<digits>` name in `s/` and starts one detached `/bin/rm -rf --` for it and
+the `obor-deleted-<digits>` leftovers in `s/` (this user's plain folders, never a symlink), returning at once with a
+`said` that the folder is being removed.
 
 ## Register one
 

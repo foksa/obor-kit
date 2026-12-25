@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"obor/kinds/claude/kind"
 )
@@ -70,8 +71,25 @@ func (x *scratchFx) del(id, transcript, scratch string) (string, error) {
 	return r.Said, nil
 }
 
+// waitGone waits for path to be gone: the detached remover finishes soon after a successful call.
+func waitGone(t *testing.T, path, what string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s %s still there after 5s: %v", what, path, err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // delete-session removes the session's Claude files and then its scratch folder: the <digits> folder under
-// <CLAUDE_CODE_TMPDIR>/claude-<uid>/s/, after the transcript, and leaves other sessions' folders and the s folder alone.
+// <CLAUDE_CODE_TMPDIR>/claude-<uid>/s/ is renamed for a detached removal, after the transcript, and other sessions'
+// folders and the s folder are left alone.
 func TestDeleteSessionScratchRemovesDigitsFolder(t *testing.T) {
 	t.Parallel()
 	fx := newScratchFx(t)
@@ -86,16 +104,17 @@ func TestDeleteSessionScratchRemovesDigitsFolder(t *testing.T) {
 	fx.file(sentinel)
 
 	said, err := fx.del(id, tr, scratch)
-	if err != nil || !strings.HasPrefix(said, "removed ") {
-		t.Fatalf("delete-session = %q, %v; want removed", said, err)
+	if err != nil || !strings.HasPrefix(said, "removed ") || !strings.Contains(said, "its scratch folder is being removed") {
+		t.Fatalf("delete-session = %q, %v; want removed and the scratch folder being removed", said, err)
 	}
 	if _, err := os.Lstat(tr); !os.IsNotExist(err) {
 		t.Errorf("transcript still there: %v", err)
 	}
 	digitsDir := filepath.Join(fx.base, "s", "1001")
 	if _, err := os.Lstat(digitsDir); !os.IsNotExist(err) {
-		t.Errorf("the <digits> folder is still there: %v", err)
+		t.Errorf("the <digits> folder is still there after the call: %v", err)
 	}
+	waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-1001"), "the renamed <digits> folder")
 	for _, keep := range []string{filepath.Join(other, "keep.txt"), sentinel} {
 		if _, err := os.Stat(keep); err != nil {
 			t.Errorf("%s removed: %v", keep, err)
@@ -237,19 +256,20 @@ func TestDeleteSessionScratchSymlinks(t *testing.T) {
 			t.Fatal(err)
 		}
 		said, err := fx.del(id, "", scratch)
-		if err != nil || !strings.Contains(said, "; removed ") {
-			t.Fatalf("delete-session = %q, %v; want removed", said, err)
+		if err != nil || !strings.Contains(said, "; its scratch folder is being removed") {
+			t.Fatalf("delete-session = %q, %v; want the scratch folder being removed", said, err)
 		}
 		if _, err := os.Lstat(filepath.Join(fx.base, "s", "555")); !os.IsNotExist(err) {
 			t.Errorf("the <digits> folder is still there: %v", err)
 		}
+		waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-555"), "the renamed <digits> folder")
 		if _, err := os.Stat(keep); err != nil {
 			t.Errorf("the link target's file removed: %v", err)
 		}
 	})
 }
 
-// A folder already gone is a success and the transcript is still removed; a failed scratch removal is an error and the
+// A folder already gone is a success and the transcript is still removed; a failed rename is an error and the
 // transcript was already removed.
 func TestDeleteSessionScratchGoneAndFailure(t *testing.T) {
 	t.Parallel()
@@ -267,7 +287,7 @@ func TestDeleteSessionScratchGoneAndFailure(t *testing.T) {
 			t.Errorf("transcript still there: %v", err)
 		}
 	})
-	t.Run("removal fails", func(t *testing.T) {
+	t.Run("rename fails", func(t *testing.T) {
 		t.Parallel()
 		fx := newScratchFx(t)
 		tr := fx.transcript(id)
@@ -284,7 +304,150 @@ func TestDeleteSessionScratchGoneAndFailure(t *testing.T) {
 			t.Fatal("delete-session succeeded with an unwritable scratch base")
 		}
 		if _, lerr := os.Lstat(tr); !os.IsNotExist(lerr) {
-			t.Errorf("transcript still there after the scratch removal failed: %v", lerr)
+			t.Errorf("transcript still there after the scratch rename failed: %v", lerr)
+		}
+		if _, lerr := os.Lstat(filepath.Join(sDir, "444")); lerr != nil {
+			t.Errorf("the <digits> folder is gone after the failed rename: %v", lerr)
+		}
+	})
+}
+
+// A leftover from before (obor-deleted-<digits>, a plain folder of this user) is removed with the next delete; a
+// symlink or file of that name, a name of another shape, and any other entry in s/ are left untouched (a symlink's
+// target too).
+func TestDeleteSessionScratchLeftovers(t *testing.T) {
+	t.Parallel()
+	const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+	t.Run("a leftover from before", func(t *testing.T) {
+		t.Parallel()
+		fx := newScratchFx(t)
+		old := filepath.Join(fx.base, "s", "obor-deleted-999")
+		fx.file(filepath.Join(old, "old.txt"))
+		scratch := fx.scratch("1001")
+		fx.file(filepath.Join(scratch, "file.txt"))
+		said, err := fx.del(id, "", scratch)
+		if err != nil || !strings.Contains(said, "its scratch folder is being removed") {
+			t.Fatalf("delete-session = %q, %v; want the scratch folder being removed", said, err)
+		}
+		if _, err := os.Lstat(filepath.Join(fx.base, "s", "1001")); !os.IsNotExist(err) {
+			t.Errorf("the <digits> folder is still there: %v", err)
+		}
+		waitGone(t, old, "the old leftover")
+		waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-1001"), "the renamed <digits> folder")
+	})
+	t.Run("not leftovers", func(t *testing.T) {
+		t.Parallel()
+		fx := newScratchFx(t)
+		target := filepath.Join(fx.root, "target")
+		fx.file(filepath.Join(target, "keep.txt"))
+		link := filepath.Join(fx.base, "s", "obor-deleted-12")
+		fx.file(filepath.Join(fx.base, "s", "obor-deleted-11")) // a plain file
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		otherName := filepath.Join(fx.base, "s", "obor-deleted-x")
+		fx.file(filepath.Join(otherName, "keep.txt"))
+		other := filepath.Join(fx.base, "s", "keep")
+		fx.file(filepath.Join(other, "keep.txt"))
+		scratch := fx.scratch("1001")
+		fx.file(filepath.Join(scratch, "file.txt"))
+		if _, err := fx.del(id, "", scratch); err != nil {
+			t.Fatal(err)
+		}
+		waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-1001"), "the renamed <digits> folder")
+		for _, keep := range []string{filepath.Join(target, "keep.txt"), filepath.Join(otherName, "keep.txt"),
+			filepath.Join(other, "keep.txt"), filepath.Join(fx.base, "s", "obor-deleted-11")} {
+			if _, err := os.Stat(keep); err != nil {
+				t.Errorf("%s removed: %v", keep, err)
+			}
+		}
+		if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("the leftover-shaped symlink removed: %v %v", fi, err)
+		}
+	})
+	t.Run("a target name that exists", func(t *testing.T) {
+		t.Parallel()
+		fx := newScratchFx(t)
+		target := filepath.Join(fx.base, "s", "obor-deleted-123")
+		fx.file(filepath.Join(target, "old.txt"))
+		scratch := fx.scratch("123")
+		fx.file(filepath.Join(scratch, "new.txt"))
+		if _, err := fx.del(id, "", scratch); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(filepath.Join(fx.base, "s", "123")); !os.IsNotExist(err) {
+			t.Errorf("the <digits> folder is still there: %v", err)
+		}
+		waitGone(t, target, "the old leftover")
+		waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-1231"), "the renamed <digits> folder")
+	})
+	t.Run("a non-folder target name stays", func(t *testing.T) {
+		t.Parallel()
+		fx := newScratchFx(t)
+		file := filepath.Join(fx.base, "s", "obor-deleted-12")
+		fx.file(file)
+		scratch := fx.scratch("12")
+		fx.file(filepath.Join(scratch, "new.txt"))
+		if _, err := fx.del(id, "", scratch); err != nil {
+			t.Fatal(err)
+		}
+		waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-121"), "the renamed <digits> folder")
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("the file at the target name removed: %v", err)
+		}
+	})
+	t.Run("a symlink target name stays", func(t *testing.T) {
+		t.Parallel()
+		fx := newScratchFx(t)
+		target := filepath.Join(fx.root, "target")
+		fx.file(filepath.Join(target, "keep.txt"))
+		link := filepath.Join(fx.base, "s", "obor-deleted-12")
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		scratch := fx.scratch("12")
+		fx.file(filepath.Join(scratch, "new.txt"))
+		if _, err := fx.del(id, "", scratch); err != nil {
+			t.Fatal(err)
+		}
+		waitGone(t, filepath.Join(fx.base, "s", "obor-deleted-121"), "the renamed <digits> folder")
+		if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("the symlink at the target name removed: %v %v", fi, err)
+		}
+		if _, err := os.Stat(filepath.Join(target, "keep.txt")); err != nil {
+			t.Errorf("the symlink target's file removed: %v", err)
+		}
+	})
+}
+
+// Replay after a crash: neither folder is there, or only the renamed one: a success (the leftover renamed folder is
+// passed to the remover).
+func TestDeleteSessionScratchReplay(t *testing.T) {
+	t.Parallel()
+	const id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+	t.Run("only the renamed folder", func(t *testing.T) {
+		t.Parallel()
+		fx := newScratchFx(t)
+		leftover := filepath.Join(fx.base, "s", "obor-deleted-456")
+		fx.file(filepath.Join(leftover, "file.txt"))
+		said, err := fx.del(id, "", fx.scratch("456"))
+		if err != nil || !strings.Contains(said, "its scratch folder is being removed") {
+			t.Fatalf("delete-session = %q, %v; want success with the folder being removed", said, err)
+		}
+		waitGone(t, leftover, "the renamed leftover")
+	})
+	t.Run("neither folder", func(t *testing.T) {
+		t.Parallel()
+		fx := newScratchFx(t)
+		said, err := fx.del(id, "", fx.scratch("457"))
+		if err != nil || !strings.Contains(said, "nothing of its scratch folder left") {
+			t.Fatalf("delete-session = %q, %v; want success with nothing left", said, err)
 		}
 	})
 }

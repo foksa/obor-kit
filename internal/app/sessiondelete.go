@@ -33,19 +33,22 @@ import (
 //     agent the config does not name, or one whose restart runs now (its restart lock held: the stop half of a
 //     restart that resumes).
 //
-// A kind also removes the session's scratch folder (SessionRef.Scratch) when its session record named one. A
-// session shared by two records, or a scratch path another live session still names (a resumed or cleared one),
-// passes no scratch path, so the folder stays: every delete's intent is folded before its kind runs, so the last
-// record deleted removes a folder two deleted sessions share, and a record kept keeps it.
+// A kind also removes the session's scratch folder (SessionRef.Scratch) when its session record named one; Claude's
+// kind renames the folder and starts a detached remover, returning before it is gone (its said says the folder is
+// being removed; a crash can leave the renamed folder for a later delete's leftovers). A session shared by two
+// records, or a scratch path another live session still names (a resumed or cleared one), passes no scratch path, so
+// the folder stays: every delete's intent is folded before its kind runs, so the last record deleted removes a folder
+// two deleted sessions share, and a record kept keeps it.
 //
 // The delete holds the agent's restart lock (project.RestartLock), so a restart waits for it and then finds the
 // session deleted: its start is fresh. Its intent (task key store.SessionTask, step store.DeleteStep, data the session
 // record) is written before the kind runs and is the decision: every reader skips the session from then on (the
 // fold's Delete). The result (store.Deleted) is written once the kind ran; a crash between them leaves the intent
-// pending, and the next pass runs that delete again before any other (a session already gone is a delete that
-// succeeded). A kind's failure is the result's warning, said once in serve's log: the stop, merge or drop it
-// follows goes on. A kind with no delete call is skipped, said once per serve. Each pass deletes for at most
-// deleteBudget, so a long backlog (the sessions recorded before this rule) never holds the merge loop.
+// pending, and the next pass runs that delete again before any other (a session already gone, or a scratch folder
+// already renamed, is a delete that succeeded). A kind's failure is the result's warning, said once in serve's log:
+// the stop, merge or drop it follows goes on. A kind with no delete call is skipped, said once per serve. Each pass
+// deletes for at most deleteBudget, so a long backlog (the sessions recorded before this rule) never holds the merge
+// loop.
 
 // ruleSessionDelete is the session delete rule's name: its key in the rule pass.
 const ruleSessionDelete = "session.delete"

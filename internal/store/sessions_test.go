@@ -76,8 +76,8 @@ func TestSessionTranscriptMoves(t *testing.T) {
 	y := Session{Agent: "a", ID: "y", Transcript: "/t/y.jsonl", Started: 20}
 	b2 := Session{Agent: "a", ID: "x", Transcript: "/t/B.jsonl", Pane: "w1:p9", Started: 30}
 	f := FoldSessions([]Session{a1})
-	if got := f.Transcript("a", "x"); got != "/t/A.jsonl" {
-		t.Fatalf("precondition: x's transcript %q, want A", got)
+	if s, ok := f.SessionOf("a", "x"); !ok || s.Transcript != "/t/A.jsonl" {
+		t.Fatalf("precondition: x's record %+v %v, want transcript A", s, ok)
 	}
 	if !f.Add(b2) {
 		t.Fatal("start(x, B) after start(x, A) is not admitted")
@@ -88,8 +88,11 @@ func TestSessionTranscriptMoves(t *testing.T) {
 	if s, ok := f.Current("a"); !ok || s.ID != "x" || s.Transcript != "/t/B.jsonl" {
 		t.Errorf("a's current %+v %v, want x at B", s, ok)
 	}
-	if f.Add(Session{Agent: "a", ID: "x", Started: 40}) || f.Transcript("a", "x") != "/t/B.jsonl" {
-		t.Errorf("a report with no path: transcript %q, want B kept and nothing admitted", f.Transcript("a", "x"))
+	if f.Add(Session{Agent: "a", ID: "x", Started: 40}) {
+		t.Error("a report with no path is admitted")
+	}
+	if s, ok := f.SessionOf("a", "x"); !ok || s.Transcript != "/t/B.jsonl" {
+		t.Errorf("a report with no path: record %+v %v, want B kept", s, ok)
 	}
 	if f.Add(b2) {
 		t.Error("a repeat of B is admitted")
@@ -107,8 +110,8 @@ func TestSessionTranscriptMoves(t *testing.T) {
 		if s, _ := f.Current("a"); s.ID != "y" {
 			t.Errorf("a's current %q after x's later start, want y (a path report does not reorder)", s.ID)
 		}
-		if got := f.Transcript("a", "x"); got != "/t/B.jsonl" {
-			t.Errorf("x's transcript %q, want B", got)
+		if s, ok := f.SessionOf("a", "x"); !ok || s.Transcript != "/t/B.jsonl" {
+			t.Errorf("x's record %+v %v, want B", s, ok)
 		}
 		if got := Owned([]Session{a1, y, b2}); len(got) != 2 || got[0].ID != "x" || got[0].Transcript != "/t/B.jsonl" {
 			t.Errorf("owned %+v, want x (at B) then y", got)
@@ -121,8 +124,8 @@ func TestSessionTranscriptMoves(t *testing.T) {
 		if f.Add(Session{Agent: "b", ID: "x", Transcript: "/t/B.jsonl", Started: 30}) {
 			t.Error("b's report of a's current session x is admitted")
 		}
-		if got := f.Transcript("a", "x"); got != "/t/A.jsonl" {
-			t.Errorf("a's x at %q after b's report, want A", got)
+		if s, ok := f.SessionOf("a", "x"); !ok || s.Transcript != "/t/A.jsonl" {
+			t.Errorf("a's record of x %+v %v after b's report, want A", s, ok)
 		}
 		if s, _ := f.Current("a"); s.Transcript != "/t/A.jsonl" {
 			t.Errorf("a's current %+v, want x at A", s)
@@ -189,9 +192,11 @@ func TestSessionScratchPath(t *testing.T) {
 	if s, _ := f.SessionOf("a", "x"); s.Scratch != move.Scratch {
 		t.Errorf("an empty scratch path replaced %q", s.Scratch)
 	}
-	if !f.Add(Session{Agent: "a", ID: "x", Transcript: "/t/B.jsonl", Started: 50}) || f.Transcript("a", "x") != "/t/B.jsonl" ||
-		func() string { s, _ := f.SessionOf("a", "x"); return s.Scratch }() != move.Scratch {
-		t.Errorf("a new transcript without a scratch path did not move the transcript alone")
+	if !f.Add(Session{Agent: "a", ID: "x", Transcript: "/t/B.jsonl", Started: 50}) {
+		t.Fatal("a new transcript without a scratch path is not admitted")
+	}
+	if s, ok := f.SessionOf("a", "x"); !ok || s.Transcript != "/t/B.jsonl" || s.Scratch != move.Scratch {
+		t.Errorf("a new transcript without a scratch path moved %+v %v, want the transcript alone", s, ok)
 	}
 	if f.Add(Session{Agent: "b", ID: "x", Scratch: "/tmp/claude-501/s/3/scratchpad", Started: 60}) {
 		t.Error("another agent's report of a's current session was admitted")
@@ -599,8 +604,8 @@ func TestDeletedSessionSkipped(t *testing.T) {
 	if s, ok := f.Newest("a"); !ok || s.ID != "y" || !f.Deleted("a", "y") {
 		t.Errorf("Newest %+v %v, want the deleted y", s, ok)
 	}
-	if got := f.Transcript("a", "y"); got != "" {
-		t.Errorf("y's transcript %q, want none", got)
+	if s, ok := f.SessionOf("a", "y"); ok || s.Transcript != "" {
+		t.Errorf("y's record %+v %v, want none", s, ok)
 	}
 	if live := f.Live(); len(live) != 1 || live[0].ID != "x" {
 		t.Errorf("Live %+v, want x alone", live)
