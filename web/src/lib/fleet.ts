@@ -3,8 +3,8 @@
 import { NEEDS_YOU, WAITING, relText, roleName } from "./format";
 import type { ProjectsEntry, Role, Waiting } from "../client/types";
 
-// ProjectState is a project's dot in the nav: the worst of its facts first, then whether anything works in it.
-export type ProjectState = "fail" | "down" | "needs-you" | "waiting" | "working" | "free";
+// ProjectState is a project's dot in the nav, in projectState's order.
+export type ProjectState = "fail" | "down" | "needs-you" | "working" | "waiting" | "free";
 
 // blockedOf is a project's agents blocked at a dialog: they need the owner (one that also has a recorded wait is here).
 export const blockedOf = (p: ProjectsEntry): Waiting[] => (p.waiting || []).filter((w) => w.blocked);
@@ -16,15 +16,15 @@ export const ownerWaitsOf = (p: ProjectsEntry): Waiting[] => (p.waiting || []).f
 export const needsYouOf = (p: ProjectsEntry): number => p.needs_you + blockedOf(p).length;
 
 // projectState is a project's state dot: fail (its view could not be built), serve down, needs you (a needs-you record
-// or an agent blocked at a dialog), waiting (an agent's recorded wait on the owner), working (a busy lane or an agent
-// at work, the lead included: the overview's working count) and free otherwise. The busy/total beside the name stays a
-// lane count.
+// or an agent blocked at a dialog), working (a busy lane or an agent at work, the lead included: the overview's working
+// count), waiting (an agent's recorded wait on the owner while nothing works) and free otherwise. The busy/total beside
+// the name is a lane count.
 export function projectState(p: ProjectsEntry): ProjectState {
   if (p.error) return "fail";
   if (!p.up) return "down";
   if (needsYouOf(p) > 0) return "needs-you";
-  if (ownerWaitsOf(p).length > 0) return "waiting";
   if (p.busy > 0 || p.working > 0) return "working";
+  if (ownerWaitsOf(p).length > 0) return "waiting";
   return "free";
 }
 

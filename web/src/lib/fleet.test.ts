@@ -54,8 +54,11 @@ describe("the agents waiting on you", () => {
     expect(projectState(p)).toBe("working");
     expect(ownerWaitsOf(p)).toEqual([]);
   });
-  it("a recorded wait ranks between needs-you and working", () => {
-    expect(projectState(project({ busy: 1, free: 1, working: 1, roles: [lead], waiting: [ownerWait] }))).toBe("waiting");
+  it("a recorded wait is working with a busy lane or only an agent at work, waiting with nothing at work, under needs-you", () => {
+    const reviewer = { role: "reviewer", agent: "pj-rev", status: "working" };
+    expect(projectState(project({ busy: 1, free: 1, waiting: [ownerWait] })), "a busy lane").toBe("working");
+    expect(projectState(project({ working: 1, roles: [reviewer], waiting: [ownerWait] })), "only an agent").toBe("working");
+    expect(projectState(project({ waiting: [ownerWait] })), "nothing at work").toBe("waiting");
     expect(projectState(project({ needs_you: 1, waiting: [ownerWait] }))).toBe("needs-you");
   });
   it("an agent blocked at a dialog makes the project needs-you and counts in Needs you", () => {

@@ -155,7 +155,8 @@ opens the Terminal. One page component; the view is a part of the route, never a
   every other agent of the project that needs the owner now. The lead item is always there: a status dot, the word
   while the lead waits ("dialog", "waits"); it opens the lead's console. Agents that need nothing are reached from the
   project page, the console's switcher and the jump box. The project row's badge counts needs-you plus waiting
-  agents, amber when only agents wait. On a phone the sidebar is the menu drawer it is today.
+  agents, amber when only agents wait. The row's dot is the first that holds of fail, down, needs-you, working, waiting
+  and free, and its lane count (`1/4`) always shows, beside a badge too. On a phone the sidebar is the menu drawer it is today.
 - **Needs-you agents in the sidebar** (owner, 12-07):
   - **Who**: each agent of the project other than the lead (a role agent or a lane worker) while its pane is
     `blocked` at a dialog: the projects list's `waiting` entries with `blocked` (`blockedOf`), the same state

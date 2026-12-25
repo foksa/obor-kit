@@ -242,6 +242,16 @@ describe("the shell's way to an agent", () => {
     expect(document.title, "the global count: needs you only").toBe("(2) pj · obor");
   });
 
+  test("a project's lane count is in its row alone, beside the amber badge and beside the red one", async () => {
+    const lanes = (p: ProjectsEntry): ProjectsEntry => ({ ...p, busy: 1, free: 3 });
+    const t = await shell("#/p/pj", [lanes(project("pj", 0, [])), lanes(project("qx", 0, [], ["qx-lead"])), lanes(project("zz", 2, []))]);
+    const end = (name: string) => [...t.querySelectorAll(`.side a[href='#/p/${name}'] :is(.meta, .badge)`)]
+      .map((e) => [e.textContent, e.getAttribute("title")]);
+    expect(end("pj")).toEqual([["1/4", null]]);
+    expect(end("qx")).toEqual([["1/4", null], ["1", "waiting for you"]]);
+    expect(end("zz")).toEqual([["1/4", null], ["2", "needs you"]]);
+  });
+
   test("a blocked agent shows under the Lead item with its why and opens its console; another project lists its blocked lead; answered, it leaves", async () => {
     const blocked = (agent: string, role: string, since: number, at?: Waiting["at"]): Waiting =>
       ({ agent, role, blocked: true, since, note: "Which colour?", ...(at ? { at } : {}) });

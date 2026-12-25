@@ -190,9 +190,9 @@
             {@const why = p.mute_until_text ? `notifications muted until ${p.mute_until_text}${zone ? ` (${zone})` : ""}` : "notifications muted"}
             <svg class="bell" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" role="img" aria-label={why}><title>{why}</title><path d="M4 11V7a4 4 0 0 1 6.5-3.1M12 7v4l1 1H5M6.5 13.5a1.6 1.6 0 0 0 3 0M2 2l12 12"></path></svg>
           {/if}
+          <span class="meta mono">{p.busy}/{p.busy + p.free}</span>
           {#if need}<span class="badge bad" title="needs you">{need}</span>
-          {:else if owner}<span class="badge wait" title="waiting for you">{owner}</span>
-          {:else}<span class="meta mono">{p.busy}/{p.busy + p.free}</span>{/if}
+          {:else if owner}<span class="badge wait" title="waiting for you">{owner}</span>{/if}
         </a>
         {#if here}
           <a class="item sub" class:on={route.kind === "s"} href={href.setup(p.name)}>
@@ -303,10 +303,10 @@
   .item:hover { background: var(--surface-2); color: var(--fg); text-decoration: none; }
   .item.on { background: var(--surface-3); color: var(--fg); font-weight: 500; }
   .item.sub { padding-left: 28px; height: 30px; }
-  .meta { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .meta { margin-left: auto; flex: none; white-space: nowrap; font-size: 11px; color: var(--muted); }
   .bell { margin-left: auto; flex: none; color: var(--muted); }
-  .bell + :is(.meta, .badge) { margin-left: 0; }
-  .badge { margin-left: auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+  .bell + .meta { margin-left: 0; }
+  .badge { flex: none; white-space: nowrap; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
   .badge.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) var(--tint), transparent); }
   .badge.wait { color: var(--wait); background: color-mix(in srgb, var(--wait) var(--tint), transparent); }
   .sublbl { margin: 6px 0 2px; padding: 0 10px 0 28px; }
