@@ -87,12 +87,13 @@ Subcommands: `obor help` lists them. The integrator's verdicts (`accept`, `rejec
 `hold`, `sendback`) are MCP tools only, as are the worker's `job_next`, `task_done` and `merge_preview` (the lane's
 work, uncommitted changes included, merged onto the target's head now by `git merge-tree`: clean or the conflicted
 paths; read-only, the gate still decides); `obor mcp --desktop` serves the owner's desktop app five tools and no role
-tools: `projects` (every running project of the machine with what `obor status --short` says of it, its needs-you and
-the lead's owner wait, each project read at the same time under its own bound; an unreadable one is one line saying
-why), `project_status` (that project's `obor status`), `task_report` (its title, state and latest `task_done` report,
-as `obor spec show <task> --report` finds it), `agent_screen` (`obor read`'s text, 60 lines by default, at most 200)
-and `tell_lead` (a line to that project's lead by name, as `obor send` sends it, at most 4000 characters). The tools
-return what the CLI commands print, from the same root-taking functions passed into `internal/mcp` as `Options.Desktop`;
+tools: `projects` (every running project of the machine with what `obor status --short` says of it (`at work` the
+agents, `running` obor's own checks), its needs-you and the lead's owner wait, each project read at the same time
+under its own bound; an unreadable one is one line saying why), `project_status` (that project's `obor status`),
+`task_report` (its title, state and latest `task_done` report, as `obor spec show <task> --report` finds it),
+`agent_screen` (`obor read`'s text, 60 lines by default, at most 200) and `tell_lead` (a line to that project's lead
+by name, as `obor send` sends it, at most 4000 characters). The tools return what the CLI commands print, from the
+same root-taking functions passed into `internal/mcp` as `Options.Desktop`;
 `project` is a name of the machine's list, never a path. The four reads carry `readOnlyHint: true`, `tell_lead`
 `readOnlyHint: false` and `destructiveHint: false`, all `openWorldHint: false`. `obor mcp --desktop` refuses with one
 line and exit 2 when `OBOR_ROLE` is set or the cwd is in a lane's or role's worktree; `obor mcp --desktop --check`
@@ -460,6 +461,9 @@ op, agent_status, agent_note, free, column, since, background, dirty` (task-leve
 `running` live on `tasks[id]`). Text output: serve's line with
 the machine's web agent's line under it, one line per
 lane, serve's tasks on no lane, needs-you with the commands that answer them, the full check, the pause.
+`obor status --short` prints serve's line, the open review's line, `at work:` (every lane that is not free with its
+task, its state column and model, then every role agent and the lead whose pane works; `at work: nobody` when none),
+`running:`, `pending:` and needs-you.
 A skew line names each agent whose calls come from another obor release than serve's, until it starts a new session
 (serve has the caller's version from every request envelope; `wire.Status.Skew`). Agent CLI and terminal versions are
 facts: serve reads each kind's `<program> --version` (first line) and herdr's snapshot version every ten minutes,

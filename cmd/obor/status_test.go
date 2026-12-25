@@ -627,8 +627,8 @@ func TestStatusPendingLine(t *testing.T) {
 	}
 }
 
-// --short is the serve line, the running line and needs-you, nothing else (a status bar; the open review's line, when
-// one is open: TestStatusReviewOpen).
+// --short is the serve line, the at-work line, the running line and needs-you, nothing else (a status bar; the open
+// review's line, when one is open, sits between serve's and at-work: TestStatusReviewOpen).
 func TestStatusShort(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 	st := upProject()
@@ -643,16 +643,54 @@ func TestStatusShort(t *testing.T) {
 	var b bytes.Buffer
 	writeStatusShort(&b, st, now)
 	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
-	if len(lines) != 3 {
-		t.Fatalf("--short text:\n%s\nwant serve's line, the running line and one needs-you", b.String())
+	if len(lines) != 4 {
+		t.Fatalf("--short text:\n%s\nwant serve's line, the at-work line, the running line and one needs-you", b.String())
 	}
-	if !strings.HasPrefix(lines[0], "serve: up since ") || lines[1] != "running: gate T-1 (1m00s)" ||
-		!strings.HasPrefix(lines[2], "needs-you T-3 (L-03): stalled") {
-		t.Errorf("--short lines %q; want serve: up…, the running gate and needs-you T-3", lines)
+	if !strings.HasPrefix(lines[0], "serve: up since ") || lines[1] != "at work: nobody" ||
+		lines[2] != "running: gate T-1 (1m00s)" || !strings.HasPrefix(lines[3], "needs-you T-3 (L-03): stalled") {
+		t.Errorf("--short lines %q; want serve: up…, at work: nobody, the running gate and needs-you T-3", lines)
 	}
 	for _, gone := range []string{"L-02", "task T-2", "undelivered", "full check"} {
 		if strings.Contains(b.String(), gone) {
 			t.Errorf("--short prints %q:\n%s", gone, b.String())
+		}
+	}
+}
+
+// at work is every lane that is not free (its task, its state's word as the lane line prints it and its model), then
+// every role agent and the lead that is working; none is `at work: nobody`.
+func TestStatusAtWorkLine(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		st   view.Project
+		want string
+	}{
+		{"busy lane, role agent and lead", view.Project{
+			Lanes: []view.Lane{
+				{Lane: port.Lane{Name: "L-01", Task: "T-05", Type: "sonnet"}, Column: "working"},
+				{Lane: port.Lane{Name: "L-02", Task: "T-09", Type: "opus"}, Column: "free", Free: true},
+			},
+			Roles: []view.Role{
+				{Role: "reviewer", Agent: "slin-rev", Status: "working"},
+				{Role: "integrator", Agent: "slin-int", Status: "idle"},
+			},
+			Lead: &view.Role{Role: "lead", Agent: "slin-lead", Status: "working"},
+		}, "at work: L-01 T-05 (working, sonnet), slin-rev (reviewer), slin-lead (lead)"},
+		{"blocked lane", view.Project{
+			Lanes: []view.Lane{{Lane: port.Lane{Name: "L-02", Task: "T-06", Type: "opus"}, Column: wire.PhaseNeedsYou}},
+			Lead:  &view.Role{Role: "lead", Agent: "slin-lead", Status: "idle"},
+		}, "at work: L-02 T-06 (needs-you, opus)"},
+		{"unreadable lane", view.Project{
+			Lanes: []view.Lane{{Lane: port.Lane{Name: "L-03", Task: "T-07", State: port.LaneUnknown}, Column: port.LaneUnknown}},
+		}, "at work: L-03 T-07 (unknown, -)"},
+		{"nobody", view.Project{
+			Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", State: port.LaneFree}, Column: port.LaneFree, Free: true}},
+			Roles: []view.Role{{Role: "reviewer", Agent: "slin-rev", Status: "idle"}},
+		}, "at work: nobody"},
+	} {
+		if got := atWorkLine(c.st); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
 }
@@ -712,8 +750,9 @@ func TestStatusReviewOpen(t *testing.T) {
 	b.Reset()
 	writeStatusShort(&b, st, now)
 	short := strings.Split(b.String(), "\n")
-	if len(short) < 2 || !strings.HasPrefix(short[0], "serve: up since ") || short[1] != want {
-		t.Errorf("--short:\n%s\nwant serve's line, then %q", b.String(), want)
+	if len(short) < 4 || !strings.HasPrefix(short[0], "serve: up since ") || short[1] != want ||
+		short[2] != "at work: nobody" || short[3] != "running: nothing" {
+		t.Errorf("--short:\n%s\nwant serve's line, %q, at work: nobody and running: nothing", b.String(), want)
 	}
 	js, err := json.Marshal(st)
 	if err != nil {

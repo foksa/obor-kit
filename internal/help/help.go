@@ -67,7 +67,7 @@ var Commands = []Command{
 	{"show", `obor show <file>… [--title "<text>"]`,
 		"keep a copy of a file (an image, markdown, text or a self-contained HTML page) and print its link in obor web for the owner; 2 to 12 images in one call are one page, each named by a letter (the first is A)", "agents"},
 	{"status", "obor status [--facts] [--json] [--short]",
-		"serve, lanes, agents, what needs you, the last full check", "project"},
+		"serve, lanes, agents, what needs you, the last full check (--short: serve, the open review, at work, running, needs-you)", "project"},
 	{"fit", "obor fit [off [<agent>]]",
 		"the panes a terminal view's Fit holds at another screen's size (every running obor web of the project); off gives them their own size back, the agent's pane alone or every fitted pane, and the view that fitted turns its Fit off", "agents"},
 	{"web", "obor web [--listen 127.0.0.1:<port> | <tailscale-ip>:<port>] | obor web open [--alert] [--target <t|a|p> <project> <id>]",

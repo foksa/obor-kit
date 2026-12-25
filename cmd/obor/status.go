@@ -31,8 +31,8 @@ import (
 
 // status is `obor status [--facts] [--json] [--short]`. Serve down (no listener) is a line, never a non-zero exit: the
 // lanes are read from the store alone; a dial refused for permission (EPERM/EACCES) exits 1 with the socket error.
-// --facts adds the facts in force; --short prints only the serve line, the open review's line, the running line and
-// needs-you. --all is no flag (a serve holds one project, this one).
+// --facts adds the facts in force; --short prints only the serve line, the open review's line, the at-work line, the
+// running line and needs-you. --all is no flag (a serve holds one project, this one).
 func status(args []string) int {
 	asJSON, facts, short := false, false, false
 	for _, a := range args {
@@ -586,15 +586,47 @@ func writeLines(w io.Writer, s []string) {
 	}
 }
 
-// writeStatusShort is `obor status --short`: serve's line, the open review's line, the running line (and the pending line under it) and
-// each needs-you, nothing else (a status bar or a quick glance). It is the head of writeStatus' text, so
-// both read the same.
+// writeStatusShort is `obor status --short`: serve's line, the open review's line, the at-work line, the running line
+// (and the pending line under it) and each needs-you, nothing else (a status bar or a quick glance). It is the head of
+// writeStatus' text, so both read the same.
 func writeStatusShort(w io.Writer, st view.Project, now time.Time) {
 	writeServe(w, st.Serve, now)
 	writeReviewOpen(w, st.ReviewOpen, now)
+	writeAtWork(w, st)
 	writeRunning(w, st, now)
 	writePending(w, st, now)
 	writeNeedsYou(w, st)
+}
+
+// writeAtWork is the at-work line right after serve's and the open review's lines: every lane that is not free (its
+// task, its state column and its model), then every role agent and the lead whose pane works; `at work: nobody` when
+// there is none.
+func writeAtWork(w io.Writer, st view.Project) {
+	fmt.Fprintln(w, atWorkLine(st))
+}
+
+// atWorkLine is writeAtWork's line: the lane line's words (the lane's column and model, "-" for no model) and an agent
+// line's status ("working" alone), each role agent and the lead with its role.
+func atWorkLine(st view.Project) string {
+	var parts []string
+	for _, l := range st.Lanes {
+		if l.Free || l.Column == port.LaneFree || l.Column == port.LaneDirtyFree {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s %s (%s, %s)", l.Name, cmp.Or(l.Task, "-"), l.Column, cmp.Or(l.Type, "-")))
+	}
+	for _, r := range st.Roles {
+		if r.Status == "working" {
+			parts = append(parts, fmt.Sprintf("%s (%s)", app.Dash(r.Agent), r.Role))
+		}
+	}
+	if st.Lead != nil && st.Lead.Status == "working" {
+		parts = append(parts, fmt.Sprintf("%s (%s)", app.Dash(st.Lead.Agent), st.Lead.Role))
+	}
+	if len(parts) == 0 {
+		return "at work: nobody"
+	}
+	return "at work: " + strings.Join(parts, ", ")
 }
 
 // writeServe is serve's line at now: up (its manager, a pane, since when), down and why, and a broken event log under it.

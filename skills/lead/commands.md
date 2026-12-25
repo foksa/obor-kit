@@ -30,7 +30,8 @@ T-yy (make build, 12s)` (else `running: nothing`); a lane's state column is its 
 `merge` line and web show: `dispatching`, `working`, `driving`, `submitted`, `gating`, `gate pending`, `testing`, `test pending`,
 `review`, `reviewing`, `publish`, `merging`, `publish pending`, `needs-you`, `held` (the integrator's hold alone), or
 `dropping` (`obor drop` decided: the worker's stop and the lane's free run);
-an undelivered line names why: `undelivered: <why>`. `obor status --short` is just that line, serve's and needs-you (a status bar).
+an undelivered line names why: `undelivered: <why>`. `obor status --short` is serve's and the open review's lines,
+`at work` (the lanes that are not free and the agents working), that running line and needs-you (a status bar).
 An empty pipeline shows `idle: <why>` once you acknowledged it, else `idle, not acknowledged since <time>`.
 A role agent's line ends with ` → obor restart <agent> --stop` once it has been done or idle for an hour with no open
 work, and serve sends you one line, `[obor] <agent> done <age>, no open work — obor restart <agent> --stop (the next

@@ -96,8 +96,8 @@ func TestStatusJSONModelPauses(t *testing.T) {
 	}
 }
 
-// the binary's --short over a lane and a full check prints neither, only serve's line and `running: nothing`
-// when nothing runs.
+// the binary's --short over a lane and a full check prints neither lane detail nor the full check: serve's line,
+// `at work: nobody` for the free lane, then `running: nothing`.
 func TestStatusShortBinary(t *testing.T) {
 	t.Parallel()
 	p := testkit.New(t)
@@ -106,8 +106,10 @@ func TestStatusShortBinary(t *testing.T) {
 	p.Commit(o1)
 	rc, stdout, stderr := run(t, p.Root, nil, "status", "--short")
 	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
-	if rc != 0 || len(lines) != 2 || !strings.HasPrefix(lines[0], "serve: down (") || lines[1] != "running: nothing" {
-		t.Errorf("obor status --short: exit %d, %q, %q; want serve's down line and `running: nothing`", rc, stdout, stderr)
+	if rc != 0 || len(lines) != 3 || !strings.HasPrefix(lines[0], "serve: down (") || lines[1] != "at work: nobody" ||
+		lines[2] != "running: nothing" {
+		t.Errorf("obor status --short: exit %d, %q, %q; want serve's down line, `at work: nobody` and `running: nothing`",
+			rc, stdout, stderr)
 	}
 	if strings.Contains(stdout, "L-01") || strings.Contains(stdout, "full check") {
 		t.Errorf("--short prints a lane or the full check:\n%s", stdout)
