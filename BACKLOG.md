@@ -27,7 +27,8 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
 - **Merged for the next release (12-26): Shown can be cleared** (T-2401, T-2402, RV-469 closed with no finding; both tried by the lead by hand on throwaway projects).
   After the release, with the owner's yes to an exact list: slingshot-game's old scratch folders (4.2 GB in 62), whose sessions began before T-2398. A shown page whose temporary original can never be removed stays and the nightly says so each night: if it
   happens, let the 30-day removal drop the page anyway.
-- **Before v0.68.0:** a green full check on the last code, then `make release V=0.68.0`. The owner tried the desktop app on 12-26: a line from a normal chat reached this lead, no question first (auto mode). The owner needs the tools in chat only.
+- **v0.68.0 is built, not shipped (12-26):** the owner ships it. Until then merge docs only, not its notes or guide, nothing in `skills/` or `templates/`; else build again. After it: the owner changes the desktop app's entry to
+  `~/.obor/bin/obor` (tried 12-26 in a normal chat, auto mode, no question asked; they need it in chat only), and the list of slingshot-game's old scratch folders goes to them for a yes.
 - **Full check by hand 12-26 12:36: GREEN** on the code of v0.68.0; the two non-gating reds of the night before (pi's PI-L6 at pi 1.12.0's first start, web e2e `hostile.spec.ts:148`) passed. A second red of the web one: find the cause, do not raise the timeout.
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
