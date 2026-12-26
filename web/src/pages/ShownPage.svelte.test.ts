@@ -65,7 +65,7 @@ afterEach(() => {
 
 const shown = (over: Partial<Shown> = {}): Shown => ({
   id: "k7m2", kind: "text", title: "A page", path: "/w/pj/a.ts", agent: "pj-l1", task: "T-09", shown: 1000, updated: 1000, rev: 1,
-  seen_rev: 0, bytes: 2048, ...over,
+  seen_rev: 0, bytes: 2048, stays: 0, ...over,
 });
 
 // pass lets ms go by, then what that led to: a read, the effect of its answer, the image that effect loads.
@@ -267,6 +267,7 @@ describe("the states", () => {
     await poll();
     expect(text(t, "h1")).toBe("A page");
     expect(text(t, ".state strong")).toBe("This page was deleted.");
+    expect(text(t, ".state p")).toBe("obor's copy is gone, and so is the agent's file if it was a temporary one.");
     expect(t.querySelectorAll("pre.body, .stale")).toHaveLength(0);
     expect(button(t, "Delete")).toBeUndefined();
   });
@@ -407,7 +408,7 @@ describe("delete and copy", () => {
     const t = await open();
     await tap(button(t, "Delete"), "Delete");
     expect(dialog()?.textContent).toContain("Delete this page?");
-    expect(dialog()?.textContent).toContain("The agent's own file stays. This cannot be undone.");
+    expect(dialog()?.textContent).toContain("obor deletes its copy and the agent's file. This cannot be undone.");
     return t;
   }
 

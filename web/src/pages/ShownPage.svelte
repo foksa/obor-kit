@@ -213,7 +213,7 @@
             <button type="button" class="btn sections" onclick={() => (sections = true)}>Sections · {heads.length}</button>
           {/if}
           <button type="button" class="btn" onclick={() => copy("link", link())}><span aria-live="polite">{copied === "link" ? "Copied" : "Copy link"}</span></button>
-          <ShownDelete ids={[id]} {remove} ondeleted={() => go(href.shown(project))} />
+          <ShownDelete pages={[head]} {remove} ondeleted={() => go(href.shown(project))} />
         </div>
       {/if}
       {#if manual}
@@ -225,7 +225,7 @@
       {#if !deleting}
         <div class="card state">
           <strong>This page was deleted.</strong>
-          <p>obor's copy is gone. The agent's own file was not touched.</p>
+          <p>obor's copy is gone, and so is the agent's file if it was a temporary one.</p>
           {@render all()}
         </div>
       {/if}

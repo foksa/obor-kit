@@ -92,11 +92,12 @@ export async function streams(request: APIRequestContext): Promise<number> {
 interface ShowFile { file: string; text?: string; base64?: string }
 
 // show shows a file of project as an agent does (internal/shown's Put), or with more several images as one page: its
-// page's id and revision. The same file again is the page's next revision.
+// page's id, revision and file's path. The same file again is the page's next revision. With scratch the file lies in a
+// temp folder outside every project.
 export async function show(
   request: APIRequestContext,
-  b: ShowFile & { project: string; more?: ShowFile[]; title?: string; agent?: string; task?: string; ago?: number },
-): Promise<{ id: string; rev: number }> {
+  b: ShowFile & { project: string; more?: ShowFile[]; title?: string; agent?: string; task?: string; ago?: number; scratch?: boolean },
+): Promise<{ id: string; rev: number; path: string }> {
   const r = await request.post(`${backend()}/e2e/show`, { data: { agent: "pj-l1", ...b } });
   expect(r.ok(), await r.text()).toBe(true);
   return await r.json();

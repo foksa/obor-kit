@@ -558,8 +558,14 @@ no opened browser. The pages' look: `docs/ui/shown.md`; the reasons: `docs/resea
   that loads nothing; it is served at no address of its own. Writes and the terminal's socket want the page's own `Origin`, which such a
   frame cannot send. Every response carries `nosniff` and `frame-src 'none'`. A `srcdoc` frame inherits `obor web`'s policy: a later
   `script-src` there would stop every shown page's scripts. The image route answers a fixed type per extension and its own sandboxing policy.
-- **Kept 30 days** after the last show, seen or not; the nightly removes older ones and content no record names. `obor stop --free` and
-  `obor uninstall` keep them, `--purge` removes them; no backup. A stopped project's links answer again after `obor start`.
+- **A delete takes the agent's temporary originals too:** the files the page was made from, each decided from its recorded path when it is
+  deleted. It goes when the path still resolves to itself, is a regular file under a temp folder (`/tmp`, the process's own, on macOS also the
+  user's `/var/folders/…/T`), and no folder above it holds `.git` or `.obor/config.json`. Any other file stays, and so does one in doubt. A
+  file changed since the show goes; a missing one is no error; folders stay. The originals go first, then the record and the content: an
+  original that cannot be removed keeps its page and is reported, and the other pages go on. The list's answer has `stays`, how many of a
+  page's originals would stay, computed and never stored; the delete decides again.
+- **Kept 30 days** after the last show, seen or not; the nightly removes older ones as a delete does, and content no record names.
+  `obor stop --free` and `obor uninstall` keep them, `--purge` removes them and no original; no backup. A stopped project's links answer again after `obor start`.
 - **Agents learn it** from one line of obor's session context, which Codex's own `SessionStart` hook answers with that line alone (it runs
   with the session's first turn, so an idle start and a resumed session get it too). The lead gives the owner the link; every other agent puts it in its report. Codex's sandbox reaches neither serve's socket nor `obor web`.
 

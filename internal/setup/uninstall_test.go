@@ -5,16 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
+	"obor/internal/shown"
 )
 
 // uninstallGit is the fake git of obor init's tests with the reads and writes obor uninstall adds on obor's refs: the
@@ -591,8 +594,8 @@ func TestUninstallClosesOnlyTheProjectsPanes(t *testing.T) {
 	}
 }
 
-// --purge removes the store and the other gitignored obor files; without it the store stays; the config stays either
-// way.
+// --purge removes the store, the shown pages and the other gitignored obor files; without it they stay; the config and a
+// shown page's temporary original stay either way.
 func TestUninstallPurge(t *testing.T) {
 	t.Parallel()
 	for _, purge := range []bool{false, true} {
@@ -601,6 +604,18 @@ func TestUninstallPurge(t *testing.T) {
 			u.Write(".obor/state/store.db", "rows")
 			u.Write(".obor/drafts/x.md", "draft")
 			u.Write(".obor/state/stopped", "marker")
+			original := filepath.Join(t.TempDir(), "note.txt")
+			if err := os.WriteFile(original, []byte("note"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			sh, err := shown.Put(u.Root, shown.Show{File: original}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := filepath.Join(".obor", "state", "shown", sh.ID+".json")
+			if !u.Exists(page) {
+				t.Fatalf("precondition: no %s", page)
+			}
 			args := []string{}
 			if purge {
 				args = append(args, "--purge")
@@ -615,10 +630,13 @@ func TestUninstallPurge(t *testing.T) {
 			if u.Exists(".obor/state/stopped") {
 				t.Error("obor stop's marker stays: obor init would refuse")
 			}
-			for _, f := range []string{".obor/state/store.db", ".obor/drafts/x.md"} {
+			for _, f := range []string{".obor/state/store.db", ".obor/drafts/x.md", page} {
 				if got := u.Exists(f); got == purge {
 					t.Errorf("--purge=%v: %s exists = %v", purge, f, got)
 				}
+			}
+			if _, err := os.Stat(original); err != nil {
+				t.Errorf("--purge=%v took the shown page's original: %v", purge, err)
 			}
 			want := map[bool]string{false: "kept", true: "done"}[purge]
 			if got := states(out)["state"]; got != want {

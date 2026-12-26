@@ -155,7 +155,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   checked, the title; with `More`, a new page of 2 to 12 images, 40 MB together, that nothing updates), `List(root)`
   (last shown first), `Open(root, id, rev)` (`ErrNone` for no such page or revision), `OpenImage(root, id, rev, n)`
   (image `n`, from 1, of several), `Seen(root, id, rev)`,
-  `Delete(root, ids)` and `Sweep(root, now)` (the nightly's shown step: pages last shown over 30 days ago, content and
+  `Delete(root, ids)` (the pages and their temporary originals, `fateOf`) and `Sweep(root, now)` (the nightly's shown
+  step: pages last shown over 30 days ago as `Delete` removes them, content and
   seen files no record names, and temp files over a day old; its report lines name the count removed). A reader trusts
   no record: the id is the file's name and its alphabet, the kind is one of the five, the size is the content's, and a
   record that does not parse is left out.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { FRAME_POLICY, framed, imageLetter, imageNames, kindWord, lineCount, news, pick, repoPath, sizeText, startsWrapped, titleHeading } from "./shown";
+import { deleteWords, FRAME_POLICY, framed, imageLetter, imageNames, kindWord, lineCount, news, pick, repoPath, sizeText, startsWrapped, titleHeading } from "./shown";
 import type { Shown } from "../client/types";
 
 describe("a shown page's words", () => {
@@ -96,6 +96,19 @@ describe("framed", () => {
   ])("%s: the policy comes first, the file after it unchanged", (_, html) => {
     expect(framed(html)).toBe(META + html);
   });
+});
+
+test("deleteWords says which files a delete takes: all, all but those that stay, or none; one page in the singular", () => {
+  const page = (stays: number, images = 0) => ({ stays, images: images ? Array.from({ length: images }, () => ({ type: "image/png", path: "/a.png", bytes: 1 })) : undefined });
+  const where = "in a project or outside the temp folders";
+  for (const [pages, want] of [
+    [[page(0), page(0)], "obor deletes its copies and the agents' files. This cannot be undone."],
+    [[page(1), page(0), page(2, 4)], `obor deletes its copies and the agents' files. 3 files ${where} stay. This cannot be undone.`],
+    [[page(1), page(1)], `obor deletes its copies. 2 files ${where} stay. This cannot be undone.`],
+    [[page(0)], "obor deletes its copy and the agent's file. This cannot be undone."],
+    [[page(1)], `obor deletes its copy. 1 file ${where} stays. This cannot be undone.`],
+    [[page(1, 4)], `obor deletes its copies and the agent's files. 1 file ${where} stays. This cannot be undone.`],
+  ] as const) expect(deleteWords([...pages])).toBe(want);
 });
 
 test("pick gives a row, or every row between it and the one clicked before, the state it gets, and leaves the others", () => {

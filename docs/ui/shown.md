@@ -60,8 +60,9 @@ never updates: every `obor show` of several images is a new page.
 the scroll position. An image keeps Fit or Full size, and the old one stays until the new one is loaded. An HTML page
 loads again from its top: obor web cannot read a sandboxed page's scroll position.
 
-**Delete** asks first (board 10): obor's copy goes and the link stops working; the agent's own file stays. It then opens
-the list.
+**Delete** asks first (board 10) and says what goes: obor's copy, and the agent's file when it is a temporary one. A file
+in a project or outside the temp folders stays, and the question counts it. The rule is `docs/design.md` "Shown". It then
+opens the list.
 
 **Comments later:** the column at the right (`On this page`) is where they go, and a sheet on the phone. Nothing is drawn
 there for them. On an HTML page a comment could only be about the whole page, not a place in it.
@@ -100,8 +101,10 @@ between a checkbox and the one clicked before it the state it gets.
 
 Only what the owner ticked is ticked: a page that arrives stays unticked, after `Select all` too, and one that goes
 leaves the count. Leaving the list forgets the ticks. `Delete` asks once, with the shown page's question in the plural
-(`Delete 12 pages?`); the pages and the number are fixed when it opens. Then the list is read again and nothing is
-ticked. A failure stays in the question, and what is left stays ticked. Under 860 px the checkboxes' touch areas and the button are
+(`Delete 12 pages?`, `obor deletes its copies and the agents' files. 3 files in a project or outside the temp folders
+stay. This cannot be undone.`); the pages and the numbers are fixed when it opens. Then the list is read again and nothing is
+ticked. A failure stays in the question, and what is left stays ticked: a page whose temporary file cannot be removed is
+left. Under 860 px the checkboxes' touch areas and the button are
 44 px.
 
 **Unseen is a word, not a colour.** A row the owner has not opened has a bold title and `new`, or `updated` when it was
@@ -141,7 +144,7 @@ This covers every obor web page an agent prints, not only shown ones.
 | Loading, failed, stale | `.loading`, `.failed` and the `Stale` mark, as on every page |
 | Empty list | `No agent has shown you anything here yet.` and the command an agent runs |
 | No such page (404) | `There is no page k7m2 in obor-kit.` It was deleted, or the link was cut. `All shown →` |
-| Deleted while open | `This page was deleted.` in place of the content. Gone from the list after a good read, never the `Stale` mark |
+| Deleted while open | `This page was deleted.` in place of the content, and that the agent's file went too if it was a temporary one. Gone from the list after a good read, never the `Stale` mark |
 | Image the browser cannot draw | `This browser cannot draw this image.`, the path and `Copy path` |
 | Too large, or another kind | No page. `obor show` refuses with one line naming the limit or the kinds, so the agent can fix it. A page that exists keeps its last good content |
 
@@ -162,7 +165,7 @@ and `.htm` are HTML pages; any other file that is valid UTF-8 is text. Limits: a
 | `web/src/pages/Shown.svelte` (new) | the list, its bar and what is ticked | `api.shown` |
 | `web/src/pages/ShownPage.svelte` (new) | the header, the body per kind, delete, the states | `api.shown`, `api.shownText`, `api.docs` (which paths link) |
 | `web/src/ui/ShownRow.svelte` (new) | one row, on the list (there with its checkbox) and the project, task and agent pages | a `Shown` |
-| `web/src/ui/ShownDelete.svelte` | the `Delete` button and its question, on the list and the shown page | the pages' ids |
+| `web/src/ui/ShownDelete.svelte` | the `Delete` button and its question, on the list and the shown page | the pages (their ids and `stays`) |
 | `web/src/ui/ShownImages.svelte` | several images, each under its letter and name | a `Shown`'s `images`, `api.shownImage` with the image's number |
 | `web/src/ui/ShownFrame.svelte` (new) | the frame and its bar | the HTML text, the agent |
 | `web/src/ui/DocOutline.svelte`, `Segmented`, `Section`, `Rel`, `Stale`, `AgentLink`, `TaskLink` | as today | |
@@ -190,7 +193,8 @@ and `.htm` are HTML pages; any other file that is valid UTF-8 is text. Limits: a
 ## Data
 
 The contract is `docs/design.md` "Shown". A `Shown` has `id`, `kind` (`image`, `images`, `markdown`, `text`, `html`), `title`, `path`, `agent`,
-`task`, `shown` and `updated` (epoch seconds), `rev`, `seen_rev` (0: never opened) and `bytes`. Kind `images` has an empty
+`task`, `shown` and `updated` (epoch seconds), `rev`, `seen_rev` (0: never opened), `bytes` and `stays` (how many of its original files a delete leaves, computed for the
+list's answer). Kind `images` has an empty
 `path` and `images`, each with its `type`, `path` and `bytes`.
 
 | Route | Answer |
@@ -199,7 +203,7 @@ The contract is `docs/design.md` "Shown". A `Shown` has `id`, `kind` (`image`, `
 | `GET /api/shown/text?project=&id=&rev=` | `{rev, text}` for markdown, text and HTML; asked only when `rev` changes |
 | `GET /api/shown/image?project=&id=&rev=` | the image's bytes; any other kind is refused. With `&n=`, image `n` (from 1) of a page of several; one it lacks is a 404 |
 | `POST /api/shown/seen` | `{project, id, rev}`, sent when the content is on a visible page |
-| `POST /api/shown/delete` | `{project, ids}`: every page of `ids`. No ids or an invalid one is a 400 that deletes nothing; an id with no page is no error; a file that cannot be removed does not stop the rest, and the errors come back together |
+| `POST /api/shown/delete` | `{project, ids}`: every page of `ids`, with its temporary originals. No ids or an invalid one is a 400 that deletes nothing; an id with no page is no error; a file that cannot be removed does not stop the rest, and the errors come back together; an original that cannot be removed keeps its page |
 
 `/api/projects` carries `shown_new` on each row, for the sidebar's count.
 

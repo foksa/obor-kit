@@ -1,25 +1,24 @@
 <script lang="ts">
-  // The Delete button of shown pages and its question. The question's pages are fixed when it opens: ids that change
-  // behind it change neither its number nor what the answer removes. A remove that fails says why in the question.
+  // The Delete button of shown pages and its question. The question's pages are fixed when it opens: pages that change
+  // behind it change neither its words nor what the answer removes. A remove that fails says why in the question.
   import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/svelte/alert-dialog";
+  import { deleteWords } from "../lib/shown";
+  import type { Shown } from "../client/types";
 
-  let { ids, remove, ondeleted }: { ids: string[]; remove: (ids: string[]) => Promise<void>; ondeleted: () => void } = $props();
-  let asked = $state.raw<string[]>([]);
+  let { pages, remove, ondeleted }: { pages: Shown[]; remove: (ids: string[]) => Promise<void>; ondeleted: () => void } = $props();
+  let asked = $state.raw<Shown[]>([]);
   const one = $derived(asked.length === 1);
 </script>
 
 <!-- focusable when disabled: after a delete the focus comes back to it with nothing ticked -->
 <AlertDialog pendingAnnouncement={one ? "Deleting the page" : "Deleting the pages"}
-  onOpenChange={(open, details) => { if (open) asked = [...ids]; else if (details.returnValue === "confirm") ondeleted(); }}>
-  <AlertDialogTrigger class="btn" disabled={!ids.length} focusableWhenDisabled>Delete</AlertDialogTrigger>
+  onOpenChange={(open, details) => { if (open) asked = [...pages]; else if (details.returnValue === "confirm") ondeleted(); }}>
+  <AlertDialogTrigger class="btn" disabled={!pages.length} focusableWhenDisabled>Delete</AlertDialogTrigger>
   <AlertDialogBackdrop />
   <AlertDialogContent>
     <AlertDialogTitle>{one ? "Delete this page?" : `Delete ${asked.length} pages?`}</AlertDialogTitle>
-    <AlertDialogDescription>
-      {one ? "obor deletes its copy and the link stops working. The agent's own file stays. This cannot be undone."
-        : "obor deletes its copies and their links stop working. The agents' own files stay. This cannot be undone."}
-    </AlertDialogDescription>
-    <AlertDialogClose value="confirm" action={() => remove(asked)}>
+    <AlertDialogDescription>{deleteWords(asked)}</AlertDialogDescription>
+    <AlertDialogClose value="confirm" action={() => remove(asked.map((p) => p.id))}>
       {#snippet render({ props, state })}
         <p class="wrong" role="alert">{state.error instanceof Error ? `Could not delete ${one ? "it" : "them"}: ${state.error.message}` : ""}</p>
         <div class="answers">

@@ -387,7 +387,8 @@ export interface ProjectsEntry {
 // Shown is one file an agent showed the owner (/api/shown): an image's type (image/png; absent for the other kinds), the
 // agent ("": the owner's own shell) and the task ("": none) it was shown for, when it was first shown and last shown
 // again (epoch seconds), its revision and the last one the owner opened (0: never). A page of several images (kind
-// images) has them in images, in the order given, and no path of its own.
+// images) has them in images, in the order given, and no path of its own. stays is how many of its originals, the agent's
+// own files, a delete leaves: those that are not temporary.
 export interface Shown {
   id: string;
   kind: "image" | "images" | "markdown" | "text" | "html";
@@ -402,6 +403,7 @@ export interface Shown {
   rev: number;
   seen_rev: number;
   bytes: number;
+  stays: number;
 }
 
 // ShownImage is one image of a page of several: its type, its file's path and its size.

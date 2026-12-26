@@ -40,6 +40,7 @@ const (
 // other kinds), title, resolved path, the agent and task it was shown for, when it was first shown and last updated
 // (epoch seconds), its revision, the last revision the owner opened (0: never) and the content's size in bytes. A page of
 // several images (kind images) has them in Images, in the order given; its Path is "" and its Bytes are theirs together.
+// Stays is List's alone, computed and never stored: how many of its originals a delete would leave where they are.
 type Shown struct {
 	ID        string  `json:"id"`
 	Kind      string  `json:"kind"`
@@ -54,6 +55,7 @@ type Shown struct {
 	Rev       int     `json:"rev"`
 	SeenRev   int     `json:"seen_rev"`
 	Bytes     int64   `json:"bytes"`
+	Stays     int     `json:"stays"`
 }
 
 // Image is one image of a page of several: its type, its file's resolved path and its size in bytes.
@@ -229,9 +231,16 @@ func putImages(root string, s Show, now time.Time) (Shown, error) {
 
 // List is the pages in root's shown folder, last shown first. A record that does not parse or names missing content is
 // left out.
-func List(root string) ([]Shown, error) { return list(Dir(root)) }
+func List(root string) ([]Shown, error) {
+	pages, err := list(Dir(root))
+	bases := tempBases()
+	for i := range pages {
+		pages[i].Stays = pages[i].staying(bases)
+	}
+	return pages, err
+}
 
-// list is List on dir.
+// list is List on dir, without Stays.
 func list(dir string) ([]Shown, error) {
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -413,10 +422,14 @@ func Seen(root, id string, rev int) error {
 	})
 }
 
-// Delete removes the pages ids: every record first, then their content and seen files. Every id is checked before
-// anything is removed: one not in the alphabet is ErrNone. An id with no page is a no-op. A file that cannot be removed
-// does not stop the rest, and the errors come back together; a record that stays keeps its content.
-func Delete(root string, ids []string) error {
+// Delete removes the pages ids: the temporary ones of each page's originals (fateOf) and its record, then their content
+// and seen files. Every id is checked before anything is removed: one not in the alphabet is ErrNone. An id with no page
+// is a no-op. A file that cannot be removed does not stop the rest, and the errors come back together; an original that
+// cannot be removed keeps its page, and a record that stays keeps its content.
+func Delete(root string, ids []string) error { return deletePages(root, ids, tempBases()) }
+
+// deletePages is Delete with the temp folders bases.
+func deletePages(root string, ids, bases []string) error {
 	for _, id := range ids {
 		if !validID(id) {
 			return fmt.Errorf("invalid id %q: %w", id, ErrNone)
@@ -435,6 +448,12 @@ func Delete(root string, ids []string) error {
 		}
 		gone := map[string]bool{}
 		for _, id := range ids {
+			if rec, ok := readRecord(dir, id); ok {
+				if _, kept := rec.page(0).removeOriginals(bases); len(kept) > 0 {
+					errs = append(errs, kept...)
+					continue
+				}
+			}
 			gone[id] = remove(id + ".json")
 		}
 		ents, err := os.ReadDir(dir)

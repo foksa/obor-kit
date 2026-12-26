@@ -17,7 +17,8 @@ import (
 	"obor/internal/shown"
 )
 
-// e2eShowFile is a file to show: a path in the project and its content, text or base64.
+// e2eShowFile is a file to show: a path in the project, or in the project's scratch folder, and its content, text or
+// base64.
 type e2eShowFile struct{ File, Text, Base64 string }
 
 // write writes the file under root and returns its path.
@@ -36,15 +37,16 @@ func (f e2eShowFile) write(root string) (string, error) {
 	return file, os.WriteFile(file, data, 0o644)
 }
 
-// showAPI is POST /e2e/show {project, file, text or base64, more, title, agent, task, ago}: file, a path in the
-// project, and the further files of more, written and shown ago seconds before now; it answers the page's record. The
-// same file again is its next revision.
+// showAPI is POST /e2e/show {project, file, text or base64, more, title, agent, task, ago, scratch}: file, a path in the
+// project (with scratch, in a temp folder of its own outside every project), and the further files of more, written and
+// shown ago seconds before now; it answers the page's record. The same file again is its next revision.
 func (b *e2eBackend) showAPI(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		e2eShowFile
 		More                        []e2eShowFile
 		Project, Title, Agent, Task string
 		Ago                         int64
+		Scratch                     bool
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -61,14 +63,18 @@ func (b *e2eBackend) showAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	show := shown.Show{Title: body.Title, Agent: body.Agent, Task: body.Task}
+	dir := root
+	if body.Scratch {
+		dir = filepath.Join(b.base, "scratch", body.Project)
+	}
 	var err error
-	show.File, err = body.write(root)
+	show.File, err = body.write(dir)
 	for _, f := range body.More {
 		if err != nil {
 			break
 		}
 		var file string
-		file, err = f.write(root)
+		file, err = f.write(dir)
 		show.More = append(show.More, file)
 	}
 	var page shown.Shown

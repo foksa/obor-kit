@@ -74,7 +74,7 @@ export const workerOn = (task: string | null) => worker({ interrupt: true, resum
 // shownPage is a page an agent showed the owner, opened as it is unless over says otherwise.
 export const shownPage = (over: Partial<Shown>): Shown => ({
   id: "k7m2", kind: "image", title: "A page", path: "/w/other/a.png", agent: "pj-l1", task: "", shown: 1000, updated: 1000, rev: 1,
-  seen_rev: 1, bytes: 10, ...over,
+  seen_rev: 1, bytes: 10, stays: 0, ...over,
 });
 
 export function sessionOf(row: AgentRow): Session {

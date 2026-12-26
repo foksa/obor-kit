@@ -1027,8 +1027,8 @@ func TestPutImagesRefusals(t *testing.T) {
 	}
 }
 
-// Seen records the last revision opened (never backwards, ErrNone for an unknown page); Delete removes the record,
-// its content and its seen file, and leaves no page.
+// Seen records the last revision opened (never backwards, ErrNone for an unknown page); Delete removes the temporary
+// original, the record, its content and its seen file, and leaves no page.
 func TestSeenAndDelete(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -1061,6 +1061,7 @@ func TestSeenAndDelete(t *testing.T) {
 	if err := Delete(root, []string{sh.ID}); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
+	sweepGone(t, file)
 	if list, err := List(root); err != nil || len(list) != 0 {
 		t.Errorf("List after Delete = %v (err %v), want none", list, err)
 	}

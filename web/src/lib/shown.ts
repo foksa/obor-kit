@@ -63,6 +63,17 @@ export function pick(ticked: ReadonlySet<string>, order: string[], id: string, o
   return next;
 }
 
+// deleteWords is what deleting pages does, as its question says it: obor's copies go, and of the agents' files those that
+// are temporary; how many stay is the pages' own count.
+export function deleteWords(pages: Pick<Shown, "images" | "stays">[]): string {
+  const files = pages.reduce((sum, p) => sum + (p.images?.length ?? 1), 0);
+  const stay = pages.reduce((sum, p) => sum + p.stays, 0);
+  const theirs = `the ${pages.length === 1 ? "agent's" : "agents'"} ${files === 1 ? "file" : "files"}`;
+  return `obor deletes ${files === 1 ? "its copy" : "its copies"}${stay < files ? ` and ${theirs}` : ""}. ` +
+    (stay ? `${stay} ${stay === 1 ? "file" : "files"} in a project or outside the temp folders ${stay === 1 ? "stays" : "stay"}. ` : "") +
+    "This cannot be undone.";
+}
+
 // repoPath is a shown file's path in its checkout: under root (the project's main checkout) or under one of its lanes
 // (<root>-wt/<lane>/); a file outside both keeps its whole path.
 export function repoPath(path: string, root: string): string {

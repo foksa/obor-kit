@@ -489,7 +489,7 @@ describe("the Shown pages in the shell", () => {
     expect(item?.querySelector(".meta"), "none new: no count").toBeNull();
     const crumbs = () => t.querySelector(".crumbs")?.textContent?.replace(/\s+/g, " ").trim();
     expect(crumbs()).toMatch(/pj ?\/ ?Shown ?\/ ?k7m2$/);
-    answer([{ id: "k7m2", kind: "image", title: "Before and after", path: "/x/pj/a.png", agent: "pj-l1", task: "", shown: 1, updated: 1, rev: 1, seen_rev: 1, bytes: 1 }]);
+    answer([{ id: "k7m2", kind: "image", title: "Before and after", path: "/x/pj/a.png", agent: "pj-l1", task: "", shown: 1, updated: 1, rev: 1, seen_rev: 1, bytes: 1, stays: 0 }]);
     await vi.waitFor(async () => {
       await flush();
       expect(crumbs()).toMatch(/pj ?\/ ?Shown ?\/ ?Before and after$/);

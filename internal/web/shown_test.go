@@ -95,7 +95,8 @@ func retitleShown(t *testing.T, root, id, title string) {
 	}
 }
 
-// GET /api/shown is the project's pages, last shown first, and empty as []; an unknown or missing project is refused.
+// GET /api/shown is the project's pages, last shown first, each with how many of its originals a delete leaves (here all:
+// they lie in the project), and empty as []; an unknown or missing project is refused.
 func TestShownList(t *testing.T) {
 	p, _, s := fixture(t)
 	h := s.Handler()
@@ -119,6 +120,7 @@ func TestShownList(t *testing.T) {
 	md := putShown(t, p.Root, shownWrite(t, p.Root, "draft.md", []byte("# Draft\nbody\n")), "Draft", t1)
 	png := putShown(t, p.Root, shownWrite(t, p.Root, "shot.png", shownTestPNG), "Shot", t1.Add(10*time.Second))
 	got := getShownList(t, h)
+	png.Stays, md.Stays = 1, 1
 	want := []shown.Shown{png, md}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GET %s = %+v, want %+v", shownPath, got, want)
@@ -320,6 +322,7 @@ func TestShownImageRouteOfSeveral(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sh.Stays = 2
 	if list := getShownList(t, h); len(list) != 1 || !reflect.DeepEqual(list[0], sh) {
 		t.Errorf("list = %+v, want the one page %+v", list, sh)
 	}

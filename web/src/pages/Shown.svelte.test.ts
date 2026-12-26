@@ -80,6 +80,7 @@ describe("deleting several", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     pages = ["aaaa", "bbbb", "cccc", "dddd", "eeee"].map(row);
+    pages[0].stays = 1;
     refuse = "";
     sent = [];
   });
@@ -165,7 +166,7 @@ describe("deleting several", () => {
     await tick(t, "cccc");
     await click(button(t, "Delete"));
     expect(dialog()?.textContent).toContain("Delete 4 pages?");
-    expect(dialog()?.textContent).toContain("obor deletes its copies and their links stop working. The agents' own files stay. This cannot be undone.");
+    expect(dialog()?.textContent).toContain("obor deletes its copies and the agents' files. 1 file in a project or outside the temp folders stays. This cannot be undone.");
     await click(button(dialog()!, "Cancel"));
     await pass(500);
     expect(dialog()).toBeNull();

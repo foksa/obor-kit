@@ -18,10 +18,10 @@ const (
 )
 
 // Sweep removes what root's shown folder no longer needs, under the folder's lock: a page whose last show
-// (updated) is over 30 days ago goes, seen or not, its record first and then its content and seen files; content
-// and seen files no remaining record names go; a temp file over a day old goes. Files of other names stay. It
-// returns the nightly report's lines: one naming the count removed, and one per removal it could not make (the
-// sweep goes on).
+// (updated) is over 30 days ago goes as Delete removes it, seen or not: its temporary originals, its record, then its
+// content and seen files; content and seen files no remaining record names go; a temp file over a day old goes. Files
+// of other names stay. It returns the nightly report's lines: one naming the count of files removed, originals too, and
+// one per removal it could not make (the sweep goes on).
 func Sweep(root string, now time.Time) []string {
 	dir := Dir(root)
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
@@ -29,7 +29,7 @@ func Sweep(root string, now time.Time) []string {
 	}
 	var lines []string
 	if err := withLock(root, func() error {
-		lines = sweepDir(dir, now)
+		lines = sweepDir(dir, now, tempBases())
 		return nil
 	}); err != nil {
 		return []string{"sweep " + err.Error()}
@@ -37,8 +37,8 @@ func Sweep(root string, now time.Time) []string {
 	return lines
 }
 
-// sweepDir is Sweep's work inside dir under the lock.
-func sweepDir(dir string, now time.Time) []string {
+// sweepDir is Sweep's work inside dir under the lock, with the temp folders bases.
+func sweepDir(dir string, now time.Time, bases []string) []string {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -82,6 +82,15 @@ func sweepDir(dir string, now time.Time) []string {
 			continue // a record that does not parse names no content
 		}
 		if rec.Updated >= cutoff {
+			keep(rec)
+			continue
+		}
+		n, errs := rec.page(0).removeOriginals(bases)
+		removed += n
+		for _, err := range errs {
+			lines = append(lines, fmt.Sprintf("sweep shown: %v", err))
+		}
+		if len(errs) > 0 {
 			keep(rec)
 			continue
 		}

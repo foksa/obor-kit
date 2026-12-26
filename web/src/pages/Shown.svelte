@@ -79,7 +79,7 @@
         <span class="count small" aria-live="polite">
           {#if chosen.length}{chosen.length} selected · {sizeText(chosen.reduce((sum, p) => sum + p.bytes, 0))}{/if}
         </span>
-        <ShownDelete ids={chosen.map((p) => p.id)} {remove} ondeleted={() => (ticked = new Set())} />
+        <ShownDelete pages={chosen} {remove} ondeleted={() => (ticked = new Set())} />
       </div>
       <ul class="card rows">
         {#each pages as p (p.id)}

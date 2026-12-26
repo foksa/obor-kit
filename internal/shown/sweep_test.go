@@ -66,17 +66,18 @@ func TestSweep(t *testing.T) {
 				t.Errorf("List = %d pages (err %v), want 2", len(list), err)
 			}
 		}},
-		{"31 days old goes, seen or not: record, content and seen", func(t *testing.T, root string, now time.Time) {
+		{"31 days old goes, seen or not: original, record, content and seen", func(t *testing.T, root string, now time.Time) {
 			seen := putSweepPage(t, root, "seen.txt", "seen\n", now.Add(-31*24*time.Hour))
 			unseen := putSweepPage(t, root, "unseen.txt", "unseen\n", now.Add(-31*24*time.Hour))
 			if err := Seen(root, seen.ID, 1); err != nil {
 				t.Fatalf("Seen: %v", err)
 			}
 			lines := Sweep(root, now)
-			if want := []string{"sweep shown: 5 removed"}; !slices.Equal(lines, want) {
+			if want := []string{"sweep shown: 7 removed"}; !slices.Equal(lines, want) {
 				t.Fatalf("Sweep = %q, want %q", lines, want)
 			}
 			for _, sh := range []Shown{seen, unseen} {
+				sweepGone(t, sh.Path)
 				sweepGone(t, filepath.Join(Dir(root), sh.ID+".json"))
 				sweepGone(t, filepath.Join(Dir(root), fmt.Sprintf("%s.%d", sh.ID, sh.Rev)))
 			}
@@ -155,7 +156,7 @@ func TestSweep(t *testing.T) {
 			dir := Dir(root)
 			past := write(t, filepath.Join(dir, live.ID+".1.4"), []byte("<svg/>"))
 			lines := Sweep(root, now)
-			if want := []string{"sweep shown: 5 removed"}; !slices.Equal(lines, want) {
+			if want := []string{"sweep shown: 8 removed"}; !slices.Equal(lines, want) { // 3 originals, 4 of the page, past
 				t.Fatalf("Sweep = %q, want %q", lines, want)
 			}
 			sweepGone(t, past)
