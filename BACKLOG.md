@@ -19,8 +19,7 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
   images go on one page, view only (T-2385; RV-464 closed; tried by the lead at 390 and 1440 px with city-defender's four title screens and mixed shapes).
 - `qexg` in this project's shown list is T-2356's leftover, a copy of `/etc/hosts`; it may be deleted.
 - **Merged for the next release: `obor mcp --desktop`** (T-2393, T-2395..T-2397, RV-467 closed; owner 12-25), five tools for Claude's desktop app. Tried by the lead over stdio in the app's bare
-  environment: every read, every refusal, a line to its own lead, the refusal of a serve on v0.67.0. **Next: the owner's trial in the real app with the dev build** (entry: this checkout's `bin/obor`, args
-  `mcp --desktop`): does the app ask per tool, do its other tabs see the server. Then notes and guide with those answers, and the entry changed to `~/.obor/bin/obor` after the ship.
+  environment: every read, every refusal, a line to its own lead, the refusal of a serve on v0.67.0. **Tried by the owner in the real app 12-26** with the dev build's entry; after the ship the entry's command changes to `~/.obor/bin/obor`.
 - **Merged for the next release (86f7bdf, looked at by the lead):** the sidebar's dot says working while anything works, the waiting badge and the lane count beside it (T-2394, owner 12-25).
 - **Merged for the next release: a session's scratch folder goes with it** (T-2398, T-2399, T-2400; RV-468). The folder is renamed at once and emptied by a detached process, so its size holds nothing up.
   **Seen live 12-26 11:12** (ob-int: its record carried `scratch`, the folder is gone). The two tries before failed because Claude's marketplace `obor-kit-dev` pointed at `../obor-kit-wt/L-01`; it points at this checkout since 12-26 (owner: yes;
@@ -28,7 +27,7 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
 - **Merged for the next release (12-26): Shown can be cleared** (T-2401, T-2402, RV-469 closed with no finding; both tried by the lead by hand on throwaway projects).
   After the release, with the owner's yes to an exact list: slingshot-game's old scratch folders (4.2 GB in 62), whose sessions began before T-2398. A shown page whose temporary original can never be removed stays and the nightly says so each night: if it
   happens, let the 30-day removal drop the page anyway.
-- **Before v0.68.0:** the owner's desktop app trial, whose two answers (does the app ask before a tool runs, do its other tabs have the tools) go into `docs/UPGRADE-v0.68.md` (T-2403 wrote it and the notes, read by the lead), a green full check on the last code (the 02:00 nightly counts).
+- **Before v0.68.0:** a green full check on the last code, then `make release V=0.68.0`. The owner tried the desktop app on 12-26: a line from a normal chat reached this lead, no question first (auto mode). The owner needs the tools in chat only.
 - **Nightly 12-26 (GREEN on ac33a18), two non-gating reds to see again in the check before the release:** pi's PI-L6, pi 1.12.0 writing its new `lastChangelogVersion` into `~/.pi/agent/settings.json` at its first start (expected once per pi
   version; a second red is real); web e2e `hostile.spec.ts:148` [chrome], the shown page's own button left its result empty for 5 s (passed alone at once after; a second red: find the cause, do not raise the timeout).
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor

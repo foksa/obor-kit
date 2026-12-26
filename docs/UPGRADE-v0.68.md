@@ -24,4 +24,6 @@ From v0.67.0. Nothing to do by hand in your projects or machine settings.
 
 Quit and open the Claude desktop app to load the server. To verify the server from a plain terminal tab (outside any lane or role worktree, with `OBOR_ROLE` unset), run `obor mcp --desktop --check`.
 
+Whether the app asks before a tool runs follows its own permission mode: in auto mode it sent a line to a lead without asking. Tried in a normal chat; the Cowork and Code tabs were not tried.
+
 The `tell_lead` tool needs that project's `obor serve` on v0.68.0: an older serve refuses the message and follows the installed obor once its work ends (at most 30 minutes), or run `obor serve restart` in that project.
