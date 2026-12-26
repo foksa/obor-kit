@@ -28,6 +28,9 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
   A shown page whose temporary original can never be removed stays and the nightly says so each night: if it
   happens, let the 30-day removal drop the page anyway.
 - **v0.68.0 is shipped and installed** (the owner, 12-26 13:15); code may merge again. Open: the owner changes the desktop app's entry to `~/.obor/bin/obor`. slingshot-game's old scratch folders of merged tasks are deleted (12-26, the owner's yes).
+- **Merged for the next release (12-26):** agy's "always allow" holds (T-2404, RV-470 closed), and a project with no agent for 24 h goes to sleep by itself (T-2405, RV-471 closed;
+  tried by the lead under launchd on a throwaway project: asleep 90 s after serve's start with a backdated count, `obor start` woke it with a new count. Not tried on Linux). The owner wants both
+  in the next release, no v0.68.1. tunnel-game and usage-window-starter are stopped and freed (12-26, the owner's yes).
 - **Full check by hand 12-26 12:36: GREEN** on the code of v0.68.0; the two non-gating reds of the night before (pi's PI-L6 at pi 1.12.0's first start, web e2e `hostile.spec.ts:148`) passed. A second red of the web one: find the cause, do not raise the timeout.
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
