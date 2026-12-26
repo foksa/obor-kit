@@ -25,7 +25,7 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
   **Seen live 12-26 11:12** (ob-int: its record carried `scratch`, the folder is gone). The two tries before failed because Claude's marketplace `obor-kit-dev` pointed at `../obor-kit-wt/L-01`; it points at this checkout since 12-26 (owner: yes;
   `~/.claude/settings.json`, `~/.claude/plugins/known_marketplaces.json`, each with a `.bak-2026-12-26` beside it; what had set it is unknown). A session started before the change leaves its folder.
 - **Merged for the next release (12-26): Shown can be cleared** (T-2401, T-2402, RV-469 closed with no finding; both tried by the lead by hand on throwaway projects).
-  After the release, with the owner's yes to an exact list: slingshot-game's old scratch folders (4.2 GB in 62), whose sessions began before T-2398. A shown page whose temporary original can never be removed stays and the nightly says so each night: if it
+  A shown page whose temporary original can never be removed stays and the nightly says so each night: if it
   happens, let the 30-day removal drop the page anyway.
 - **v0.68.0 is shipped and installed** (the owner, 12-26 13:15); code may merge again. Open: the owner changes the desktop app's entry to `~/.obor/bin/obor`. slingshot-game's old scratch folders of merged tasks are deleted (12-26, the owner's yes).
 - **Full check by hand 12-26 12:36: GREEN** on the code of v0.68.0; the two non-gating reds of the night before (pi's PI-L6 at pi 1.12.0's first start, web e2e `hostile.spec.ts:148`) passed. A second red of the web one: find the cause, do not raise the timeout.
