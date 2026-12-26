@@ -28,8 +28,7 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
   After the release, with the owner's yes to an exact list: slingshot-game's old scratch folders (4.2 GB in 62), whose sessions began before T-2398. A shown page whose temporary original can never be removed stays and the nightly says so each night: if it
   happens, let the 30-day removal drop the page anyway.
 - **Before v0.68.0:** a green full check on the last code, then `make release V=0.68.0`. The owner tried the desktop app on 12-26: a line from a normal chat reached this lead, no question first (auto mode). The owner needs the tools in chat only.
-- **Nightly 12-26 (GREEN on ac33a18), two non-gating reds to see again in the check before the release:** pi's PI-L6, pi 1.12.0 writing its new `lastChangelogVersion` into `~/.pi/agent/settings.json` at its first start (expected once per pi
-  version; a second red is real); web e2e `hostile.spec.ts:148` [chrome], the shown page's own button left its result empty for 5 s (passed alone at once after; a second red: find the cause, do not raise the timeout).
+- **Full check by hand 12-26 12:36: GREEN** on the code of v0.68.0; the two non-gating reds of the night before (pi's PI-L6 at pi 1.12.0's first start, web e2e `hostile.spec.ts:148`) passed. A second red of the web one: find the cause, do not raise the timeout.
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
