@@ -1,6 +1,6 @@
 // A shown image in a real browser, whose layout jsdom has not: Fit, Full size and the click that switches them; and
-// several images on one page.
-import { expect, scripted, show, shownURL, test } from "./kit";
+// several images on one page. And the list: several pages deleted at once.
+import { backend, expect, scripted, show, shownURL, test } from "./kit";
 
 const svg = (w: number, h: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="teal"/></svg>`;
 
@@ -77,3 +77,25 @@ for (const [name, width, columns] of [["a phone", 390, 1], ["a desktop", 1280, 2
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll").toBe(true);
   });
 }
+
+test("the list: Select all, one unticked, Delete and its answer leave that one; the bar stays in view", async ({ page, request }) => {
+  const { project } = await scripted(request, "chat");
+  for (let i = 1; i <= 30; i++) await show(request, { project, file: `n${i}.txt`, text: `${i}`, title: `Note ${i}`, ago: i });
+  await page.goto(`${backend()}/#/shown/${encodeURIComponent(project)}`);
+  const rows = page.locator("li.srow");
+  await expect(rows).toHaveCount(30);
+  await page.getByRole("checkbox", { name: "Select all" }).click();
+  const last = page.getByRole("checkbox", { name: "Select Note 30", exact: true });
+  await last.click();
+  await expect(last).not.toBeChecked();
+  expect(await page.evaluate(() => scrollY), "precondition: scrolled down to it").toBeGreaterThan(0);
+  await expect(page.getByText("29 selected")).toBeInViewport();
+  await page.getByRole("button", { name: "Delete" }).click();
+  const question = page.getByRole("alertdialog", { name: "Delete 29 pages?" });
+  await question.getByRole("button", { name: "Delete" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Note 30");
+  await rows.getByRole("link", { name: "Note 30" }).click();
+  await expect(page).toHaveURL(/#\/x\//);
+});

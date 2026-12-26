@@ -163,7 +163,7 @@ export function createClient(opts: ClientOptions = {}) {
     shownImageThere: (p: string, id: string, rev: number, n?: number, s?: AbortSignal) =>
       send<unknown>(`/api/shown/image${shownAt(p, id, rev, n)}`, { method: "HEAD", cache: "no-store", signal: s }),
     shownSeen: (b: { project: string; id: string; rev: number }) => post<unknown>("/api/shown/seen", b),
-    shownDelete: (b: { project: string; id: string }) => post<unknown>("/api/shown/delete", b),
+    shownDelete: (b: { project: string; ids: string[] }) => post<unknown>("/api/shown/delete", b),
     task: (p: string, t: string, s?: AbortSignal) => get<TaskDetail>(`/api/task?project=${enc(p)}&task=${enc(t)}`, s),
     agent: (p: string, a: string, s?: AbortSignal) => get<AgentDetail>(`/api/agent?project=${enc(p)}&agent=${enc(a)}`, s),
     job: (p: string, j: string, s?: AbortSignal) => get<Prompt>(`/api/job?project=${enc(p)}&job=${enc(j)}`, s),

@@ -93,6 +93,17 @@ the top bar and scrolls inside: its own height cannot be read from outside.
 agent, task, path and age; a page of several images has `4 images` in the path's place, at every width. The title is the
 link and covers the row.
 
+**Deleting several.** Each row starts with a checkbox, on this page only; it stands above the title's link, so a click on it
+never opens the page. A bar over the list, in view while the list scrolls, has `Select all` (mixed when some are ticked),
+`12 selected · 84.0 MB` and `Delete`, disabled with nothing ticked. An empty list has no bar. Shift+click gives every row
+between a checkbox and the one clicked before it the state it gets.
+
+Only what the owner ticked is ticked: a page that arrives stays unticked, after `Select all` too, and one that goes
+leaves the count. Leaving the list forgets the ticks. `Delete` asks once, with the shown page's question in the plural
+(`Delete 12 pages?`); the pages and the number are fixed when it opens. Then the list is read again and nothing is
+ticked. A failure stays in the question, and what is left stays ticked. Under 860 px the checkboxes' touch areas and the button are
+44 px.
+
 **Unseen is a word, not a colour.** A row the owner has not opened has a bold title and `new`, or `updated` when it was
 shown again since. Opening the page clears it. It adds nothing to the needs-you badges, the tab title's count, the Fleet
 page or the project's dot.
@@ -148,13 +159,14 @@ and `.htm` are HTML pages; any other file that is valid UTF-8 is text. Limits: a
 
 | Component | Shows | Reads |
 | --- | --- | --- |
-| `web/src/pages/Shown.svelte` (new) | the list | `api.shown` |
+| `web/src/pages/Shown.svelte` (new) | the list, its bar and what is ticked | `api.shown` |
 | `web/src/pages/ShownPage.svelte` (new) | the header, the body per kind, delete, the states | `api.shown`, `api.shownText`, `api.docs` (which paths link) |
-| `web/src/ui/ShownRow.svelte` (new) | one row, on the list and the project, task and agent pages | a `Shown` |
+| `web/src/ui/ShownRow.svelte` (new) | one row, on the list (there with its checkbox) and the project, task and agent pages | a `Shown` |
+| `web/src/ui/ShownDelete.svelte` | the `Delete` button and its question, on the list and the shown page | the pages' ids |
 | `web/src/ui/ShownImages.svelte` | several images, each under its letter and name | a `Shown`'s `images`, `api.shownImage` with the image's number |
 | `web/src/ui/ShownFrame.svelte` (new) | the frame and its bar | the HTML text, the agent |
 | `web/src/ui/DocOutline.svelte`, `Segmented`, `Section`, `Rel`, `Stale`, `AgentLink`, `TaskLink` | as today | |
-| ui-sdk's `alert-dialog` | the delete question | |
+| ui-sdk's `alert-dialog`, `checkbox` | the delete question, the list's checkboxes | |
 
 ## Change list
 
@@ -187,7 +199,7 @@ The contract is `docs/design.md` "Shown". A `Shown` has `id`, `kind` (`image`, `
 | `GET /api/shown/text?project=&id=&rev=` | `{rev, text}` for markdown, text and HTML; asked only when `rev` changes |
 | `GET /api/shown/image?project=&id=&rev=` | the image's bytes; any other kind is refused. With `&n=`, image `n` (from 1) of a page of several; one it lacks is a 404 |
 | `POST /api/shown/seen` | `{project, id, rev}`, sent when the content is on a visible page |
-| `POST /api/shown/delete` | `{project, id}` |
+| `POST /api/shown/delete` | `{project, ids}`: every page of `ids`. No ids or an invalid one is a 400 that deletes nothing; an id with no page is no error; a file that cannot be removed does not stop the rest, and the errors come back together |
 
 `/api/projects` carries `shown_new` on each row, for the sidebar's count.
 
@@ -196,7 +208,7 @@ The contract is `docs/design.md` "Shown". A `Shown` has `id`, `kind` (`image`, `
 - Choosing among several images on their page; HTML pages or markdown side by side.
 - Comments; earlier versions of a page; sharing outside the machine.
 - Small pictures in the list: the phone would load every full image, or obor would have to make small copies.
-- A filter, folders and deleting several at once. The browser's find covers a short list.
+- A filter and folders. The browser's find covers the list.
 - PDF, video, and an HTML page or markdown with files beside it.
 - Own links in a task's spec or report opened on the phone. The task's `Shown` card has the page.
 - A link that a terminal broke across two rows: it opens the "no such page" state, and the list has the page.

@@ -248,8 +248,8 @@ type shownSeenBody struct {
 
 // shownDeleteBody is POST /api/shown/delete's body.
 type shownDeleteBody struct {
-	Project string `json:"project"`
-	ID      string `json:"id"`
+	Project string   `json:"project"`
+	IDs     []string `json:"ids"`
 }
 
 // shownBodyProject is the registered project the body names; ok false when the refusal is written.
@@ -297,8 +297,9 @@ func (s *Server) shownSeenAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct{}{})
 }
 
-// shownDeleteAPI is POST /api/shown/delete {project, id}: deletes the page's files through internal/shown; an id not
-// in the alphabet is 400 and an unknown valid id is a no-op.
+// shownDeleteAPI is POST /api/shown/delete {project, ids}: deletes the pages' files through internal/shown; no ids, or
+// one not in the alphabet, is 400 and deletes nothing, and an unknown valid id is a no-op. The cached list goes after a
+// failure too: part of the pages may be gone.
 func (s *Server) shownDeleteAPI(w http.ResponseWriter, r *http.Request) {
 	var b shownDeleteBody
 	if !readBody(w, r, &b) {
@@ -308,18 +309,18 @@ func (s *Server) shownDeleteAPI(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if b.ID == "" {
-		fail(w, http.StatusBadRequest, "missing id")
+	if len(b.IDs) == 0 {
+		fail(w, http.StatusBadRequest, "missing ids")
 		return
 	}
-	if err := shown.Delete(p.Root, b.ID); err != nil {
-		if errors.Is(err, shown.ErrNone) {
-			fail(w, http.StatusBadRequest, "invalid id: "+strconv.Quote(b.ID))
-			return
-		}
-		fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+	err := shown.Delete(p.Root, b.IDs)
 	s.forgetShown(p.Root)
-	writeJSON(w, http.StatusOK, struct{}{})
+	switch {
+	case errors.Is(err, shown.ErrNone):
+		fail(w, http.StatusBadRequest, err.Error())
+	case err != nil:
+		fail(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, struct{}{})
+	}
 }

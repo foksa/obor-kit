@@ -52,6 +52,17 @@ export function sizeText(bytes: number): string {
 // lineCount is a text's lines, the last one's newline starting no other.
 export const lineCount = (text: string): number => (text ? text.replace(/\n$/, "").split("\n").length : 0);
 
+// pick is the ticked ids after a click on id's checkbox gave it the state on: id alone, or with from (Shift: the row
+// clicked before) every row of order between the two. A from that has left the list counts for nothing.
+export function pick(ticked: ReadonlySet<string>, order: string[], id: string, on: boolean, from = ""): Set<string> {
+  const to = order.indexOf(id);
+  const at = order.indexOf(from);
+  const rows = at < 0 ? [id] : order.slice(Math.min(at, to), Math.max(at, to) + 1);
+  const next = new Set(ticked);
+  for (const row of rows) on ? next.add(row) : next.delete(row);
+  return next;
+}
+
 // repoPath is a shown file's path in its checkout: under root (the project's main checkout) or under one of its lanes
 // (<root>-wt/<lane>/); a file outside both keeps its whole path.
 export function repoPath(path: string, root: string): string {

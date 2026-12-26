@@ -393,7 +393,7 @@ func TestShownWrites(t *testing.T) {
 		edit func(*http.Request)
 	}{
 		{"seen without Origin", shownSeenPath, seenBody(sh.ID, 1), func(r *http.Request) { r.Header.Del("Origin") }},
-		{"delete without Origin", shownDeletePath, `{"project":"pj","id":"` + sh.ID + `"}`, func(r *http.Request) { r.Header.Del("Origin") }},
+		{"delete without Origin", shownDeletePath, `{"project":"pj","ids":["` + sh.ID + `"]}`, func(r *http.Request) { r.Header.Del("Origin") }},
 		{"seen foreign Origin", shownSeenPath, seenBody(sh.ID, 1), func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }},
 	} {
 		w := post(h, c.url, c.body, DefaultListen, c.edit)
@@ -452,12 +452,13 @@ func TestShownWrites(t *testing.T) {
 		{"seen bad rev", shownSeenPath, seenBody(sh.ID, 0), http.StatusBadRequest},
 		{"seen missing project", shownSeenPath, `{"id":"` + sh.ID + `","rev":2}`, http.StatusBadRequest},
 		{"seen unknown project", shownSeenPath, `{"project":"nope","id":"` + sh.ID + `","rev":2}`, http.StatusNotFound},
-		{"delete id with slash", shownDeletePath, `{"project":"pj","id":"ab/cd"}`, http.StatusBadRequest},
-		{"delete id with dots", shownDeletePath, `{"project":"pj","id":"a.bc"}`, http.StatusBadRequest},
-		{"delete dotted id", shownDeletePath, `{"project":"pj","id":"...."}`, http.StatusBadRequest},
-		{"delete missing id", shownDeletePath, `{"project":"pj"}`, http.StatusBadRequest},
-		{"delete missing project", shownDeletePath, `{"id":"` + sh.ID + `"}`, http.StatusBadRequest},
-		{"delete unknown project", shownDeletePath, `{"project":"nope","id":"` + sh.ID + `"}`, http.StatusNotFound},
+		{"delete id with slash", shownDeletePath, `{"project":"pj","ids":["ab/cd"]}`, http.StatusBadRequest},
+		{"delete id with dots", shownDeletePath, `{"project":"pj","ids":["a.bc"]}`, http.StatusBadRequest},
+		{"delete dotted id after a good one", shownDeletePath, `{"project":"pj","ids":["` + sh.ID + `","...."]}`, http.StatusBadRequest},
+		{"delete missing ids", shownDeletePath, `{"project":"pj"}`, http.StatusBadRequest},
+		{"delete empty ids", shownDeletePath, `{"project":"pj","ids":[]}`, http.StatusBadRequest},
+		{"delete missing project", shownDeletePath, `{"ids":["` + sh.ID + `"]}`, http.StatusBadRequest},
+		{"delete unknown project", shownDeletePath, `{"project":"nope","ids":["` + sh.ID + `"]}`, http.StatusNotFound},
 	}
 	for _, c := range badBodies {
 		if w := post(h, c.url, c.body, DefaultListen); w.Code != c.code {
@@ -468,10 +469,31 @@ func TestShownWrites(t *testing.T) {
 		t.Errorf("bad writes changed the page: %+v", pages)
 	}
 
-	if w := post(h, shownDeletePath, `{"project":"pj","id":"wxyz"}`, DefaultListen); w.Code != http.StatusOK {
+	if w := post(h, shownDeletePath, `{"project":"pj","ids":["wxyz"]}`, DefaultListen); w.Code != http.StatusOK {
 		t.Errorf("delete an unknown valid id: %d %s, want 200 no-op", w.Code, w.Body.String())
 	}
-	if w := post(h, shownDeletePath, `{"project":"pj","id":"`+sh.ID+`"}`, DefaultListen); w.Code != http.StatusOK {
+	two := putShown(t, p.Root, shownWrite(t, p.Root, "two.txt", []byte("two")), "Two", t1)
+	if pages := getShownList(t, h); len(pages) != 2 {
+		t.Fatalf("precondition: %+v, want two pages", pages)
+	}
+	// A page whose content cannot be removed is a 500 that says so, and the next read lacks it all the same.
+	stuck := filepath.Join(shown.Dir(p.Root), two.ID+".9")
+	if err := os.Mkdir(stuck, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	shownWrite(t, stuck, "in", nil)
+	if w := post(h, shownDeletePath, `{"project":"pj","ids":["`+two.ID+`"]}`, DefaultListen); w.Code != http.StatusInternalServerError ||
+		!strings.Contains(w.Body.String(), two.ID+".9") {
+		t.Errorf("delete with a file that stays: %d %s, want 500 naming it", w.Code, w.Body.String())
+	}
+	if pages := getShownList(t, h); len(pages) != 1 || pages[0].ID != sh.ID {
+		t.Errorf("after a delete that failed in part: %+v, want %s alone", pages, sh.ID)
+	}
+	three := putShown(t, p.Root, shownWrite(t, p.Root, "three.txt", []byte("three")), "Three", t1)
+	if e := shownProjectsEntry(t, h); e.ShownNew != 2 {
+		t.Fatalf("precondition: shown_new = %d, want 2", e.ShownNew)
+	}
+	if w := post(h, shownDeletePath, `{"project":"pj","ids":["`+sh.ID+`","`+three.ID+`"]}`, DefaultListen); w.Code != http.StatusOK {
 		t.Fatalf("POST %s: %d %s", shownDeletePath, w.Code, w.Body.String())
 	}
 	if pages := getShownList(t, h); len(pages) != 0 {

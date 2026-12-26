@@ -413,38 +413,41 @@ func Seen(root, id string, rev int) error {
 	})
 }
 
-// Delete removes id's record first, then its content files and its seen file. An unknown id (or no record) is a
-// no-op; an id not in the alphabet is ErrNone.
-func Delete(root, id string) error {
-	if !validID(id) {
-		return ErrNone
+// Delete removes the pages ids: every record first, then their content and seen files. Every id is checked before
+// anything is removed: one not in the alphabet is ErrNone. An id with no page is a no-op. A file that cannot be removed
+// does not stop the rest, and the errors come back together; a record that stays keeps its content.
+func Delete(root string, ids []string) error {
+	for _, id := range ids {
+		if !validID(id) {
+			return fmt.Errorf("invalid id %q: %w", id, ErrNone)
+		}
 	}
 	return withLock(root, func() error {
 		dir := Dir(root)
-		if err := os.Remove(filepath.Join(dir, id+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+		var errs []error
+		remove := func(name string) bool {
+			err := os.Remove(filepath.Join(dir, name))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, err)
+				return false
+			}
+			return true
+		}
+		gone := map[string]bool{}
+		for _, id := range ids {
+			gone[id] = remove(id + ".json")
 		}
 		ents, err := os.ReadDir(dir)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
 		if err != nil {
-			return err
+			return errors.Join(append(errs, err)...)
 		}
 		for _, e := range ents {
-			name := e.Name()
-			rest, ok := strings.CutPrefix(name, id+".")
-			if !ok {
-				continue
-			}
-			if rest != "seen" && !isContent(rest) {
-				continue
-			}
-			if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
+			id, rest, _ := strings.Cut(e.Name(), ".")
+			if gone[id] && (rest == "seen" || isContent(rest)) {
+				remove(e.Name())
 			}
 		}
-		return nil
+		return errors.Join(errs...)
 	})
 }
 

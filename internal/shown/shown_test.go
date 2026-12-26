@@ -971,7 +971,7 @@ func TestPutImages(t *testing.T) {
 	if n := left(); n != 5 {
 		t.Fatalf("precondition: %d files of the page, want its record, three contents and seen", n)
 	}
-	if err := Delete(root, first.ID); err != nil {
+	if err := Delete(root, []string{first.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if n := left(); n != 0 {
@@ -1058,7 +1058,7 @@ func TestSeenAndDelete(t *testing.T) {
 	if err := Seen(root, sh.ID, 0); !errors.Is(err, ErrNone) {
 		t.Errorf("Seen rev 0: err %v, want ErrNone", err)
 	}
-	if err := Delete(root, sh.ID); err != nil {
+	if err := Delete(root, []string{sh.ID}); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
 	if list, err := List(root); err != nil || len(list) != 0 {
@@ -1076,12 +1076,95 @@ func TestSeenAndDelete(t *testing.T) {
 			t.Errorf("Delete left %s", e.Name())
 		}
 	}
-	if err := Delete(root, sh.ID); err != nil {
+	if err := Delete(root, []string{sh.ID}); err != nil {
 		t.Errorf("Delete again: %v", err)
 	}
-	if err := Delete(root, "bad!"); !errors.Is(err, ErrNone) {
+	if err := Delete(root, []string{"bad!"}); !errors.Is(err, ErrNone) {
 		t.Errorf("Delete bad id: err %v, want ErrNone", err)
 	}
+}
+
+// Delete of several pages: files of every kind go (several images' too, a seen one's), and the others' stay.
+func TestDeleteSeveral(t *testing.T) {
+	t.Parallel()
+	// pages shows an image, several images (seen), a text and a page that stays; ids are the first three's.
+	pages := func(t *testing.T) (root string, ids []string, stays string) {
+		t.Helper()
+		root = t.TempDir()
+		png := write(t, filepath.Join(root, "a.png"), pngBytes)
+		jpg := write(t, filepath.Join(root, "b.jpg"), jpegBytes)
+		for _, s := range []Show{{File: png}, {File: png, More: []string{jpg}}, {File: write(t, filepath.Join(root, "c.txt"), []byte("c"))},
+			{File: write(t, filepath.Join(root, "d.md"), []byte("# d"))}} {
+			sh, err := Put(root, s, time.Unix(1_700_000_000, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, sh.ID)
+		}
+		for _, id := range ids[1:] {
+			if err := Seen(root, id, 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := len(files(t, root)); n != 12 {
+			t.Fatalf("precondition: %d files, want 4 records, 5 contents and 3 seen", n)
+		}
+		return root, ids[:3], ids[3]
+	}
+	// block puts a folder that os.Remove refuses at name.
+	block := func(t *testing.T, root, name string) {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(Dir(root), name)); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(Dir(root), name, "in"), nil)
+	}
+
+	t.Run("their files go, a missing id is no error, and the others' and a longer id's stay", func(t *testing.T) {
+		t.Parallel()
+		root, ids, stays := pages(t)
+		neighbour := ids[0] + "x.1"
+		write(t, filepath.Join(Dir(root), neighbour), nil)
+		missing := "0000"
+		if slices.Contains(ids, missing) || stays == missing {
+			missing = "1111"
+		}
+		if err := Delete(root, append([]string{missing, ids[0]}, ids...)); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{stays + ".1", stays + ".json", stays + ".seen", neighbour}
+		slices.Sort(want)
+		if got := files(t, root); !slices.Equal(got, want) {
+			t.Errorf("left %v, want %v", got, want)
+		}
+	})
+	t.Run("one invalid id deletes nothing", func(t *testing.T) {
+		t.Parallel()
+		root, ids, _ := pages(t)
+		before := files(t, root)
+		if err := Delete(root, append(ids, "../a")); !errors.Is(err, ErrNone) {
+			t.Errorf("err %v, want ErrNone", err)
+		}
+		if got := files(t, root); !slices.Equal(got, before) {
+			t.Errorf("left %v, want all of %v", got, before)
+		}
+	})
+	t.Run("files that cannot be removed are all reported and do not stop the rest; a record that stays keeps its content", func(t *testing.T) {
+		t.Parallel()
+		root, ids, stays := pages(t)
+		record, content := ids[0]+".json", ids[1]+".1.1"
+		block(t, root, record)
+		block(t, root, content)
+		err := Delete(root, ids)
+		if err == nil || !strings.Contains(err.Error(), record) || !strings.Contains(err.Error(), content) {
+			t.Errorf("err %v, want it to name %s and %s", err, record, content)
+		}
+		want := []string{record, ids[0] + ".1", content, stays + ".1", stays + ".json", stays + ".seen"}
+		slices.Sort(want)
+		if got := files(t, root); !slices.Equal(got, want) {
+			t.Errorf("left %v, want %v", got, want)
+		}
+	})
 }
 
 // Dir is the project's shown folder.

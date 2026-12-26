@@ -406,6 +406,7 @@ describe("delete and copy", () => {
     location.hash = "#/x/pj/k7m2";
     const t = await open();
     await tap(button(t, "Delete"), "Delete");
+    expect(dialog()?.textContent).toContain("Delete this page?");
     expect(dialog()?.textContent).toContain("The agent's own file stays. This cannot be undone.");
     return t;
   }
@@ -419,7 +420,7 @@ describe("delete and copy", () => {
     await tap(button(t, "Delete"), "Delete");
     await tap(button(dialog()!, "Delete"), "the dialog's Delete");
     await pass(500);
-    expect(asked("/delete")).toEqual([`/api/shown/delete {"project":"pj","id":"k7m2"}`]);
+    expect(asked("/delete")).toEqual([`/api/shown/delete {"project":"pj","ids":["k7m2"]}`]);
     expect(location.hash).toBe("#/shown/pj");
   });
 

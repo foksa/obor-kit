@@ -6,7 +6,6 @@
   // reaches the page as a text node, through md, in an <img> or in ShownFrame's sandbox, never as HTML of obor web's own.
   // A page of several images is ShownImages', with no controls of its own.
   import { onDestroy, tick, untrack } from "svelte";
-  import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@ui-sdk/svelte/alert-dialog";
   import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from "@ui-sdk/svelte/drawer";
   import { Toggle } from "@ui-sdk/svelte/toggle";
   import { Live } from "../lib/live.svelte";
@@ -24,6 +23,7 @@
   import DocOutline from "../ui/DocOutline.svelte";
   import Rel from "../ui/Rel.svelte";
   import Segmented from "../ui/Segmented.svelte";
+  import ShownDelete from "../ui/ShownDelete.svelte";
   import ShownFrame from "../ui/ShownFrame.svelte";
   import ShownIcon from "../ui/ShownIcon.svelte";
   import ShownImage from "../ui/ShownImage.svelte";
@@ -155,10 +155,10 @@
   const link = () => location.origin + location.pathname + href.shownPage(project, id);
 
   let deleting = $state(false);
-  async function remove() {
+  async function remove(ids: string[]) {
     deleting = true;
     try {
-      await api.shownDelete({ project, id });
+      await api.shownDelete({ project, ids });
     } catch (e) {
       deleting = false;
       throw e;
@@ -213,24 +213,7 @@
             <button type="button" class="btn sections" onclick={() => (sections = true)}>Sections · {heads.length}</button>
           {/if}
           <button type="button" class="btn" onclick={() => copy("link", link())}><span aria-live="polite">{copied === "link" ? "Copied" : "Copy link"}</span></button>
-          <AlertDialog pendingAnnouncement="Deleting the page"
-            onOpenChange={(open, details) => { if (!open && details.returnValue === "confirm") go(href.shown(project)); }}>
-            <AlertDialogTrigger class="btn">Delete</AlertDialogTrigger>
-            <AlertDialogBackdrop />
-            <AlertDialogContent class="shown-delete">
-              <AlertDialogTitle>Delete this page?</AlertDialogTitle>
-              <AlertDialogDescription>obor deletes its copy and the link stops working. The agent's own file stays. This cannot be undone.</AlertDialogDescription>
-              <AlertDialogClose value="confirm" action={remove}>
-                {#snippet render({ props, state })}
-                  <p class="wrong" role="alert">{state.error instanceof Error ? "Could not delete it: " + state.error.message : ""}</p>
-                  <div class="answers">
-                    <AlertDialogClose class="btn">Cancel</AlertDialogClose>
-                    <button {...props} class="btn danger">{state.pending ? "Deleting…" : "Delete"}</button>
-                  </div>
-                {/snippet}
-              </AlertDialogClose>
-            </AlertDialogContent>
-          </AlertDialog>
+          <ShownDelete ids={[id]} {remove} ondeleted={() => go(href.shown(project))} />
         </div>
       {/if}
       {#if manual}
@@ -298,10 +281,6 @@
     position: sticky; top: calc(var(--top) + 12px); max-height: calc(100vh - var(--top) - 24px); overflow-y: auto;
     display: flex; flex-direction: column; gap: 8px;
   }
-  :global(.shown-delete) .wrong { margin: 0; color: var(--bad); font-size: 13px; }
-  :global(.shown-delete) .wrong:empty { display: none; }
-  .answers { display: flex; justify-content: flex-end; gap: 8px; }
-  .danger { color: var(--bad); }
   :global(.shown-sections[data-slot="drawer-content"]) { gap: 8px; padding: 16px 12px calc(16px + var(--sab)); }
 
   @media (max-width: 1279px) {
@@ -312,7 +291,7 @@
   @media (max-width: 860px) {
     .who { flex-basis: 100%; }
     h1 { font-size: 18px; }
-    .acts :global(.btn), .answers :global(.btn), .state .btn { height: var(--ui-touch); }
+    .acts :global(.btn), .state .btn { height: var(--ui-touch); }
     .acts :global(.ui-seg [data-slot="segmented-control-item"]) { height: 36px; }
     .pad { padding: 14px 16px; }
   }

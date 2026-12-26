@@ -3,6 +3,9 @@
   // opened it (a word and a bold title, no colour), its agent, task and path, and when it was last shown. The title is
   // the link and covers the row; the agent and the task keep theirs above it. A narrow screen drops the path; brief (a
   // task's card) drops the task and the path. A page of several images says how many in the path's place, everywhere.
+  // With onpick (the list) it starts with a checkbox above the link, ticked only as its caller says (its own
+  // change is cancelled: it would hide a later one of the caller's); shift: Shift was held.
+  import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox";
   import { kindWord, news, repoPath } from "../lib/shown";
   import { rootOf } from "../lib/projects.svelte";
   import { href } from "../lib/route";
@@ -12,11 +15,19 @@
   import ShownIcon from "./ShownIcon.svelte";
   import TaskLink from "./TaskLink.svelte";
 
-  let { project, page, brief = false }: { project: string; page: Shown; brief?: boolean } = $props();
+  let { project, page, brief = false, ticked = false, onpick = undefined }: {
+    project: string; page: Shown; brief?: boolean; ticked?: boolean; onpick?: (on: boolean, shift: boolean) => void;
+  } = $props();
   const word = $derived(news(page));
 </script>
 
 <li class="srow">
+  {#if onpick}
+    <Checkbox class="tick" checked={ticked} aria-label="Select {page.title}"
+      onCheckedChange={(on, d) => { d.cancel(); onpick(on === true, !!d.event && "shiftKey" in d.event && d.event.shiftKey); }}>
+      <CheckboxIndicator />
+    </Checkbox>
+  {/if}
   <span class="kind"><ShownIcon kind={page.kind} size={18} /></span>
   <div class="what">
     <span class="line">
@@ -40,6 +51,10 @@
   }
   .srow:last-child { border-bottom: 0; }
   .srow:hover { background: var(--surface-2); }
+  /* the checkbox takes clicks on the row's whole left edge, above the title's link: a near miss does not open the page.
+     static: ui-sdk positions a checkbox on a touch screen, and the strip is the row's */
+  .srow :global(.tick) { position: static; user-select: none; -webkit-user-select: none; }
+  .srow :global(.tick)::after { content: ""; position: absolute; inset: 0 auto 0 0; z-index: 1; width: 40px; }
   .kind { display: flex; color: var(--muted); }
   .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -56,5 +71,9 @@
   .from { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 12px; color: var(--muted); }
   .from :global(a) { position: relative; z-index: 1; flex: none; }
   .when { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
-  @media (max-width: 860px) { .path { display: none; } }
+  @media (max-width: 860px) {
+    .path { display: none; }
+    .srow :global(.tick) { width: 20px; height: 20px; }
+    .srow :global(.tick)::after { width: var(--ui-touch); }
+  }
 </style>

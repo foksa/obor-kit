@@ -185,6 +185,7 @@ describe("the project page", () => {
     expect(section(t, "Agents")!.nextElementSibling, "right under Agents").toBe(shown);
     expect(shown!.querySelector(".count")?.textContent).toBe("1 new");
     expect([...shown!.querySelectorAll("li .title")].map((a) => a.getAttribute("href"))).toEqual(["#/x/pj/bbbb"]);
+    expect(shown!.querySelector("[role=checkbox]"), "only the list selects").toBeNull();
     const all = shown!.querySelector(".actions a");
     expect([all?.textContent, all?.getAttribute("href")]).toEqual(["all 2 →", "#/shown/pj"]);
   });

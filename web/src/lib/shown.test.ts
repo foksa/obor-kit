@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { FRAME_POLICY, framed, imageLetter, imageNames, kindWord, lineCount, news, repoPath, sizeText, startsWrapped, titleHeading } from "./shown";
+import { FRAME_POLICY, framed, imageLetter, imageNames, kindWord, lineCount, news, pick, repoPath, sizeText, startsWrapped, titleHeading } from "./shown";
 import type { Shown } from "../client/types";
 
 describe("a shown page's words", () => {
@@ -96,4 +96,21 @@ describe("framed", () => {
   ])("%s: the policy comes first, the file after it unchanged", (_, html) => {
     expect(framed(html)).toBe(META + html);
   });
+});
+
+test("pick gives a row, or every row between it and the one clicked before, the state it gets, and leaves the others", () => {
+  const order = ["a", "b", "c", "d", "e"];
+  for (const [ticked, id, on, from, want] of [
+    ["e", "b", true, "", "be"],
+    ["be", "b", false, "", "e"],
+    ["b", "d", true, "b", "bcd"],
+    ["d", "b", true, "d", "bcd"],
+    ["abcde", "d", false, "b", "ae"],
+    ["b", "b", false, "b", ""],
+    ["a", "c", true, "gone", "ac"],
+  ] as const) {
+    const before = new Set(ticked);
+    expect([...pick(before, order, id, on, from)].sort().join(""), `${ticked}: ${id} ${on} from ${from}`).toBe(want);
+    expect([...before].join(""), "the old set is not changed").toBe(ticked);
+  }
 });
