@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-26 (owner: yes, to the lead's proposal): **deleting a page in Shown also deletes the agent's original when it is a temporary file, never one in a project folder** (T-2402, on top
+  of T-2401, the list's checkboxes). The owner's words: "I want to delete everything in shown, I don't want to clean leftovers after"; "Only project files should be in project". The 30-day removal
+  does the same. Rejected: asking agents to write into a folder of Shown (they forget). Measured in slingshot-game: 62 scratch folders hold 4.2 GB, of which about 250 MB was ever shown, so the rest is T-2398's.
 - 2026-12-25 (owner: yes, to the lead's proposal): **obor deletes a finished session's scratch folder with the session; agents are not asked to clean up** (T-2398). Measured that day:
   about 12 GB in 919 folders under `/private/tmp/claude-501/s`, about 97 % of it from obor's worker lanes (matched by creation time), project copies, browser profiles and `node_modules`. By Claude Code's docs its own
   sweep removes a scratch folder together with that session's transcript; serve deleted the transcript first, so probably nothing removed the folder. An agent forgets, is stopped halfway, or needs the files for a sendback;
