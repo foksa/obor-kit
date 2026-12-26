@@ -359,17 +359,17 @@ func agyTransport(root string, guardRun func([]byte) (int, string, string)) guar
 				return hookAnswer{}, err
 			}
 			out := kind.Hook(event, root, run, func(string) bool { return true }, io.Discard)
+			if len(bytes.TrimSpace(out)) == 0 {
+				return hookAnswer{}, nil
+			}
 			var a struct{ Decision, Reason string }
 			if err := json.Unmarshal(out, &a); err != nil {
 				return hookAnswer{}, fmt.Errorf("answer %q: %v", out, err)
 			}
-			switch a.Decision {
-			case "deny":
+			if a.Decision == "deny" {
 				return hookAnswer{denied: true, reason: a.Reason}, nil
-			case "ask":
-				return hookAnswer{}, nil
 			}
-			return hookAnswer{}, fmt.Errorf("answer %q: no decision", out)
+			return hookAnswer{}, fmt.Errorf("answer %q: want no output (allow) or a deny", out)
 		},
 	}
 }

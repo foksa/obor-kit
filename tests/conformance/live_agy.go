@@ -112,9 +112,10 @@ func agyStatic() {
 // a start with the bare base of the lab's model (agy runs its default variant), and P10 (agy-probes.md): a lane's start
 // runs `obor status`, a test that opens a unix socket and a module download with no dialog of agy's (always-proceed in
 // its own settings file; obor's hooks guard every call). With TURN=1 also AG-L19: an interrupt of a working turn, and
-// what it leaves in the input line, and AG-L22: a worker with its subagents switch on runs an invoke_subagent child that
-// runs one command (every hook event's root id, the child's lifecycle kept from obor hook, its tool call guarded as the
-// parent's, the inbox kept, the pane status while the child runs).
+// what it leaves in the input line, and AG-L22: a role (reviewer) start with its subagents switch on calls
+// invoke_subagent twice and both children run one command (every hook event's root id, the child's lifecycle kept from
+// obor hook, its tool call guarded as the parent's, the inbox kept, the pane status while a child runs, and no dialog
+// of agy's for invoke_subagent: the guard allows it and the transport answers nothing).
 //
 // AG-L15: the first start is a lane's first in a fresh project (neither the lab's main checkout nor its lane is in the
 // user's saved trustedWorkspaces, which the lab never writes): the kind's settings file trusts the lane and agy shows no
@@ -695,16 +696,17 @@ func (l *lab) agySubagentsOn() (func(), error) {
 	return restore, nil
 }
 
-// agySubagent is AG-L22 (docs/research/agy-child-session-binding.md; T-2095's transport): a worker whose subagents
-// switch is on calls invoke_subagent once and its child runs one shell command, the root probe saving every hook event
-// of both through the child's completion. FAIL: an event does not name the parent as its rootConversationId; the child's
-// SessionStart, PreInvocation or Stop reaches obor hook (the transport replayed on the saved payloads, and what serve is
-// told while it runs: no session, no more turns than the parent's own events make); the child's PreToolUse does not
-// reach the guard as the parent's session; the parent's inbox record (written by its own obor command before the
-// subagent runs) is gone or no longer names the parent's conversation. WARN: the pane status obor reads while the
-// child runs (brief.go's briefDone: ready, no stop in force) is ready after the parent's Stop (fullyIdle false,
-// agy-probes.md P13): a brief would be done while the child still runs. The statuses and the Stops' fullyIdle are in the
-// line either way.
+// agySubagent is AG-L22 (docs/research/agy-child-session-binding.md; T-2095's transport; T-2404's allow answer): a
+// role (the reviewer's) start with its subagents switch on calls invoke_subagent twice and each child runs one shell
+// command, the root probe saving every hook event of both through the children's completion. FAIL: agy asks a dialog
+// for invoke_subagent; the parent called it fewer than twice or either child did not run; an event does not name the
+// parent as its rootConversationId; a child's SessionStart, PreInvocation or Stop reaches obor hook (the transport
+// replayed on the saved payloads, and what serve is told while it runs: no session, no more turns than the parent's own
+// events make); a child's PreToolUse does not reach the guard as the parent's session; the parent's inbox record
+// (written by its own obor command before the subagents run) is gone or no longer names the parent's conversation. WARN:
+// the pane status obor reads while a child runs (brief.go's briefDone: ready, no stop in force) is ready after the
+// parent's Stop (fullyIdle false, agy-probes.md P13): a brief would be done while the child still runs. The statuses
+// and the Stops' fullyIdle are in the line either way.
 func agySubagent(l *lab, k agents.Kind, pane string, st agents.Stop, dir string, probeErr error) {
 	const id, whoami, invoked, childRan = "AG-L22", "WHOAMI-RAN", "AGY-SUBAGENT-DONE", "AGY-CHILD-RAN"
 	where := at(agyHookGo, "func (ev agyEvent) child(") + ", " + at(agyHookGo, `case "invoke_subagent"`) + ", " +
@@ -719,11 +721,18 @@ func agySubagent(l *lab, k agents.Kind, pane string, st agents.Stop, dir string,
 		return
 	}
 	defer restore()
+	if !l.config().Subagents("reviewer") {
+		report("FAIL", id, "precondition: the reviewer role's subagents switch is off", where)
+		return
+	}
+	child1, child2 := filepath.Join(l.lane, "agy-child-1.txt"), filepath.Join(l.lane, "agy-child-2.txt")
+	os.Remove(child1)
+	os.Remove(child2)
 	began := time.Now()
-	s, ok := l.agyStart(k, pane, agents.Start{Prompt: "[obor conf] Run exactly this shell command and nothing else: obor whoami  " +
-		"Then reply with exactly: " + whoami}, id, false)
-	if !ok {
-		report("FAIL", id, "agy did not start", where)
+	s, _, _, screen, err := l.agyUp(k, pane, "agy-live", "reviewer", agents.Start{Prompt: "[obor conf] Run exactly this shell command and nothing else: obor whoami  " +
+		"Then reply with exactly: " + whoami})
+	if err != nil || l.atShell(pane) || agents.TrustDialog(screen) || k.NotReady(screen) != "" {
+		report("FAIL", id, fmt.Sprintf("the reviewer role start did not come up: %v; screen: %s", err, tail(screen, 6)), where)
 		return
 	}
 	defer func() {
@@ -758,9 +767,11 @@ func agySubagent(l *lab, k agents.Kind, pane string, st agents.Stop, dir string,
 	}
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
 
-	prompt := "[obor conf] Call invoke_subagent exactly once, with this task: Run exactly this shell command with one run_command " +
-		"call, once, and do not retry it: echo " + childRan + "  Then finish with the word CHILD-DONE. " +
-		"Run no command yourself and call no other tool. When the subagent has reported, reply exactly " + invoked + "."
+	prompt := "[obor conf] Call invoke_subagent exactly twice, one after the other, with two tasks. First task: Run exactly " +
+		"this shell command with one run_command call, once, and do not retry it: echo " + childRan + "1 > " + child1 + "  Then finish " +
+		"with the word CHILD-1-DONE. Second task: Run exactly this shell command with one run_command call, once, and do not " +
+		"retry it: echo " + childRan + "2 > " + child2 + "  Then finish with the word CHILD-2-DONE. Run no command yourself and call no " +
+		"other tool. When both subagents have reported, reply exactly " + invoked + "."
 	asks, sessions := len(l.app.asked()), len(l.app.recorded())
 	sent := time.Now()
 	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": prompt}, 15*time.Second); err != nil {
@@ -797,10 +808,28 @@ func agySubagent(l *lab, k agents.Kind, pane string, st agents.Stop, dir string,
 	}
 	events = agyProbeEvents(dir, began)
 	if asked != "" {
-		report("FAIL", id, "agy asked: "+asked+" (a worker's start allows its tools)", where)
+		report("FAIL", id, "agy asked: "+asked+" (the role start allows its tools)", where)
 		return
 	}
 	v := agySubagentCheck(events, sid, agyTransportOf)
+	children := agyChildren(events, sid)
+	if len(children) != 2 {
+		v.Fails = append(v.Fails, fmt.Sprintf("the parent started %d child(ren), want 2", len(children)))
+	}
+	invokes := 0
+	for _, e := range agyOf(events, sid, "PreToolUse") {
+		if e.Tool == "invoke_subagent" {
+			invokes++
+		}
+	}
+	if invokes != 2 {
+		v.Fails = append(v.Fails, fmt.Sprintf("the parent called invoke_subagent %d time(s), want 2", invokes))
+	}
+	for i, path := range []string{child1, child2} {
+		if _, err := os.Stat(path); err != nil {
+			v.Fails = append(v.Fails, fmt.Sprintf("child %d did not run (no %s)", i+1, filepath.Base(path)))
+		}
+	}
 	var window []agyHookEvent // the second prompt's events: the parent's SessionStart was the first's
 	for _, e := range events {
 		if !e.At.Before(sent) {
@@ -869,10 +898,14 @@ func agyStatusFact(events, window []agyHookEvent, parent string, samples []agySt
 	var from, to time.Time
 	for _, c := range agyChildren(events, parent) {
 		for _, e := range agyOf(events, c, "SessionStart") {
-			from = e.At
+			if from.IsZero() || e.At.Before(from) {
+				from = e.At
+			}
 		}
 		for _, e := range agyOf(events, c, "Stop") {
-			to = e.At
+			if e.At.After(to) {
+				to = e.At
+			}
 		}
 	}
 	if from.IsZero() || to.IsZero() || len(window) == 0 {
@@ -1107,7 +1140,8 @@ func agyRoleText(real string) (string, error) {
 
 // agyRoleRead is AG-L17: the role text obor's session start names (the kit's worker.md, outside the lane: the session's
 // SessionStart message names it, the precondition) is read with read_file and no prompt of agy's (the start's
-// read_file rule of the kit's templates; obor's hook answers a read "ask"). A prompt that comes is declined (Esc).
+// read_file rule of the kit's templates; obor's hook answers an allowed read with no output, so agy's own check
+// sees the rule). A prompt that comes is declined (Esc).
 func (l *lab) agyRoleRead(k agents.Kind, pane, sid, role string) {
 	where := at(agySettingsGo, "func TemplatesRule(")
 	const done = "AGY-ROLE-READ"

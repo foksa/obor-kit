@@ -338,18 +338,20 @@ its environment (`OBOR_ROLE`, `OBOR_LANE`, `OBOR_PANE`, and the pane's own varia
 command (`hook <name>`, or `kind` for `obor kind <name> hook`), and
 with none answers for the hook — a deny with the repair hint for `pre-tool-use`, nothing for the other hooks, and for
 `obor kind <name> hook` by event: an event named PreToolUse or carrying a tool call in a running project is denied
-with the repair, one elsewhere `ask`, nothing for the other events. `obor kind codex hook guard` with none exits 2 with
-the repair on stderr in a running project, 0 elsewhere.
+with the repair, one elsewhere nothing (agy's own check decides), nothing for the other events. `obor kind codex hook
+guard` with none exits 2 with the repair on stderr in a running project, 0 elsewhere.
 
 Every hook exits 0 but `pre-tool-use`'s denial, and a hook never fails: an unreadable event allows, and a kind's hook
 answers one by the rule above.
 
 - **An allow is no opinion**, never an approval: a transport maps it to its CLI's fall-through, which leaves the call
-  to the CLI's own permission check (agy's `{"decision": "ask"}`, never `allow`).
+  to the CLI's own permission check. agy's is no output (exit 0), never `ask` or `allow`: `ask` makes agy prompt for
+  every tool with no native rule and ignores its grants (`docs/research/agy-probes.md` P17, P19), while no output
+  keeps agy's own check and grants in force for every tool with a native rule and runs a tool with none.
 - **When `obor hook` fails or is too slow** (not found, a non-zero exit but `pre-tool-use`'s 2, no answer within the
   transport's bound), the transport still answers, per hook: `pre-tool-use` a deny naming the failure (obor cannot
   guard the call); every other hook nothing (no context, no block). Outside an obor project a transport runs no hook
-  and answers nothing (a tool call: the fall-through).
+  and answers nothing (a tool call: nothing, so the CLI's own check decides).
 - **`session-start` runs once per conversation the CLI starts**, again after a clear (a new conversation), and not
   for a resume: the session record comes from it, and a resumed conversation already has its context. A transport
   whose inbox lives in its own process runs it at a resumed session's start too (OpenCode's plugin, which reads the

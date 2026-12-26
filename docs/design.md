@@ -276,12 +276,12 @@ prompt, and its reviewer approves the re-run of one the sandbox refused; `"args"
 keeps `toolPermission: "always-proceed"` as code's on a lane's start only (a worker's or the drive agent's: agy's
 allow rules cover no compound command's every part, so its dialog would ask for a lane's checks; obor's hooks guard
 every call; a project args' `toolPermission` is refused), `permissions` (the user's list gaining `mcp(obor/*)` and
-`command(obor)`; a trimmed start also `read_file(<kit>/templates)`: obor's hook answers a read "ask", agy's own check
-then asks for a file outside the workspace, and the session start names the role text there; a start with a probe dir
+`command(obor)`; a trimmed start also `read_file(<kit>/templates)`: obor's hook answers an allowed read with no output,
+agy's own check then asks for a file outside the workspace, and the session start names the role text there; a start with a probe dir
 (`project.ProbeDir`, the reviewer's and the deep dive's) also `read_file(<dir>)` and `write_file(<dir>)`: a probe
 creates and reads files outside every checkout, and agy's check asks for them in its default mode; the rule names the
 dir resolved, the path agy's check sees; the agent's bookkeeping tools need no rule, which agy's
-`permissions.allow` has no spelling for: the hook transport answers them nothing, which agy runs, "agy lanes" below), and `trustedWorkspaces`
+`permissions.allow` has no spelling for: the hook transport answers every guard-allowed call nothing, which agy runs ("agy lanes" below), and `trustedWorkspaces`
 gaining the start dir when it is a worktree obor made (a lane's or a role's: agy loads the workspace's
 `.agents/mcp_config.json` and hooks only in a folder trusted when it starts, so a lane answered at the dialog would
 run without obor's server); a start in the main checkout leaves trust to the owner's answer to agy's dialog. agy has
@@ -1689,12 +1689,11 @@ the agent's `PATH` (the server inherits the agent's role, lane and pane), and `.
 that obor runs agy's hook transport in process, which rewrites agy's event as Claude Code's, runs obor's hook in
 process on the same obor (no second obor start) and rewrites the answer (`kinds/agy/kind/hook.go`; no rule lives there).
 The transport asks `internal/project` whether the event is in a running project, the guard's rule, so a repository
-nested in an obor project is its own. `ask_question`'s PreToolUse answers nothing wherever it fires (also in a stopped
-project or outside one), so agy runs it with its choices and the question stays answerable on agy 1.6.2 (the answer
-`ask` shows its dialog over `Waiting...` with no choices, `docs/research/dialog-waits-by-hook.md` P3); in a running
-project it also reports the wait's start to serve through `obor hook wait` (type `question`, the questions' text as
-its text), its PostToolUse ends that wait by the same `toolCall.id` (after Skip too), and each PreInvocation reports a
-turn event to close an open wait (a cancelled turn has no end event). Its tool table maps `run_command`,
+nested in an obor project is its own. `ask_question`'s PreToolUse answers nothing (in a running project it reports the
+wait's start to serve through `obor hook wait` (type `question`, the questions' text as its text), its PostToolUse ends
+that wait by the same `toolCall.id` (after Skip too), and each PreInvocation reports a turn event to close an open wait
+(a cancelled turn has no end event)); `ask` is never its answer, because on agy 1.6.2 it shows its dialog over
+`Waiting...` with no choices (`docs/research/dialog-waits-by-hook.md` P3). Its tool table maps `run_command`,
 `write_file`, `edit_file` to the guard's shell and write events and `call_mcp_tool`/`list_resources`/`read_resource` to
 `mcp`; the tools obor cannot guard (`run_workflow`: a script with no hook; `swarm`) and any tool it does not know go
 to the guard as `unguarded` with agy's reason, and the guard denies them for an agent with a role (a role-less session
@@ -1713,19 +1712,22 @@ follows the agent role's subagents switch (`agents.roles.<role>.subagents`, else
 the drive agent and the integrator, on for the rest): no opinion where it is on, agy's reason as a deny where it is
 off. Without the field (an agy that does not set it) a child cannot be told from the agent, so `invoke_subagent`
 goes as `unguarded` and is denied whatever the switch says (fail-closed: no minimum agy version is checked); the
-rest only read or talk and get no opinion. The agent's own bookkeeping tools, its read-only web search and its question
-tool, the transport's `quietTool` rows (agy's step checklist `update_steps`, `manage_task`, `schedule`, `send_message` to its own
-subagents, `finish`, `define_subagent`, `manage_subagents`, `search_web`, `ask_question`), get no opinion as no output at all: agy then runs them with no
-confirmation, where the answer `ask` makes it prompt for each one on every start (and neither a `permissions.allow`
-rule nor the dialog's "always" answer stops that prompt) and the answer `{}` denies them; another
-PreToolUse hook that answers `ask` (the user's own) brings the prompt back. `read_file` keeps `ask`. A stopped project
-runs none of it, but `ask_question`'s PreToolUse still answers nothing (no wait recorded). `obor kind agy hook` runs the first obor that has `kind` (no kind binary beside it is needed) and
-never fetches; with none it answers by event: PreToolUse in a running
-project is the deny naming the repair, PreToolUse anywhere else `ask` (agy's own check decides), and SessionStart,
-PreInvocation and Stop nothing (agy ignores their answers). A start refuses (a lead: warns) a workspace whose
-`.agents/hooks.json` obor entry is not this kit's, after launch has prepared that workspace. obor's
-allow is agy's `ask` (agy's own check decides: in auto mode, none), a deny is final; agy denies a tool call whose hook
-fails, so the transport always answers (a bookkeeping tool: with no output), and a failing `obor hook pre-tool-use` is a deny naming the failure.
+rest only read or talk and get no opinion. A call the guard allows gets no output (exit 0): agy's own permission check
+runs with agy's grants in force, and a tool with no native rule runs with no confirmation — the transport's
+`quietTool` rows (agy's step checklist `update_steps`, `manage_task`, `schedule`, `send_message` to its own subagents,
+`finish`, `define_subagent`, `manage_subagents`, `search_web`, `ask_question`) and `invoke_subagent`; where a tool has
+a native rule, agy's own check still asks (`run_command`, a file outside the workspace, a destructive command outside
+the sandbox, an MCP server with no allow rule; `docs/research/agy-probes.md` P19). The answer `ask` would make agy
+prompt for a tool with no native rule on every call (neither a `permissions.allow` rule nor the dialog's "always"
+answer stops that prompt), `{}` denies, and another PreToolUse hook that answers `ask` (the user's own) brings a prompt
+back. A stopped project and a folder with no project run none of it: every PreToolUse answers nothing (agy's own check
+decides; `ask_question` too, with no wait recorded). `obor kind agy hook` runs the first obor that has `kind` (no kind
+binary beside it is needed) and never fetches; with none it answers by event: PreToolUse in a running project is the
+deny naming the repair, any other PreToolUse nothing (agy's own check decides), and SessionStart, PreInvocation and
+Stop nothing (agy ignores their answers). A start refuses (a lead: warns) a workspace whose
+`.agents/hooks.json` obor entry is not this kit's, after launch has prepared that workspace. obor's allow is no output
+(agy's own check decides: in auto mode, none), a deny is final; agy denies a tool call whose hook fails, so the
+transport always answers (an allow: with no output), and a failing `obor hook pre-tool-use` is a deny naming the failure.
 `obor setup agents` writes both entries when the config has an agy model (each file's other entries kept) and adds
 both files to `rules.protected_files`; the lead commits them; `obor setup mcp` checks the MCP entry and warns when
 the `obor` on `PATH` is not the running kit's. A lane worktree has the files through git. Every agy agent, a lead

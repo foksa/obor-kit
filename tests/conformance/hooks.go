@@ -165,9 +165,9 @@ func shimHookRow() {
 // agyHookRow is agy's row: agy's hooks file's command, `obor kind agy hook`, in an obor built from this tree, in a temp
 // obor project, agy's event on stdin and agy's answer on stdout. That route runs obor's hook in process (cmd/obor's
 // agyHook → inProcessHook → hookRun), so the row drives what a role's agy session meets: a call the guard allows comes
-// back agy's ask (agy's own check decides), one it denies comes back agy's deny with the guard's line. The transport's
-// answer to a hook that fails in process (a panic, no answer within HookTimeout) is kinds/agy/kind's hook_test.go, on a
-// Runner: no guard process is here to miss, kill or stall.
+// back no output (exit 0: agy's own check decides, with its grants in force), one it denies comes back agy's deny with
+// the guard's line. The transport's answer to a hook that fails in process (a panic, no answer within HookTimeout) is
+// kinds/agy/kind's hook_test.go, on a Runner: no guard process is here to miss, kill or stall.
 func agyHookRow() {
 	dir, err := os.MkdirTemp("", "obor-conf-hook-agy")
 	if err != nil {
@@ -203,17 +203,17 @@ func agyHookRow() {
 		if o.code != 0 {
 			return hookAnswer{}, fmt.Errorf("exit %d: %s", o.code, firstLine(o.stderr))
 		}
+		if strings.TrimSpace(o.stdout) == "" {
+			return hookAnswer{}, nil
+		}
 		var a struct{ Decision, Reason string }
 		if err := json.Unmarshal([]byte(o.stdout), &a); err != nil {
 			return hookAnswer{}, fmt.Errorf("answer %q: %v", firstLine(o.stdout), err)
 		}
-		switch a.Decision {
-		case "ask":
-			return hookAnswer{}, nil
-		case "deny":
+		if a.Decision == "deny" {
 			return hookAnswer{denied: true, reason: a.Reason}, nil
 		}
-		return hookAnswer{}, fmt.Errorf("answer %q: no decision", firstLine(o.stdout))
+		return hookAnswer{}, fmt.Errorf("answer %q: want no output (allow) or a deny", firstLine(o.stdout))
 	}
 	tool := func(name string) string {
 		return `{"hookEventName":"PreToolUse","conversationId":"c1","cwd":` + strconv.Quote(cwd) +
@@ -223,7 +223,7 @@ func agyHookRow() {
 	if got, err := drive(tool("run_command")); err != nil {
 		bad = append(bad, "a call the guard allows: "+err.Error())
 	} else if got.denied {
-		bad = append(bad, "a call the guard allows: "+described(got)+"; want agy's ask")
+		bad = append(bad, "a call the guard allows: "+described(got)+"; want no output")
 	}
 	const denyLine = "no rule for agy tool browser_click"
 	if got, err := drive(tool("browser_click")); err != nil {
@@ -235,7 +235,7 @@ func agyHookRow() {
 		report("FAIL", "HT-S2", "obor kind agy hook: "+strings.Join(bad, " / "), agyHookGo)
 		return
 	}
-	report("PASS", "HT-S2", "obor kind agy hook (the hook run in process): the guard's allow is agy's ask, its deny "+
+	report("PASS", "HT-S2", "obor kind agy hook (the hook run in process): the guard's allow is no output, its deny "+
 		"agy's deny with the guard's line", at(agyHookGo, "func toolAnswer")+", kind-protocol.md")
 }
 

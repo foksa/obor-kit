@@ -95,18 +95,18 @@ func Settings(user, project map[string]any, lead, lane bool, dir, root, kit, pro
 }
 
 // TemplatesRule is the permission rule that lets an agent read the kit's templates dir (its role texts, which the
-// session start names for a read) with no prompt: obor's PreToolUse hook answers a read "ask", which hands it to
-// agy's own check, and that asks for a file outside the workspace; a read_file rule naming a dir covers the files
-// under it (docs/research/agy-probes.md P15).
+// session start names for a read) with no prompt: obor's PreToolUse hook answers an allowed read with no output, which
+// leaves it to agy's own check, and that asks for a file outside the workspace; a read_file rule naming a dir covers
+// the files under it (docs/research/agy-probes.md P15, P19).
 func TemplatesRule(kit string) string {
 	return "read_file(" + filepath.Join(kit, "templates") + ")"
 }
 
 // ProbeRules are the permission rules that let an agent create, write and read files under its probe dir (probe:
-// project.ProbeDir) with no prompt: obor's PreToolUse hook answers a write and a read "ask", which hands them to
-// agy's own check, and that asks for a path outside the workspace. A rule names a dir and covers the file itself and
-// everything under it, subdirs too; it must name the resolved path, the one agy's check matches (project.ProbeDir
-// resolves the temp dir). docs/research/agy-probes.md P16.
+// project.ProbeDir) with no prompt: obor's PreToolUse hook answers an allowed write and read with no output, which
+// leaves them to agy's own check, and that asks for a path outside the workspace. A rule names a dir and covers the
+// file itself and everything under it, subdirs too; it must name the resolved path, the one agy's check matches
+// (project.ProbeDir resolves the temp dir). docs/research/agy-probes.md P16.
 func ProbeRules(probe string) []string {
 	dir := filepath.Clean(probe)
 	return []string{"read_file(" + dir + ")", "write_file(" + dir + ")"}

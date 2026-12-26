@@ -14,15 +14,15 @@ import (
 // `obor kind agy hook` for each of agy's events, and that command runs this transport in process with the event on
 // stdin. It rewrites agy's event as Claude Code's, runs `obor hook <name>` and rewrites the answer as agy's
 // (docs/research/agent-kinds-advice.md §1.6). No obor rule lives here: the table below holds agy's facts (which tool
-// the guard can check, which runs with no output, which obor cannot guard and why), and obor hook decides every call
-// it does not pass: the guard, the session record, the context and the stop are obor hook's.
+// the guard can check, which is a bookkeeping tool of agy's own, which obor cannot guard and why), and obor hook
+// decides every call it does not pass: the guard, the session record, the context and the stop are obor hook's.
 //
 //	SessionStart                       → session-start; its context lines → injectSteps (a system message)
 //	PreToolUse run_command             → pre-tool-use, Bash (args.CommandLine → command; args.Cwd → a cd before it,
 //	                                     when there is a command; args.IsDaemon → run_in_background)
 //	PreToolUse read_file               → pre-tool-use, Read (args.Path → file_path)
 //	PreToolUse write_file / edit_file  → pre-tool-use, Write / Edit (args.Path → file_path)
-//	                                     a deny → {"decision":"deny","reason":…}; an allow → {"decision":"ask"}
+//	                                     a call the guard denies → {"decision":"deny","reason":…}; one it allows → no output
 //	PreToolUse call_mcp_tool / list_resources / read_resource
 //	                                   → pre-tool-use, mcp (args.ServerName → mcp_server)
 //	PreToolUse ask_question            → wait start (toolCall.id → id, questions → text); no output (agy runs it)
@@ -50,14 +50,13 @@ import (
 // table below as the agent's own tool call, session_id the root's id.
 //
 // agy denies a tool call whose hook answers {}, exits non-zero or takes its 30 s, and runs one whose hook prints
-// nothing with exit 0 (docs/research/agy-probes.md P3, P14, P18), so the transport always exits 0 and answers every
-// call but a quietTool row's: a run of obor hook pre-tool-use that fails (not found, a non-zero exit but its
-// denial, no answer within HookTimeout) is a deny with the reason; any other hook failing is no opinion ({}).
-// Outside an obor project, or in a stopped one (obor stop), every event is no opinion (a tool call: ask): the project
-// rule RunHook is given keeps obor's hook from running (project.InProject, cmd/obor), and obor's hook itself adds
-// nothing outside a running project. ask_question's PreToolUse is the exception: it answers nothing (agy runs it with
-// its choices) wherever it fires, because ask would hide the question's choices on agy 1.6.2
-// (docs/research/dialog-waits-by-hook.md P3).
+// nothing with exit 0 (docs/research/agy-probes.md P3, P14, P18, P19), so the transport always exits 0 and answers every
+// PreToolUse but a deny with no output: a call the guard allows is left to agy's own check, with agy's grants in force,
+// and a bookkeeping tool (or invoke_subagent, whose role switch the guard follows) runs with no confirmation. A run of
+// obor hook pre-tool-use that fails (not found, a non-zero exit but its denial, no answer within HookTimeout) is a deny
+// with the reason; any other hook failing is no opinion ({}). Outside an obor project, or in a stopped one (obor stop),
+// no hook runs (project.InProject, cmd/obor): every PreToolUse answers nothing (agy's own check decides; ask_question
+// included, with no wait recorded) and every other event no opinion ({}).
 
 // HooksFile is the project file that runs obor's hooks for every agy session started in the project (or a worktree of
 // it), relative to its root: agy's workspace hooks, loaded with no prompt in a trusted folder.
@@ -107,8 +106,7 @@ const (
 // tools is the transport's table of agy's tools (19 rows: agy 1.5.17 offers the 17 of docs/research/agy-probes.md P13
 // and update_steps, its own step checklist, and a workflow agent adds finish): the ones obor's guard checks (a command,
 // a write, a file read, an MCP call) go to the guard; the bookkeeping tools (the quietTool rows) are no opinion with no
-// output, which agy runs, and so is ask_question: its dialog is the owner's, and an ask on agy 1.6.2 shows it with no
-// choices (docs/research/dialog-waits-by-hook.md P3); a workflow script
+// output, which agy runs with no confirmation, and so is ask_question: its dialog is the owner's; a workflow script
 // (run_workflow, swarm), whose Python runs with no hook at all, goes to the guard as unguarded with its reason. A
 // subagent (invoke_subagent) goes to the guard as a subagent call when its event names its root conversation: the
 // child's hooks carry the same root, so the transport keeps them off the agent's session and guards the child's tool
@@ -117,14 +115,15 @@ const (
 // would not hold it, so it goes as unguarded whatever the switch says. An event without rootConversationId (an
 // agy that does not set it) cannot tell a child from the agent, so the call goes as unguarded and stays denied. A
 // tool not here goes as unguarded naming it, so an agy update that adds one shows as a named deny for obor's agents,
-// never a silent bypass.
+// never a silent bypass. A call the guard allows, from any row, answers nothing (hook.go header): the probe P19 showed
+// no output leaves agy's own check and grants in force for every tool with a native rule, and a tool with no rule runs.
 var tools = map[string]toolRule{
 	"run_command": guardTool, "write_file": guardTool, "edit_file": guardTool,
 	"call_mcp_tool": guardTool, "list_resources": guardTool, "read_resource": guardTool,
 	"read_file": guardTool,
 	// The quietTool rows answer nothing (no opinion: agy runs the tool) so that agy raises no confirmation for them:
-	// agy asks for each whenever the hook answers ask, no permissions.allow rule stops it (docs/research/agy-probes.md
-	// P17), and the answer {} denies it (P18). ask_question is here because an ask on agy 1.6.2 hides its choices
+	// agy asks whenever the hook answers ask, and no permissions.allow rule stops it (docs/research/agy-probes.md P17,
+	// P18), and the answer {} denies it (P18). ask_question is here because an ask on agy 1.6.2 hides its choices
 	// (docs/research/dialog-waits-by-hook.md P3) and its dialog is the owner's. Not here: read_file, the guard's, which
 	// agy asks for only outside the workspace (the kit's rules cover the kit's templates and a probe dir).
 	"ask_question":     quietTool, // the owner's question
@@ -231,7 +230,6 @@ func questionsText(qs []question) string {
 
 var (
 	noOpinion = map[string]any{}
-	ask       = map[string]any{"decision": "ask"}
 )
 
 // waitInput is obor hook wait's stdin event for agy's conversation: the event, its id, type and text when it has them.
@@ -262,11 +260,12 @@ func runWait(run Runner, ev agyEvent, event, id, typ, text string, stderr io.Wri
 	}
 }
 
-// Hook is agy's answer to its hook event in (the table above), as JSON (nothing for a quietTool row's call in a
-// project), obor hook run through run when the event is in a project (inProject of the event's cwd, else of dir, the
-// hook's own working directory). In a project an event that does not parse is a deny: obor cannot guard what it cannot
-// read. ask_question's PreToolUse answers nothing outside a project too, so a stopped project's question stays
-// answerable.
+// Hook is agy's answer to its hook event in (the table above): nothing for a call the guard allows and for a quietTool
+// row's call in a project, a deny when the guard or the transport denies, obor hook run through run when the event is
+// in a running project (inProject of the event's cwd, else of dir, the hook's own working directory), and nothing for
+// a PreToolUse (an event that does not parse included) outside one. In a running project an event that does not parse
+// is a deny: obor cannot guard what it cannot read. Outside a running project nothing runs; ask_question answers
+// nothing there too (no wait recorded), so its dialog stays answerable.
 func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr io.Writer) []byte {
 	var ev agyEvent
 	perr := json.Unmarshal(in, &ev)
@@ -275,11 +274,8 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 		where = dir
 	}
 	if !inProject(where) {
-		if perr == nil && ev.Event == "PreToolUse" && ev.ToolCall.Name == "ask_question" {
-			return nil
-		}
 		if perr != nil || ev.Event == "PreToolUse" {
-			return answer(ask)
+			return nil
 		}
 		return answer(noOpinion)
 	}
@@ -313,7 +309,10 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 		stderr.Write(errOut)
 	}
 	if name == "pre-tool-use" {
-		return answer(toolAnswer(errOut, code, err))
+		if v := toolAnswer(errOut, code, err); v != nil {
+			return answer(v)
+		}
+		return nil
 	}
 	if err != nil || code != 0 {
 		fmt.Fprintf(stderr, "obor-kind-agy: obor hook %s: %s\n", name, failure(errOut, code, err))
@@ -402,12 +401,13 @@ func toClaude(ev agyEvent) (name string, claude map[string]any) {
 	return "", nil
 }
 
-// toolAnswer is agy's PreToolUse answer to obor hook pre-tool-use's run: exit 0 allows, which is no opinion (ask:
-// agy's own permission check decides); exit 2 denies with obor's line; anything else denies with what failed.
+// toolAnswer is agy's PreToolUse answer to obor hook pre-tool-use's run: exit 0 allows, which is no opinion (no output:
+// agy's own permission check decides, with its grants in force); exit 2 denies with obor's line; anything else denies
+// with what failed.
 func toolAnswer(errOut []byte, code int, err error) map[string]any {
 	switch {
 	case err == nil && code == 0:
-		return ask
+		return nil
 	case err == nil && code == 2:
 		reason := strings.TrimSpace(string(errOut))
 		if reason == "" {

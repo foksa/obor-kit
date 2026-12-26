@@ -35,11 +35,15 @@ func fake(runs *[]ran, out, errOut string, code int, err error) kind.Runner {
 
 func inProject(string) bool { return true }
 
-// hook is the transport's answer to agy's event in (in a project), as JSON, and the stderr it wrote.
+// hook is the transport's answer to agy's event in (in a project), as JSON (nil for no output), and the stderr it
+// wrote.
 func hook(t *testing.T, in string, run kind.Runner) (map[string]any, string) {
 	t.Helper()
 	var stderr bytes.Buffer
 	b := kind.Hook([]byte(in), "/p/.agents", run, inProject, &stderr)
+	if len(bytes.TrimSpace(b)) == 0 {
+		return nil, stderr.String()
+	}
 	var got map[string]any
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatalf("the answer is no JSON object: %q", b)
@@ -69,9 +73,10 @@ func claude(event string, extra map[string]any) map[string]any {
 
 // Each of agy's events in, as the Claude Code event obor hook <name> reads, and obor hook's answer out as agy's:
 // session-start's lines and user-prompt-submit's context injected as a system message, a deny with obor's line, an
-// allow as ask (never allow: agy's own check still decides), stop's block as a continue, stop-failure's nothing as no
-// opinion; the conversation id is the session id, the transcript path and cwd pass through, agent_kind names agy.
-// A PreInvocation closes its conversation's open wait with obor hook wait before the event's own hook runs.
+// allow as no output (never ask or allow: agy's own check still decides, with its grants in force), stop's block as a
+// continue, stop-failure's nothing as no opinion; the conversation id is the session id, the transcript path and cwd
+// pass through, agent_kind names agy. A PreInvocation closes its conversation's open wait with obor hook wait before
+// the event's own hook runs.
 func TestHookMapping(t *testing.T) {
 	inject := func(text string) map[string]any {
 		return map[string]any{"injectSteps": []any{map[string]any{"systemMessage": map[string]any{"systemMessage": text}}}}
@@ -92,7 +97,7 @@ func TestHookMapping(t *testing.T) {
 		{"a command, allowed", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_command", "args": {"CommandLine": "go test ./...", "WaitMsBeforeAsync": 5000}}}`,
 			"", "", 0,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "go test ./..."}}),
-			map[string]any{"decision": "ask"}},
+			nil},
 		{"a command in another dir, denied", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x", "Cwd": "/p/it's"}}}`,
 			"", "obor: git writes are denied in a lane\n", 2,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": `cd '/p/it'\''s' && git commit -m x`}}),
@@ -100,19 +105,19 @@ func TestHookMapping(t *testing.T) {
 		{"a daemon command", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_command", "args": {"CommandLine": "npm run dev", "IsDaemon": true}}}`,
 			"", "", 0,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "npm run dev", "run_in_background": true}}),
-			map[string]any{"decision": "ask"}},
+			nil},
 		{"a command line missing, in another dir", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_command", "args": {"Cwd": "/p/wt/L-01"}}}`,
 			"", "", 0,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": ""}}),
-			map[string]any{"decision": "ask"}},
+			nil},
 		{"a command line empty, in another dir", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_command", "args": {"CommandLine": "", "Cwd": "/p/wt/L-01"}}}`,
 			"", "", 0,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": ""}}),
-			map[string]any{"decision": "ask"}},
+			nil},
 		{"a write", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "write_file", "args": {"Path": "/p/wt/L-01/a.go", "Content": "x"}}}`,
 			"", "", 0,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Write", "tool_input": map[string]any{"file_path": "/p/wt/L-01/a.go"}}),
-			map[string]any{"decision": "ask"}},
+			nil},
 		{"a read, denied", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "read_file", "args": {"Path": "a.json"}}}`,
 			"", "obor: a plugin's settings file\n", 2,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "Read", "tool_input": map[string]any{"file_path": "/p/wt/L-01/a.json"}}),
@@ -120,7 +125,7 @@ func TestHookMapping(t *testing.T) {
 		{"an MCP tool call, allowed", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "call_mcp_tool", "args": {"Arguments": {"text": "hi"}, "ServerName": "obor", "ToolName": "job_next"}}}`,
 			"", "", 0,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "mcp", "tool_input": map[string]any{"mcp_server": "obor"}}),
-			map[string]any{"decision": "ask"}},
+			nil},
 		{"a resource listing, denied", `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "list_resources", "args": {"ServerName": "probe-b"}}}`,
 			"", "obor: MCP server probe-b — obor lanes use the project's MCP servers only (.agents/mcp_config.json; owner 11-22)\n", 2,
 			"pre-tool-use", claude("PreToolUse", map[string]any{"tool_name": "mcp", "tool_input": map[string]any{"mcp_server": "probe-b"}}),
@@ -211,8 +216,8 @@ func TestHookChildEvents(t *testing.T) {
 }
 
 // invoke_subagent whose event names its root conversation goes to the guard as a subagent call, the reason for a
-// deny where the role's subagents switch is off in tool_input.why: the guard's allow is ask, its deny comes back. A
-// child's own invoke_subagent (a grandchild) goes as the agent's, session_id the root's. Without rootConversationId
+// deny where the role's subagents switch is off in tool_input.why: the guard's allow is no output, its deny comes back.
+// A child's own invoke_subagent (a grandchild) goes as the agent's, session_id the root's. Without rootConversationId
 // it goes as unguarded with the reason naming the missing field, whatever the guard would say of a subagent call; a
 // Workspace other than inherit goes as unguarded with the reason naming the value, whatever the switch says.
 func TestHookInvokeSubagent(t *testing.T) {
@@ -228,11 +233,11 @@ func TestHookInvokeSubagent(t *testing.T) {
 		want                                map[string]any
 	}{
 		{"bound, switch on", `"conversationId": "c1", "rootConversationId": "c1"`, `{}`, "subagent", off, "c1", 0,
-			map[string]any{"decision": "ask"}},
+			nil},
 		{"bound, switch off", `"conversationId": "c1", "rootConversationId": "c1"`, `{}`, "subagent", off, "c1", 2,
 			map[string]any{"decision": "deny", "reason": "obor: " + off}},
 		{"a child's, switch on", `"conversationId": "k1", "rootConversationId": "c1"`, `{}`, "subagent", off, "c1", 0,
-			map[string]any{"decision": "ask"}},
+			nil},
 		{"unbound", `"conversationId": "c1"`, `{}`, "unguarded", unbound, "c1", 2,
 			map[string]any{"decision": "deny", "reason": "obor: " + unbound}},
 		{"bound, Workspace branch", `"conversationId": "c1", "rootConversationId": "c1"`, `{"Workspace": "branch"}`, "unguarded", branch, "c1", 2,
@@ -319,31 +324,30 @@ func TestHookFailures(t *testing.T) {
 	}
 }
 
-// Outside an obor project (the event's cwd, else the hook's own dir) obor is not run: a tool call is ask (a workflow and
-// a tool the table does not know too), any other event no opinion, an event that does not parse ask.
+// Outside an obor project, or in a stopped one (inProject false), obor is not run: a PreToolUse (a workflow, a tool
+// the table does not know, ask_question and an event that does not parse too) answers nothing (no output: agy's own
+// check decides, with its grants in force), any other event no opinion.
 func TestHookOutsideProject(t *testing.T) {
 	var asked []string
 	in := func(dir string) bool { asked = append(asked, dir); return false }
 	for ev, want := range map[string]map[string]any{
-		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}}`: {"decision": "ask"},
+		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}}`: nil,
 		`{"hookEventName": "SessionStart", ` + common + `}`:                                                                   {},
 		`{"hookEventName": "Stop", ` + common + `}`:                                                                           {},
-		`not json`: {"decision": "ask"},
-		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_workflow", "args": {"Script": "x"}}}`: {"decision": "ask"},
-		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "browser_click"}}`:                         {"decision": "ask"},
+		`not json`: nil,
+		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_workflow", "args": {"Script": "x"}}}`:                                                                                                             nil,
+		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "browser_click"}}`:                                                                                                                                     nil,
+		`{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "ask_question", "args": {"questions": [{"question": "Which colour do you prefer?", "options": ["Red", "Green", "Blue"], "is_multi_select": false}]}}}`: nil,
 	} {
 		var runs []ran
 		var got map[string]any
-		_ = json.Unmarshal(kind.Hook([]byte(ev), "/p/.agents", fake(&runs, "", "", 2, nil), in, &bytes.Buffer{}), &got)
+		raw := kind.Hook([]byte(ev), "/p/.agents", fake(&runs, "", "", 2, nil), in, &bytes.Buffer{})
+		if len(bytes.TrimSpace(raw)) > 0 {
+			_ = json.Unmarshal(raw, &got)
+		}
 		if len(runs) != 0 || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: ran %d, answered %v; want no run and %v", ev, len(runs), got, want)
 		}
-	}
-	// ask_question answers nothing outside a running project too: ask would hide the question's choices on agy 1.6.2.
-	var runs []ran
-	q := `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "ask_question", "args": {"questions": [{"question": "Which colour do you prefer?", "options": ["Red", "Green", "Blue"], "is_multi_select": false}]}}}`
-	if raw := kind.Hook([]byte(q), "/p/.agents", fake(&runs, "", "", 2, nil), in, &bytes.Buffer{}); len(raw) != 0 || len(runs) != 0 {
-		t.Errorf("ask_question outside a project: ran %d, answered %q; want no run and no output", len(runs), raw)
 	}
 	slices.Sort(asked)
 	if want := []string{"/p/.agents", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01", "/p/wt/L-01"}; !slices.Equal(asked, want) {
@@ -496,19 +500,19 @@ func TestCommittedHooksFile(t *testing.T) {
 	}
 }
 
-// Every PreToolUse in a project goes by the transport's table, with obor hook answering deny (exit 2) to whatever it
-// is asked: run_command, write_file, edit_file, read_file and the three MCP tools run it as the guard's tools (its deny comes
-// back); ask_question reports a wait start and answers nothing; the bookkeeping tools (the agent's plan, tasks, timers,
-// messages to its subagents, the end of a workflow, the definition and list of subagents, a web search) are no opinion
-// with no output at all (agy runs them with no prompt), obor not run; run_workflow and swarm (a workflow script),
-// invoke_subagent whose event names no root conversation (a subagent whose session cannot be told from the agent's)
-// and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded, the tool's name and the
-// transport's reason in tool_input, and the guard's answer comes back.
+// Every PreToolUse in a project goes by the transport's table: with the guard answering deny (exit 2), run_command,
+// write_file, edit_file, read_file and the three MCP tools get its deny back; ask_question reports a wait start and
+// answers nothing; the bookkeeping tools (the agent's plan, tasks, timers, messages to its subagents, the end of a
+// workflow, the definition and list of subagents, a web search) are no opinion with no output at all (agy runs them
+// with no prompt), obor not run; run_workflow and swarm (a workflow script), invoke_subagent whose event names no root
+// conversation (a subagent whose session cannot be told from the agent's) and a tool the table does not know (or no
+// name, or no toolCall at all) run it as unguarded, the tool's name and the transport's reason in tool_input, and the
+// guard's deny comes back. With the guard answering allow (exit 0), every row answers nothing (no output: agy's own
+// check decides, with its grants in force); a quietTool row runs nothing either way.
 func TestHookToolTable(t *testing.T) {
 	const workflow = "obor cannot guard a workflow script; run commands with run_command"
 	const subagent = "agy's hook event names no root conversation (rootConversationId), so obor cannot tell a subagent's session from the agent's and a subagent would take over the agent's session and inbox; agy subagents follow the role's subagents switch on an agy whose hook events name it"
 	guarded := map[string]any{"decision": "deny", "reason": "obor: denied by the guard"}
-	ask := map[string]any{"decision": "ask"}
 	var quiet map[string]any // no output: not even {}, which agy reads as a deny
 	unknown := func(name string) string { return "obor has no rule for agy tool " + name + ": update obor" }
 	for _, c := range []struct {
@@ -529,18 +533,19 @@ func TestHookToolTable(t *testing.T) {
 		{"Run_Command", unknown("Run_Command"), 1, guarded},
 		{"", "obor has no rule for an agy tool call naming no tool: update obor", 1, guarded},
 	} {
-		var runs []ran
 		in := `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": ` + mustJSON(c.tool) +
 			`, "args": {"CommandLine": "ls", "Path": "/p/wt/L-01/a", "Script": "import os", "ServerName": "probe-a"}}}`
+		wantHook := "pre-tool-use"
+		if c.tool == "ask_question" {
+			wantHook = "wait"
+		}
+		// The guard denies (exit 2): its deny comes back; a quietTool row runs nothing.
+		var runs []ran
 		var stderr bytes.Buffer
 		raw := kind.Hook([]byte(in), "/p/.agents", fake(&runs, "", "obor: denied by the guard\n", 2, nil), inProject, &stderr)
 		var got map[string]any
 		if len(raw) > 0 && json.Unmarshal(raw, &got) != nil {
 			t.Fatalf("%q: the answer is no JSON object: %q", c.tool, raw)
-		}
-		wantHook := "pre-tool-use"
-		if c.tool == "ask_question" {
-			wantHook = "wait"
 		}
 		if len(runs) != c.runs || (c.runs == 1 && runs[0].name != wantHook) {
 			t.Fatalf("%q: obor hook ran %+v, want %d run(s) of %s", c.tool, runs, c.runs, wantHook)
@@ -560,12 +565,21 @@ func TestHookToolTable(t *testing.T) {
 			}
 			t.Errorf("%q: the answer = %q, want %s", c.tool, raw, want)
 		}
+		// The guard allows (exit 0): every row answers nothing (no output: agy's own check decides).
+		var allowed []ran
+		raw = kind.Hook([]byte(in), "/p/.agents", fake(&allowed, "", "", 0, nil), inProject, &stderr)
+		if len(allowed) != c.runs || (c.runs == 1 && allowed[0].name != wantHook) {
+			t.Fatalf("%q allowed: obor hook ran %+v, want %d run(s) of %s", c.tool, allowed, c.runs, wantHook)
+		}
+		if len(raw) != 0 {
+			t.Errorf("%q allowed by the guard: answer %q, want no output", c.tool, raw)
+		}
 	}
-	// The guard's no opinion on an unguarded call (the owner's own session) comes back as ask, never allow.
+	// The guard's no opinion on an unguarded call (the owner's own session) comes back as no output, never ask or allow.
 	var runs []ran
 	in := `{"hookEventName": "PreToolUse", ` + common + `, "toolCall": {"name": "run_workflow"}}`
-	if got, _ := hook(t, in, fake(&runs, "", "", 0, nil)); len(runs) != 1 || !reflect.DeepEqual(got, ask) {
-		t.Errorf("run_workflow, the guard allowing: ran %d, answered %v; want one run and ask", len(runs), got)
+	if got, _ := hook(t, in, fake(&runs, "", "", 0, nil)); len(runs) != 1 || got != nil {
+		t.Errorf("run_workflow, the guard allowing: ran %d, answered %v; want one run and no output", len(runs), got)
 	}
 	// No tool event at all (agy sends PreToolUse with no toolCall): unguarded, naming no tool.
 	runs = nil

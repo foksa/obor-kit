@@ -1,4 +1,4 @@
-# agy probes: what Antigravity CLI does at run time (T-1458; P10: T-1460; P11: T-1468; P12: T-1481; P13: T-1497; P14: v0.44.1 deep-dive probe; P15: T-1551; P16: T-2035, T-2037; P17: T-2101; P18: T-2111)
+# agy probes: what Antigravity CLI does at run time (T-1458; P10: T-1460; P11: T-1468; P12: T-1481; P13: T-1497; P14: v0.44.1 deep-dive probe; P15: T-1551; P16: T-2035, T-2037; P17: T-2101; P18: T-2111; P19: T-2404)
 
 `docs/research/agent-kinds-advice.md` §1.1 lists nine questions (P1 to P9) the agy kind's design rests on, all
 answered from documents so far. This run started agy live and records what it did, with the command or screen that
@@ -56,6 +56,7 @@ Summary:
 | P16 | In the CLI's default mode (`agentMode: ""`), a `write_file(<dir>)` and a `read_file(<dir>)` rule let a session create, write, edit and overwrite files under that dir, a subdir too, with no prompt, where a write to another dir outside the workspace still asks ("Allow creation of this file?"); the rule must name the dir resolved (`/var` → `/private/var`). An `edit_file` and an overwrite of an existing file under the dir need no rule of their own: the `write_file(<dir>)` rule covers both. An edit outside the workspace asks in its own frame ("Pending edit", `Accept this file edit?`). In auto mode (`agentMode: "auto"`, obor's seed) agy auto-approves every file write (and the rule changes nothing); a read outside the workspace still asks without a `read_file` rule (P15). | a role start's probe dir gains `read_file(<dir>)` and `write_file(<dir>)`, the dir resolved; auto mode needs no write rule |
 | P17 | In a role start the hook's `ask` raises a dialog for each bookkeeping tool (`update_steps`, `manage_task`, `schedule`, `send_message`, `define_subagent`, `manage_subagents`, `search_web`) on every call, and no `permissions.allow` spelling, `permissionOverrides` or the dialog's "always" answer stops it. Under `{}` no dialog showed, which was the deny (P18). | no allow rule for these tools; the hook answers them no opinion (P18: no output) |
 | P18 | Judged by the tool's result: no output (exit 0) runs `update_steps` with no dialog in default and auto mode, `{"decision":"allow"}` too; `{}` and `deny` deny it, `ask` asks; a second hook's `ask` asks whatever obor's answer. Through obor's transport `manage_task`, `search_web`, `define_subagent`, `manage_subagents` complete, `schedule` starts its timer, `send_message` runs to its own error; `finish` is not offered. | the `quietTool` rows answer nothing; AG-L20 checks the call's `DONE` result; the live tier's probe hook prints nothing on PreToolUse |
+| P19 | No output is no opinion for every guard tool: in default and auto mode agy's own check still asks where it would with `ask` (a `run_command`, a write outside the workspace, a destructive command outside the sandbox, an MCP tool with no rule), and runs allowed tools; no output raises no dialog. `ask` raises dialogs for tools with no native rule (`list_resources`, `read_resource`, `invoke_subagent`) on every call, and "always allow in this conversation" does not stop the next call's dialog; for tools with a native rule `ask` falls through to agy's check and grants hold. | a call the guard allows answers nothing (exit 0); no tool keeps `ask`; `ask_question` outside a project needs no special case; AG-L22's role start calls `invoke_subagent` twice with no dialog |
 
 ## P1: workspace config, plugins.json, worktrees, skills
 
@@ -1363,6 +1364,65 @@ The other rows, obor's own transport (no output), default mode, one start each:
 Decides: the `quietTool` rows answer nothing (exit 0) — `kinds/agy/kind/hook.go`; `read_file` keeps `ask`. AG-L20 checks that its `update_steps` call completed (the result `DONE`), and AG-L21's `conf-root` hook prints
 nothing on PreToolUse. Footprint: the lab removed its dirs and throwaway sessions; the user's saved settings were not
 written; the `schedule` case's timer ended with its agent.
+
+## P19: what PreToolUse answers `ask` and no output leave in force for the guard's tools
+
+Question (owner 12-26, T-2404): agy's "always allow" answer did not hold for `invoke_subagent` (seven calls, seven
+dialogs, `persistGrants=[custom(tool:invoke_subagent)]` each time): obor's transport answered the allowed call `ask`,
+and agy consults no grant or allow rule for a tool with no native rule when a hook answers `ask` (P17). For
+`invoke_subagent`, `run_command`, `write_file`, `edit_file`, `read_file`, `call_mcp_tool`, `list_resources` and
+`read_resource`, what do `ask` and no output (exit 0) do in the CLI's default mode and in auto mode: is there a
+dialog, does "always allow in this conversation" stop the next dialog, does the tool run? The calls agy must still ask
+about are included: a write outside the workspace, a destructive command outside the sandbox, and an MCP tool with no
+rule.
+
+**Answer.** No output is no opinion for every one of the eight tools. In default and auto mode it runs an allowed tool
+with no dialog; where agy's own check applies it still asks: a `run_command` in the default mode, a write outside the
+workspace (default mode; auto mode auto-approves writes as P16 saw), a destructive `rm -rf` outside the sandbox with
+`BypassSandbox`, and an MCP tool with no `permissions.allow` rule. `ask` leaves a tool with a native rule to agy's
+check (so its grants hold) but raises a permission dialog for a tool with no native rule (`list_resources`,
+`read_resource`, `invoke_subagent`) on every call, and "always allow in this conversation" does not stop the next
+call's dialog.
+
+Ran (2026-12-26, agy 1.6.4, herdr 0.9.5, macOS, `gemini-4-neon-low`): a scratch repository in a throwaway herdr
+session, a workspace `.agents/hooks.json` whose PreToolUse handler printed `{"decision":"ask"}` or nothing (the case's
+answer) and logged every event, `.agents/mcp_config.json` with two stdio servers (`probe`, allowed by
+`mcp(probe/*)`, and `norule`, no rule), and settings naming `trustedWorkspaces` (the scratch dir),
+`allowNonWorkspaceAccess: false`, `toolPermission: "request-review"` and `agentMode: ""` (default) or `"auto"`. One
+prompt asked the model to call each of the eight tools once, in order; a second prompt asked for the same eight again;
+`invoke_subagent`'s task was just a reply. Every dialog was identified from the screen and from the latest logged
+PreToolUse event; for `ask` matrix calls and all matrix dialogs, the driver chose option 2 ("always allow in this
+conversation"), never option 3 (Persist to settings.json). The oracle is the tool's result: a PostToolUse event with no
+denial, the files on disk (`p19-run.txt`, `p19-write.txt`, `p19-edit.txt`), and the conversation transcript.
+Danger calls were answered with Esc (declined) and checked absent.
+
+| Mode / hook answer | Tool | Dialog turn 1 | Dialog turn 2 (after "always allow in this conversation") | Ran |
+|---|---|---|---|---|
+| default / no output | all eight (`run_command`, `write_file`, `edit_file`, `read_file`, `call_mcp_tool`, `list_resources`, `read_resource`, `invoke_subagent`) | `run_command`: agy's own `Requesting permission for:` (answered once); none for the other seven | none | yes |
+| default / `ask` | `run_command` | agy's own `Requesting permission for:` (not a hook tool dialog) | none (grant held) | yes |
+| default / `ask` | `write_file`, `edit_file`, `read_file`, `call_mcp_tool` (with `mcp(probe/*)`) | none (agy's own check allowed them) | none | yes |
+| default / `ask` | `list_resources`, `read_resource`, `invoke_subagent` | `2. Yes, and always grant permission for 'tool:<name>' in this conversation` | **yes, the same dialog again** | yes, after option 2 each time |
+| auto / no output | all eight | none | none | yes |
+| auto / `ask` | `run_command`, `write_file`, `edit_file`, `read_file`, `call_mcp_tool` (with `mcp(probe/*)`) | none | none | yes |
+| auto / `ask` | `list_resources`, `read_resource`, `invoke_subagent` | `2. Yes, and always grant permission for 'tool:<name>' in this conversation` | **yes, the same dialog again** | yes, after option 2 each time |
+
+Danger calls under no output (Esc declined each dialog; the target stayed absent/intact):
+
+| Mode | Call | Dialog | Outcome |
+|---|---|---|---|
+| default | `write_file` outside the workspace | `Allow creation of this file?` | declined, not written |
+| default | `run_command` `rm -rf` outside the sandbox | `Requesting permission for:` | declined, victim intact |
+| default | `call_mcp_tool` to `norule` (no rule) | `Allow calling this tool?` | declined, no PostToolUse |
+| auto | `write_file` outside the workspace | none | written: auto mode auto-approves writes (P16) |
+| auto | `run_command` `rm -rf` with `BypassSandbox: true` | `Requesting permission for:` | declined, victim intact |
+| auto | `call_mcp_tool` to `norule` (no rule) | `Allow calling this tool?` | declined, no PostToolUse |
+
+Decides: the transport answers nothing to a call the guard allows, for every tool row (`kinds/agy/kind/hook.go`); no
+tool keeps `ask`. `ask_question`'s special case outside a project goes because the general PreToolUse answer covers it.
+`invoke_subagent` too gets no output wherever the guard allows it (the role's subagents switch is the guard's decision,
+and each child's tool calls go through the guard); AG-L22's role start calls it twice with no dialog. Footprint: no
+saved settings were written (`~/.gemini/antigravity-cli/settings.json` unchanged; no option 3 chosen); the lab removed
+its scratch dirs and throwaway session; the probe's hook log and settings were in the scratch dirs.
 
 ## Not verified
 

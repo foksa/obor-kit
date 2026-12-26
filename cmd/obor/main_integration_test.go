@@ -42,8 +42,8 @@ func TestStopFailureHookOutsideAProject(t *testing.T) {
 
 // TestAgyKindHook: obor kind agy hook runs obor's hook in process (no kind binary beside obor), its answer agy's: the
 // guard's deny for an agy tool obor cannot guard, and the guard's project rule (project.InProject). A repository
-// nested in an obor project is its own, so an event obor cannot read is asked there (agy's own check) and denied in the
-// outer project. An unknown kind exits 2.
+// nested in an obor project is its own, so an event obor cannot read there answers nothing (agy's own check decides)
+// and is denied in the outer project. An unknown kind exits 2.
 func TestAgyKindHook(t *testing.T) {
 	t.Parallel()
 	if _, err := os.Stat(filepath.Join(filepath.Dir(oborBin), "obor-kind-agy")); !os.IsNotExist(err) {
@@ -66,9 +66,9 @@ func TestAgyKindHook(t *testing.T) {
 
 	broken := `{"hookEventName":"PreToolUse","toolCall":`
 	if rc, stdout, stderr, _ := shimRun(t, inner, broken, env, build(t), "kind", "agy", "hook"); rc != 0 ||
-		stdout != `{"decision":"ask"}` || stderr != "" {
+		stdout != "" || stderr != "" {
 		t.Errorf("an unreadable event in a repository nested in the project: exit %d, stdout %q, stderr %q; want 0, "+
-			"%q, nothing (the nested repository is its own)", rc, stdout, stderr, `{"decision":"ask"}`)
+			"nothing (the nested repository is its own)", rc, stdout, stderr)
 	}
 	rc, stdout, stderr, _ = shimRun(t, p.Root, broken, env, build(t), "kind", "agy", "hook")
 	if rc != 0 || !strings.HasPrefix(stdout, `{"decision":"deny","reason":"obor: cannot read agy's hook event: `) ||

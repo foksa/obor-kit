@@ -162,8 +162,8 @@ func accessProbe(pt *probeTerm) {
 	r.quit()
 }
 
-// writeAskHook writes the workspace hooks file whose PreToolUse handler answers ask for every tool (P15's ask, what
-// obor's transport answers a read): agy then shows its file-access dialog for a path outside the workspace. The file is
+// writeAskHook writes the workspace hooks file whose PreToolUse handler answers ask for every tool (P15's probe hook,
+// to reach agy's file-access dialog): agy then shows its file-access dialog for a path outside the workspace. The file is
 // committed: agy reads a workspace's config from the repository it trusts. The handler logs each run to log.
 func writeAskHook(dir, log string) error {
 	script := filepath.Join(dir, "ask.sh")

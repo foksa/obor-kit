@@ -16,7 +16,7 @@ import (
 // Tests for `obor kind <name> hook`, a kind's hook transport (agy's .agents/hooks.json runs it): bin/obor's hook path.
 // It never fetches, runs the first main binary that has `kind` (the kind runs in it, no kind binary beside it), and
 // with none answers by event: an event named PreToolUse, or one carrying a tool call, is a PreToolUse — in a running
-// obor project it denies with the repair hint, anywhere else it asks (agy's own check) — and SessionStart,
+// obor project it denies with the repair hint, anywhere else it answers nothing (agy's own check) — and SessionStart,
 // PreInvocation and Stop answer nothing. Every other kind call keeps the generic path (the fetch when there is no
 // binary).
 
@@ -92,9 +92,6 @@ func denyJSON(root string) string {
 	return string(b) + "\n"
 }
 
-// askJSON is agy's no-opinion PreToolUse answer: agy's own check decides (a tool runs in auto mode).
-const askJSON = `{"decision":"ask"}` + "\n"
-
 // kindEvent is agy's hook event for event name, as agy sends it on stdin from cwd (the dir it runs the hook in): a
 // PreToolUse carries one tool call, a run_command.
 func kindEvent(cwd, name string) string {
@@ -141,8 +138,8 @@ func (k *kindFixture) stubLog(t *testing.T) string {
 }
 
 // No usable binary for `kind <name> hook` (none, a stale or hanging dev build, a stale release): outside an obor
-// project a PreToolUse asks (agy's own check decides), no fetch, no release installed. A stale binary is asked
-// `has kind` and never run.
+// project a PreToolUse answers nothing (agy's own check decides, with its grants in force), no fetch, no release
+// installed. A stale binary is asked `has kind` and never run.
 func TestShimKindHookNoBinary(t *testing.T) {
 	t.Parallel()
 	release := func(t *testing.T, k *kindFixture, has string) string {
@@ -169,9 +166,9 @@ func TestShimKindHookNoBinary(t *testing.T) {
 			k := newKindFixture(t)
 			c.setup(t, k)
 			rc, stdout, stderr := k.hook(t, k.Base, k.Root, c.env, "PreToolUse")
-			if rc != 0 || stdout != askJSON || stderr != "" {
-				t.Errorf("obor kind agy hook PreToolUse outside a project: exit %d, stdout %q, stderr %q; want 0, %q, nothing",
-					rc, stdout, stderr, askJSON)
+			if rc != 0 || stdout != "" || stderr != "" {
+				t.Errorf("obor kind agy hook PreToolUse outside a project: exit %d, stdout %q, stderr %q; want 0, nothing",
+					rc, stdout, stderr)
 			}
 			if got := k.stubLog(t); got != c.log {
 				t.Errorf("stub log %q; want %q", got, c.log)
@@ -187,11 +184,12 @@ func TestShimKindHookNoBinary(t *testing.T) {
 }
 
 // With no usable binary `kind <name> hook` answers by agy's event, never one generic deny: an event named PreToolUse,
-// or one carrying a tool call, denies in a running obor project with the repair hint and asks in a stopped project or
-// outside one; an event that is neither (SessionStart, PreInvocation, Stop) answers nothing (exit 0, empty stdout), in
-// and out of a project. A tool call is the event's raw text `"toolCall"`, so an event whose name and call are in
-// shapes the shim has not seen is still answered by whichever it can read: the rows after the loop vary those
-// shapes. The hook runs under the project's .agents, as agy runs it, so the config is up from the cwd.
+// or one carrying a tool call, denies in a running obor project with the repair hint and answers nothing in a stopped
+// project or outside one (agy's own check decides); an event that is neither (SessionStart, PreInvocation, Stop)
+// answers nothing (exit 0, empty stdout), in and out of a project. A tool call is the event's raw text `"toolCall"`,
+// so an event whose name and call are in shapes the shim has not seen is still answered by whichever it can read: the
+// rows after the loop vary those shapes. The hook runs under the project's .agents, as agy runs it, so the config is
+// up from the cwd.
 func TestShimKindHookNoBinaryByEvent(t *testing.T) {
 	t.Parallel()
 	for _, event := range []string{"PreToolUse", "SessionStart", "PreInvocation", "Stop"} {
@@ -208,12 +206,8 @@ func TestShimKindHookNoBinaryByEvent(t *testing.T) {
 					writeFile(t, filepath.Join(repo, ".obor", "state", "stopped"), "stopped\n")
 				}
 				want := ""
-				switch {
-				case event != "PreToolUse":
-				case state == "running":
+				if event == "PreToolUse" && state == "running" {
 					want = denyJSON(k.Root)
-				default:
-					want = askJSON
 				}
 				rc, stdout, stderr := k.hook(t, filepath.Join(repo, ".agents"), k.Root, nil, event)
 				if rc != 0 || stdout != want || stderr != "" {
@@ -335,7 +329,7 @@ func TestShimKindHookNoBinaryWorktree(t *testing.T) {
 			if c.stop {
 				writeFile(t, filepath.Join(k.Root, ".obor", "state", "stopped"), "stopped\n")
 			}
-			want := askJSON
+			want := ""
 			if c.deny {
 				want = denyJSON(k.Root)
 			}
