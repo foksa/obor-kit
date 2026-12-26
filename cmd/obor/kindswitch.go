@@ -138,8 +138,9 @@ type processReader interface {
 	ProcessInfo(ctx context.Context, pane string) (port.ProcessInfo, error)
 }
 
-// livePanes is panes' agents of cfg's project a move must not leave behind: each one projectAgent names (an agent
-// that reports its kind), and each pane labelled as the project's (projectLabel) with no agent reported whose
+// livePanes is panes' live agents of cfg's project, which a move must not leave behind and which keep serve from putting
+// the project to sleep: each one projectAgent names (an agent
+// that reports its kind), and each pane labelled as the project's (project.AgentPane) with no agent reported whose
 // foreground the terminal's process evidence (procs) shows is not its shell: a program that reports no status, such
 // as an agent at its trust dialog, is no proof that no agent runs there. A labelled pane at its shell is none; a
 // pane gone before its read is none; a read that fails is an error (no proof either way).
@@ -149,7 +150,7 @@ func livePanes(ctx context.Context, cfg *config.Config, procs processReader, pan
 		switch {
 		case projectAgent(cfg, p):
 			out = append(out, p)
-		case p.Agent == "" && projectLabel(cfg, p):
+		case p.Agent == "" && project.AgentPane(cfg, p.Label, p.Cwd):
 			info, err := procs.ProcessInfo(ctx, p.ID)
 			if port.NotFound(err) {
 				continue

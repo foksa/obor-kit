@@ -381,6 +381,20 @@ func TestLeadWakesAStoppedProjectFirst(t *testing.T) {
 			t.Errorf("the lead did not launch after the start:\n%s", c)
 		}
 	})
+	t.Run("serve's own stop, cut before its marker", func(t *testing.T) {
+		fakeLaunchctl(t)
+		x := newLeadFx(t)
+		if err := project.BeginStopping(x.p.Root, project.StopMarker{At: time.Now(), Why: project.NoAgentWhy}); err != nil {
+			t.Fatal(err)
+		}
+		out, rc, _ := x.runWakes(t, true)
+		if rc != 0 || !strings.Contains(out, "STARTED proj") || !strings.HasSuffix(out, "OK pj-lead runs in workspace proj, tab lead (pane wn1:n2)\n") {
+			t.Fatalf("exit %d\n%s", rc, out)
+		}
+		if project.Stopped(x.p.Root) || project.Stopping(x.p.Root) {
+			t.Error("the project was not woken: its stop's file or marker is left")
+		}
+	})
 	t.Run("stopped, start fails", func(t *testing.T) {
 		fakeLaunchctl(t)
 		x := newLeadFx(t)

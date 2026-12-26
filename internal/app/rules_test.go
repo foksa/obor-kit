@@ -798,6 +798,7 @@ func TestRulesDeclareTheirNeed(t *testing.T) {
 		ruleRoleDone:       needsTerminal,
 		ruleWorkerStart:    needsTerminal,
 		ruleNightly:        needsNoTerminal,
+		ruleSleep:          needsTerminal, // an observe-only project's too
 	}
 	seen := map[string]bool{}
 	for _, r := range rules {

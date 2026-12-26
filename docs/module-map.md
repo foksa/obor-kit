@@ -31,7 +31,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `ForeignIdentity`, read by hc and rex),
   the machine's list of obor projects by name (`projects.go`: `Register`, `Projects` (running), `Listed` (stopped
   ones too, marked), `RootOf`); a stopped project (`stopped.go`: `Stopped`, `WriteStopMarker`,
-  `BeginStart`/`EndStart`: obor stop / obor start; `Unregister`: obor uninstall);
+  `BeginStart`/`EndStart`: obor stop / obor start; `BeginStopping`/`FinishStopping`: the stop serve starts itself;
+  `Unregister`: obor uninstall); since when a project has had no agent (`noagent.go`: `NoAgent`);
   the machine's record of a terminal kind's outage (`outage.go`: `BeginOutage`, `ClaimOutageNote`, `EndOutage`);
   `sweep.go`: the nightly sweep of `.obor` (daily backups past the newest 7 dates, gzip'd or the older
   uncompressed ones, and only after a successful backup; files of lanes and agents the config does not
@@ -319,6 +320,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `sessions.go` | the agents' recorded sessions | `App.sessionCall` |
 | `sessiondelete.go` | the session delete rule: every session obor started but the lead's, deleted through its kind once nothing of obor resumes it (a lane's task merged or dropped, a stopped role agent with no work open, a session a newer one replaced), intent and result per session | `sessionDeleteRule` |
 | `settle.go` | settling a task's open records when it ends | `App.settleEnded` |
+| `sleep.go` | the project's own sleep: the time without an agent (`project.NoAgent`), what keeps the project awake (`App.awake`), the rule that starts `obor stop` after 24 hours, and the undo of a stop that was cut | `sleepRule` |
 | `socket.go` | the socket's server half: `Listen`, the methods, the skew notes, the started and exit requests (`obor stop`) | `App.Listen` |
 | `specs.go` | the specs table: `obor spec set` and the readers | `App.specSet` |
 | `states.go` | the state table | `init` |

@@ -8,17 +8,22 @@ package main
 // and STOPPED is said only once serve is confirmed down. The pause is always stop's own, untimed: a pause in
 // force before it is replaced and recorded in the marker; a refusal after the pause, and obor start, restore that
 // pause while it has not expired, else clear. obor start fails until stop's pause is ended, and its rerun completes it.
+//
+// Serve starts the same stop on its own project once it had no agent for 24 hours (sleepSelf, sleeper.Idle).
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"obor/internal/app"
@@ -28,6 +33,7 @@ import (
 	"obor/internal/config"
 	"obor/internal/help"
 	"obor/internal/launch"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/service"
 )
@@ -72,6 +78,11 @@ type sleeper struct {
 	Free         bool
 	DryRun       bool
 	Why          string
+	// Idle: the stop serve starts itself. It stops no agent: a live one, or open work, refuses it. It records itself in
+	// project.StoppingFile before it changes anything, so a cut one is settled. Notify tells the owner once the project
+	// sleeps (nil: nobody).
+	Idle   bool
+	Notify func(ctx context.Context, n osnotify.Note) error
 }
 
 func (s *sleeper) say(format string, a ...any) { fmt.Fprintf(s.Out, format+"\n", a...) }
@@ -112,6 +123,11 @@ func stopCmd(args []string) int {
 		return 1
 	}
 	s.H = t.Control
+	if s.Idle = s.Env.Get(stopIdleEnv) != ""; s.Idle && t.Panes != nil {
+		desk := desktopOf(s.Env, nil)
+		defer func() { _ = desk.Close() }()
+		s.Notify = restartNotifier(notifyChain(desk, s.Cfg.TerminalKind(), t.Panes), s.Cfg.Root, s.Env, out)
+	}
 	return s.stop(context.Background())
 }
 
@@ -156,6 +172,8 @@ func (s *sleeper) name() string { return s.Cfg.ProjectName() }
 // job uninstalled; one in a pane or run by hand asked to exit over its socket) and confirmed down (its socket and lock
 // gone); (7) the marker written, with the replaced pause (the project's entry in the machine's list stays). A refusal after (2) restores the replaced pause while it has not expired, else clears stop's. A stopped
 // project's stop says so and does nothing.
+// With Idle, (4) and the moment before (6) are nobody's fresh read in place of the agents' stops, and (7) renames the
+// stopping file, written before (2), to the marker.
 func (s *sleeper) stop(ctx context.Context) int {
 	root := s.Cfg.Root
 	repo, _ := project.Find(s.Cwd)
@@ -187,10 +205,17 @@ func (s *sleeper) stop(ctx context.Context) int {
 		s.say("pause: %q in force (until %s): replaced by obor stop's, restored by obor start while it holds",
 			m.PauseWhy, untilLine(m.PauseUntil))
 	}
+	if s.Idle {
+		m.At = s.now()
+		if err := project.BeginStopping(root, m); err != nil {
+			fmt.Fprintf(s.Out, "FAIL the stopping file: %v\n", err)
+			return 1
+		}
+	}
 	p := &wire.PauseReq{Envelope: c, Why: stopPause}
 	p.CallID = wire.NewCallID()
 	reply, err := s.call(ctx, p)
-	if err != nil {
+	if err != nil { // Idle: serve undoes what the stopping file says
 		fmt.Fprintf(s.Out, "FAIL pause: %v\n", err)
 		return 1
 	}
@@ -199,6 +224,10 @@ func (s *sleeper) stop(ctx context.Context) int {
 		fmt.Fprintf(s.Out, "FAIL "+format+"\n", a...)
 		if err := s.endStopPause(ctx, c, m); err != nil {
 			s.say("pause: obor stop's not ended (%v): obor pause --clear", err)
+		} else if s.Idle {
+			if err := project.DropStopping(root); err != nil {
+				s.say("stopping file: %v", err)
+			}
 		}
 		return 1
 	}
@@ -220,27 +249,140 @@ func (s *sleeper) stop(ctx context.Context) int {
 			"owner's or the lead's pane", own, pane)
 	}
 
-	stopped, err := s.stopAgents(ctx)
+	var stopped []string
+	if s.Idle {
+		err = s.nobody(ctx)
+	} else {
+		stopped, err = s.stopAgents(ctx)
+	}
 	if err != nil {
 		return refuse("%v", err)
 	}
 	s.awaitDeletes(ctx, stopped)
+	if s.Idle { // again: the wait may have taken minutes
+		if err := s.nobody(ctx); err != nil {
+			return refuse("%v", err)
+		}
+	}
 	if err := s.stopServe(ctx, c); err != nil {
 		return refuse("%v", err)
 	}
 
-	m.At = s.now()
-	if err := project.WriteStopMarker(root, m); err != nil {
+	if s.Idle {
+		err = project.FinishStopping(root)
+	} else {
+		m.At = s.now()
+		err = project.WriteStopMarker(root, m)
+	}
+	if err != nil {
 		fmt.Fprintf(s.Out, "FAIL the marker: %v\n", err)
 		return 1
 	}
 	s.say("marker: %s written", project.StoppedFile(root))
+	if s.Notify != nil {
+		if err := s.Notify(ctx, asleepNote(s.name())); err != nil {
+			s.say("notification: %v", err)
+		}
+	}
 	if s.Free {
 		s.say("STOPPED %s (obor start wakes it)", s.name())
 		return s.free(ctx)
 	}
 	s.say("STOPPED %s (files stay; obor start wakes it)", s.name())
 	return 0
+}
+
+// nobody is Idle's fresh read, under stop's pause: an error names what keeps the project awake, a read that failed, or
+// that another start took this stop over (its stopping file is gone).
+func (s *sleeper) nobody(ctx context.Context) error {
+	ps, err := s.status(ctx)
+	if err != nil {
+		return fmt.Errorf("obor serve stopped answering (%v)", err)
+	}
+	if ps.Awake != "" {
+		return fmt.Errorf("not idle: %s", ps.Awake)
+	}
+	panes, err := s.H.Panes(ctx)
+	if err != nil {
+		return fmt.Errorf("the terminal's panes not listed (%v): its agents may still run", err)
+	}
+	live, err := livePanes(ctx, s.Cfg, s.H, panes)
+	if err != nil {
+		return err
+	}
+	if len(live) > 0 {
+		return fmt.Errorf("not idle: agent %s in pane %s", live[0].Label, live[0].ID)
+	}
+	if !project.Stopping(s.Cfg.Root) {
+		return errors.New("a serve start or obor start took this stop over")
+	}
+	s.say("agents: none running, no work open")
+	return nil
+}
+
+// asleepNote is the owner's note that serve put project to sleep.
+func asleepNote(name string) osnotify.Note {
+	return osnotify.Note{
+		Key:    name + "/asleep",
+		Group:  name,
+		Kind:   osnotify.KindNeedsYou,
+		Title:  "obor: " + name,
+		Body:   project.AsleepLine,
+		Target: osnotify.Target{Kind: osnotify.TargetProject, Project: name},
+	}
+}
+
+// stopIdleEnv marks the stop serve starts itself (sleeper.Idle).
+const stopIdleEnv = "OBOR_STOP_IDLE"
+
+// stopLog is where that stop's lines go, the last one's only.
+func stopLog(root string) string { return filepath.Join(project.StateDir(root), "stop.log") }
+
+// sleepSelf is serve's stop of its own project (app.Options.Sleep): obor stop in a process of its own session, outside
+// serve's service job, so it lives on to confirm serve down and write the marker. Its output goes to stopLog. It returns
+// why the stop stopped nothing, or ctx's error once serve ends.
+func sleepSelf(ctx context.Context, root string, env project.Env) error {
+	cfg, err := config.Load(root)
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	args := []string{exe, "stop", project.NoAgentWhy}
+	if svc := serviceOf(cfg, env); svc.Supported() && launched(ctx, svc, os.Getpid()) {
+		args = svc.Outside(args)
+	}
+	f, err := os.Create(stopLog(root))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	cmd := exec.Command(args[0], args[1:]...)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = root, f, f
+	cmd.Env = append(os.Environ(), stopIdleEnv+"=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case err = <-done:
+	}
+	if err == nil {
+		return nil
+	}
+	b, _ := os.ReadFile(stopLog(root))
+	for _, line := range strings.Split(string(b), "\n") {
+		if why, ok := strings.CutPrefix(line, "FAIL "); ok {
+			return errors.New(why)
+		}
+	}
+	return fmt.Errorf("obor stop: %v (%s)", err, stopLog(root))
 }
 
 // free is obor stop --free: after the project is stopped, remove every clean registered worktree of this repo under
@@ -534,13 +676,17 @@ func humanSize(n int64) string {
 // on first use.
 func (s *sleeper) start(ctx context.Context) int {
 	root := s.Cfg.Root
+	from := project.StoppedFile(root)
+	if !project.Stopped(root) {
+		from = project.StoppingFile(root) // a stop of serve's own that did not end
+	}
 	m, moved, pending, err := project.BeginStart(root)
 	switch {
 	case err != nil:
 		fmt.Fprintf(s.Out, "FAIL the marker: %v\n", err)
 		return 1
 	case moved:
-		s.say("marker: %s moved to %s", filepath.Base(project.StoppedFile(root)), project.StartingFile(root))
+		s.say("marker: %s moved to %s", filepath.Base(from), project.StartingFile(root))
 	case pending:
 		s.say("marker: %s (an earlier obor start's)", project.StartingFile(root))
 	default:
@@ -618,21 +764,14 @@ func (s *sleeper) startPause(ctx context.Context, m project.StopMarker) bool {
 // endStopPause ends obor stop's pause in force: the pause m records restored (its why and end) while it has not
 // expired, else the pause cleared.
 func (s *sleeper) endStopPause(ctx context.Context, id wire.Envelope, m project.StopMarker) error {
-	c := &wire.PauseReq{Envelope: id}
-	c.CallID = wire.NewCallID()
-	if m.PauseWhy != "" && (m.PauseUntil == 0 || m.PauseUntil > s.now().Unix()) {
-		c.Why, c.Until = m.PauseWhy, m.PauseUntil
-		reply, err := s.call(ctx, c)
-		if err != nil {
-			return err
-		}
-		s.say("pause: %q restored: %s", m.PauseWhy, reply)
-		return nil
-	}
-	c.Clear = true
+	c := wire.EndStopPause(id, m, s.now())
 	reply, err := s.call(ctx, c)
 	if err != nil {
 		return err
+	}
+	if !c.Clear {
+		s.say("pause: %q restored: %s", m.PauseWhy, reply)
+		return nil
 	}
 	if m.PauseWhy != "" {
 		s.say("pause: %q expired (until %s): not restored", m.PauseWhy, untilLine(m.PauseUntil))
@@ -820,18 +959,7 @@ func runningIn(ps *wire.ProjectStatus, panes []string) string {
 // projectAgent: p runs an agent of cfg's project in a pane labelled with its name (a lane's worker, a role agent, an
 // agents entry), the pane's cwd the project's or the agent's own.
 func projectAgent(cfg *config.Config, p port.Pane) bool {
-	return p.Agent != "" && projectLabel(cfg, p)
-}
-
-// projectLabel: p is labelled with the name of an agent of cfg's project, the pane's cwd the project's or the agent's
-// own, whatever runs in it.
-func projectLabel(cfg *config.Config, p port.Pane) bool {
-	if p.Label == "" {
-		return false
-	}
-	info, ok := cfg.AgentLookup(p.Label, "")
-	return ok && (project.LabelOurs(cfg, p.Label, p.Cwd, "") ||
-		info.Cwd != "" && project.LabelOurs(cfg, p.Label, p.Cwd, info.Cwd))
+	return p.Agent != "" && project.AgentPane(cfg, p.Label, p.Cwd)
 }
 
 // stopServe ends the project's running serve and confirms it down. Where a service manager keeps it, its State

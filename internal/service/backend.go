@@ -38,6 +38,9 @@ type backend interface {
 	definitionEnv(j job) []EnvVar
 	// missingAppLine is the backend's missing-app warning: "" unless its definitions name an app it cannot find.
 	missingAppLine(j job) string
+	// outside is the command line that runs args, started by a job in a session of its own, so that the job's end does
+	// not end it.
+	outside(args []string) []string
 }
 
 // backendFor is the manager for a GOOS value (the caller's injected runtime.GOOS): launchd on darwin; on linux
@@ -98,3 +101,4 @@ func (noneBackend) listServes(job) ([]string, error)             { return nil, n
 func (noneBackend) lockWeb(context.Context, job) (func(), error) { return func() {}, nil }
 func (noneBackend) definitionEnv(job) []EnvVar                   { return nil }
 func (noneBackend) missingAppLine(job) string                    { return "" }
+func (noneBackend) outside(args []string) []string               { return args }

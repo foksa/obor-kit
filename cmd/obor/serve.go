@@ -129,7 +129,12 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	term.Control = port.WithWaits(term.Control, func(pane string) port.Wait { return a.WaitAt(pane) })
 	a = app.New(app.Options{Root: root, Out: flushWriter{}, Refresh: port.Refreshed,
 		Loop:  mergeLoop(env, term, end, kinds, func() serveApp { return a }),
-		Kinds: kinds.now, Inboxed: inboxed(root), Exit: stop, Binary: serveBinary(binaryWatch(env)), Tick: serveTick, Follow: serveTick,
+		Kinds: kinds.now, Inboxed: inboxed(root), Exit: stop,
+		Sleep: func(ctx context.Context) error { return sleepSelf(ctx, root, env) },
+		Live: func(ctx context.Context, cfg *config.Config, panes []port.Pane) ([]port.Pane, error) {
+			return livePanes(ctx, cfg, term.Control, panes)
+		},
+		Binary: serveBinary(binaryWatch(env)), Tick: serveTick, Follow: serveTick,
 		Activity: activity.New(activity.Options{Info: term.Control.ProcessInfo}), Screen: term.Control.Screen, Notify: notify,
 		Withdraw: desk.Withdraw,
 		Outage: &app.TerminalOutage{Terminal: cfg.TerminalKind(), Env: env,

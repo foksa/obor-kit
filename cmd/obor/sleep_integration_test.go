@@ -7,11 +7,15 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"obor/internal/app"
+	"obor/internal/app/event"
+	"obor/internal/app/wire"
 	"obor/internal/checks"
 	"obor/internal/config"
 	"obor/internal/herdr"
@@ -184,4 +188,101 @@ func TestStopFreeLeavesForeignWorktreeAtConfiguredLanePath(t *testing.T) {
 	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); !strings.Contains(lines[len(lines)-1], "(0 worktrees)") {
 		t.Errorf("last line %q, want no worktrees freed", lines[len(lines)-1])
 	}
+}
+
+// Serve puts its own project to sleep: with a day without an agent on record, no agent and no open work, obor serve
+// ends by itself with the marker written, the owner told once, and an undelivered line still in the log; obor lead then
+// wakes the project, and the count starts again.
+func TestServeSleepsAndLeadWakesIt(t *testing.T) {
+	p := testkit.New(t)
+	p.Config(testkit.Set("agents.roles.lead", "opus"))
+	bin := filepath.Join(p.Base, "bin") // launchd knows no job of this project: the real one is never asked
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "launchctl"), []byte("#!/bin/sh\nexit 113\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	x := &leadFx{p: p, f: herdrtest.New()}
+	x.f.Workspaces = []herdr.Workspace{{ID: "w1", Label: "proj"}}
+	x.srv = herdrtest.Serve(t, x.f)
+	// HOME: no obor app there, so the owner's note goes to the fake terminal and never to this machine's desktop.
+	env := []string{"HOME=" + filepath.Join(p.Base, "home"), "OBOR_STATE_HOME=" + filepath.Join(p.Base, "state-home"),
+		"HERDR_SOCKET_PATH=" + x.srv.Path, "PATH=" + bin + ":" + os.Getenv("PATH")}
+	appendFacts(t, p.Root, logFact{"msg", "message", `{"to":"pj-lead","from":"obor","line":"[obor] still here"}`})
+	// The terminal is the one serve last connected to: no restore holds the first pass, which would cost a 30 s tick.
+	fi, err := os.Stat(x.srv.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := project.WriteAtomic(app.InstanceFile(p.Root), []byte(fi.ModTime().UTC().Format(time.RFC3339Nano)+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := project.WriteNoAgent(p.Root, project.NoAgent{Since: now.Add(-25 * time.Hour), Seen: now.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	log := func(serve *serveOut) string {
+		b, _ := os.ReadFile(stopLog(p.Root))
+		return serve.String() + "\nstop.log:\n" + string(b)
+	}
+
+	cmd, serveLog := startServe(t, p.Root, env)
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Fatalf("serve ended with %v, want exit 0\n%s", err, log(serveLog))
+		}
+	case <-time.After(time.Minute):
+		t.Fatalf("serve still runs\n%s", log(serveLog))
+	}
+	if !waitFor(func() bool { return project.Stopped(p.Root) }) {
+		t.Fatalf("no marker after serve's end\n%s", log(serveLog))
+	}
+	if project.Stopping(p.Root) || project.NewLock(app.FlockFile(p.Root)).Held() {
+		t.Errorf("the stopping file or serve's lock is left\n%s", log(serveLog))
+	}
+	if rc, stdout, _ := run(t, p.Root, env, "status"); rc != 0 || !strings.Contains(stdout, project.AsleepLine) {
+		t.Errorf("obor status: exit %d, want %q in\n%s", rc, project.AsleepLine, stdout)
+	}
+	told := func() int { return strings.Count(x.calls(), project.AsleepLine) }
+	if !waitFor(func() bool { return told() > 0 }) || told() != 1 {
+		t.Errorf("the owner was told %d times, want once\n%s", told(), log(serveLog))
+	}
+
+	fakeLaunchctl(t)
+	cfg, _, err := config.LoadReader(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	r := leadRun{dir: p.Root, kit: p.Base, env: p.Env(env...), t: fakeTerminal(x.srv.Client(), p.Env(env...)), out: &out, tune: x.launcher,
+		wake: &sleeper{Cfg: cfg, Env: p.Env(env...), Cwd: p.Root, Out: &out, Wait: 30 * time.Second}}
+	lead := make(chan int, 1)
+	go func() { lead <- r.run(context.Background(), nil) }()
+	if !waitFor(func() bool { return !project.Stopped(p.Root) }) {
+		t.Fatal("obor lead did not take the marker")
+	}
+	cmd, serveLog = startServe(t, p.Root, env) // launchd's part of obor start
+	if rc := <-lead; rc != 0 || !strings.Contains(out.String(), "STARTED proj") || !strings.Contains(out.String(), "OK pj-lead runs") {
+		t.Fatalf("obor lead: exit %d\n%s\n%s", rc, out.String(), log(serveLog))
+	}
+	st, err := wire.Ask(context.Background(), wire.SocketPath(p.Root))
+	if err != nil || st.Project == nil {
+		t.Fatalf("serve does not answer after the wake: %v\n%s", err, log(serveLog))
+	}
+	if st.Project.Paused != nil {
+		t.Errorf("pause %q in force after the wake", st.Project.Paused.Why)
+	}
+	recs, err := event.ReadLog(p.Root)
+	if err != nil || !slices.ContainsFunc(recs, func(r event.Record) bool { return strings.Contains(string(r.Data), "still here") }) {
+		t.Errorf("the undelivered line is not in the log: %v", err)
+	}
+	if n, err := project.ReadNoAgent(p.Root); err != nil || !n.Since.IsZero() && n.Since.Before(now) {
+		t.Errorf("the count goes on from %s, %v: want it started again", n.Since, err)
+	}
+	_ = cmd.Process.Signal(syscall.SIGTERM)
+	_ = cmd.Wait()
 }

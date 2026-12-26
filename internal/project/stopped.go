@@ -18,14 +18,46 @@ import (
 // obor start moves the marker to <root>/.obor/state/starting first (serve may start then) and removes that once obor
 // stop's pause is ended: an obor start that failed before that finds it on its rerun.
 
+// A stop serve started itself (its project had no agent for 24 hours) holds the marker's content in
+// <root>/.obor/state/stopping while it runs, and its last step renames that file to the marker. So a stop cut in the
+// middle leaves the file: serve's next start undoes that stop, and obor start (obor lead runs its steps) wakes the
+// project from it as from the marker. A stop whose file is gone was taken over by one of them and stops nothing more.
+
 // StoppedLine is the line obor whoami, obor status and obor web show for a stopped project.
 const StoppedLine = "project stopped: obor start"
+
+// NoAgentWhy is the why of the stop serve starts itself, and AsleepLine what the owner's note and StoppedNote say of it.
+const (
+	NoAgentWhy = "no agent for 24h"
+	AsleepLine = "asleep: " + NoAgentWhy + "; obor lead wakes it"
+)
+
+// StoppedNote is the line a reader shows for the project at root: "" while it is not stopped, AsleepLine when serve
+// stopped it for want of an agent, else StoppedLine.
+func StoppedNote(root string) string {
+	if !Stopped(root) {
+		return ""
+	}
+	if m, err := readStopMarker(StoppedFile(root)); err == nil && m.Why == NoAgentWhy {
+		return AsleepLine
+	}
+	return StoppedLine
+}
 
 // StoppedFile is root's marker.
 func StoppedFile(root string) string { return filepath.Join(StateDir(root), "stopped") }
 
 // StartingFile is root's marker while obor start runs (moved from StoppedFile, removed once start is done).
 func StartingFile(root string) string { return filepath.Join(StateDir(root), "starting") }
+
+// StoppingFile is root's marker-to-be while a stop serve started runs, or once one was cut.
+func StoppingFile(root string) string { return filepath.Join(StateDir(root), "stopping") }
+
+// Stopping: root holds the file of a stop serve started that has not ended.
+func Stopping(root string) bool {
+	_, err := os.Stat(StoppingFile(root))
+	return err == nil
+}
 
 // Stopped: root (the main checkout) holds the marker.
 func Stopped(root string) bool {
@@ -45,8 +77,28 @@ type StopMarker struct {
 
 // WriteStopMarker writes the marker: one "key: value" line each (at, why; pause and pause_until when a pause was
 // replaced).
-func WriteStopMarker(root string, m StopMarker) error {
-	path := StoppedFile(root)
+func WriteStopMarker(root string, m StopMarker) error { return writeStopMarker(StoppedFile(root), m) }
+
+// BeginStopping records m as the stop serve started, before that stop changes anything.
+func BeginStopping(root string, m StopMarker) error { return writeStopMarker(StoppingFile(root), m) }
+
+// FinishStopping makes the stopping file the marker. An error: another start took the file, or the rename failed; no
+// marker is written.
+func FinishStopping(root string) error { return os.Rename(StoppingFile(root), StoppedFile(root)) }
+
+// ReadStopping is the stop recorded by BeginStopping (ok false: none).
+func ReadStopping(root string) (m StopMarker, ok bool, err error) {
+	m, err = readStopMarker(StoppingFile(root))
+	if errors.Is(err, os.ErrNotExist) {
+		return StopMarker{}, false, nil
+	}
+	return m, err == nil, err
+}
+
+// DropStopping removes the stopping file (none: nil).
+func DropStopping(root string) error { return removeFile(StoppingFile(root)) }
+
+func writeStopMarker(path string, m StopMarker) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -84,10 +136,14 @@ func readStopMarker(path string) (StopMarker, error) {
 	return m, nil
 }
 
-// BeginStart is obor start's first step: the marker moved to the starting file, then that read (moved false: there
-// was no marker; pending: a starting file is there, moved now or left by an earlier obor start). Neither file: zero.
+// BeginStart is obor start's first step: the marker, or the file of a stop that has not ended (StoppingFile), moved to
+// the starting file, then that read (moved false: there was neither; pending: a starting file is there, moved now or
+// left by an earlier obor start). No file: zero. A woken project's time without an agent starts again (EndNoAgent).
 func BeginStart(root string) (m StopMarker, moved, pending bool, err error) {
 	err = os.Rename(StoppedFile(root), StartingFile(root))
+	if errors.Is(err, os.ErrNotExist) {
+		err = os.Rename(StoppingFile(root), StartingFile(root))
+	}
 	switch {
 	case err == nil:
 		moved = true
@@ -98,12 +154,18 @@ func BeginStart(root string) (m StopMarker, moved, pending bool, err error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return StopMarker{}, false, false, nil
 	}
+	if err == nil {
+		err = EndNoAgent(root)
+	}
 	return m, moved, err == nil, err
 }
 
 // EndStart removes the starting file (none: nil).
-func EndStart(root string) error {
-	if err := os.Remove(StartingFile(root)); err != nil && !errors.Is(err, os.ErrNotExist) {
+func EndStart(root string) error { return removeFile(StartingFile(root)) }
+
+// removeFile removes path (none there: nil).
+func removeFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

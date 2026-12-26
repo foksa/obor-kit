@@ -524,6 +524,13 @@ fields) outside a `fold*` function or a helper only folds call, naming the file,
   project's panes when the terminal is another instance (`restore.go`): the lead always, a worker unless its lane is
   free, every other role agent only while serve's fold has work open for it (a brief not finished, the integrator's
   open job, the reviewer's open review or verify).
+- **The time without an agent** (`sleep.go`): `.obor/state/no-agent.json`, a state file, not the log: the count's
+  `since`, moved on by the time that no read covers, and `seen`, the last read that found no agent, written once a
+  minute. It is there while no agent is live, so a serve that restarts goes on with the count; `obor start` of a
+  stopped project removes it.
+- **A stop serve started that has not ended** (`project/stopped.go`): `.obor/state/stopping` holds the marker's content
+  from before that stop's pause until the stop renames it to `stopped`. Serve's start undoes a stop that left it (its
+  pause ends, the one it replaced is restored while it holds); `obor start` and `obor lead` wake the project from it.
 - **The terminal's outage** (`outage.go`): in memory, and one machine-wide state file per terminal kind,
   `<state home>/terminal-gone-<kind>.json` (since when, and when a serve claimed its owner note), which every serve on
   that terminal shares and the first one to find the terminal back removes. No fact records it.

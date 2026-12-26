@@ -385,6 +385,11 @@ an agent of the project is still live; a serve that is not launchd's (in a pane,
 its socket. `obor start` installs serve again, registers the project and ends the stop's pause (`STARTED <name>`;
 agents start on first use).
 
+A project also goes to sleep by itself: once no agent of it (you included) was live for 24 hours and no task, review,
+brief or nightly is open, serve runs `obor stop "no agent for 24h"`. The owner gets one note, and `obor status` there
+says `asleep: no agent for 24h; obor lead wakes it`. `obor lead` runs `obor start`'s steps first; lines that were not
+delivered reach you then.
+
 ## obor uninstall
 `obor uninstall [--dry-run] [--discard] [--purge] [--force]` undoes what `obor init` set up, in reverse order, and
 prints one line per step: `agents`, `serve`, `panes`, `worktrees`, `branches`, `githooks`, `plugin`, `plugin-links`,

@@ -150,6 +150,10 @@ func (w Web) job() job {
 // plists, in Login Items). "" when the app is there or the backend names no app.
 func (s Service) MissingAppLine() string { return s.backend().missingAppLine(s.job()) }
 
+// Outside is the command line that runs args so that they live on when the job ends; the job's process that starts it
+// gives it a session of its own.
+func (s Service) Outside(args []string) []string { return s.backend().outside(args) }
+
 // Supported: the platform has a service manager (darwin's launchd, linux's systemd user manager when it answers).
 func (s Service) Supported() bool { return s.backend().available() }
 

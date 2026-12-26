@@ -104,12 +104,10 @@ func (s *sleeper) agentsWould(ctx context.Context) (string, string, error) {
 	ownAgent := project.Self(repo, s.Cfg, s.Env)
 	var names []string
 	for _, p := range panes {
-		if p.Label == "" || p.Agent == "" || p.ID == ownPane || ownAgent != "" && p.Label == ownAgent {
+		if p.ID == ownPane || ownAgent != "" && p.Label == ownAgent {
 			continue
 		}
-		info, ok := s.Cfg.AgentLookup(p.Label, "")
-		if ok && (project.LabelOurs(s.Cfg, p.Label, p.Cwd, "") ||
-			info.Cwd != "" && project.LabelOurs(s.Cfg, p.Label, p.Cwd, info.Cwd)) {
+		if projectAgent(s.Cfg, p) {
 			names = append(names, p.Label)
 		}
 	}

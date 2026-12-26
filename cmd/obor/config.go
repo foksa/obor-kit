@@ -105,8 +105,8 @@ func whoami(args []string) int {
 		errf("%v", unknownTerminal(cfg))
 		return 1
 	}
-	if project.Stopped(cfg.Root) { // obor stop: the hooks stand down
-		fmt.Fprintln(out, project.StoppedLine)
+	if note := project.StoppedNote(cfg.Root); note != "" { // the hooks stand down
+		fmt.Fprintln(out, note)
 	}
 	fmt.Fprintf(out, "role: %s\n", w.Role.Role)
 	if w.Agent != "" {

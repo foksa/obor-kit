@@ -22,6 +22,7 @@ import (
 	"obor/internal/config"
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
+	"obor/internal/osnotify"
 	"obor/internal/project"
 	"obor/internal/service"
 	"obor/internal/store"
@@ -72,6 +73,9 @@ type sleepServe struct {
 	paused *event.Pause
 	calls  []string // "<method> <task|lane|note|clear>"
 	asks   int
+	// awake is what its status says keeps the project awake; onAsk runs before each status answer (nil: nothing).
+	awake string
+	onAsk func()
 	// onExit is serve's graceful exit on the exit request (nil: it answers, nothing ends).
 	onExit func()
 	// deletes is what its status says of the session.delete rule, one answer each (the first until armed, then the
@@ -88,10 +92,13 @@ type deleteAnswer struct {
 
 func (f *sleepServe) ask(context.Context) (wire.Status, error) {
 	f.asks++
+	if f.onAsk != nil {
+		f.onAsk()
+	}
 	if !f.up {
 		return wire.Status{}, errors.New("serve down")
 	}
-	ps := &wire.ProjectStatus{Root: f.root, Tasks: f.tasks, Paused: f.paused}
+	ps := &wire.ProjectStatus{Root: f.root, Tasks: f.tasks, Paused: f.paused, Awake: f.awake}
 	if len(f.deletes) > 0 {
 		d := f.deletes[0]
 		if f.armed && len(f.deletes) > 1 {
@@ -1663,5 +1670,125 @@ func TestStoppedProjectWithANewerConfig(t *testing.T) {
 	}
 	if rc, stdout, _ := run(t, p.Root, env, "init"); rc != 1 || !strings.Contains(stdout, "is stopped (obor stop): obor start wakes it") {
 		t.Errorf("init (stopped): exit %d\n%s", rc, stdout)
+	}
+}
+
+// noProcs is a terminal whose panes' processes cannot be read.
+type noProcs struct{ port.PaneControl }
+
+func (noProcs) ProcessInfo(context.Context, string) (port.ProcessInfo, error) {
+	return port.ProcessInfo{}, errors.New("no answer")
+}
+
+// idleStop is a stop serve started (sleeper.Idle) on sleepFx's project, its owner notes recorded.
+func idleStop(t *testing.T) (*testkit.Project, *sleeper, *bytes.Buffer, *[]stopCall, *sleepServe, *[]osnotify.Note) {
+	t.Helper()
+	p, s, out, stops, f := sleepFx(t)
+	notes := &[]osnotify.Note{}
+	s.Idle, s.Why = true, project.NoAgentWhy
+	s.Notify = func(_ context.Context, n osnotify.Note) error { *notes = append(*notes, n); return nil }
+	return p, s, out, stops, f, notes
+}
+
+// The stop serve starts ends as obor stop does, with the marker holding the pause it replaced, and tells the owner once;
+// obor status says the same line. A stop by hand tells nobody and keeps its own line.
+func TestIdleStop(t *testing.T) {
+	p, s, out, stops, f, notes := idleStop(t)
+	shell := p.Herdr() // a labelled pane at its shell is no agent
+	shell.Shell("w1:p1", "pj-l-01", p.LaneDir("L-01"))
+	s.H = &herdr.Socket{Path: herdrtest.Serve(t, shell).Path}
+	paneServe(t, s, f, true)
+	f.paused = &event.Pause{Why: "quota"}
+	if rc := s.stop(context.Background()); rc != 0 {
+		t.Fatalf("exit %d\n%s", rc, out)
+	}
+	if got := strings.Join(f.calls, "|"); got != "pause "+stopPause+"|exit" || len(*stops) != 0 {
+		t.Errorf("calls %q, agent stops %v: want the pause, the exit and no agent stopped", got, *stops)
+	}
+	if !project.Stopped(p.Root) || project.Stopping(p.Root) {
+		t.Errorf("stopped %v, stopping %v: want the marker alone", project.Stopped(p.Root), project.Stopping(p.Root))
+	}
+	if len(*notes) != 1 || (*notes)[0].Title != "obor: proj" || (*notes)[0].Body != "asleep: no agent for 24h; obor lead wakes it" {
+		t.Errorf("owner notes %+v, want the one that proj is asleep", *notes)
+	}
+	if got := project.StoppedNote(p.Root); got != "asleep: no agent for 24h; obor lead wakes it" {
+		t.Errorf("status line %q", got)
+	}
+	m, _, _, err := project.BeginStart(p.Root)
+	if err != nil || m.Why != project.NoAgentWhy || m.PauseWhy != "quota" || m.At.IsZero() {
+		t.Errorf("marker %+v, %v: want its why, its time and the pause it replaced", m, err)
+	}
+
+	_, s, out, _, f, notes = idleStop(t)
+	s.Idle, s.Why, s.Notify = false, "holiday", nil
+	paneServe(t, s, f, true)
+	if rc := s.stop(context.Background()); rc != 0 || len(*notes) != 0 || project.StoppedNote(s.Cfg.Root) != project.StoppedLine {
+		t.Errorf("by hand: exit %d, notes %v, status line %q\n%s", rc, *notes, project.StoppedNote(s.Cfg.Root), out)
+	}
+}
+
+// The stop serve starts reads again under its pause, and once more before serve goes down: a live agent, open work, a
+// terminal that does not answer or a start that took the stop over refuses it. No agent is stopped, serve stays up, the
+// pause it replaced is back and nobody is told.
+func TestIdleStopRefused(t *testing.T) {
+	t.Parallel()
+	agent := func(p *testkit.Project, s *sleeper) {
+		fk := p.Herdr()
+		fk.Agent("w1:p1", "pj-l-01", "idle", p.LaneDir("L-01")).Label = "pj-l-01"
+		s.H = &herdr.Socket{Path: herdrtest.Serve(t, fk).Path}
+	}
+	program := func(p *testkit.Project, s *sleeper) { // a program with no agent reported, as at a trust dialog
+		fk := p.Herdr()
+		fk.Shell("w1:p1", "pj-l-01", p.LaneDir("L-01")).Foreground = 77
+		s.H = &herdr.Socket{Path: herdrtest.Serve(t, fk).Path}
+	}
+	for _, c := range []struct {
+		name string
+		at   int // the status answer from which on it holds (0: from the start)
+		hold func(p *testkit.Project, s *sleeper, f *sleepServe)
+		want string
+	}{
+		{"open work", 0, func(_ *testkit.Project, _ *sleeper, f *sleepServe) { f.awake = "RV-1 open" }, "FAIL not idle: RV-1 open"},
+		{"a live agent", 0, func(p *testkit.Project, s *sleeper, _ *sleepServe) { agent(p, s) }, "FAIL not idle: agent pj-l-01 in pane w1:p1"},
+		{"a live agent after the session deletes", 4, func(p *testkit.Project, s *sleeper, _ *sleepServe) { agent(p, s) },
+			"FAIL not idle: agent pj-l-01 in pane w1:p1"},
+		{"a program with no kind reported", 0, func(p *testkit.Project, s *sleeper, _ *sleepServe) { program(p, s) },
+			"FAIL not idle: agent pj-l-01 in pane w1:p1"},
+		{"a program with no kind reported after the session deletes", 4,
+			func(p *testkit.Project, s *sleeper, _ *sleepServe) { program(p, s) }, "FAIL not idle: agent pj-l-01 in pane w1:p1"},
+		{"its processes not read", 0, func(p *testkit.Project, s *sleeper, _ *sleepServe) {
+			program(p, s)
+			s.H = noProcs{s.H}
+		}, "FAIL pane w1:p1 (pj-l-01): its processes not read: no answer"},
+		{"no terminal", 0, func(p *testkit.Project, s *sleeper, _ *sleepServe) {
+			s.H = &herdr.Socket{Path: filepath.Join(p.Base, "gone.sock")}
+		}, "FAIL the terminal's panes not listed"},
+		{"taken over", 4, func(p *testkit.Project, _ *sleeper, _ *sleepServe) { _ = project.DropStopping(p.Root) },
+			"FAIL a serve start or obor start took this stop over"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			p, s, out, stops, f, notes := idleStop(t)
+			f.paused = &event.Pause{Why: "quota"}
+			f.onAsk = func() {
+				if f.asks >= c.at {
+					c.hold(p, s, f)
+					f.onAsk = nil
+				}
+			}
+			if rc := s.stop(context.Background()); rc != 1 || !strings.Contains(out.String(), c.want) {
+				t.Fatalf("exit %d, want 1 and %q\n%s", rc, c.want, out)
+			}
+			if first := strings.Contains(out.String(), "agents: none running, no work open"); first != (c.at > 0) {
+				t.Errorf("precondition: the first read passed %v, want %v\n%s", first, c.at > 0, out)
+			}
+			if f.paused == nil || f.paused.Why != "quota" || slices.Contains(f.calls, "exit") || len(*stops) != 0 || len(*notes) != 0 {
+				t.Errorf("pause %+v, calls %q, agent stops %v, notes %v: want the replaced pause back and nothing done",
+					f.paused, f.calls, *stops, *notes)
+			}
+			if project.Stopped(p.Root) || project.Stopping(p.Root) {
+				t.Errorf("stopped %v, stopping %v: want neither", project.Stopped(p.Root), project.Stopping(p.Root))
+			}
+		})
 	}
 }

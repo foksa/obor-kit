@@ -121,7 +121,6 @@ func (p *proj) foldNightly(r event.Record) {
 func (a *App) nightly(ctx context.Context, p *proj, fx *Loop) {
 	a.mu.Lock()
 	st, busy := p.night, p.night.running || p.running.Task != ""
-	spent := st.fails[st.step] >= tries
 	cut := p.cutWaits(event.Key{Task: event.NightlyTask, Step: st.step})
 	a.mu.Unlock()
 	if st.running {
@@ -135,22 +134,13 @@ func (a *App) nightly(ctx context.Context, p *proj, fx *Loop) {
 		return
 	}
 	a.handCheck(p, n)
-	if busy || n.At == "" {
+	if busy {
 		return
 	}
-	now := a.opt.Now().Local()
-	step := st.step // a pending intent runs again (G), unless it failed tries times (that day's needs-you)
-	if step == "" || st.done || spent {
-		h, m, ok := config.ParseClock(n.At)
-		if !ok || now.Before(time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location())) {
-			return
-		}
-		step = event.StepNightly + "." + now.Format("2006-01-02")
-		if step == st.step {
-			return // today's has run, or failed tries times
-		}
-	} else if st.fails[step] > 0 && now.Sub(st.failedAt) < nightlyRetry || cut {
-		return // a failed try: the next one after nightlyRetry; a cut one: after its delay (uncounted)
+	now := a.opt.Now()
+	step := nightlyStep(st, n.At, now)
+	if step == "" || step == st.step && (st.fails[step] > 0 && now.Sub(st.failedAt) < nightlyRetry || cut) {
+		return // none owed; a failed try: the next one after nightlyRetry; a cut one: after its delay (uncounted)
 	}
 	if a.diskIsLow(p, fx) {
 		return
@@ -167,6 +157,27 @@ func (a *App) nightly(ctx context.Context, p *proj, fx *Loop) {
 		a.mu.Unlock()
 		a.wake()
 	}()
+}
+
+// nightlyStep is the step of the run st owes at now with nightly.at at ("": none): the pending intent's again (G),
+// unless it failed tries times (that day's needs-you), else today's once its time has come, unless it has run or failed
+// tries times.
+func nightlyStep(st nightlyState, at string, now time.Time) string {
+	if at == "" {
+		return ""
+	}
+	if st.step != "" && !st.done && st.fails[st.step] < tries {
+		return st.step
+	}
+	now = now.Local()
+	h, m, ok := config.ParseClock(at)
+	if !ok || now.Before(time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location())) {
+		return ""
+	}
+	if step := event.StepNightly + "." + now.Format("2006-01-02"); step != st.step {
+		return step
+	}
+	return ""
 }
 
 // handCheck settles a nightly RED needs-you from the last full check, a hand run's too: serve's own nightly would

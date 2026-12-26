@@ -159,7 +159,7 @@ func (a *App) Serve(ctx context.Context) error {
 		err = st.Err()
 		refresh := a.opt.Refresh(err)
 		a.mu.Lock()
-		a.connected = false
+		a.disconnected()
 		a.mu.Unlock()
 		switch {
 		case ctx.Err() != nil || refresh:
@@ -245,6 +245,7 @@ func (a *App) loadProject() {
 	a.noteWoke(p)
 	a.mu.Unlock()
 	a.endServeNeeds(p)
+	a.undoStopping(p) // after noteWoke: the panes of a project that was going to sleep are not restored
 	a.loadOnce.Do(func() { close(a.loaded) })
 }
 

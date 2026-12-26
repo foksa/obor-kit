@@ -290,3 +290,18 @@ func TestParseSystemdShow(t *testing.T) {
 		}
 	}
 }
+
+// A command that must outlive the job leaves the unit's control group on systemd, and runs as it is elsewhere.
+func TestOutside(t *testing.T) {
+	t.Parallel()
+	args := []string{"/kit/obor", "stop", "no agent for 24h"}
+	if got, want := strings.Join(systemdBackend{}.outside(args), "|"),
+		"systemd-run|--user|--scope|--quiet|--collect|--|/kit/obor|stop|no agent for 24h"; got != want {
+		t.Errorf("systemd: %q, want %q", got, want)
+	}
+	for _, b := range []backend{launchdBackend{}, noneBackend{}} {
+		if got := strings.Join(b.outside(args), "|"); got != strings.Join(args, "|") {
+			t.Errorf("%q: %q, want the command as it is", b.name(), got)
+		}
+	}
+}

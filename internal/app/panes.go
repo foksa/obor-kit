@@ -45,6 +45,9 @@ func (a *App) connect(ctx context.Context, snap port.Snapshot, restoring bool) {
 		}
 	}
 	a.dropGoneWaits()
+	if !a.goneAt.IsZero() {
+		a.unread, a.goneAt = a.unread+now.Sub(a.goneAt), time.Time{}
+	}
 	a.connected = true
 	a.connAt = now
 	a.streams++
@@ -73,6 +76,9 @@ func (a *App) connect(ctx context.Context, snap port.Snapshot, restoring bool) {
 	}
 	a.check(ctx, true)
 }
+
+// disconnected notes the terminal stream's end (under mu).
+func (a *App) disconnected() { a.connected, a.goneAt = false, a.opt.Now() }
 
 // shares: a pane of panes is known.
 func shares(known map[string]*seen, panes []port.Pane) bool {

@@ -87,13 +87,14 @@ var rules = []rule{
 	{name: ruleRoleDone, needs: needsTerminal, when: roleDoneRule},           // a role agent done with no open work for roleDoneAfter
 	{name: ruleWorkerStart, needs: needsTerminal, settle: workerStartSettle, when: workerStartRule},
 	{name: ruleNightly, needs: needsNoTerminal, when: nightlyGreenRule}, // a GREEN full check's changed non-gating failure
+	{name: ruleSleep, needs: needsTerminal, when: sleepRule},            // no agent for a day and no open work: the project's stop
 }
 
 // rulePass runs each of rs on the project once (the merge loop's goroutine, after the pass's lines, on the pass's
 // adapters fx): a rule whose condition has held for its settle acts; a failed action counts, and ruleFails in a row put
 // one needs-you naming the first such rule in force (task key rule), ended once no rule fails that often. A project
-// that does not merge (no integrator) runs only the owner-wait facts' rule and the quiet hours' summary: they
-// record and report what the observation and the log already prove (a reconnect's snapshot included), while
+// that does not merge (no integrator) runs only the owner-wait facts' rule, the quiet hours' summary and the sleep
+// rule: they read what the observation and the log already prove (a reconnect's snapshot included), while
 // every merge-dependent rule stays gated. None of rs runnable is nothing (no settle, no needs-you).
 // With no terminal (now, or on the pass that built fx: Loop.offline) only the rules that need none run, on adapters
 // that read no pane. A rule left out keeps what it recorded and loses its live state, so its settle counts from a
@@ -112,7 +113,7 @@ func (a *App) rulePass(ctx context.Context, rs []rule, fx *Loop) {
 	}
 	failing, now, ran, left := "", a.opt.Now(), false, false
 	for _, r := range rs {
-		if !merging && r.name != ruleOwnerWaiting && r.name != ruleQuiet {
+		if !merging && r.name != ruleOwnerWaiting && r.name != ruleQuiet && r.name != ruleSleep {
 			continue
 		}
 		if !up && r.needs != needsNoTerminal {

@@ -865,6 +865,33 @@ apart and works from the fresh snapshot once the terminal is back. Meanwhile:
   `not connected` in place of `not running` when the terminal runs and refuses the subscription.
 - After 5 minutes the owner gets one note (`terminal_gone`, "Owner notifications").
 
+**A project with no agent goes to sleep** (rule `sleep`, `internal/app/sleep.go`): serve stops its own project once no
+agent of it was live in any pane for 24 hours and no work is open. A project that does not merge goes to sleep too.
+- **Live** is any agent in the project's group, and one in another group whose pane has a project agent's label and
+  cwd, whatever its status (idle, waiting on the owner and unknown included). So is a pane with such a label and cwd
+  whose foreground program is not its shell while no agent is reported there, such as an agent at its trust dialog
+  (`livePanes`, `cmd/obor/kindswitch.go`; read at most once a minute); a labelled pane at its shell is not. An agent
+  seen live starts the 24 hours again.
+- **Time that no read covers** (no terminal, a failed read of a pane's processes, a restore, a config that does not
+  load, serve down) does not count.
+  Past 10 minutes of it the 24 hours start again, because an agent may have come and gone unseen. A serve restart goes on
+  with the count (`.obor/state/no-agent.json`); `obor start` of a stopped project starts it again.
+- **Open work holds the stop, not the count**, because a nightly every night would else start the count again every
+  day: an open task, a waiting dispatch, a queued or open review, an open brief, a running or due nightly, an effect
+  that runs (a merge, a publish), a pending self-restart. A wait on the owner, a watch, an undelivered line, a needs-you
+  about a line or the disk, and a nightly that low disk holds do not hold it.
+- **The stop** is `obor stop "no agent for 24h"` (`sleepSelf`, `cmd/obor/sleep.go`) in a process that outlives serve (a
+  session of its own; under systemd also a scope of its own, because systemd ends the unit's whole control group). Its
+  output is `.obor/state/stop.log`, the last such stop's only. It stops no agent: under its pause, and again just before
+  serve goes down, it reads serve's status (`awake`) and the terminal's panes, and refuses on a live agent, open work or
+  a failed read. A refusal is one line in serve's log and a try 10 minutes later, never a needs-you.
+- **A stop that is cut** leaves `.obor/state/stopping`. Serve's next start undoes the stop, so the project is awake;
+  `obor lead` and `obor start` wake the project from that file as from the marker. A stop that still runs finds its file
+  gone and refuses.
+- **The owner** gets one note (kind `needs_you`): `asleep: no agent for 24h; obor lead wakes it`, which `obor status`
+  shows in the project too. The stop waits while quiet hours would hold that note, because no serve is left to send it
+  in the morning.
+
 - **merge** (Go `internal/checks`, run by obor serve's gate; `obor nightly` and the after-merge commands share its runner):
   scratch worktree detached at the target; `--no-ff --no-commit`; `lanes.links` symlinked into the scratch;
   `lane_setup`, `merge.compile` each under its timeout (without `merge.compile`, a moved candidate runs `merge.check`
@@ -1443,7 +1470,8 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   `session.delete` rule still has sessions to delete (its status' `sessions_to_delete`: the stopped role agents'
   sessions among them, as the rule alone decides; the rule pass runs under stop's pause) and says `sessions: N
   handled (a failed delete is a line in serve's log)`, or past the bound `sessions: N handled, M left: the next obor
-  start deletes them`. N is what left the rule's list, deleted or failed.
+  start deletes them`. N is what left the rule's list, deleted or failed. Serve runs the same stop on its own project
+  after 24 hours with no agent ("Serve's work: merge and dispatch").
 - **`obor stop --free [--dry-run]`** (`cmd/obor/sleep.go`): after the stop, on an already-stopped project too, it
   removes the project's clean worktrees under `lanes.dir` — every configured lane, every role worktree, `merge`,
   `merge-nightly` and any other registered worktree of the repo there, never the main checkout or a path outside —

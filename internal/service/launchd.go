@@ -495,6 +495,9 @@ func (launchdBackend) listServes(j job) ([]string, error) {
 // lockWeb takes no lock: launchd's web verbs keep their own order (bootout, then bootstrap).
 func (launchdBackend) lockWeb(context.Context, job) (func(), error) { return func() {}, nil }
 
+// outside: launchd ends the job's process group only, so a session of its own is enough.
+func (launchdBackend) outside(args []string) []string { return args }
+
 // missingAppLine is the one line `obor serve install` prints when the obor app is not installed in j's home:
 // the plists then carry no AssociatedBundleIdentifiers, so Login Items names no app.
 func (launchdBackend) missingAppLine(j job) string {

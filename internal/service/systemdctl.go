@@ -551,6 +551,12 @@ func (b systemdBackend) listServes(job) ([]string, error) {
 	return filepath.Glob(filepath.Join(b.dir, "obor-serve-*.service"))
 }
 
+// outside: systemd ends every process in the unit's control group, whatever its session, so args run in a scope of
+// their own.
+func (systemdBackend) outside(args []string) []string {
+	return append([]string{"systemd-run", "--user", "--scope", "--quiet", "--collect", "--"}, args...)
+}
+
 // missingAppLine: systemd units name no app, so there is no warning.
 func (systemdBackend) missingAppLine(job) string { return "" }
 

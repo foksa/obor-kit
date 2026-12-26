@@ -104,7 +104,8 @@ func (r leadRun) run(ctx context.Context, args []string) int {
 		}
 		r.t = t
 	}
-	if project.Stopped(cfg.Root) { // no lead starts in a stopped project: obor start's steps go first
+	// No lead starts in a stopped project, or in one whose own stop has not ended: obor start's steps go first.
+	if project.Stopped(cfg.Root) || project.Stopping(cfg.Root) {
 		s := r.wake
 		if s == nil {
 			s = &sleeper{Cfg: cfg, Env: r.env, Cwd: r.dir, Out: r.out, H: r.t.Control}

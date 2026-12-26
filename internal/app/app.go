@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/config"
 	"obor/internal/osnotify"
 	"obor/internal/settings"
 	"obor/internal/store"
@@ -67,6 +68,9 @@ type Options struct {
 	Inboxed func(agent string) (session string, ok bool)
 	// Exit ends serve gracefully, as a signal does (the socket's exit request, obor stop; nil: refused).
 	Exit func()
+	// Sleep runs obor stop on this project in a process that outlives serve, and returns once that stop ended with why
+	// it stopped nothing, or once ctx ended (the stop goes on). Nil: serve never puts its project to sleep (sleep.go).
+	Sleep func(ctx context.Context) error
 	// Binary: the obor binary the kit's shim would run now when it is another file than this serve's (selfexec's
 	// Next: its path and its `version` line; nil: not watched). Asked once per Follow; serve then restarts itself on it
 	// (follow.go).
@@ -101,6 +105,9 @@ type Options struct {
 	// backend; a terminal toast cannot withdraw): a key never shown or already removed is no error (nil: nothing
 	// can be withdrawn).
 	Withdraw func(ctx context.Context, key string) error
+	// Live is the panes among panes that run an agent of cfg's project, one with no kind reported told by its pane's
+	// processes; an error: those were not read. Nil: serve never puts its project to sleep (sleep.go).
+	Live func(ctx context.Context, cfg *config.Config, panes []port.Pane) ([]port.Pane, error)
 	// Outage is how serve tells the owner that its terminal is not running (outage.go; nil: the outage is not
 	// recorded, noted or in the status).
 	Outage *TerminalOutage
@@ -136,6 +143,8 @@ type App struct {
 	since     time.Time  // when New made it: obor status's "serve: up since"
 	connAt    time.Time  // when the current terminal connection came up (connect): a lane's first pane waits Gone only while it is younger than Gone
 	connected bool
+	goneAt    time.Time        // when the last terminal stream ended (zero: one is up, or none was)
+	unread    time.Duration    // the time with no terminal stream that the sleep rule has not counted yet (sleep.go)
 	outage    outage           // the terminal's outage (outage.go; zero: none)
 	streams   int              // terminal streams connected (connect): a pass that saw one end ran on no snapshot of it
 	termVer   string           // the terminal serve is connected to (or was last): its snapshot's version
@@ -292,6 +301,8 @@ type proj struct {
 	reg   identity.Registry
 	out   outbox.Outbox
 	night nightlyState
+	// sleep: the time without an agent and the stop it started (sleep.go).
+	sleep sleepState
 	// wtAgents: the configured reviewer and deep dive as the config last loaded names them (wtAgentsNow): the role
 	// agents whose role worktree serve moves (roleworktree.go). briefAgents: the role agents a brief counts for as the
 	// config last loaded names them (briefAgentsNow, idle.go). Under mu.

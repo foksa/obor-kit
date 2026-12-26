@@ -525,7 +525,7 @@ func (s *Setup) uninstallRegistration(o uninstallOpts, add func(name, state, for
 // uninstallFiles removes obor stop's marker (obor init refuses a stopped project), keeps the config and, unless
 // --purge, the state; --purge removes it and the other gitignored obor files.
 func (s *Setup) uninstallFiles(o uninstallOpts, add func(name, state, format string, a ...any) *ustep) {
-	marks := []string{project.StoppedFile(s.root), project.StartingFile(s.root)}
+	marks := []string{project.StoppedFile(s.root), project.StartingFile(s.root), project.StoppingFile(s.root)}
 	held := false
 	for _, m := range marks {
 		if _, err := os.Lstat(m); err == nil {

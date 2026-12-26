@@ -132,6 +132,19 @@ type PauseReq struct {
 
 func (PauseReq) Method() string { return MethodPause }
 
+// EndStopPause is the request that ends obor stop's pause at now: the pause m says it replaced goes on while it has
+// not expired, else none.
+func EndStopPause(id Envelope, m project.StopMarker, now time.Time) *PauseReq {
+	r := &PauseReq{Envelope: id}
+	r.CallID = NewCallID()
+	if m.PauseWhy != "" && (m.PauseUntil == 0 || m.PauseUntil > now.Unix()) {
+		r.Why, r.Until = m.PauseWhy, m.PauseUntil
+	} else {
+		r.Clear = true
+	}
+	return r
+}
+
 // ReviewReq is the lead's review request (obor review start): After the tasks it waits for, Note the lead's note; Clear
 // ends the open request.
 type ReviewReq struct {

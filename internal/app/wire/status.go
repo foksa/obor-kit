@@ -92,6 +92,9 @@ type ProjectStatus struct {
 	// SessionsToDelete is how many recorded sessions serve's session.delete rule still has to delete (sessiondelete.go:
 	// the ones it would delete now and those it deletes now): obor stop waits on it before it takes serve down.
 	SessionsToDelete int `json:"sessions_to_delete,omitempty"`
+	// Awake is what keeps the project from going to sleep by itself, a live agent or open work (App.awake; "":
+	// nothing): the stop serve starts reads it again before it stops anything.
+	Awake string `json:"awake,omitempty"`
 }
 
 // RunningStep is one step that runs without an agent, as obor status' running line lists it: the merge loop's

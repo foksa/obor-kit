@@ -31,3 +31,13 @@ func LabelOurs(cfg *config.Config, label, cwd, dir string) bool {
 	}
 	return in(cfg.Root) || strings.HasPrefix(c, Physical(cfg.LanesDir())+"/")
 }
+
+// AgentPane: a pane labelled label with cwd is an agent's of cfg's project: the label is the agent's name, the cwd the
+// project's or the agent's own, whatever runs in it.
+func AgentPane(cfg *config.Config, label, cwd string) bool {
+	if label == "" {
+		return false
+	}
+	info, ok := cfg.AgentLookup(label, "")
+	return ok && (LabelOurs(cfg, label, cwd, "") || info.Cwd != "" && LabelOurs(cfg, label, cwd, info.Cwd))
+}

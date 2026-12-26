@@ -243,14 +243,14 @@ type Input struct {
 }
 
 // Notes is the project's own lines for Input.Notes: warn (config.LoadReader's, "" for none), then
-// project.StoppedLine when root is stopped (obor stop).
+// project.StoppedNote when root is stopped.
 func Notes(root, warn string) []string {
 	var out []string
 	if warn != "" {
 		out = append(out, warn)
 	}
-	if project.Stopped(root) {
-		out = append(out, project.StoppedLine)
+	if note := project.StoppedNote(root); note != "" {
+		out = append(out, note)
 	}
 	return out
 }
