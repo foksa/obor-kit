@@ -25,8 +25,10 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
 - **Merged for the next release: a session's scratch folder goes with it** (T-2398, T-2399, T-2400; RV-468). The folder is renamed at once and emptied by a detached process, so its size holds nothing up.
   **Seen live 12-26 11:12** (ob-int: its record carried `scratch`, the folder is gone). The two tries before failed because Claude's marketplace `obor-kit-dev` pointed at `../obor-kit-wt/L-01`; it points at this checkout since 12-26 (owner: yes;
   `~/.claude/settings.json`, `~/.claude/plugins/known_marketplaces.json`, each with a `.bak-2026-12-26` beside it; what had set it is unknown). A session started before the change leaves its folder.
-- **In work for the next release (12-26): Shown can be cleared** (T-2401 checkboxes and Delete on the list, then T-2402 temporary originals go too; one review after T-2402). T-2401 merged (b4c0e3e) and tried by the lead on a copy of slingshot-game's list: a range, all but one of 134 deleted. Look at T-2402 by hand before the review closes.
-  After the release, with the owner's yes to an exact list: slingshot-game's old scratch folders (4.2 GB in 62), whose sessions began before T-2398.
+- **Merged for the next release (12-26): Shown can be cleared** (T-2401, T-2402, RV-469 closed with no finding; both tried by the lead by hand on throwaway projects).
+  After the release, with the owner's yes to an exact list: slingshot-game's old scratch folders (4.2 GB in 62), whose sessions began before T-2398. A shown page whose temporary original can never be removed stays and the nightly says so each night: if it
+  happens, let the 30-day removal drop the page anyway.
+- **Before v0.68.0:** the notes and guide (T-2403), the owner's desktop app trial, a green full check on the last code (the 02:00 nightly counts).
 - **Nightly 12-26 (GREEN on ac33a18), two non-gating reds to see again in the check before the release:** pi's PI-L6, pi 1.12.0 writing its new `lastChangelogVersion` into `~/.pi/agent/settings.json` at its first start (expected once per pi
   version; a second red is real); web e2e `hostile.spec.ts:148` [chrome], the shown page's own button left its result empty for 5 s (passed alone at once after; a second red: find the cause, do not raise the timeout).
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
