@@ -25,6 +25,8 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
 - **Merged for the next release: a session's scratch folder goes with it** (T-2398, T-2399, T-2400; RV-468). The folder is renamed at once and emptied by a detached process, so its size holds nothing up.
   **Not seen live yet:** the first try (12-25 22:19, ob-int) recorded no scratch path, because Claude's marketplace `obor-kit-dev` points at `../obor-kit-wt/L-01` (`~/.claude/settings.json`, `~/.claude/plugins/known_marketplaces.json`),
   so this project's Claude hooks and skills run that lane's build, not the main checkout's. **The owner is asked (12-25)** to have both changed to this checkout; then repeat the check on the next Claude session that ends.
+- **Nightly 12-26 (GREEN on ac33a18), two non-gating reds to see again in the check before the release:** pi's PI-L6, pi 1.12.0 writing its new `lastChangelogVersion` into `~/.pi/agent/settings.json` at its first start (expected once per pi
+  version; a second red is real); web e2e `hostile.spec.ts:148` [chrome], the shown page's own button left its result empty for 5 s (passed alone at once after; a second red: find the cause, do not raise the timeout).
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's
