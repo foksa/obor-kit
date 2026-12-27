@@ -31,7 +31,7 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
 - **v0.69.0 (the owner said yes 12-27) carries:** a click on a shown image opens it large (T-2407, tried by the lead in Chrome and in WebKit and Chromium phone profiles, not on a real phone), one screen read per dialog (T-2406, T-2409, RV-472 closed), agy's "always allow" holds (T-2404, RV-470 closed), and a project with no agent for 24 h goes to sleep by itself (T-2405, RV-471 closed;
   tried by the lead under launchd on a throwaway project: asleep 90 s after serve's start with a backdated count, `obor start` woke it with a new count. Not tried on Linux). The owner wants both
   in the next release, no v0.68.1. tunnel-game and usage-window-starter are stopped and freed (12-26, the owner's yes).
-- **Full check by hand 12-26 12:36: GREEN** on the code of v0.68.0; the two non-gating reds of the night before (pi's PI-L6 at pi 1.12.0's first start, web e2e `hostile.spec.ts:148`) passed. A second red of the web one: find the cause, do not raise the timeout.
+- **Full check by hand 12-26 12:36: GREEN** on the code of v0.68.0; the two non-gating reds of the night before (pi's PI-L6 at pi 1.12.0's first start, web e2e `hostile.spec.ts:148`) passed.
 - **The owner is thinking about it (12-25), do not build:** a reply path from a lead to the desktop app. The lead's proposal: a mailbox, the lead answers with one command, obor
   keeps the reply, Claude reads it when the owner asks; no notification at first. Without it a lead answers in its own chat only.
 - **Next release: the removal of the hook kinds' screen rules** (`docs/research/v0.66.0-fix-plan.md` lists what it must handle; Claude's

@@ -166,12 +166,15 @@ test("a click in a shown page cannot reach the page around it, move or open a ta
       try { alert("hello"); } catch {}
       for (const id of ["top", "blank", "save"]) document.getElementById(id).click();
       document.getElementById("out").textContent = got.join("\\n");
-    };</script>`);
+    };
+    document.getElementById("out").textContent = "ready";</script>`);
   await page.evaluate(() => (document.cookie = "own=1"));
   expect(await page.evaluate(() => document.cookie), "precondition: obor web's page has a cookie to read").toContain("own=1");
   let downloads = 0;
   page.on("download", () => downloads++);
   const frame = page.frameLocator("iframe");
+  // the button is on the page before the script that gives it its handler has run: a click then does nothing
+  await expect(frame.locator("#out"), "the page's script set the click's handler").toHaveText("ready");
   await frame.getByRole("button", { name: "Go" }).click();
   await expect(frame.locator("#out")).toHaveText(
     ["parent.document", "parent.location", "localStorage", "cookie", "top.location", "window.open"].map((k) => k + " stopped").join("\n"));
