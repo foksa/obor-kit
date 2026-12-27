@@ -9,6 +9,8 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-27 (owner): **a click on a shown image opens it large** (T-2407). It narrows the 12-24 "one page to look at, nothing more": images still pick nothing and tell no agent anything.
+  Trial defaults, the lead's: one viewer over the whole window for single and several images, in place of the single image's `Fit | Full size` control; no going from image to image inside it.
 - 2026-12-26 (owner: yes, to the lead's proposal): **deleting a page in Shown also deletes the agent's original when it is a temporary file, never one in a project folder** (T-2402, on top
   of T-2401, the list's checkboxes). The owner's words: "I want to delete everything in shown, I don't want to clean leftovers after"; "Only project files should be in project". The 30-day removal
   does the same. Rejected: asking agents to write into a folder of Shown (they forget). Measured in slingshot-game: 62 scratch folders hold 4.2 GB, of which about 250 MB was ever shown, so the rest is T-2398's.
