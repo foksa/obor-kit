@@ -116,15 +116,28 @@ test("a shown page's script runs, and no request of it reaches obor web or anoth
   await intact(page, request, s);
 });
 
+// tried is a script that runs attack after 200 ms and then tells the page around it that it did.
+const tried = (attack: string) => `<script>setTimeout(() => { ${attack}; parent.postMessage("tried", "*"); }, 200)</script>`;
+
 // GOES moves the frame itself to another document; each would draw REACHED.
 const GOES: [string, () => string][] = [
-  ["obor web's address", () => `<script>setTimeout(() => location = "${backend()}/?probe=go", 200)</script>`],
-  ["another host", () => `<script>setTimeout(() => location = "${otherURL}/?probe=go", 200)</script>`],
-  ["a data: address", () => `<script>setTimeout(() => location = "data:text/html,<p>REACHED</p>", 200)</script>`],
-  ["a blob: address", () => `<script>setTimeout(() => location = URL.createObjectURL(new Blob(["<p>REACHED</p>"], { type: "text/html" })), 200)</script>`],
+  ["obor web's address", () => tried(`location = "${backend()}/?probe=go"`)],
+  ["another host", () => tried(`location = "${otherURL}/?probe=go"`)],
+  ["a data: address", () => tried(`location = "data:text/html,<p>REACHED</p>"`)],
+  ["a blob: address", () => tried(`location = URL.createObjectURL(new Blob(["<p>REACHED</p>"], { type: "text/html" }))`)],
   ["a meta refresh", () => `<meta http-equiv="refresh" content="0;url=${otherURL}/?probe=go">`],
-  ["a link clicked by its script", () => `<a id="a" href="${otherURL}/?probe=go">x</a><script>setTimeout(() => a.click(), 200)</script>`],
+  ["a link clicked by its script", () => `<a id="a" href="${otherURL}/?probe=go">x</a>${tried("a.click()")}`],
 ];
+
+// recordSigns records, from the next page load on, what obor web's page hears of a shown page: its messages, and the
+// violations of obor web's policy, which a browser reports there when it refuses to move the frame.
+const recordSigns = (page: Page) => page.addInitScript(() => {
+  if (window !== top) return;
+  const got: string[] = ((window as unknown as { signs: string[] }).signs = []);
+  addEventListener("message", (e) => got.push(`message ${e.data}`));
+  addEventListener("securitypolicyviolation", (e) => got.push(`${e.violatedDirective} ${e.blockedURI}`));
+});
+const signs = (page: Page) => page.evaluate(() => (window as unknown as { signs: string[] }).signs);
 
 for (const [name, attack] of GOES) {
   test(`a shown page cannot move its frame to ${name}`, async ({ page, request }) => {
@@ -136,8 +149,13 @@ for (const [name, attack] of GOES) {
     if (network) await expect.poll(() => probes(request), { message: "the control: it arrives from a plain frame" }).toEqual(["go"]);
     else await expect(page.frameLocator("iframe").getByText("REACHED"), "the control: a plain frame goes there").toBeVisible();
 
+    await recordSigns(page);
     const s = await openShown(page, request, html);
-    await expect(page.locator("iframe")).toBeVisible();
+    // a meta refresh runs no script: the policy's refusal is what shows the browser got to it
+    const [sign, message] = html.includes("<script>")
+      ? ["message tried", "the shown page's script tried the attack"]
+      : [`frame-src ${otherURL}`, "obor web's policy refused the shown page's refresh"];
+    await expect.poll(() => signs(page), { message }).toContain(sign);
     await settle(page);
     expect(await probes(request)).toEqual([]);
     await expect(page.frameLocator("iframe").getByText("REACHED")).toHaveCount(0);

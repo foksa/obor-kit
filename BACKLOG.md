@@ -149,7 +149,6 @@ with the owner; nothing is removed until he says so.
 - (RV-442 design concern) opencode's media jobs run in the background and may write several files the host names (a changed
   extension, a `-1` name), while the guard checks the one `path` asked for before the job starts. If it matters: check every
   real destination, or refuse what cannot be known.
-- (T-2411's worker, 12-27) after v0.69.0: the six "cannot move its frame to …" tests in `web/e2e/hostile.spec.ts` wait for the iframe and 1.2 s, not for the shown page's script; on a loaded machine they can pass without the attack tried. Small, tests only.
 - (RV-415 design concern) serve's status gives an agent's blocked wait as an age; every client converts it with its own
   clock. An absolute observation time at the status boundary would remove that; take it with the next status/view change.
 - (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,
