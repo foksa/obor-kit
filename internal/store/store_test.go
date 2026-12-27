@@ -3,6 +3,7 @@ package store
 import (
 	"compress/gzip"
 	"database/sql"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -162,6 +163,78 @@ func TestOpenROOnMissingFile(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("OpenRO created %s (%v), want no file", path, err)
+	}
+}
+
+// TestBusy: Busy recognizes SQLITE_BUSY and SQLITE_LOCKED by their primary result code (the low byte of an
+// extended one), through the open's wrap; other SQLite codes and a plain error whose text says locked are not
+// busy.
+func TestBusy(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		code int
+		want bool
+	}{
+		{5, true}, {6, true}, {5 | 2<<8, true}, {6 | 1<<8, true},
+		{0, false}, {1, false}, {26, false}, {5 << 8, false},
+	} {
+		if got := busyCode(c.code); got != c.want {
+			t.Errorf("busyCode(%d) = %v, want %v", c.code, got, c.want)
+		}
+	}
+	if Busy(errors.New("database is locked (5) (SQLITE_BUSY)")) {
+		t.Error("Busy accepted a plain error whose text says locked, want false")
+	}
+
+	path := newPath(t)
+	rw, err := OpenRW(path)
+	if err != nil {
+		t.Fatalf("OpenRW: %v", err)
+	}
+	if _, err := rw.Exec("CREATE TABLE probe (x INTEGER)"); err != nil {
+		t.Fatalf("create probe: %v", err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatalf("close writer: %v", err)
+	}
+	lock, err := sql.Open("sqlite", "file:"+path+"?mode=rw&_pragma=busy_timeout(0)&_pragma=locking_mode(EXCLUSIVE)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock.SetMaxOpenConns(1)
+	if _, err := lock.Exec("BEGIN EXCLUSIVE"); err != nil {
+		lock.Close()
+		t.Fatalf("lock store: %v", err)
+	}
+	if db, err := OpenRO(path); err == nil {
+		db.Close()
+		t.Fatal("OpenRO on a locked store succeeded, want SQLITE_BUSY")
+	} else if !Busy(err) {
+		t.Errorf("Busy(%v) = false, want true (SQLITE_BUSY through the open's wrap)", err)
+	}
+	if _, err := lock.Exec("ROLLBACK"); err != nil {
+		t.Errorf("unlock store: %v", err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Errorf("close store lock: %v", err)
+	}
+
+	bad := newPath(t)
+	if err := os.WriteFile(bad, []byte("not a database\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if db, err := OpenRO(bad); err == nil {
+		var n int
+		err := db.QueryRow("SELECT count(*) FROM sqlite_master").Scan(&n)
+		db.Close()
+		if err == nil {
+			t.Fatal("a query on a store that is no database succeeded")
+		}
+		if Busy(err) {
+			t.Errorf("Busy(%v) = true on a store that is no database, want false", err)
+		}
+	} else if Busy(err) {
+		t.Errorf("Busy(%v) = true on a store that is no database, want false", err)
 	}
 }
 

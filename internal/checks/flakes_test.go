@@ -329,7 +329,7 @@ func TestFlakeLogNightly(t *testing.T) {
 
 	t.Run("lane_setup timeout: logged", func(t *testing.T) {
 		t.Parallel()
-		k, r := nightlyRunner(t, cmd("lane_setup", map[string]any{"cmd": `echo "--- FAIL: Test_setup (0.01s)"; sleep 5`, "timeout": 1}))
+		k, r := nightlyRunner(t, cmd("lane_setup", map[string]any{"cmd": `echo "--- FAIL: Test_setup (0.01s)"; sleep 30`, "timeout": 1}))
 		if h := r.laneSetup(); h == nil || h.red == nil || h.red.rc != 124 {
 			t.Fatalf("precondition: lane_setup timed out (red, rc 124), got %+v", h)
 		}

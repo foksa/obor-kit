@@ -32,10 +32,11 @@ import (
 // (docs/agents/integrations.md "The event feed"); a single project's prints none of them. Serve up: its feed
 // (wire.Feed); serve down: the store, the same records (design rule 7). --follow keeps on: serve's stream,
 // and across serve's restart (or while it is down) the store's records then serve again, from the last seq
-// printed; with --all it also rereads the project list every 5 s (a new project joins at its end, a departed
-// one stops, a returning one resumes after its left line's seq at the same root). It ends on INT or TERM (exit 0). FAIL:
-// serve's refusal or an unreadable store (exit 1); a usage error exit 2. With --all no project in the cwd is
-// needed.
+// printed; a following feed's read of a store another process holds locked for a moment is asked again from
+// the same cursor; with --all it also rereads the project list every 5 s (a new project joins at its end, a
+// departed one stops, a returning one resumes after its left line's seq at the same root). It ends on INT or
+// TERM (exit 0). FAIL: serve's refusal or a store failure other than a following feed's busy read (exit 1); a
+// usage error exit 2. With --all no project in the cwd is needed.
 func eventsCmd(args []string) int {
 	opts, ok := eventsArgs(args)
 	if !ok {
@@ -218,10 +219,12 @@ type feedOpts struct {
 // runFeed is one project's feed loop, the one path the single-project and --all commands share: serve's feed,
 // the store while serve is down or restarting, then serve again, from the last seq handed on. Without follow
 // it returns once the log from the cursor is drained; with follow it streams on until ctx ends it. A failure
-// outside --all is returned (a store failure wrapped "events: …": caller prints FAIL). In --all company a
-// store or serve failure warns once per episode ("WARN events <name>: …" on stderr) and, with follow, is
-// retried after feedRetry instead of returning; without follow it is returned after the warning. A failed
-// write of a record returns its *writeFailure.
+// outside --all is returned (a store failure wrapped "events: …": caller prints FAIL), except a following
+// feed's store read that finds the store busy (SQLITE_BUSY or SQLITE_LOCKED, store.Busy): that waits feedRetry
+// and asks again from the same cursor, silently. In --all company a store or serve failure warns once per
+// episode ("WARN events <name>: …" on stderr) and, with follow, is retried after feedRetry instead of
+// returning; without follow it is returned after the warning. A failed write of a record returns its
+// *writeFailure.
 //
 // With opts.joined set, runFeed hands it the starting cursor once (an atEnd cursor once resolved) before
 // this join's records and its caught_up line; a failure before an atEnd cursor resolves hands none, and a
@@ -233,9 +236,10 @@ type feedOpts struct {
 // follow a printed record reaching the end, a drained store and an already-empty backlog are. A failure
 // before that moment hands none, and a retry that gets there hands it then. The log's end is read once at
 // the top of the loop when an at-end cursor needs resolving or a follower owes its caught_up line and the
-// end is unknown: a failed read warns once and retries (outside --all it is returned), and no feed read
-// starts while a caught_up line is owed and the end is unknown. An at-end cursor without follow returns
-// once the end is read and its joined and caught_up lines are handed on.
+// end is unknown: a failed read warns once and retries in --all, outside it a following feed retries a busy
+// read and returns any other failure; no feed read starts while a caught_up line is owed and the end is
+// unknown. An at-end cursor without follow returns once the end is read and its joined and caught_up lines
+// are handed on.
 func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wire.FeedRecord) error) error {
 	after := opts.after
 	resolved := !opts.atEnd
@@ -299,12 +303,13 @@ func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wi
 				if ctx.Err() != nil {
 					return nil
 				}
-				if !opts.all {
+				if opts.all {
+					warnOnce(err)
+					if !opts.follow {
+						return err
+					}
+				} else if !opts.follow || !store.Busy(err) {
 					return fmt.Errorf("events: %w", err)
-				}
-				warnOnce(err)
-				if !opts.follow {
-					return err
 				}
 				if !waitFeedRetry(ctx) {
 					return nil
@@ -356,12 +361,13 @@ func runFeed(ctx context.Context, root, name string, opts feedOpts, each func(wi
 			case ctx.Err() != nil:
 				return nil
 			case ferr != nil:
-				if !opts.all {
+				if opts.all {
+					warnOnce(ferr)
+					if !opts.follow {
+						return ferr
+					}
+				} else if !opts.follow || !store.Busy(ferr) {
 					return fmt.Errorf("events: %w", ferr)
-				}
-				warnOnce(ferr)
-				if !opts.follow {
-					return ferr
 				}
 			default:
 				warned = ""

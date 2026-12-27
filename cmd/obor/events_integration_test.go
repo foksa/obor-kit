@@ -5,7 +5,9 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -18,10 +20,13 @@ import (
 	"testing"
 	"time"
 
+	_ "modernc.org/sqlite"
+
 	"obor/internal/app/wire"
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
+	"obor/internal/store"
 	"obor/internal/testkit"
 )
 
@@ -241,6 +246,59 @@ func (f *eventsFollower) stop(t *testing.T) {
 	if err := f.cmd.Wait(); err != nil {
 		t.Errorf("the follower on TERM: %v, want exit 0 (stderr: %q)", err, f.stderr.String())
 	}
+}
+
+// waitExit waits for the follower to end by itself within timeout and returns its exit code.
+func (f *eventsFollower) waitExit(t *testing.T, timeout time.Duration) int {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- f.cmd.Wait() }()
+	select {
+	case err := <-done:
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return ee.ExitCode()
+		}
+		if err != nil {
+			t.Fatalf("the follower: %v", err)
+		}
+		return 0
+	case <-time.After(timeout):
+		_ = f.cmd.Process.Kill()
+		<-done
+		t.Fatalf("the follower did not end within %v; stderr: %q", timeout, f.stderr.String())
+		return -1
+	}
+}
+
+// lockStore holds root's store exclusively in WAL locking mode until unlock runs: a reader's open or query
+// fails with SQLITE_BUSY after the store's 500 ms reader busy timeout. The lock connection waits up to 5 s for
+// an open reader handle to close first (an idle open WAL reader makes BEGIN EXCLUSIVE fail busy at once).
+// unlock runs on cleanup if not called.
+func lockStore(t *testing.T, root string) (unlock func()) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+store.File(root)+"?mode=rw&_pragma=busy_timeout(5000)&_pragma=locking_mode(EXCLUSIVE)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("BEGIN EXCLUSIVE"); err != nil {
+		db.Close()
+		t.Fatalf("lock store: %v", err)
+	}
+	var once sync.Once
+	unlock = func() {
+		once.Do(func() {
+			if _, err := db.Exec("ROLLBACK"); err != nil {
+				t.Errorf("unlock store: %v", err)
+			}
+			if err := db.Close(); err != nil {
+				t.Errorf("close store lock: %v", err)
+			}
+		})
+	}
+	t.Cleanup(unlock)
+	return unlock
 }
 
 // A --all cursor the usage refuses, from any directory (the argument rows: TestEventsArguments).
@@ -517,6 +575,140 @@ func TestEventsAfterEndCommand(t *testing.T) {
 		t.Errorf("--follow --after end: %+v; want seq 3 of T-13 and no project (the first line handed on)", line)
 	}
 	f.stop(t)
+}
+
+// A follower started at the project's end while another process holds its store locked past the reader's
+// busy timeout retries from the same cursor once the lock goes, prints nothing while it waits, and hands on the
+// next records once, in order.
+func TestEventsFollowAfterEndSurvivesLockedStore(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	envHome := []string{"OBOR_STATE_HOME=" + home}
+	p := testkit.NewPlain(t)
+	p.Config()
+	for i, task := range []string{"T-11", "T-12"} {
+		if seq := appendFeedRecord(t, p.Root, task); seq != int64(i+1) {
+			t.Fatalf("precondition: %s seq %d, want %d", task, seq, i+1)
+		}
+	}
+	unlock := lockStore(t, p.Root)
+	f := startEventsFollower(t, p.Root, envHome, "--follow", "--json", "--after", "end")
+	time.Sleep(2 * time.Second) // the follower's first read of the store hits the lock past its busy timeout
+	unlock()
+	time.Sleep(2 * time.Second) // the follower's retry (feedRetry plus the busy read) reads the end
+	for i, task := range []string{"T-13", "T-14"} {
+		want := int64(3 + i)
+		if seq := appendFeedRecord(t, p.Root, task); seq != want {
+			t.Fatalf("precondition: %s seq %d, want %d", task, seq, want)
+		}
+		line := f.next(t, 15*time.Second)
+		if line.Seq != want || line.Task != task || line.Project != "" {
+			t.Errorf("--follow --after end across a locked store: %+v; want seq %d of %s and no project", line, want, task)
+		}
+	}
+	if stderr := f.stderr.String(); stderr != "" {
+		t.Errorf("the single-project follower printed %q on stderr, want nothing", stderr)
+	}
+	f.stop(t)
+}
+
+// A follower that has drained a serve-down store keeps on across one held locked past the reader's busy
+// timeout: it retries from the last printed seq and hands on the records written after the lock once, in order.
+func TestEventsFollowServeDownSurvivesLockedStore(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	envHome := []string{"OBOR_STATE_HOME=" + home}
+	p := testkit.NewPlain(t)
+	p.Config()
+	if seq := appendFeedRecord(t, p.Root, "T-11"); seq != 1 {
+		t.Fatalf("precondition: T-11 seq %d, want 1", seq)
+	}
+	f := startEventsFollower(t, p.Root, envHome, "--follow", "--json")
+	line := f.next(t, 15*time.Second)
+	if line.Seq != 1 || line.Task != "T-11" || line.Project != "" {
+		t.Fatalf("the follower's first record: %+v; want seq 1 of T-11", line)
+	}
+	unlock := lockStore(t, p.Root)
+	time.Sleep(2 * time.Second) // longer than feedRetry plus the reader's busy timeout: a read fails busy
+	unlock()
+	for i, task := range []string{"T-12", "T-13"} {
+		want := int64(2 + i)
+		if seq := appendFeedRecord(t, p.Root, task); seq != want {
+			t.Fatalf("precondition: %s seq %d, want %d", task, seq, want)
+		}
+	}
+	for i, task := range []string{"T-12", "T-13"} {
+		want := int64(2 + i)
+		line := f.next(t, 15*time.Second)
+		if line.Seq != want || line.Task != task || line.Project != "" {
+			t.Errorf("--follow across a locked store: %+v; want seq %d of %s once, in order", line, want, task)
+		}
+	}
+	if seq := appendFeedRecord(t, p.Root, "T-14"); seq != 4 {
+		t.Fatalf("precondition: T-14 seq %d, want 4", seq)
+	}
+	if line := f.next(t, 15*time.Second); line.Seq != 4 || line.Task != "T-14" {
+		t.Errorf("the record after the retried ones: %+v; want seq 4 of T-14 (no retried record repeated)", line)
+	}
+	if stderr := f.stderr.String(); stderr != "" {
+		t.Errorf("the single-project follower printed %q on stderr, want nothing", stderr)
+	}
+	f.stop(t)
+}
+
+// Without --follow a locked store still fails the command with exit 1, whether the cursor is a given seq (the
+// store read) or end (the end read).
+func TestEventsLockedStoreWithoutFollowFails(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	envHome := []string{"OBOR_STATE_HOME=" + home}
+	p := testkit.NewPlain(t)
+	p.Config()
+	if seq := appendFeedRecord(t, p.Root, "T-11"); seq != 1 {
+		t.Fatalf("precondition: T-11 seq %d, want 1", seq)
+	}
+	lockStore(t, p.Root)
+	for _, args := range [][]string{
+		{"events", "--json"},
+		{"events", "--json", "--after", "end"},
+	} {
+		rc, stdout, stderr := run(t, p.Root, envHome, args...)
+		if rc != 1 || !strings.HasPrefix(stdout, "FAIL events:") || stderr != "" {
+			t.Errorf("obor %v on a locked store: exit %d, %q, %q; want FAIL events, exit 1, nothing on stderr",
+				args, rc, stdout, stderr)
+		}
+	}
+}
+
+// A --follow on a store that is no database ends on its first read with exit 1 (only a locked store is
+// retried).
+func TestEventsFollowEndsOnNonDatabaseStore(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	envHome := []string{"OBOR_STATE_HOME=" + home}
+	p := testkit.NewPlain(t)
+	p.Config()
+	if err := os.MkdirAll(filepath.Join(p.Root, ".obor", "state"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(store.File(p.Root), []byte("not a database\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := startEventsFollower(t, p.Root, envHome, "--follow", "--json", "--after", "end")
+	if rc := f.waitExit(t, 10*time.Second); rc != 1 {
+		t.Errorf("the follower on a store that is no database: exit %d, want 1 (stderr %q)", rc, f.stderr.String())
+	}
+	select {
+	case line, ok := <-f.lines:
+		if !ok || !strings.HasPrefix(line, "FAIL events:") {
+			t.Errorf("the follower on a store that is no database printed %q (open %v), want FAIL events", line, ok)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("no stdout line from the follower on a store that is no database")
+	}
+	if stderr := f.stderr.String(); stderr != "" {
+		t.Errorf("the follower printed %q on stderr, want nothing", stderr)
+	}
 }
 
 // --all --after end --follow over a project with no records: its joined line comes at once at its end (0),

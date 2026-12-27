@@ -262,7 +262,7 @@ func TestNightlySteps(t *testing.T) {
 			x.contains(x.out.String(), "boom", "its output")
 		}},
 		{"a check that times out → RED timed out", func(t *testing.T) {
-			x := newFk(t, cmd("check", map[string]any{"cmd": "sleep 1", "timeout": 1}))
+			x := newFk(t, cmd("check", map[string]any{"cmd": "sleep 30", "timeout": 1}))
 			x.is(x.steps(), Red, `^NIGHTLY RED `+head+` on main \(failed: check; check timed out after 1 s, [0-9]+s\)`)
 		}},
 		{"no commands → GREEN no commands", func(t *testing.T) {

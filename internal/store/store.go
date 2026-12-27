@@ -18,7 +18,8 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite" // the driver: cgo-free, so CGO_ENABLED=0 builds work
+	"modernc.org/sqlite" // the driver: cgo-free, so CGO_ENABLED=0 builds work
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
@@ -67,6 +68,23 @@ func OpenRO(path string) (*sql.DB, error) {
 // OpenAt opens the database of the project at root read-only, the handle the project's readers use: nil, nil when the
 // project has no database yet. The caller closes it.
 func OpenAt(root string) (*sql.DB, error) { return openROAt(root) }
+
+// Busy reports whether err is SQLite refusing a store another connection holds locked: the SQLITE_BUSY (5) or
+// SQLITE_LOCKED (6) result code, its primary code (the low byte of an extended one), never the error's text. A
+// following feed waits feedRetry and asks again from the same cursor on it; every other store failure ends it.
+func Busy(err error) bool {
+	var e *sqlite.Error
+	return errors.As(err, &e) && busyCode(e.Code())
+}
+
+// busyCode reports whether a SQLite result code is SQLITE_BUSY or SQLITE_LOCKED.
+func busyCode(code int) bool {
+	switch code & 0xff {
+	case sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED:
+		return true
+	}
+	return false
+}
 
 // Backup writes a consistent copy of db to path (VACUUM INTO; serve's nightly backup). path must not exist.
 func Backup(db *sql.DB, path string) error {
