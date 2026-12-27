@@ -1,12 +1,14 @@
 <script lang="ts">
   // ShownImages is a page of several shown images, one after another in the order given: each whole, never larger than its
   // own size, under a label with its letter (A, B, C …) and its file's name, so the owner can say "B" in the chat. Two
-  // columns where each is as wide as a phone or wider, else one. Nothing here takes a click. An image that does not draw
-  // says so in its own place (cannot, given its path, when the browser cannot draw it); ondrawn is called at each one drawn.
+  // columns where each is as wide as a phone or wider, else one. ShownZoom draws each and opens it large. An image that does
+  // not draw says so in its own place (cannot, given its path, when the browser cannot draw it); ondrawn is called at each
+  // one drawn.
   import type { Snippet } from "svelte";
   import type { ShownImage } from "../client/types";
   import { drawImage } from "../lib/drawimage";
   import { imageLetter, imageNames } from "../lib/shown";
+  import ShownZoom from "./ShownZoom.svelte";
 
   let { project, id, rev, images, ondrawn, cannot }: {
     project: string; id: string; rev: number; images: ShownImage[]; ondrawn: () => void; cannot: Snippet<[path: string]>;
@@ -35,7 +37,7 @@
         {:else if !it || it === "read"}
           <p class={it ? "failed" : "loading"}>{it ? "Could not load this image; trying again." : "loading…"}</p>
         {:else}
-          <div class="card box"><img src={it.src} alt="{imageLetter(i)}: {names[i]}" width={it.w || undefined} /></div>
+          <div class="card box"><ShownZoom src={it.src} w={it.w} h={it.h} name={names[i]} letter={imageLetter(i)} width={it.w || undefined} /></div>
         {/if}
       </figure>
     {/each}
@@ -51,7 +53,7 @@
   figcaption strong { color: var(--fg); font-size: 18px; line-height: 1.2; }
   figcaption span { min-width: 0; overflow-wrap: anywhere; }
   .box { overflow: hidden; background: var(--sunk); }
-  img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+  .box > :global(img) { display: block; margin: 0 auto; max-width: 100%; height: auto; }
   @media (max-width: 860px) {
     /* an image as wide as the screen: the box takes back .page's side padding */
     .several { margin: 0 -16px; }

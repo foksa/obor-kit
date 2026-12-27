@@ -1,8 +1,8 @@
 # Shown: what agents show the owner
 
 Design: https://claude.ai/artifact/QoRfm2DqU9yrh5Vc2nnkZt (a private Design canvas, 10 boards: 1–4 one shown page per
-kind, 5 the list, 6 the project, task and agent pages, 7–9 the phone, 10 the states. Fit and Full size work on
-board 1.)
+kind, 5 the list, 6 the project, task and agent pages, 7–9 the phone, 10 the states. Board 1's Fit and Full size
+control is not built: "An image opened large" below has both sizes.)
 
 ## Why
 
@@ -42,23 +42,38 @@ The header is the same for every kind:
 | Kind | Body |
 | --- | --- |
 | Several images | "Several images" below. |
-| Image | **Fit** (default): the whole image, never drawn larger than its own size. **Full size**: one image pixel to one page pixel, scrolling inside its box. The control or a click on the image switches; a click keeps the clicked point in view. An image that fits at full size has no control. |
+| Image | The whole image, never drawn larger than its own size. A click opens it large, below. |
 | Markdown | The Docs reading view: `.prose`, `On this page` from two headings up, task, review and doc links. A heading used as the title is cut from the body. |
 | Text and code | Monospace, whole file, so the browser's find works in it. Code: line numbers, long lines scroll in the box. `.txt`, `.log` and files with no extension start wrapped. `Wrap lines` switches (no numbers while wrapped); `Copy text`. No syntax colours. |
 | HTML page | A sandboxed frame, below. |
 
-**Several images.** All of them one after another in the order given, each whole, never cropped and never larger than its
-own size. Over each stands its letter (A, B, C …) and its file's name, so the owner can say "B" in the chat; files with
-equal names show their folder too, and as many folders as tell them apart. Two columns when each is at least about 390 px
-wide (the page's own width is 800 px or more), else one; under 860 px an image runs to the screen's edges. The page
-scrolls. It has no click, no large view and no switch: the browser's zoom is the zoom. It takes no choice and tells no
-agent anything. The header says `4 images`, their size together and no path; a label's tooltip has its file's path. An
-image that fails says so in its own place. The page is seen when the first of its images is drawn, whichever that is. It
+**Several images.** All of them one after another in the order given, each whole, never cropped and never larger than
+its own size. Over each stands its letter (A, B, C …) and its file's name, so the owner can say "B" in the chat; files
+with equal names show their folder too, and as many folders as tell them apart. Two columns when each is at least
+about 390 px wide (the page's own width is 800 px or more), else one; under 860 px an image runs to the screen's
+edges. The page scrolls. A click on an image opens it large, below. The page takes no choice and tells no agent
+anything. The header says `4 images`, their size together and no path; a label's tooltip has its file's path. An image
+that fails says so in its own place. The page is seen when the first of its images is drawn, whichever that is. It
 never updates: every `obor show` of several images is a new page.
 
-**Following an update.** The page stays mounted and swaps the content when its revision changes. Markdown and text keep
-the scroll position. An image keeps Fit or Full size, and the old one stays until the new one is loaded. An HTML page
-loads again from its top: obor web cannot read a sandboxed page's scroll position.
+**An image opened large.** On both kinds of page, a click or tap on an image that has more pixels than the page draws opens
+the viewer: a modal dialog over the whole window, with a thin bar (the letter and name on a page of several, the title on
+a single one, and `Close`) and the image under it. Such an image has the zoom-in cursor, is reached with Tab and opens with
+Enter or Space. An image drawn at its own size has none of this.
+
+- **Two sizes.** Fitted: the whole image, as large as the window allows and never larger than its own size. Full size: one
+  image pixel to one page pixel. A click on the image, Enter or Space switches; a click keeps the clicked point in view.
+- **It opens fitted.** When fitted is under 1.25 times the width drawn on the page (every wide image on a phone), it opens
+  at full size, with the clicked point in view.
+- **At full size it pans** by scroll, trackpad, touch and dragging with the mouse. A drag is no click. The browser's own
+  pinch zoom works.
+- **Closing:** `Close`, Escape or a click beside the image. The page is at the same scroll position and the image has the
+  focus.
+- It draws the bytes the page has loaded, with no second request.
+
+**Following an update.** The page stays mounted and swaps the content when its revision changes. Markdown and text
+keep the scroll position. The old image stays until the new one is loaded, in an open viewer too, which keeps its size
+(fitted or full). An HTML page loads again from its top: obor web cannot read a sandboxed page's scroll position.
 
 **Delete** asks first (board 10) and says what goes: obor's copy, and the agent's file when it is a temporary one. A file
 in a project or outside the temp folders stays, and the question counts it. The rule is `docs/design.md` "Shown". It then
@@ -155,7 +170,8 @@ and `.htm` are HTML pages; any other file that is valid UTF-8 is text. Limits: a
 
 - **Under 1280 px** `On this page` becomes the `Sections` button and sheet of the Docs page.
 - **Under 860 px** the header stacks, its buttons are 44 px high, and a row drops the path.
-- An image starts at Fit; Full size scrolls in its box. The frame keeps its border and bar, 8 px from the screen's edges.
+- A tap opens a wide image at full size, and touch pans it. The viewer's `Close` is 44 px high. The frame keeps its
+  border and bar, 8 px from the screen's edges.
 - The page never scrolls sideways.
 
 ## Components
@@ -166,10 +182,12 @@ and `.htm` are HTML pages; any other file that is valid UTF-8 is text. Limits: a
 | `web/src/pages/ShownPage.svelte` (new) | the header, the body per kind, delete, the states | `api.shown`, `api.shownText`, `api.docs` (which paths link) |
 | `web/src/ui/ShownRow.svelte` (new) | one row, on the list (there with its checkbox) and the project, task and agent pages | a `Shown` |
 | `web/src/ui/ShownDelete.svelte` | the `Delete` button and its question, on the list and the shown page | the pages (their ids and `stays`) |
+| `web/src/ui/ShownImage.svelte` | the one image of a page, at its revision | `api.shownImage` |
 | `web/src/ui/ShownImages.svelte` | several images, each under its letter and name | a `Shown`'s `images`, `api.shownImage` with the image's number |
+| `web/src/ui/ShownZoom.svelte` | an image on either page, and the viewer it opens | the loaded image's address and size, its name and letter |
 | `web/src/ui/ShownFrame.svelte` (new) | the frame and its bar | the HTML text, the agent |
 | `web/src/ui/DocOutline.svelte`, `Segmented`, `Section`, `Rel`, `Stale`, `AgentLink`, `TaskLink` | as today | |
-| ui-sdk's `alert-dialog`, `checkbox` | the delete question, the list's checkboxes | |
+| ui-sdk's `alert-dialog`, `checkbox`, `dialog` | the delete question, the list's checkboxes, the viewer | |
 
 ## Change list
 
@@ -209,6 +227,8 @@ list's answer). Kind `images` has an empty
 
 ## Left out
 
+- In the viewer: going from one image to the next, zoom steps or a slider, rotating, downloading, two images side by side.
+- Opening an image inside a shown HTML page or markdown.
 - Choosing among several images on their page; HTML pages or markdown side by side.
 - Comments; earlier versions of a page; sharing outside the machine.
 - Small pictures in the list: the phone would load every full image, or obor would have to make small copies.

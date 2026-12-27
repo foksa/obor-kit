@@ -2,7 +2,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Shown } from "../client/types";
 import { FRAME_POLICY } from "../lib/shown";
-import { button, buttons, json, stubBrowser } from "../ui/testkit";
+import { button, buttons, json, stubBrowser, withCSS } from "../ui/testkit";
 import ShownPage from "./ShownPage.svelte";
 
 // One shown page in jsdom on a stubbed obor web that answers its reads from `web` and keeps every request. The clock is
@@ -221,6 +221,165 @@ describe("a page of several images", () => {
     await poll();
     expect([...t.querySelectorAll("figure")].map((f) => !!f.querySelector("img"))).toEqual([true, false]);
     expect(asked("/seen")).toHaveLength(1);
+  });
+});
+
+describe("an image opened large", () => {
+  // jsdom lays nothing out: the page draws the 640 x 480 image `onPage` px wide, the viewer's stage is `stage` px wide and
+  // 1000 high, and the viewer's image is 640 px wide at full size and as wide as it fits otherwise.
+  let onPage: number;
+  let stage: number;
+  let uncss: () => void;
+  const rect = (width: number, height: number) => ({ x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height }) as DOMRect;
+  beforeEach(() => {
+    onPage = 200;
+    stage = 400;
+    uncss = withCSS("[popover] { display: block !important }"); // jsdom keeps an open one hidden, and so out of the focus's reach
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.matches(".shown-zoom")) return rect(onPage, onPage * 0.75);
+      if (this.matches(".stage img")) { const w = this.matches(".full") ? 640 : Math.min(640, stage); return rect(w, w * 0.75); }
+      return this.matches(".stage") ? rect(stage, 1000) : rect(0, 0);
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return this.matches(".stage") ? stage : 0; });
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return this.matches(".stage") ? 1000 : 0; });
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) { return this.matches(".stage") ? stage : 0; });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) { return this.matches(".stage") ? 1000 : 0; });
+    Element.prototype.setPointerCapture = () => {};
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    uncss();
+    Reflect.deleteProperty(Element.prototype, "setPointerCapture");
+  });
+
+  const one = (over: Partial<Shown> = {}) => shown({ kind: "image", title: "Title screen", path: "/w/pj/a.png", ...over });
+  const pageImg = (t: Element) => t.querySelector<HTMLImageElement>("img.shown-zoom")!;
+  const viewer = () => document.querySelector<HTMLElement>("[role=dialog]");
+  const large = () => viewer()!.querySelector<HTMLImageElement>(".stage img")!;
+  const isFull = () => large().classList.contains("full");
+  const FRAMES_MS = 50; // the dialog moves the focus in and ends its opening on the next frames
+  const send = async (el: Element, e: Event) => { el.dispatchEvent(e); await pass(FRAMES_MS); };
+  const at = (x: number, y: number) => ({ bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y, detail: 1 });
+  const clickAt = (el: Element, x = 50, y = 50) => send(el, new MouseEvent("click", at(x, y)));
+  const pointer = (el: Element, type: string, x: number, y: number) =>
+    send(el, Object.assign(new MouseEvent(type, at(x, y)), { pointerType: "mouse", pointerId: 1 }));
+  const key = (el: Element, k: string) => send(el, new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+
+  test("a click opens it fitted, under its title, from the bytes the page has; a click on it switches to full size and back", async () => {
+    web.list = [one()];
+    const t = await open();
+    expect(viewer(), "precondition").toBeNull();
+    await clickAt(pageImg(t));
+    expect(text(viewer()!, "[data-slot=dialog-title]")).toBe("Title screen");
+    expect(isFull()).toBe(false);
+    expect(large().getAttribute("src")).toBe(pageImg(t).getAttribute("src"));
+    expect(loads, "no second load").toHaveLength(1);
+    await clickAt(large());
+    expect(isFull()).toBe(true);
+    expect(large().getAttribute("width")).toBe("640");
+    await clickAt(large());
+    expect(isFull()).toBe(false);
+  });
+
+  test("of several, the one clicked opens under its letter and name", async () => {
+    web.list = [shown({ kind: "images", path: "", images: ["/w/pj/a.png", "/w/pj/b.png"].map((path) => ({ type: "image/png", path, bytes: 512 })) })];
+    const t = await open();
+    await clickAt(t.querySelectorAll("img.shown-zoom")[1]);
+    expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
+    expect(text(viewer()!, "[data-slot=dialog-title]")).toBe("B b.png");
+    expect(large().getAttribute("src")).toMatch(/&n=2$/);
+  });
+
+  test.each([[319, false], [320, false], [321, true]])("on the page %i px wide and fitted 400, it opens at full size: %s (under 1.25 times)", async (width, full) => {
+    onPage = width;
+    web.list = [one()];
+    const t = await open();
+    await clickAt(pageImg(t));
+    expect(isFull()).toBe(full);
+  });
+
+  test("Enter and Space open it and switch it, each named for a screen reader; the focus is on the image", async () => {
+    web.list = [one()];
+    const t = await open();
+    const img = pageImg(t);
+    expect([img.getAttribute("role"), img.tabIndex, img.getAttribute("aria-label")]).toEqual(["button", 0, "Open Title screen larger"]);
+    img.focus();
+    await key(img, "Enter");
+    expect(viewer()).not.toBeNull();
+    expect(document.activeElement).toBe(large());
+    expect([large().getAttribute("role"), large().getAttribute("aria-label"), large().getAttribute("aria-pressed")]).toEqual(["button", "Title screen, full size", "false"]);
+    await key(large(), " ");
+    expect(large().getAttribute("aria-pressed")).toBe("true");
+    await key(large(), "Enter");
+    expect(large().getAttribute("aria-pressed")).toBe("false");
+    await tap(button(viewer()!, "Close"), "Close");
+    await key(img, " ");
+    expect(viewer()).not.toBeNull();
+  });
+
+  test("a drag with the mouse pans the full size and neither switches nor closes; the next click switches", async () => {
+    web.list = [one()];
+    const t = await open();
+    await clickAt(pageImg(t));
+    await clickAt(large());
+    expect(isFull(), "precondition").toBe(true);
+    const box = viewer()!.querySelector(".stage")!;
+    box.scrollLeft = 100;
+    box.scrollTop = 80;
+    await pointer(large(), "pointerdown", 200, 200);
+    await pointer(large(), "pointermove", 170, 150);
+    await pointer(box, "pointerup", 170, 150);
+    await clickAt(box, 170, 150);
+    expect([box.scrollLeft, box.scrollTop]).toEqual([130, 130]);
+    expect(viewer(), "still open").not.toBeNull();
+    expect(isFull()).toBe(true);
+    await pointer(large(), "pointerdown", 200, 200);
+    await pointer(large(), "pointermove", 201, 200);
+    await pointer(large(), "pointerup", 201, 200);
+    await clickAt(large(), 201, 200);
+    expect(isFull(), "a hand's tremble is a click").toBe(false);
+  });
+
+  test.each(["Escape", "Close", "a click beside it"])("%s closes it and gives the focus back to the image", async (how) => {
+    web.list = [one()];
+    const t = await open();
+    await clickAt(pageImg(t));
+    expect(document.activeElement, "precondition").toBe(large());
+    if (how === "Escape") await key(large(), "Escape");
+    else if (how === "Close") await tap(button(viewer()!, "Close"), "Close");
+    else await clickAt(viewer()!.querySelector(".stage")!);
+    expect(viewer()).toBeNull();
+    expect(document.activeElement).toBe(pageImg(t));
+  });
+
+  test("an image drawn at its own size is no button and opens nothing", async () => {
+    onPage = 640;
+    web.list = [one()];
+    const t = await open();
+    const img = pageImg(t);
+    expect([img.getAttribute("role"), img.getAttribute("tabindex"), img.getAttribute("aria-label")]).toEqual([null, null, null]);
+    await clickAt(img);
+    await key(img, "Enter");
+    expect(viewer()).toBeNull();
+  });
+
+  test("a new revision while it is open is drawn in it once loaded, at the size it had", async () => {
+    web.list = [one()];
+    const t = await open();
+    await clickAt(pageImg(t));
+    await clickAt(large());
+    const was = large();
+    draws = false;
+    web.texts.image = "gone";
+    web.list = [one({ rev: 2 })];
+    await poll();
+    expect(loads.at(-1), "precondition: revision 2 was asked for").toMatch(/rev=2$/);
+    expect(large().getAttribute("src")).toMatch(/rev=1$/);
+    draws = true;
+    await poll();
+    expect(large()).toBe(was);
+    expect(large().getAttribute("src")).toMatch(/rev=2$/);
+    expect(isFull()).toBe(true);
   });
 });
 

@@ -2,9 +2,9 @@
   // One shown page: its header (the title, who showed it, for which task and when, its size and path, the kind's own
   // controls, Copy link and Delete) and its body by kind. It reads the project's list and picks its own from it: an id the
   // list lacks after a good read is no page, or one deleted while it was open. The content is asked for when the revision
-  // changes and swapped in place, so the reader's place, Fit or Full size and Wrap lines stay. Everything an agent wrote
-  // reaches the page as a text node, through md, in an <img> or in ShownFrame's sandbox, never as HTML of obor web's own.
-  // A page of several images is ShownImages', with no controls of its own.
+  // changes and swapped in place, so the reader's place and Wrap lines stay. Everything an agent wrote reaches the
+  // page as a text node, through md, in an <img> or in ShownFrame's sandbox, never as HTML of obor web's own.
+  // An image is ShownImage's and a page of several ShownImages', with no controls of their own.
   import { onDestroy, tick, untrack } from "svelte";
   import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from "@ui-sdk/svelte/drawer";
   import { Toggle } from "@ui-sdk/svelte/toggle";
@@ -22,7 +22,6 @@
   import AgentLink from "../ui/AgentLink.svelte";
   import DocOutline from "../ui/DocOutline.svelte";
   import Rel from "../ui/Rel.svelte";
-  import Segmented from "../ui/Segmented.svelte";
   import ShownDelete from "../ui/ShownDelete.svelte";
   import ShownFrame from "../ui/ShownFrame.svelte";
   import ShownIcon from "../ui/ShownIcon.svelte";
@@ -98,12 +97,9 @@
   const wrap = $derived(wrapped ?? startsWrapped(head?.path ?? ""));
   let pre: HTMLElement | undefined = $state();
 
-  // The image: what is drawn now, why that is an older revision ("": it is not, or the new one is still loading), and
-  // whether Fit | Full size has anything to switch.
+  // The image: what is drawn now, and why that is an older revision ("": it is not, or the new one is still loading).
   let image = $state.raw<{ rev: number; w: number; h: number } | null>(null);
   let imageStale = $state("");
-  let full = $state(false);
-  let fits = $state(true);
   let anyDrawn = $state(false); // of several images, one is drawn
 
   // Seen: once per revision, when its content (of several images, the first one drawn) is on the page and the page is
@@ -204,9 +200,7 @@
       </div>
       {#if page || deleting}
         <div class="acts">
-          {#if kind === "image" && image && (!fits || full)}
-            <Segmented label="Size" options={[["fit", "Fit"], ["full", "Full size"]]} bind:value={() => (full ? "full" : "fit"), (v) => (full = v === "full")} />
-          {:else if kind === "text" && content}
+          {#if kind === "text" && content}
             <Toggle class="btn" pressed={wrap} onPressedChange={(on) => (wrapped = on)}>Wrap lines</Toggle>
             <button type="button" class="btn" onclick={() => copy("text", text)}><span aria-live="polite">{copied === "text" ? "Copied" : "Copy text"}</span></button>
           {:else if kind === "markdown" && heads.length >= 2}
@@ -230,7 +224,7 @@
         </div>
       {/if}
     {:else if page.kind === "image"}
-      <ShownImage {project} {id} {rev} path={page.path} alt={page.title} bind:full bind:fits bind:stale={imageStale} {cannot} ondrawn={(rev, w, h) => (image = { rev, w, h })} />
+      <ShownImage {project} {id} {rev} path={page.path} name={page.title} bind:stale={imageStale} {cannot} ondrawn={(rev, w, h) => (image = { rev, w, h })} />
     {:else if page.kind === "images"}
       <ShownImages {project} {id} {rev} images={page.images ?? []} {cannot} ondrawn={() => (anyDrawn = true)} />
     {:else if !content}
@@ -292,7 +286,6 @@
     .who { flex-basis: 100%; }
     h1 { font-size: 18px; }
     .acts :global(.btn), .state .btn { height: var(--ui-touch); }
-    .acts :global(.ui-seg [data-slot="segmented-control-item"]) { height: 36px; }
     .pad { padding: 14px 16px; }
   }
 </style>
