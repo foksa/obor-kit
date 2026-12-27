@@ -207,8 +207,12 @@ func TestHookWaitWordsTheNotes(t *testing.T) {
 		Text: "Which\n  colour?"}); err != nil {
 		t.Fatal(err)
 	}
+	reads := len(h.panes.screens)
 	h.a.rulePass(context.Background(), []rule{{name: ruleBlocked, when: blockedRule},
 		{name: ruleOwnerWaiting, when: ownerWaitingRule}}, withAppCfg(h.a, &Loop{}))
+	if len(h.panes.screens) != reads {
+		t.Errorf("screen reads = %d, want %d: the hook wait's text answers with no read", len(h.panes.screens), reads)
+	}
 	if want := "obor: pj: pj-l-01 waits on you: Which colour?"; len(h.panes.notes) != 1 || h.panes.notes[0] != want {
 		t.Errorf("toasts %q, want %q", h.panes.notes, want)
 	}

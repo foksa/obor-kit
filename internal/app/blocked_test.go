@@ -662,6 +662,102 @@ func TestReviewScreenCacheNewWait(t *testing.T) {
 	}
 }
 
+// A dialog note delayed by wait_delay reads the screen again at its due time when the cached read is older or began
+// before it: a role agent blocked with no note, the owner-wait fact reading the old screen before the delay is over
+// (or a read begun before it and answered after), then a changed screen; the toast and its lead line carry the new
+// screen.
+func TestDelayedToastReadsScreenAtDue(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		straddle bool // the owner-wait read begins before the due time and returns after it
+	}{
+		{"a read before the due time", false},
+		{"a read straddling the due time", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := ruleHarness(t)
+			h.a.opt.Settings = waitDelaySettings(1)
+			addRecord(t, h, event.MsgTask, event.StepBriefed, event.KindFact, event.Message{To: "pj-rev"})
+			h.panes.screen = "old permission prompt"
+			h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p4", Group: "pj", Cwd: h.root, Label: "pj-rev",
+				Agent: "claude", Status: "blocked"})
+			h.connect()
+			assertResolved(t, h, "w1:p4")
+			reads := func() int {
+				n := 0
+				for _, id := range h.panes.screens {
+					if id == "w1:p4" {
+						n++
+					}
+				}
+				return n
+			}
+			h.clock.add(200 * time.Millisecond)
+			if c.straddle {
+				first := true
+				h.a.opt.Screen = func(ctx context.Context, pane string, lines int) (string, error) {
+					if pane == "w1:p4" && first {
+						first = false
+						h.clock.add(900 * time.Millisecond) // past the due time
+					}
+					return h.panes.Screen(ctx, pane, lines)
+				}
+			}
+			h.a.rulePass(context.Background(), []rule{{name: ruleOwnerWaiting, when: ownerWaitingRule}},
+				withAppCfg(h.a, &Loop{}))
+			if reads() != 1 {
+				t.Fatalf("precondition: screen reads = %d for the owner-wait fact, want 1", reads())
+			}
+			h.panes.screen = "new permission prompt"
+			if !c.straddle {
+				h.clock.add(800 * time.Millisecond) // wait_delay = 1
+			}
+			h.a.rulePass(context.Background(), []rule{{name: ruleBlocked, when: blockedRule}},
+				withAppCfg(h.a, &Loop{}))
+			if want := "obor: pj: pj-rev waits on you: new permission prompt"; len(h.panes.notes) != 1 || h.panes.notes[0] != want {
+				t.Fatalf("toasts %q, want %q (screen read %d)", h.panes.notes, want, reads())
+			}
+			wantLine := "[obor] pj-rev waits on the owner: new permission prompt → obor read pj-rev"
+			if got := waitLinesOf(t, h); len(got) != 1 || got[0] != wantLine {
+				t.Errorf("wait lines %q, want %q", got, wantLine)
+			}
+			if reads() != 2 {
+				t.Errorf("screen reads = %d, want 2 (the owner-wait read and the fresh toast read)", reads())
+			}
+		})
+	}
+}
+
+// With no wait_delay, the rules of one check share one screen read: the owner-wait fact and the toast due at the wait's
+// start read the screen once.
+func TestDelayedToastNoDelaySharesOneRead(t *testing.T) {
+	t.Parallel()
+	h := ruleHarness(t)
+	h.a.opt.Settings = waitDelaySettings(0)
+	addRecord(t, h, event.MsgTask, event.StepBriefed, event.KindFact, event.Message{To: "pj-rev"})
+	h.panes.screen = "permission prompt"
+	h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p4", Group: "pj", Cwd: h.root, Label: "pj-rev",
+		Agent: "claude", Status: "blocked"})
+	h.connect()
+	assertResolved(t, h, "w1:p4")
+	h.a.rulePass(context.Background(), []rule{{name: ruleOwnerWaiting, when: ownerWaitingRule},
+		{name: ruleBlocked, when: blockedRule}}, withAppCfg(h.a, &Loop{}))
+	reads := 0
+	for _, id := range h.panes.screens {
+		if id == "w1:p4" {
+			reads++
+		}
+	}
+	if reads != 1 {
+		t.Errorf("screen reads = %d for the two rules of one check, want 1", reads)
+	}
+	if want := "obor: pj: pj-rev waits on you: permission prompt"; len(h.panes.notes) != 1 || h.panes.notes[0] != want {
+		t.Errorf("toasts %q, want %q", h.panes.notes, want)
+	}
+}
+
 // TestReviewWaitingWithoutIntegrator: a project with no integrator (observe-only: its merge loop does not run)
 // still gets its owner-wait facts from a rule pass: agent.waiting at a blocked pane, agent.waiting.ended when it
 // leaves blocked, and both again across a terminal reconnect (a fresh snapshot).
@@ -765,11 +861,11 @@ func TestBlockedReadInFlightOldObservation(t *testing.T) {
 	type result struct{ dialog, question string }
 	old := make(chan result, 1)
 	go func() {
-		d, q := h.a.blockedRead(ctx, nil, perm, since1)
+		d, q := h.a.blockedRead(ctx, nil, perm, since1, time.Time{})
 		old <- result{d, q}
 	}()
 	<-entered // the older observation's read is in flight
-	if d, _ := h.a.blockedRead(ctx, nil, question, since2); d != "question" {
+	if d, _ := h.a.blockedRead(ctx, nil, question, since2, time.Time{}); d != "question" {
 		t.Fatalf("precondition: the new observation read dialog %q, want question", d)
 	}
 	close(release)
@@ -777,7 +873,7 @@ func TestBlockedReadInFlightOldObservation(t *testing.T) {
 		t.Fatalf("the in-flight read returned %q, want its own permission dialog", r.dialog)
 	}
 	// The newer entry survived the older read finishing: a hit, no third screen read.
-	if d, _ := h.a.blockedRead(ctx, nil, question, since2); d != "question" {
+	if d, _ := h.a.blockedRead(ctx, nil, question, since2, time.Time{}); d != "question" {
 		t.Fatalf("the new observation's entry after the old read finished: dialog %q, want question", d)
 	}
 	mu.Lock()
@@ -797,12 +893,12 @@ func TestBlockedReadCacheRules(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.panes.screenErr = fmt.Errorf("pane.read: no such pane")
-		if _, q := h.a.blockedRead(context.Background(), nil, perm, since); q != "" {
+		if _, q := h.a.blockedRead(context.Background(), nil, perm, since, time.Time{}); q != "" {
 			t.Fatalf("precondition: question on the failed read = %q, want none", q)
 		}
 		h.panes.screenErr = nil
 		h.panes.screen = "Allow the command?\n$ make check\n\n1. yes  2. no"
-		d, q := h.a.blockedRead(context.Background(), nil, perm, since)
+		d, q := h.a.blockedRead(context.Background(), nil, perm, since, time.Time{})
 		if d != "permission" || !strings.Contains(q, "$ make check") {
 			t.Errorf("after a good read of the same observation: dialog %q, lines %q; want permission with $ make check", d, q)
 		}
@@ -814,16 +910,16 @@ func TestBlockedReadCacheRules(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.panes.screen = "Allow the command?\n$ make check\n\n1. yes  2. no"
-		_, first := h.a.blockedRead(context.Background(), nil, perm, since)
+		_, first := h.a.blockedRead(context.Background(), nil, perm, since, time.Time{})
 		if !strings.Contains(first, "$ make check") {
 			t.Fatalf("precondition: first read lines = %q, want $ make check", first)
 		}
 		h.panes.screen = "Allow the command?\n$ go test ./...\n\n1. yes  2. no"
-		if _, q := h.a.blockedRead(context.Background(), nil, perm, since); !strings.Contains(q, "$ make check") {
+		if _, q := h.a.blockedRead(context.Background(), nil, perm, since, time.Time{}); !strings.Contains(q, "$ make check") {
 			t.Errorf("within screenReadLife lines = %q, want the cached $ make check", q)
 		}
 		h.clock.add(screenReadLife)
-		if _, q := h.a.blockedRead(context.Background(), nil, perm, since); !strings.Contains(q, "$ go test ./...") {
+		if _, q := h.a.blockedRead(context.Background(), nil, perm, since, time.Time{}); !strings.Contains(q, "$ go test ./...") {
 			t.Errorf("after screenReadLife lines = %q, want the screen's $ go test ./...", q)
 		}
 		if len(h.panes.screens) != 2 {

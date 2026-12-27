@@ -347,11 +347,11 @@ const (
 )
 
 // screenReadLife is how long a good blockedRead stays cached: long enough for the watchdog, the toast rule and the
-// owner-wait facts of one check to share its read, short enough that a toast due after a delayed wait reads the
-// screen of that time. A failed read is never cached.
+// owner-wait facts of one check to share its read. A delayed caller passes the earliest read it accepts (blockedRead),
+// so a cached read from before it is not used. A failed read is never cached.
 const screenReadLife = time.Second
 
-// blockedScreen is what one blocked pane's screen showed for an observation (blockedRead), and when it was read.
+// blockedScreen is what one blocked pane's screen showed for an observation (blockedRead), and when its read began.
 type blockedScreen struct {
 	dialog, question string
 	at               time.Time
@@ -369,15 +369,16 @@ type blockedKey struct {
 }
 
 // blockedRead is what blocked pane shows a person, its screen read once per observation (outside mu; k its kind,
-// nil for one serve does not know; since the observation's moment, UnixNano, 0 when none is known): the dialog it
-// waits at (agents.DialogAt: the type its note names, else the one k's rule finds on the screen) and, at any dialog
-// but a question, the screen's lines (screenLines: a permission's command and options). At a question no text: the
-// needs-you and the toast say where to answer it (describe.AtQuestion). An open hook wait with a text answers for the
-// screen, at a question too: its type and its text (hookwait.go), no read. No screen read (none, or an error): the
-// note's type alone, no lines; the fact is recorded without them. The watchdog, the toast rule and the owner-wait
-// facts share a good read of an observation (a.screens, keyed by blockedKey) for screenReadLife; an error leaves no
-// entry, so the next reader tries again.
-func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, since int64) (dialog, question string) {
+// nil for one serve does not know; since the observation's moment, UnixNano, 0 when none is known; earliest the
+// earliest read the caller accepts, zero for any): the dialog it waits at (agents.DialogAt: the type its note names,
+// else the one k's rule finds on the screen) and, at any dialog but a question, the screen's lines (screenLines: a
+// permission's command and options). At a question no text: the needs-you and the toast say where to answer it
+// (describe.AtQuestion). An open hook wait with a text answers for the screen, at a question too: its type and its
+// text (hookwait.go), no read. No screen read (none, or an error): the note's type alone, no lines; the fact is
+// recorded without them. The watchdog, the toast rule and the owner-wait facts share a good read of an observation
+// (a.screens, keyed by blockedKey) for screenReadLife; a cached read before earliest is not used and the fresh read
+// takes its place; an error leaves no entry, so the next reader tries again.
+func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, since int64, earliest time.Time) (dialog, question string) {
 	if w, ok := a.hookWaitAt(pane.ID); ok && w.Text != "" {
 		return w.Dialog, w.Text
 	}
@@ -389,7 +390,7 @@ func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, si
 			delete(a.screens, k)
 		}
 	}
-	if s, ok := a.screens[key]; ok {
+	if s, ok := a.screens[key]; ok && !s.at.Before(earliest) {
 		a.screensMu.Unlock()
 		return s.dialog, s.question
 	}
@@ -407,13 +408,13 @@ func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, si
 		dialog, question = d.Type, screenLines(screen)
 	}
 	if err == nil {
-		now = a.opt.Now()
+		finish := a.opt.Now()
 		a.screensMu.Lock()
 		if a.screens == nil {
 			a.screens = map[blockedKey]blockedScreen{}
 		}
 		for k, s := range a.screens {
-			if now.Sub(s.at) >= screenReadLife || k.pane == key.pane && k.since < key.since {
+			if finish.Sub(s.at) >= screenReadLife || k.pane == key.pane && k.since < key.since {
 				delete(a.screens, k)
 			}
 		}
@@ -474,7 +475,7 @@ func (a *App) evidence(ctx context.Context, p *proj, ep evidencePane) *evidence 
 		if !ep.since.IsZero() {
 			since = ep.since.UnixNano()
 		}
-		e.dialog, e.question = a.blockedRead(ctx, p.kind(ep.kind), ep.pane, since)
+		e.dialog, e.question = a.blockedRead(ctx, p.kind(ep.kind), ep.pane, since, time.Time{})
 		return e
 	}
 	e.busy, e.err = a.activity.Busy(ctx, ep.pane)

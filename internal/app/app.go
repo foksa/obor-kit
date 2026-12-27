@@ -159,7 +159,8 @@ type App struct {
 	// excepted: the merge loop's goroutine only).
 	notes notifyState
 	// screens: by pane observation (blockedKey), what its screen showed and when (blockedRead): the watchdog, the
-	// toast rule and the owner-wait facts share a good read for screenReadLife; a failed read is not cached.
+	// toast rule and the owner-wait facts share a good read for screenReadLife, and a caller's earliest read can miss
+	// it (blockedRead); a failed read is not cached.
 	screensMu sync.Mutex
 	screens   map[blockedKey]blockedScreen
 	// behind is, by agent, the obor version its calls carry when that is another release than serve's (version.Release):

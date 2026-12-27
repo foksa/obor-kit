@@ -86,8 +86,8 @@ func blockedNoteKey(p *proj, agent string, since int64) string {
 // toast. An agent whose lane holds an open task is skipped: the watchdog's needs-you{blocked} has its own delayed
 // note (needsNoteRule), and so is a pane with a trust needs-you in force, which has one too.
 // The toast's body is the text of the agent's open hook wait (hookwait.go), else worded from the dialog the pane waits
-// at (blockedRead, the watchdog's read): at a question describe.AtQuestion, at any other the pane's note, else the first
-// line its screen shows.
+// at (blockedRead, the watchdog's read; the screen read is from the wait's due time): at a question
+// describe.AtQuestion, at any other the pane's note, else the first line its screen shows.
 // A wait counts once it has lasted its delay (waitDue from its observation's since; not the rule's settle, which would
 // count from the first agent's key and make a second agent wait again after the first one's toast): wait_delay, or
 // dialogFloor for a worker's or role agent's dialog. Younger waits are dropped before the first agent is picked, each
@@ -144,6 +144,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 	}
 	looked := map[string]bool{} // by pane: the owner looks at it, asked at most once this pass
 	var pick *blockedWait
+	var pickAt time.Time
 	for i, w := range waits {
 		at, st := waitDue(time.Unix(0, w.since), dialogDelay(cfg, w.agent, delay), false, a.since, now)
 		if st != noteGoes || pick != nil { // a younger wait, or one due after this pass's
@@ -153,13 +154,13 @@ func blockedRule(ctx context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 		if a.lookHold(ctx, fx, w.agent, w.pane.pane.ID, looked, now) {
 			continue
 		}
-		pick = &waits[i]
+		pick, pickAt = &waits[i], at
 	}
 	if pick == nil {
 		return 0, action{}, false
 	}
 	w := *pick
-	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane, w.since)
+	dialog, lines := a.blockedRead(ctx, p.kind(w.pane.kind), w.pane.pane, w.since, pickAt)
 	ask, _ := a.hookWaitAt(w.pane.pane.ID)
 	body := describe.AtQuestion
 	if ask.Text != "" || dialog != agents.DialogQuestion {
@@ -447,7 +448,7 @@ func ownerWaitingRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time
 			}
 			since = w.Since
 		}
-		dialog, lines := a.blockedRead(ctx, p.kind(c.pane.kind), c.pane.pane, c.since)
+		dialog, lines := a.blockedRead(ctx, p.kind(c.pane.kind), c.pane.pane, c.since, time.Time{})
 		d := event.Waiting{Agent: c.agent, Task: c.task, Pane: c.pane.pane.ID, Dialog: dialog, Since: since,
 			Note: waitNote(c.ask, c.pane.pane, lines), HookWait: c.ask.seq}
 		if c.ask.seq != 0 {
