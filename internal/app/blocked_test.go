@@ -787,6 +787,51 @@ func TestBlockedReadInFlightOldObservation(t *testing.T) {
 	}
 }
 
+// blockedRead's cache holds only a good read, and only for screenReadLife: an error then a good read of the same
+// observation gives the good text; a screen changed within one observation is read again once screenReadLife passed.
+func TestBlockedReadCacheRules(t *testing.T) {
+	t.Parallel()
+	perm := port.Pane{ID: "w1:p1", Agent: "claude", Status: "blocked", Note: "permission: approve Bash"}
+	since := int64(1)
+	t.Run("an error is not cached", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.panes.screenErr = fmt.Errorf("pane.read: no such pane")
+		if _, q := h.a.blockedRead(context.Background(), nil, perm, since); q != "" {
+			t.Fatalf("precondition: question on the failed read = %q, want none", q)
+		}
+		h.panes.screenErr = nil
+		h.panes.screen = "Allow the command?\n$ make check\n\n1. yes  2. no"
+		d, q := h.a.blockedRead(context.Background(), nil, perm, since)
+		if d != "permission" || !strings.Contains(q, "$ make check") {
+			t.Errorf("after a good read of the same observation: dialog %q, lines %q; want permission with $ make check", d, q)
+		}
+		if len(h.panes.screens) != 2 {
+			t.Errorf("screen reads = %d, want 2 (the failed read, then the good one)", len(h.panes.screens))
+		}
+	})
+	t.Run("a good read expires after screenReadLife", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.panes.screen = "Allow the command?\n$ make check\n\n1. yes  2. no"
+		_, first := h.a.blockedRead(context.Background(), nil, perm, since)
+		if !strings.Contains(first, "$ make check") {
+			t.Fatalf("precondition: first read lines = %q, want $ make check", first)
+		}
+		h.panes.screen = "Allow the command?\n$ go test ./...\n\n1. yes  2. no"
+		if _, q := h.a.blockedRead(context.Background(), nil, perm, since); !strings.Contains(q, "$ make check") {
+			t.Errorf("within screenReadLife lines = %q, want the cached $ make check", q)
+		}
+		h.clock.add(screenReadLife)
+		if _, q := h.a.blockedRead(context.Background(), nil, perm, since); !strings.Contains(q, "$ go test ./...") {
+			t.Errorf("after screenReadLife lines = %q, want the screen's $ go test ./...", q)
+		}
+		if len(h.panes.screens) != 2 {
+			t.Errorf("screen reads = %d, want 2 (the first read and the one after the bound)", len(h.panes.screens))
+		}
+	})
+}
+
 // assertResolved: pane id is a pane of pj now, and the identity table proves the agent that runs it.
 func assertResolved(t *testing.T, h *harness, id string) {
 	t.Helper()

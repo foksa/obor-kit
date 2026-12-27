@@ -387,20 +387,22 @@ func TestStoppedCodexResumeIntoDialog(t *testing.T) {
 		if r.inForce() != 1 || r.has("0 fact resumed") {
 			t.Fatalf("precondition: the stop in force before the next turn: %q", r.steps())
 		}
-		reads := r.screenReads("w1:p1") // serve's own reads of the idle worker's screen (its dialog rule) before
-		r.stop()
+		r.stop() // the count starts with serve stopped: no idle read of its dialog rule can land after it
+		reads := r.screenReads("w1:p1")
 		r.append(cdxStarted2)
 		r.setPane("w1:p1", func(p *port.Pane) { p.Status = "blocked" })
 		r.setScreen("w1:p1", "Allow `go test` to run? (y/n)")
 		r.start()
-		r.waitFor("the dialog's needs-you", func() bool {
-			for _, f := range r.app.Status().Project.Facts {
-				if f.Task == "T-1" && f.Step == event.StepNeedsYou && f.Fact().Reason == "blocked" {
-					return true
-				}
+		needsYou := false
+		for _, f := range r.app.Status().Project.Facts {
+			if f.Task == "T-1" && f.Step == event.StepNeedsYou && f.Fact().Reason == "blocked" {
+				needsYou = true
 			}
-			return false
-		})
+		}
+		if !needsYou {
+			t.Fatalf("the check that ended the stop recorded no dialog needs-you: %q", r.steps())
+		}
+		r.stop() // the count ends with serve and its merge loop stopped: no later check can read
 		if !r.has("0 fact resumed") || r.inForce() != 0 {
 			t.Errorf("after the next turn: %q, %d stops in force; want the resumed fact and none", r.steps(), r.inForce())
 		}

@@ -149,9 +149,6 @@ with the owner; nothing is removed until he says so.
 - (RV-442 design concern) opencode's media jobs run in the background and may write several files the host names (a changed
   extension, a `-1` name), while the guard checks the one `path` asked for before the job starts. If it matters: check every
   real destination, or refuse what cannot be known.
-- (12-21) Flake, once, Linux nightly at 65996d6 (only docs since a green one): `TestStoppedCodexResumeIntoDialog`
-  (`internal/app/stopped_ext_test.go:407`) read the dialog's screen 2 times, want 1. Probably a second check before the counted window
-  closes, not a double check in serve. A second failure → a task: find the read and make the window exact.
 - (RV-415 design concern) serve's status gives an agent's blocked wait as an age; every client converts it with its own
   clock. An absolute observation time at the status boundary would remove that; take it with the next status/view change.
 - (DD-v0.56.0 opus design note) serve does not know a release is held: a non-docs merge during a hold costs a rebuild,

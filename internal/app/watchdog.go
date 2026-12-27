@@ -20,7 +20,6 @@ import (
 // lanescan.go). It asks herdr about the agents whose idle timers are due and records the facts due. Only the
 // steps that decide hold mu.
 func (a *App) check(ctx context.Context, full bool) {
-	a.clearScreens()
 	a.mu.Lock()
 	if !a.connected {
 		a.mu.Unlock()
@@ -347,9 +346,15 @@ const (
 	questionChars  = 800
 )
 
-// blockedScreen is what one blocked pane's screen showed at a check (blockedRead).
+// screenReadLife is how long a good blockedRead stays cached: long enough for the watchdog, the toast rule and the
+// owner-wait facts of one check to share its read, short enough that a toast due after a delayed wait reads the
+// screen of that time. A failed read is never cached.
+const screenReadLife = time.Second
+
+// blockedScreen is what one blocked pane's screen showed for an observation (blockedRead), and when it was read.
 type blockedScreen struct {
 	dialog, question string
+	at               time.Time
 }
 
 // blockedKey is a pane observation's identity for blockedRead's cache: the pane, the moment its status and agent
@@ -370,14 +375,20 @@ type blockedKey struct {
 // needs-you and the toast say where to answer it (describe.AtQuestion). An open hook wait with a text answers for the
 // screen, at a question too: its type and its text (hookwait.go), no read. No screen read (none, or an error): the
 // note's type alone, no lines; the fact is recorded without them. The watchdog, the toast rule and the owner-wait
-// facts share the one read of an observation (a.screens, keyed by blockedKey and cleared at each check), so a new
-// wait on the same pane reads its own screen even between checks.
+// facts share a good read of an observation (a.screens, keyed by blockedKey) for screenReadLife; an error leaves no
+// entry, so the next reader tries again.
 func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, since int64) (dialog, question string) {
 	if w, ok := a.hookWaitAt(pane.ID); ok && w.Text != "" {
 		return w.Dialog, w.Text
 	}
 	key := blockedKey{pane: pane.ID, since: since, status: pane.Status, agent: pane.Agent, note: pane.Note}
+	now := a.opt.Now()
 	a.screensMu.Lock()
+	for k, s := range a.screens {
+		if now.Sub(s.at) >= screenReadLife {
+			delete(a.screens, k)
+		}
+	}
 	if s, ok := a.screens[key]; ok {
 		a.screensMu.Unlock()
 		return s.dialog, s.question
@@ -395,27 +406,21 @@ func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, si
 	} else {
 		dialog, question = d.Type, screenLines(screen)
 	}
-	a.screensMu.Lock()
-	if a.screens == nil {
-		a.screens = map[blockedKey]blockedScreen{}
-	}
-	// This observation supersedes older ones of the pane; an older read finishing late drops only its own
-	// superseded entries, never a newer observation's (its since is later, so it stays).
-	for k := range a.screens {
-		if k.pane == key.pane && k.since < key.since {
-			delete(a.screens, k)
+	if err == nil {
+		now = a.opt.Now()
+		a.screensMu.Lock()
+		if a.screens == nil {
+			a.screens = map[blockedKey]blockedScreen{}
 		}
+		for k, s := range a.screens {
+			if now.Sub(s.at) >= screenReadLife || k.pane == key.pane && k.since < key.since {
+				delete(a.screens, k)
+			}
+		}
+		a.screens[key] = blockedScreen{dialog, question, now}
+		a.screensMu.Unlock()
 	}
-	a.screens[key] = blockedScreen{dialog, question}
-	a.screensMu.Unlock()
 	return dialog, question
-}
-
-// clearScreens drops the check's shared screen reads (check, at its start).
-func (a *App) clearScreens() {
-	a.screensMu.Lock()
-	a.screens = nil
-	a.screensMu.Unlock()
 }
 
 // screenLines is a screen's last non-empty lines, trimmed, at most questionLines of them and questionChars runes. The
