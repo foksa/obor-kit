@@ -589,8 +589,8 @@ func TestEventsAllCaughtUp(t *testing.T) {
 	}
 }
 
-// captureStderrText runs fn with os.Stderr swapped for a pipe and returns everything written to it. fn
-// must not fail the test while the swap is in place (it records outcomes instead). Not parallel.
+// captureStderrText runs fn with os.Stderr swapped for a pipe and returns everything written to it. os.Stderr
+// is restored when fn returns, even when fn fails the test. Not parallel.
 func captureStderrText(t *testing.T, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -599,6 +599,14 @@ func captureStderrText(t *testing.T, fn func()) string {
 	}
 	orig := os.Stderr
 	os.Stderr = w
+	closed := false
+	defer func() {
+		os.Stderr = orig
+		if !closed {
+			_ = w.Close()
+			_ = r.Close()
+		}
+	}()
 	fn()
 	os.Stderr = orig
 	if err := w.Close(); err != nil {
@@ -611,6 +619,7 @@ func captureStderrText(t *testing.T, fn func()) string {
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}
+	closed = true
 	return string(b)
 }
 

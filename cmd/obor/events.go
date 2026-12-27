@@ -461,8 +461,9 @@ var feedEnd = func(root string) (int64, error) {
 }
 
 // feedFromStore hands each record of root's store after seq to each, in seq order (serve down: the feed's down
-// path, wire.FeedSince as serve reads it); the last seq handed on. No store yet: none.
-func feedFromStore(ctx context.Context, root string, seq int64, each func(wire.FeedRecord) error) (int64, error) {
+// path, wire.FeedSince as serve reads it); the last seq handed on. No store yet: none. A var so a test can
+// observe a store read that finds it locked.
+var feedFromStore = func(ctx context.Context, root string, seq int64, each func(wire.FeedRecord) error) (int64, error) {
 	db, err := store.OpenAt(root)
 	if err != nil || db == nil {
 		return seq, err

@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -245,6 +246,32 @@ func (f *eventsFollower) stop(t *testing.T) {
 	_ = f.cmd.Process.Signal(syscall.SIGTERM)
 	if err := f.cmd.Wait(); err != nil {
 		t.Errorf("the follower on TERM: %v, want exit 0 (stderr: %q)", err, f.stderr.String())
+	}
+}
+
+// feedTestWait bounds a wait for an in-process feed event: a fail-safe, not an ordering wait.
+const feedTestWait = 10 * time.Second
+
+// awaitFeedValue is one value from ch; the feed's return or feedTestWait ends the wait (ok false, why: what
+// happened).
+func awaitFeedValue[T any](ch <-chan T, done <-chan error) (v T, why string, ok bool) {
+	select {
+	case v = <-ch:
+		return v, "", true
+	case err := <-done:
+		return v, fmt.Sprintf("the feed returned %v", err), false
+	case <-time.After(feedTestWait):
+		return v, fmt.Sprintf("no value within %s", feedTestWait), false
+	}
+}
+
+// awaitFeedDone waits for the in-process feed's return.
+func awaitFeedDone(done <-chan error) (error, bool) {
+	select {
+	case err := <-done:
+		return err, true
+	case <-time.After(feedTestWait):
+		return nil, false
 	}
 }
 
@@ -534,8 +561,8 @@ func TestEventsAllCommand(t *testing.T) {
 }
 
 // --after end: without --follow a single project prints nothing and --all prints only its joined line at
-// its end and its caught_up line there, in text and in JSON; with --follow only a record written after the
-// start prints, its line the first the follower hands on.
+// its end and its caught_up line there, in text and in JSON; with --all --follow those two lines at its end
+// acknowledge that the end was read, then a record written after them prints.
 func TestEventsAfterEndCommand(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -565,25 +592,39 @@ func TestEventsAfterEndCommand(t *testing.T) {
 			rc, stdout, stderr)
 	}
 
-	f := startEventsFollower(t, p.Root, envHome, "--follow", "--json", "--after", "end")
-	time.Sleep(2 * time.Second) // the feed has read the project's end by now
+	// --all --follow --after end: its joined and caught_up lines at the end acknowledge that the end was
+	// read; a record written after them prints next.
+	f := startEventsFollower(t, t.TempDir(), envHome, "--all", "--follow", "--json", "--after", "end")
+	joined := f.next(t, 15*time.Second)
+	if joined.Project != "proj" || joined.Kind != "feed" || joined.Step != "joined" || joined.Seq != 2 {
+		t.Fatalf("--all --follow --after end: %+v; want proj's joined line at its end (2) first", joined)
+	}
+	caughtUp := f.next(t, 15*time.Second)
+	if caughtUp.Project != "proj" || caughtUp.Kind != "feed" || caughtUp.Step != "caught_up" || caughtUp.Seq != 2 {
+		t.Fatalf("--all --follow --after end: %+v; want proj's caught_up line at its end (2) second", caughtUp)
+	}
 	if seq := appendFeedRecord(t, p.Root, "T-13"); seq != 3 {
 		t.Fatalf("precondition: the new record seq %d, want 3", seq)
 	}
 	line := f.next(t, 15*time.Second)
-	if line.Seq != 3 || line.Task != "T-13" || line.Project != "" {
-		t.Errorf("--follow --after end: %+v; want seq 3 of T-13 and no project (the first line handed on)", line)
+	if line.Seq != 3 || line.Task != "T-13" || line.Project != "proj" {
+		t.Errorf("--all --follow --after end: %+v; want seq 3 of T-13 in proj (the first record after its end)", line)
+	}
+	if stderr := f.stderr.String(); stderr != "" {
+		t.Errorf("the follower printed %q on stderr, want nothing", stderr)
 	}
 	f.stop(t)
 }
 
 // A follower started at the project's end while another process holds its store locked past the reader's
 // busy timeout retries from the same cursor once the lock goes, prints nothing while it waits, and hands on the
-// next records once, in order.
+// next records once, in order. The end read is held until the new records are written, so it cannot include
+// them. Not parallel: it shortens feedRetry and replaces feedEnd.
 func TestEventsFollowAfterEndSurvivesLockedStore(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	envHome := []string{"OBOR_STATE_HOME=" + home}
+	prevRetry := feedRetry
+	feedRetry = 10 * time.Millisecond
+	defer func() { feedRetry = prevRetry }()
+
 	p := testkit.NewPlain(t)
 	p.Config()
 	for i, task := range []string{"T-11", "T-12"} {
@@ -592,68 +633,218 @@ func TestEventsFollowAfterEndSurvivesLockedStore(t *testing.T) {
 		}
 	}
 	unlock := lockStore(t, p.Root)
-	f := startEventsFollower(t, p.Root, envHome, "--follow", "--json", "--after", "end")
-	time.Sleep(2 * time.Second) // the follower's first read of the store hits the lock past its busy timeout
-	unlock()
-	time.Sleep(2 * time.Second) // the follower's retry (feedRetry plus the busy read) reads the end
-	for i, task := range []string{"T-13", "T-14"} {
-		want := int64(3 + i)
-		if seq := appendFeedRecord(t, p.Root, task); seq != want {
-			t.Fatalf("precondition: %s seq %d, want %d", task, seq, want)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	realFeedEnd := feedEnd
+	defer func() { feedEnd = realFeedEnd }()
+	defer cancel()
+	busy := make(chan error, 1)
+	endRead := make(chan int64, 1)
+	releaseBusy, releaseEnd := make(chan struct{}), make(chan struct{})
+	calls := 0
+	feedEnd = func(root string) (int64, error) {
+		calls++
+		end, err := realFeedEnd(root)
+		switch calls {
+		case 1: // the store is locked: hold the busy error until the test has seen it and unlocked
+			busy <- err
+			select {
+			case <-releaseBusy:
+			case <-ctx.Done():
+			}
+		case 2: // the retry reads the end: hold it until the test has written the later records
+			if err == nil {
+				endRead <- end
+				select {
+				case <-releaseEnd:
+				case <-ctx.Done():
+				}
+			}
 		}
-		line := f.next(t, 15*time.Second)
-		if line.Seq != want || line.Task != task || line.Project != "" {
-			t.Errorf("--follow --after end across a locked store: %+v; want seq %d of %s and no project", line, want, task)
-		}
+		return end, err
 	}
-	if stderr := f.stderr.String(); stderr != "" {
+
+	lines := make(chan wire.FeedRecord, 8)
+	done := make(chan error, 1)
+	go func() {
+		done <- runFeed(ctx, p.Root, "", feedOpts{follow: true, atEnd: true}, func(r wire.FeedRecord) error {
+			lines <- r
+			return nil
+		})
+	}()
+
+	stderr := captureStderrText(t, func() {
+		err, why, ok := awaitFeedValue(busy, done)
+		if !ok {
+			t.Fatalf("the end read on the locked store: %s", why)
+		}
+		if !store.Busy(err) {
+			t.Fatalf("the end read on the locked store: %v, want SQLITE_BUSY", err)
+		}
+		if len(lines) != 0 {
+			t.Fatal("the follower printed a record while the locked store's end read was busy")
+		}
+		unlock()
+		close(releaseBusy)
+
+		end, why, ok := awaitFeedValue(endRead, done)
+		if !ok {
+			t.Fatalf("the retried end read after the lock: %s", why)
+		}
+		if end != 2 {
+			t.Fatalf("the retried end read: %d, want 2", end)
+		}
+		if len(lines) != 0 {
+			t.Fatal("the follower printed a record before the new records were written")
+		}
+		for i, task := range []string{"T-13", "T-14"} {
+			want := int64(3 + i)
+			if seq := appendFeedRecord(t, p.Root, task); seq != want {
+				t.Fatalf("precondition: %s seq %d, want %d", task, seq, want)
+			}
+		}
+		close(releaseEnd)
+		for i, task := range []string{"T-13", "T-14"} {
+			want := int64(3 + i)
+			line, why, ok := awaitFeedValue(lines, done)
+			if !ok {
+				t.Fatalf("no line for %s (seq %d): %s", task, want, why)
+			}
+			if line.Seq != want || line.Task != task {
+				t.Errorf("--follow --after end across a locked store: %+v; want seq %d of %s", line, want, task)
+			}
+		}
+		cancel()
+		err, ok = awaitFeedDone(done)
+		if !ok {
+			t.Fatal("runFeed did not end on cancel")
+		}
+		if err != nil {
+			t.Errorf("runFeed on cancel: %v, want nil", err)
+		}
+	})
+	if stderr != "" {
 		t.Errorf("the single-project follower printed %q on stderr, want nothing", stderr)
 	}
-	f.stop(t)
 }
 
 // A follower that has drained a serve-down store keeps on across one held locked past the reader's busy
 // timeout: it retries from the last printed seq and hands on the records written after the lock once, in order.
+// The busy read is held until the test has seen it and unlocked. Not parallel: it shortens feedRetry and
+// replaces feedFromStore.
 func TestEventsFollowServeDownSurvivesLockedStore(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	envHome := []string{"OBOR_STATE_HOME=" + home}
+	prevRetry := feedRetry
+	feedRetry = 10 * time.Millisecond
+	defer func() { feedRetry = prevRetry }()
+
 	p := testkit.NewPlain(t)
 	p.Config()
 	if seq := appendFeedRecord(t, p.Root, "T-11"); seq != 1 {
 		t.Fatalf("precondition: T-11 seq %d, want 1", seq)
 	}
-	f := startEventsFollower(t, p.Root, envHome, "--follow", "--json")
-	line := f.next(t, 15*time.Second)
-	if line.Seq != 1 || line.Task != "T-11" || line.Project != "" {
-		t.Fatalf("the follower's first record: %+v; want seq 1 of T-11", line)
-	}
-	unlock := lockStore(t, p.Root)
-	time.Sleep(2 * time.Second) // longer than feedRetry plus the reader's busy timeout: a read fails busy
-	unlock()
-	for i, task := range []string{"T-12", "T-13"} {
-		want := int64(2 + i)
-		if seq := appendFeedRecord(t, p.Root, task); seq != want {
-			t.Fatalf("precondition: %s seq %d, want %d", task, seq, want)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	realFeedFromStore := feedFromStore
+	defer func() { feedFromStore = realFeedFromStore }()
+	defer cancel()
+	firstRead := make(chan struct{}, 1)
+	releaseFirst := make(chan struct{})
+	busy := make(chan error, 1)
+	releaseBusy := make(chan struct{})
+	calls := 0
+	feedFromStore = func(ctx context.Context, root string, seq int64, each func(wire.FeedRecord) error) (int64, error) {
+		calls++
+		newSeq, err := realFeedFromStore(ctx, root, seq, each)
+		switch calls {
+		case 1: // hold the first read until the test has locked the store
+			firstRead <- struct{}{}
+			select {
+			case <-releaseFirst:
+			case <-ctx.Done():
+			}
+		case 2: // the read under the lock: hold its error until the test has seen it, unlocked and written
+			busy <- err
+			select {
+			case <-releaseBusy:
+			case <-ctx.Done():
+			}
 		}
+		return newSeq, err
 	}
-	for i, task := range []string{"T-12", "T-13"} {
-		want := int64(2 + i)
-		line := f.next(t, 15*time.Second)
-		if line.Seq != want || line.Task != task || line.Project != "" {
-			t.Errorf("--follow across a locked store: %+v; want seq %d of %s once, in order", line, want, task)
+
+	lines := make(chan wire.FeedRecord, 8)
+	done := make(chan error, 1)
+	go func() {
+		done <- runFeed(ctx, p.Root, "", feedOpts{follow: true}, func(r wire.FeedRecord) error {
+			lines <- r
+			return nil
+		})
+	}()
+
+	stderr := captureStderrText(t, func() {
+		line, why, ok := awaitFeedValue(lines, done)
+		if !ok {
+			t.Fatalf("the follower's first record: %s", why)
 		}
-	}
-	if seq := appendFeedRecord(t, p.Root, "T-14"); seq != 4 {
-		t.Fatalf("precondition: T-14 seq %d, want 4", seq)
-	}
-	if line := f.next(t, 15*time.Second); line.Seq != 4 || line.Task != "T-14" {
-		t.Errorf("the record after the retried ones: %+v; want seq 4 of T-14 (no retried record repeated)", line)
-	}
-	if stderr := f.stderr.String(); stderr != "" {
+		if line.Seq != 1 || line.Task != "T-11" {
+			t.Fatalf("the follower's first record: %+v; want seq 1 of T-11", line)
+		}
+		if _, why, ok := awaitFeedValue(firstRead, done); !ok {
+			t.Fatalf("the first store read: %s", why)
+		}
+		unlock := lockStore(t, p.Root)
+		close(releaseFirst)
+
+		err, why, ok := awaitFeedValue(busy, done)
+		if !ok {
+			t.Fatalf("the store read under the lock: %s", why)
+		}
+		if !store.Busy(err) {
+			t.Fatalf("the store read under the lock: %v, want SQLITE_BUSY", err)
+		}
+		if len(lines) != 0 {
+			t.Fatal("the follower printed a record while the locked store's read was busy")
+		}
+		unlock()
+		for i, task := range []string{"T-12", "T-13"} {
+			want := int64(2 + i)
+			if seq := appendFeedRecord(t, p.Root, task); seq != want {
+				t.Fatalf("precondition: %s seq %d, want %d", task, seq, want)
+			}
+		}
+		close(releaseBusy)
+		for i, task := range []string{"T-12", "T-13"} {
+			want := int64(2 + i)
+			line, why, ok := awaitFeedValue(lines, done)
+			if !ok {
+				t.Fatalf("no line for %s (seq %d): %s", task, want, why)
+			}
+			if line.Seq != want || line.Task != task {
+				t.Errorf("--follow across a locked store: %+v; want seq %d of %s once, in order", line, want, task)
+			}
+		}
+		if seq := appendFeedRecord(t, p.Root, "T-14"); seq != 4 {
+			t.Fatalf("precondition: T-14 seq %d, want 4", seq)
+		}
+		line, why, ok = awaitFeedValue(lines, done)
+		if !ok {
+			t.Fatalf("no line for T-14 (seq 4): %s", why)
+		}
+		if line.Seq != 4 || line.Task != "T-14" {
+			t.Errorf("the record after the retried ones: %+v; want seq 4 of T-14 (no retried record repeated)", line)
+		}
+		cancel()
+		err, ok = awaitFeedDone(done)
+		if !ok {
+			t.Fatal("runFeed did not end on cancel")
+		}
+		if err != nil {
+			t.Errorf("runFeed on cancel: %v, want nil", err)
+		}
+	})
+	if stderr != "" {
 		t.Errorf("the single-project follower printed %q on stderr, want nothing", stderr)
 	}
-	f.stop(t)
 }
 
 // Without --follow a locked store still fails the command with exit 1, whether the cursor is a given seq (the
