@@ -115,8 +115,9 @@
 // prompt hook). Each running subagent of a session, one a subagent started included, is a running entry of the stop's
 // background_tasks, and obor's stop hook decides what that means. The plugin's context has no call that lists what runs
 // (its ctx.session.wait only blocks until a session is idle), so the record is of OpenCode's own session.execution.*
-// events, read in one stream with the parent's turn ends. A subagent calls no obor tool that speaks for its agent
-// (AGENT_ONLY).
+// events, read in one stream with the parent's turn ends. A worker's task_done while subagents run is refused once
+// (naming the count and how to wait), then goes through; a new subagent or a root turn with none running resets that.
+// A subagent calls no obor tool that speaks for its agent (AGENT_ONLY).
 //
 // A session is the agent's only when the store names no parent for it (ctx.session.get, asked once per session before
 // the plugin runs session-start, binds an inbox or records it): a subagent's session, whose context hook can run before
@@ -188,6 +189,12 @@ function browserTool(tool) {
 
 // AGENT_ONLY are obor's MCP tools that speak for the agent itself: its job, and the report that submits its task.
 const AGENT_ONLY = new Set(["obor_job_next", "obor_task_done"]);
+
+// taskDoneRefusal is the one line a root session's task_done is refused with while n subagents still run.
+function taskDoneRefusal(n) {
+  const one = n === 1;
+  return `obor: ${n} subagent${one ? "" : "s"} still ${one ? "runs" : "run"}: end the turn to wait for ${one ? "its result" : "their results"} (each result wakes this session), then call task_done; or call task_done again now to submit without ${one ? "it" : "them"}`;
+}
 
 // denyWhy is the row's own why for a tool obor denies (OPENCODE_DENY's exact row, or the browser family's prefix row):
 // "" for a tool with no deny row.
@@ -666,6 +673,7 @@ export function sessionHooks(cwd, transcriptOf) {
   const mine = new Map(); // session → this location's (true) or another's (false)
   const parents = new Map(); // subagent session → its parent: no hook
   const running = new Set(); // subagent sessions whose turn runs
+  const refused = new Set(); // root sessions whose task_done was refused once since the last reset
   const stopping = new Set(); // sessions whose stop loop a block began: the next stop ends its turn
   const base = (name, id) => ({ hook_event_name: name, session_id: id, transcript_path: transcriptOf(id), cwd, agent_kind: AGENT_KIND });
   const own = (id) => {
@@ -712,17 +720,25 @@ export function sessionHooks(cwd, transcriptOf) {
     const d = e?.data ?? {};
     const id = d.sessionID;
     if (!id) return [];
-    if (e.type === "session.created" && d.parentID) parents.set(id, d.parentID);
+    if (e.type === "session.created" && d.parentID) {
+      parents.set(id, d.parentID);
+      refused.delete(rootOf(id));
+    }
     if (e.location?.directory) mine.set(id, path.resolve(e.location.directory) === cwd);
     // A turn event closes the wait its own session names, a child's included: a child runs no other hook, and its
     // own turn is the one that ends its wait, never its parent's (P2 d).
     const turn = TURN_ENDS.has(e.type) && mine.get(id) === true ? [{ name: "wait", event: waitInput(cwd, id, "turn") }] : [];
     if (parents.has(id)) {
-      if (e.type === "session.execution.started") running.add(id);
+      if (e.type === "session.execution.started") {
+        running.add(id);
+        refused.delete(rootOf(id));
+      }
       if (TURN_ENDS.has(e.type)) running.delete(id);
       if (isMine(rootOf(id))) touch(rootOf(id));
     }
     if (!isMine(id)) return turn;
+    // A root turn with no subagent running resets the one task_done refusal.
+    if (TURN_ENDS.has(e.type) && subagents(id).length === 0) refused.delete(id);
     // A stop loop's state ends with its turn, in one place and on every outcome: only a succeeded turn's stop reports
     // the loop it ends; a failure or an interruption leaves none for the next independent turn.
     const looping = TURN_ENDS.has(e.type) && stopping.delete(id);
@@ -751,6 +767,15 @@ export function sessionHooks(cwd, transcriptOf) {
     },
     isMine,
     isChild: (id) => parents.has(id),
+    // taskDone returns how many subagents run when root session id's task_done must be refused (0 when it goes through):
+    // the first call while any run is refused once, and the next goes through until a new subagent begins or a root
+    // turn with none running resets it.
+    taskDone: (id) => {
+      const n = subagents(id).length;
+      if (n === 0 || refused.has(id)) return 0;
+      refused.add(id);
+      return n;
+    },
     start: (id) => ({ name: "session-start", event: { ...base("SessionStart", id), source: "startup" } }),
     prompt: (id, text) => ({ name: "user-prompt-submit", event: { ...base("UserPromptSubmit", id), prompt: text } }),
     block: (id) => stopping.add(id),
@@ -961,6 +986,10 @@ async function setup(ctx) {
     if (AGENT_ONLY.has(call.tool) && !(await adopt(call.sessionID))) {
       if (sessions.isChild(call.sessionID)) throw new Error(`obor: ${call.tool} is not a subagent's to call: the agent that started you reports itself; end with your result as your reply`);
       throw new Error(`obor: session ${call.sessionID} not read, so ${call.tool} is denied: call it again`);
+    }
+    if (call.tool === "obor_task_done") {
+      const n = sessions.taskDone(call.sessionID);
+      if (n > 0) throw new Error(taskDoneRefusal(n));
     }
     for (const ev of await toolEvents(call.tool, call.input, cwd, call.sessionID, isMCPServer)) {
       const r = await runHook(kit, "pre-tool-use", ev, cwd);

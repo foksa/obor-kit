@@ -1679,7 +1679,9 @@ plugin's record is OpenCode's `session.execution.*` events, because its plugin A
 running subagent's turn start, steps, tool calls and turn end date the root session's token file, so the stall timer
 runs only while the agent and its subagents are all quiet; a subagent whose end never came holds a worker no longer
 than `staleBg` (`internal/guard/stop.go`) and the stall rule allow. A subagent's `job_next` or `task_done` is refused in
-the plugin: the agent itself reports. A worker's generated config denies the tool; the project's own `opencode.json`
+the plugin: the agent itself reports. A worker's `task_done` while subagents run is refused once, naming their count
+and how to wait for their results; the next call goes through, and a turn with none running or a new subagent resets
+the refusal. A worker's generated config denies the tool; the project's own `opencode.json`
 ranks above it, so an `allow` there lets the project's OpenCode workers, and no other kind's, use subagents. Every event
 carries `agent_kind: "opencode"`. The plugin acts on the hooks' answers (`caps.hook_answers`): `user-prompt-submit` runs in the
 session `prompt` hook, before admission, and its `additionalContext` is appended to the prompt's text (the model and

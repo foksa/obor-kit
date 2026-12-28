@@ -1100,6 +1100,12 @@ test("each mapped event has the fields the Go hook reads", async (t) => {
 const born = (id, parentID) => (dir) => [oc("session.created", { sessionID: id, parentID }, dir), ...turn(dir, id, "sub")];
 const again = (id) => (dir) => turn(dir, id, "more");
 const over = (id, how) => () => [oc("session.execution." + how, { sessionID: id, error: rateLimit, reason: "user" })];
+const taskDone = (hooked, sessionID = "s1", input = {}) => hooked["tool:execute.before"]({ tool: "obor_task_done", sessionID, input });
+const taskDoneTool = [{ id: "obor_task_done", options: { namespace: "obor", codemode: true } }];
+const taskDoneDenied = (n) => {
+  const one = n === 1;
+  return `obor: ${n} subagent${one ? "" : "s"} still ${one ? "runs" : "run"}: end the turn to wait for ${one ? "its result" : "their results"} (each result wakes this session), then call task_done; or call task_done again now to submit without ${one ? "it" : "them"}`;
+};
 for (const [name, steps, want] of [
   ["a running subagent", [born("c1", "s1")], ["c1"]],
   ["two running, one of them finished", [born("c1", "s1"), born("c2", "s1"), over("c1", "succeeded")], ["c2"]],
@@ -1129,6 +1135,66 @@ test("stop: a running subagent no session.created named counts by the parent the
   await emit(...turn(dir, "s1", wake), ...turn(dir, "c1", "more"), oc("session.execution.succeeded", { sessionID: "s1" }));
   const stops = calls().map(event).filter((e) => e.hook_event_name === "Stop");
   assert.deepEqual(stops.map((e) => e.background_tasks), [[{ id: "c1", type: "subagent", status: "running" }]]);
+});
+
+test("task_done: with subagents running the first call is refused, the next goes through", async (t) => {
+  const { emit, hooked, names, dir } = await stubPlugin(t, { tools: taskDoneTool });
+  await promptOf(hooked, "s1", wake);
+  await emit(...born("c1", "s1")(dir), ...born("c2", "s1")(dir));
+  await assert.rejects(taskDone(hooked, "s1", { report: "Summary: done" }), { message: taskDoneDenied(2) });
+  await taskDone(hooked, "s1", { report: "Summary: done" });
+  assert.deepEqual(names(), ["session-start", "user-prompt-submit"], "the refusal and the pass run no hook");
+});
+
+test("task_done: accepted at once with none running and after the last subagent ended", async (t) => {
+  const { emit, hooked, dir } = await stubPlugin(t, { tools: taskDoneTool });
+  await promptOf(hooked, "s1", wake);
+  await taskDone(hooked);
+  await emit(...born("c1", "s1")(dir), ...born("c2", "s1")(dir));
+  await assert.rejects(taskDone(hooked), { message: taskDoneDenied(2) });
+  await emit(...over("c1", "succeeded")(), ...over("c2", "failed")());
+  await taskDone(hooked);
+});
+
+test("task_done: a new subagent resets the one refusal", async (t) => {
+  const { emit, hooked, dir } = await stubPlugin(t, { tools: taskDoneTool });
+  await emit(...born("c1", "s1")(dir));
+  await assert.rejects(taskDone(hooked), { message: taskDoneDenied(1) });
+  await taskDone(hooked);
+  await emit(...born("c2", "s1")(dir));
+  await assert.rejects(taskDone(hooked), { message: taskDoneDenied(2) });
+  await taskDone(hooked);
+});
+
+test("task_done: a root turn while a subagent runs keeps the refusal spent", async (t) => {
+  const { emit, hooked, dir } = await stubPlugin(t, { tools: taskDoneTool });
+  await promptOf(hooked, "s1", wake);
+  await emit(...turn(dir, "s1", wake), ...born("c1", "s1")(dir));
+  await assert.rejects(taskDone(hooked), { message: taskDoneDenied(1) });
+  await emit(oc("session.execution.succeeded", { sessionID: "s1" }));
+  await taskDone(hooked);
+});
+
+test("task_done: a nested running subagent counts under its root", async (t) => {
+  const { emit, hooked, dir } = await stubPlugin(t, { tools: taskDoneTool });
+  await emit(...born("c1", "s1")(dir), ...born("c2", "c1")(dir), ...over("c1", "succeeded")());
+  await assert.rejects(taskDone(hooked), { message: taskDoneDenied(1) });
+  await taskDone(hooked);
+});
+
+test("task_done: a Blocked report is refused the same way while subagents run", async (t) => {
+  const { emit, hooked, dir } = await stubPlugin(t, { tools: taskDoneTool });
+  await emit(...born("c1", "s1")(dir));
+  await assert.rejects(taskDone(hooked, "s1", { report: "Blocked: need a decision" }), { message: taskDoneDenied(1) });
+  await taskDone(hooked, "s1", { report: "Blocked: need a decision" });
+});
+
+test("task_done: a child's own call stays refused every time", async (t) => {
+  const { emit, hooked, dir } = await stubPlugin(t, { tools: taskDoneTool });
+  await emit(...born("c1", "s1")(dir), ...born("c2", "c1")(dir));
+  for (let i = 0; i < 2; i++) await assert.rejects(taskDone(hooked, "c2"), /not a subagent's to call/);
+  await assert.rejects(taskDone(hooked, "s1"), { message: taskDoneDenied(2) });
+  await taskDone(hooked, "s1");
 });
 
 test("a subagent's turn start, step, tool call and end each date its root session's token file, its lines unchanged", async (t) => {
