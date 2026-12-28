@@ -134,21 +134,29 @@ func TestSessionLeadAndIntegratorHookLines(t *testing.T) {
 	}
 }
 
-// The session context carries the obor show line once, for a worker, a lead and a custom role.
+// Each role's session context carries its own show line once and not the other wording: a worker and a custom role
+// get the asked-only wording, the lead the owner-facing wording.
 func TestSessionCarriesTheShowLine(t *testing.T) {
 	t.Parallel()
 	f, o1 := sessionFx(t, true)
 	for _, c := range []struct {
-		name, cwd string
-		env       []string
+		name, cwd, role string
+		env             []string
 	}{
-		{"worker", o1, nil},
-		{"lead", f.Root, []string{"OBOR_ROLE=lead"}},
-		{"custom role", f.Root, []string{"OBOR_ROLE=researcher"}},
+		{"worker", o1, "worker", nil},
+		{"lead", f.Root, "lead", []string{"OBOR_ROLE=lead"}},
+		{"custom role", f.Root, "researcher", []string{"OBOR_ROLE=researcher"}},
 	} {
 		out := f.session(t, c.cwd, "sid-1", c.env...)
-		if n := strings.Count(out, agents.ShowLine); n != 1 {
-			t.Errorf("%s: the show line appears %d times, want once:\n%s", c.name, n, out)
+		if n := strings.Count(out, agents.ShowLine(c.role)); n != 1 {
+			t.Errorf("%s: its show line appears %d times, want once:\n%s", c.name, n, out)
+		}
+		other := "lead"
+		if c.role == "lead" {
+			other = "worker"
+		}
+		if strings.Contains(out, agents.ShowLine(other)) {
+			t.Errorf("%s: the other show line is in the context:\n%s", c.name, out)
 		}
 	}
 }

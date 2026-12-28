@@ -598,7 +598,8 @@ func cxL8(l *lab, pane, codexHome string, turn bool) {
 	}
 	glob := filepath.Join(codexHome, "sessions", "*", "*", "*", "rollout-*.jsonl")
 	before := filesOf(glob)
-	read := func() cxShowSeen { return cxShowRead(newFiles(glob, before)) }
+	line := agents.ShowLine("worker")
+	read := func() cxShowSeen { return cxShowRead(newFiles(glob, before), line) }
 	var facts []string
 	for _, name := range []string{"a start with no prompt", "its resume"} {
 		was := read()
@@ -659,14 +660,14 @@ func (l *lab) cxShowTurn(pane string, argv []string, ended func() bool) (why str
 }
 
 // cxShowSeen is what CX-L8 reads of its session's rollout: the session's id, its ended turns, how often a message that
-// is not the model's own carries agents.ShowLine, and the model's last message.
+// is not the model's own carries the worker's agents.ShowLine wording, and the model's last message.
 type cxShowSeen struct {
 	session      string
 	turns, lines int
 	answer       string
 }
 
-func cxShowRead(rollout string) (seen cxShowSeen) {
+func cxShowRead(rollout, want string) (seen cxShowSeen) {
 	for _, line := range strings.Split(rollout, "\n") {
 		var item struct {
 			Type    string `json:"type"`
@@ -696,7 +697,7 @@ func cxShowRead(rollout string) (seen cxShowSeen) {
 			if p.Role == "assistant" {
 				seen.answer = text
 			} else {
-				seen.lines += strings.Count(text, agents.ShowLine)
+				seen.lines += strings.Count(text, want)
 			}
 		}
 	}

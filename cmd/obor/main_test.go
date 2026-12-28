@@ -1016,7 +1016,7 @@ func TestLeadLinesHooks(t *testing.T) {
 
 // Codex's hooks through their commands. `obor kind codex hook` hands a Codex lead the lines serve answers with, at its
 // prompt as context and at its turn's end as a block, and a subagent's or a worker's event none (a worker's prompt and
-// stop ask serve nothing). It answers an agent's SessionStart with the obor show line alone and asks serve nothing; a
+// stop ask serve nothing). It answers an agent's SessionStart with its role's show line alone and asks serve nothing; a
 // session that is no agent of the project, or outside one, gets nothing. `obor kind codex hook guard` answers a worker's
 // git commit and a patch into the main checkout with obor's reason as Codex's deny, exit 0, and an allowed command with
 // nothing.
@@ -1041,8 +1041,9 @@ func TestCodexHooks(t *testing.T) {
 		env       []string
 		want      string // the context the answer adds ("": no answer)
 	}{
-		{"a worker", lane, worker, agents.ShowLine},
-		{"a lead", p.Root, lead, agents.ShowLine},
+		{"a worker", lane, worker, agents.ShowLine("worker")},
+		{"a lead", p.Root, lead, agents.ShowLine("lead")},
+		{"a custom role", p.Root, []string{"OBOR_ROLE=researcher"}, agents.ShowLine("researcher")},
 		{"no agent of the project", p.Root, nil, ""},
 		{"outside a project", t.TempDir(), lead, ""},
 	} {

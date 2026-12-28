@@ -5,9 +5,21 @@ import (
 	"strings"
 )
 
-// ShowLine is the line every agent's session carries about obor show: the SessionStart hook's context prints it
-// (guard.SessionStart), and Codex's own SessionStart hook answers with it alone (cmd/obor, codexHook).
-const ShowLine = `obor: show the owner a file (an image, markdown, text, one self-contained HTML page) with obor show <file> [--title "<text>"]; several images go in one call (obor show <file> <file> …), one page that names them by letter, the first is A. Pass on the link it prints, not the path: the lead gives it to the owner, every other agent puts it in its report. Without being asked, show screenshots of UI you changed, a report or plan they should read, and images to look at or choose from. Not code, logs or work between agents.`
+const showLineUsage = `obor: show the owner a file (an image, markdown, text, one self-contained HTML page) with obor show <file> [--title "<text>"]; several images go in one call (obor show <file> <file> …), one page that names them by letter, the first is A.`
+
+const showLineLead = showLineUsage + ` Show only what the owner has to see or compare to decide: a prototype, a design, a choice of looks, or what they ask for. Not a task's result, a report, a review, or a screenshot that proves a change: say those in chat. Give the owner the link it prints, not the path. Not code, logs or work between agents.`
+
+const showLineAsked = showLineUsage + ` Use it only when your spec, your brief, your role text or the owner asks for it, and put the link it prints in your report, not the path. Pictures you make to check your own work stay out. Not code, logs or work between agents.`
+
+// ShowLine is the line an agent's session carries about obor show: the SessionStart hook's context prints it
+// (guard.SessionStart), and Codex's own SessionStart hook answers with it alone (cmd/obor, codexHook). The lead alone
+// may show the owner what they have to see or compare; every other role shows only when asked.
+func ShowLine(role string) string {
+	if role == "lead" {
+		return showLineLead
+	}
+	return showLineAsked
+}
 
 // ScreenRows are a screen text's rows as the page counts them: split at "\n", a "\r" dropped, so row i is the page's
 // row i (a text that ends in "\n" has an empty last row).

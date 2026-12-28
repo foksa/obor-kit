@@ -66,6 +66,8 @@ panes: never start, stop, message, relabel or close an obor agent or its pane th
   which files the task owns may be said as prose, for your planning (nothing enforces it: placement is checked at
   accept). A protected file the task must edit goes under "Protected files this task may edit" (exact paths, no
   globs). Change shared contracts yourself before dispatching tasks that depend on them.
+- A spec or a brief asks for `obor show` only when the owner has to see or compare the result; never for before and
+  after pictures as proof.
 - **Shared hardware.** When checks, workers and the owner share one device (a phone, a GPU, a board), put a lock in the
   project's device script, so two users wait instead of colliding. A spec that uses the device gets a time budget
   line, so you plan for it up front: one device task at a time, `--after` chains.

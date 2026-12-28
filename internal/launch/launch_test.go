@@ -3621,7 +3621,8 @@ func TestFreshStartRolePrompt(t *testing.T) {
 	}
 }
 
-// The show line reaches every kind once, by its SessionStart hook: no kind's start carries it in the first prompt.
+// Each wording of the show line reaches every kind once, by its SessionStart hook: no kind's start carries either in
+// the first prompt.
 func TestShowLineOncePerKind(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -3648,7 +3649,8 @@ func TestShowLineOncePerKind(t *testing.T) {
 			}
 			call := x.startCall()
 			contains(t, call, "first words", c.kind+": precondition: the start carries the first prompt")
-			lacks(t, call, agents.ShowLine, c.kind+": the start")
+			lacks(t, call, agents.ShowLine("lead"), c.kind+": the lead's show line in the start")
+			lacks(t, call, agents.ShowLine("worker"), c.kind+": the worker's show line in the start")
 		})
 	}
 }

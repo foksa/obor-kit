@@ -2,10 +2,47 @@ package agents_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"obor/internal/agents"
 )
+
+// ShowLine gives the lead the wording that lets it show what the owner has to see or compare, and every other role
+// (an unknown one too) the wording that shows only when asked. Both keep how the command is used.
+func TestShowLine(t *testing.T) {
+	lead, asked := agents.ShowLine("lead"), agents.ShowLine("worker")
+	if lead == asked {
+		t.Fatal("the lead and a worker get the same show line")
+	}
+	for _, role := range []string{"worker", "integrator", "reviewer", "researcher", "designer", "", "none", "unknown"} {
+		if got := agents.ShowLine(role); got != asked {
+			t.Errorf("role %q: got %q, want the non-lead wording", role, got)
+		}
+	}
+	for name, line := range map[string]string{"lead": lead, "a worker": asked} {
+		for _, want := range []string{"obor show <file>", `--title "<text>"`, "several images go in one call", "one page that names them by letter"} {
+			if !strings.Contains(line, want) {
+				t.Errorf("%s wording lacks %q: %s", name, want, line)
+			}
+		}
+	}
+	for _, invite := range []string{"Without being asked", "show screenshots of UI you changed", "a report or plan they should read"} {
+		if strings.Contains(lead, invite) {
+			t.Errorf("the lead wording invites a report or a screenshot (%q): %s", invite, lead)
+		}
+	}
+	if !strings.Contains(lead, "Not a task's result, a report, a review, or a screenshot that proves a change") ||
+		!strings.Contains(lead, "Show only what the owner has to see or compare to decide") {
+		t.Errorf("the lead wording does not limit showing to what the owner has to see or compare: %s", lead)
+	}
+	if strings.Contains(asked, "Without being asked") {
+		t.Errorf("the non-lead wording says without being asked: %s", asked)
+	}
+	if !strings.Contains(asked, "Use it only when") {
+		t.Errorf("the non-lead wording does not say to use it only when asked: %s", asked)
+	}
+}
 
 // LastLine is text's last non-blank line, trimmed; no line: none.
 func TestLastLine(t *testing.T) {

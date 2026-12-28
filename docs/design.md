@@ -567,7 +567,7 @@ no opened browser. The pages' look: `docs/ui/shown.md`; the reasons: `docs/resea
 - **Kept 30 days** after the last show, seen or not; the nightly removes older ones as a delete does, and content no record names.
   `obor stop --free` and `obor uninstall` keep them, `--purge` removes them and no original; no backup. A stopped project's links answer again after `obor start`.
 - **Agents learn it** from one line of obor's session context, which Codex's own `SessionStart` hook answers with that line alone (it runs
-  with the session's first turn, so an idle start and a resumed session get it too). The lead gives the owner the link; every other agent puts it in its report. Codex's sandbox reaches neither serve's socket nor `obor web`.
+  with the session's first turn, so an idle start and a resumed session get it too). The lead alone may show something unasked, only what the owner has to see or compare (a prototype, design or choice of looks), because results and proof bury it; every other role shows only when its spec, brief, role text or the owner asks. The lead gives the owner the link; every other agent puts it in its report. Codex's sandbox reaches neither serve's socket nor `obor web`.
 
 ## obor web's agent-session API (v1)
 The routes under `/api/v1` are the contract the page and a later app share (`docs/decisions.md` 2026-12-05: one
@@ -759,7 +759,7 @@ allows silently.
      text is encrypted, so no rule reads it; the subagent's own calls are guarded.
    - On a question tool the waits' group and the guard's both run, and a deny wins.
    - A lead's `UserPromptSubmit` and `Stop` hand it its lines ("Lines to the lead").
-   - Codex's `SessionStart` gives the `obor show` line alone ("Shown"); it runs no wrong-tab guard or worker Stop hook of
+   - Codex's `SessionStart` gives the role's `obor show` line alone ("Shown"); it runs no wrong-tab guard or worker Stop hook of
      obor's: the worker prompt carries those rules and the session context's.
 
 ## Service managers (launchd on macOS, systemd on Linux)
@@ -990,7 +990,7 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
     permission has no hook event: the terminal's word ends its wait (below).
   - Codex's hooks report its waits (`kinds/codex/kind/hook.go`): each start with a kit registers seven groups as
     `-c hooks.<Event>` beside the guard's, each running `obor kind codex hook`, which posts what `WaitEvents` reads from the
-    event and answers only a lead's lines and `SessionStart` (the `obor show` line, "Shown"). `PreToolUse` on `request_user_input_async|request_user_input` starts a `question` (its `tool_use_id` as the
+    event and answers only a lead's lines and `SessionStart` (the role's `obor show` line, "Shown"). `PreToolUse` on `request_user_input_async|request_user_input` starts a `question` (its `tool_use_id` as the
     id), `PermissionRequest` a `permission` with the command and its description, `PostToolUse` on `request_user_input`
     ends that id, `Interrupt` ends the session's wait, and `Stop` and `UserPromptSubmit` are turn events. A
     `UserPromptSubmit` that carries the answers to background questions ends each by its id instead.

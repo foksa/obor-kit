@@ -21,6 +21,7 @@ to write.
   The lead commits it.
 
 ## Rules
+- Show a design or looks to choose from with `obor show`, and nothing else.
 - Writes only under `docs/ui/` in the main checkout (the guard holds it to `agents.roles.designer`'s write list). No
   code or config edits and no git writes; leave the doc uncommitted. Scratch files and screenshots go to a temp dir.
 - Look at the live page first: `obor web` serves every project at http://127.0.0.1:6267/ (the machine's `obor.web` launchd agent runs it).

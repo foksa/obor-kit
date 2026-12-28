@@ -183,8 +183,8 @@ func agyHook(stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // codexHook answers `obor kind codex hook` (the -c hooks of every Codex start run it): each wait the event on stdin gives
-// (cxkind.WaitEvents) goes to serve as obor hook wait's. The SessionStart of an agent of the project is answered with
-// agents.ShowLine alone (no guard.SessionStart, nothing recorded or sent). A lead's own UserPromptSubmit and Stop are
+// (cxkind.WaitEvents) goes to serve as obor hook wait's. The SessionStart of an agent of the project is answered with its
+// role's agents.ShowLine alone (no guard.SessionStart, nothing recorded or sent). A lead's own UserPromptSubmit and Stop are
 // answered as obor hook user-prompt-submit and stop answer them, in the JSON Codex reads as Claude Code does: the lines
 // waiting for the lead. Every other event and role prints nothing. It exits 0 whatever happens: Codex goes on as with no
 // hook.
@@ -206,7 +206,7 @@ func codexHook(stdin io.Reader, stdout, stderr io.Writer) int {
 	agent, role := agentAt(ev.Cwd, project.OSEnv)
 	switch {
 	case ev.Name == "SessionStart" && agent != "":
-		_, _ = stdout.Write(cxkind.SessionContext(agents.ShowLine))
+		_, _ = stdout.Write(cxkind.SessionContext(agents.ShowLine(role)))
 	case ev.Name == "UserPromptSubmit" && role == "lead":
 		guard.UserPromptSubmit(input, project.OSEnv, stdout, leadLines, nil)
 	case ev.Name == "Stop" && role == "lead":
