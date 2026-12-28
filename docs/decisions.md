@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-28 (owner, by way of slingshot-game's lead): **`obor show` is only for what the owner really has to see or compare**: a prototype, a design, a choice of looks (T-2414). They deleted 105 shown
+  pages of slingshot-game unopened. It ends the line "without being asked, show screenshots of UI you changed, a report or plan" (T-2384). Trial defaults, the lead's: the lead alone may show unasked, every
+  other agent when its spec, brief, role text or the owner asks; it is said, not enforced. Not built: unopened pages of merged tasks going away early (the cause goes first; 30 days stays).
 - 2026-12-27 (owner): **a click on a shown image opens it large** (T-2407). It narrows the 12-24 "one page to look at, nothing more": images still pick nothing and tell no agent anything.
   Trial defaults, the lead's: one viewer over the whole window for single and several images, in place of the single image's `Fit | Full size` control; no going from image to image inside it.
 - 2026-12-26 (owner: yes, to the lead's proposal): **deleting a page in Shown also deletes the agent's original when it is a temporary file, never one in a project folder** (T-2402, on top
