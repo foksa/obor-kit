@@ -14,10 +14,11 @@ import (
 
 // The Review: on merge rule, one table (condition → action). A task whose spec asks for a review and
 // merged after the last review start gets one review request (no --after, the note naming the newest such task); the
-// spec asks for it with the line `Review: on merge` or with `Difficulty: hard`, and never when it has a `Fixes:` line;
-// an open request (the lead's included) or a review started after the merge leaves nothing to do; a request recorded
-// while a cycle is open waits for its close; two line tasks merged before the pass are one request; a request that
-// ended after the merge (the lead's --rm, or a failed start's fire) holds the rule.
+// spec asks for it with the line `Review: on merge`, or with `Difficulty: hard` while reviews.hard_tasks is not false
+// (default true), and never when it has a `Fixes:` line; an open request (the lead's included) or a review started
+// after the merge leaves nothing to do; a request recorded while a cycle is open waits for its close; two line tasks
+// merged before the pass are one request; a request that ended after the merge (the lead's --rm, or a failed start's
+// fire) holds the rule. The setting is read from the pass's config, so a change counts with no restart.
 func TestReviewOnMergeRule(t *testing.T) {
 	t.Parallel()
 	const (
@@ -47,6 +48,14 @@ func TestReviewOnMergeRule(t *testing.T) {
 			t.Fatal("precondition: the project does not merge")
 		}
 		r.a.rulePass(context.Background(), []rule{{name: ruleReviewOnMerge, when: reviewOnMergeRule}}, withAppCfg(r.a, &Loop{}))
+	}
+	hardTrue := func(t *testing.T, r *reviewRig) {
+		t.Helper()
+		r.setReviews(`"hard_tasks": true`)
+	}
+	hardFalse := func(t *testing.T, r *reviewRig) {
+		t.Helper()
+		r.setReviews(`"hard_tasks": false`)
 	}
 	waiting := func(t *testing.T, r *reviewRig) { // the lead's request: its --after task has not merged
 		r.submitted("T-b")
@@ -147,9 +156,17 @@ func TestReviewOnMergeRule(t *testing.T) {
 		{"medium, no line: nothing", []step{merge("T-a", medium), rule, rule}, 0, "", "", false},
 		{"medium, line, merged, no request: the request", []step{merge("T-a", mediumLine), rule, rule}, 1,
 			"Review: on merge (T-a)", "", false},
-		{"hard, no line: the request (T-932)", []step{merge("T-a", hard), rule, rule}, 1,
+		{"hard, key unset: the request (T-932)", []step{merge("T-a", hard), rule, rule}, 1,
 			"Review: on merge (T-a)", "", false},
-		{"hard with Fixes: nothing (T-932)", []step{merge("T-a", hardFix), rule, rule}, 0, "", "", false},
+		{"hard, key true: the request", []step{hardTrue, merge("T-a", hard), rule, rule}, 1,
+			"Review: on merge (T-a)", "", false},
+		{"hard, key false: nothing", []step{hardFalse, merge("T-a", hard), rule, rule}, 0, "", "", false},
+		{"medium, line, key false: still the request", []step{hardFalse, merge("T-a", mediumLine), rule, rule}, 1,
+			"Review: on merge (T-a)", "", false},
+		{"hard with Fixes, key true: nothing (T-932)", []step{hardTrue, merge("T-a", hardFix), rule, rule}, 0, "", "", false},
+		{"hard and marked merged, key false: the marked task's request",
+			[]step{hardFalse, merge("T-a", mediumLine), merge("T-b", hard), rule, rule}, 1,
+			"Review: on merge (T-a)", "", false},
 		{"a request already open: nothing", []step{waiting, merge("T-a", mediumLine), rule}, 1, "", "", false},
 		{"a review started after the merge: nothing", []step{merge("T-a", mediumLine), started, rule}, 1, "", "", false},
 		{"a cycle still open: the request waits", []step{started, merge("T-a", mediumLine), rule, pass}, 2,

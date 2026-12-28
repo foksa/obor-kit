@@ -267,6 +267,12 @@ func TestValidate(t *testing.T) {
 		{name: "web.control on", edits: []edit{set("web.control", "on")}},
 		{name: "web.control another value", edits: []edit{set("web.control", "prompt")},
 			want: []string{`FAIL .web.control: must be "off" or "on", got "prompt"`}},
+		{name: "reviews.hard_tasks false", edits: []edit{set("reviews.hard_tasks", false)}},
+		{name: "reviews.hard_tasks true", edits: []edit{set("reviews.hard_tasks", true)}},
+		{name: "reviews.due_after zero", edits: []edit{set("reviews.due_after", 0)}},
+		{name: "reviews.due_after positive", edits: []edit{set("reviews.due_after", 1)}},
+		{name: "reviews.due_after negative", edits: []edit{set("reviews.due_after", -1)},
+			want: []string{"FAIL .reviews.due_after: must be a non-negative integer (more than this many unreviewed merges says review due; 0 = never), got -1"}},
 		// merge.receipt_max_age is retired: an unknown key, as are the promotion's three keys.
 		{name: "merge.receipt_max_age is unknown", edits: []edit{set("merge.receipt_max_age", 60)},
 			want: []string{unknownFail("merge.receipt_max_age")}},
@@ -435,6 +441,10 @@ func TestShapeErrorsFailTheLoad(t *testing.T) {
 		{set("checks.cpus_per_check", "4"), "cpus"},
 		{set("checks.cpus_per_check", 2.5), "cpus"},
 		{set("lanes.cpus", "3"), "lanes.cpus"},
+		{set("reviews.hard_tasks", "false"), "reviews.hard_tasks"},
+		{set("reviews.hard_tasks", 1), "reviews.hard_tasks"},
+		{set("reviews.due_after", "3"), "reviews.due_after"},
+		{set("reviews.due_after", 1.5), "reviews.due_after"},
 		{set("checks.loadlimit", 20), ".checks.loadlimit: unknown"},
 		// the nine v0.28 keys are past their two-minor window: each is an unknown key now.
 		{set("merge.max_load", 10), ".merge.max_load: unknown"},

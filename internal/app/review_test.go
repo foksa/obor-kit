@@ -479,6 +479,44 @@ func TestReviewDueFromTheFold(t *testing.T) {
 	}
 }
 
+// reviews.due_after: 1 says review due once more than 1 merge is unreviewed (none at 1, the line at 2); 0 is never,
+// with many merges; the count is read from each tick's config, no restart.
+func TestReviewDueAfterSetting(t *testing.T) {
+	t.Parallel()
+	t.Run("1: none at 1 merge, the line at 2", func(t *testing.T) {
+		t.Parallel()
+		r := newReviewRigWith(t, false)
+		r.setReviews(`"due_after": 1`)
+		r.mergedAt("T-a", "aaaaaaa1")
+		r.tick()
+		if got := r.a.Status().Project.Review; got != "" {
+			t.Fatalf("at 1 merge: %q, want none", got)
+		}
+		r.mergedAt("T-b", "bbbbbbb2")
+		r.tick()
+		if got, want := r.a.Status().Project.Review, "review due: 2 merges since the first commit (no RV started yet)"; got != want {
+			t.Errorf("at 2 merges: %q, want %q", got, want)
+		}
+	})
+	t.Run("0: never, with many merges", func(t *testing.T) {
+		t.Parallel()
+		r := newReviewRig(t)
+		r.setReviews(`"due_after": 0`)
+		for _, task := range []string{"T-c", "T-d", "T-e", "T-f", "T-g", "T-h", "T-i", "T-j"} {
+			r.mergedAt(task, "ccccccc3")
+		}
+		r.tick()
+		if got := r.a.Status().Project.Review; got != "" {
+			t.Fatalf("at 10 unreviewed merges with due_after 0: %q, want none", got)
+		}
+		r.setReviews(`"due_after": 1`)
+		r.tick()
+		if got := r.a.Status().Project.Review; got != "review due: 10 merges since RV-4" {
+			t.Errorf("with due_after 1, the same merges: %q, want the line at 10 (precondition: the merges are in scope)", got)
+		}
+	})
+}
+
 // The open review's stage as obor status reads it (Project.ReviewOpen), through a scripted cycle: a request is no open
 // review; the start is reviewing (the reviewer's brief open); its brief ended is written (the file shown once in the
 // main checkout); a linked fix dispatched is fixes, merged still fixes; its verify briefed is verifying; the verify

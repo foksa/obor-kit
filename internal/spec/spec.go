@@ -19,7 +19,8 @@ type Spec struct {
 	Models      []string // the Model: refs, as written, first occurrence of each
 	Review      string   // the Review: value ("" when no line)
 	ReviewOK    bool     // a Review: line
-	OnMerge     bool     // asks a review on merge: Review: on merge or Difficulty: hard, and no Fixes:
+	OnMerge     bool     // the spec line Review: on merge asks a review on merge (and no Fixes:)
+	HardOnMerge bool     // Difficulty: hard asks a review on merge (and no Fixes:)
 	FixesReview string   // Fixes: the review it fixes
 	FixesNote   string   // and the free text after it
 	FixesOK     bool     // a Fixes: line
@@ -37,9 +38,10 @@ func Parse(text string) Spec {
 	fixesReview, fixesNote, fixesOK := fixes(text)
 	ref, refOK := headValue(text, "Ref:")
 	priority, priorityOK := headValue(text, "Priority:")
+	onMerge, hard := reviewOnMerge(text)
 	return Spec{
 		Title: title(text), Level: level, LevelKnown: known, Models: models(text),
-		Review: review, ReviewOK: reviewOK, OnMerge: reviewOnMerge(text),
+		Review: review, ReviewOK: reviewOK, OnMerge: onMerge, HardOnMerge: hard,
 		FixesReview: fixesReview, FixesNote: fixesNote, FixesOK: fixesOK, Protected: protected(text),
 		Ref: ref, RefOK: refOK, Priority: priority, PriorityOK: priorityOK,
 	}
@@ -289,18 +291,18 @@ const ReviewOnMergeValue = "on merge"
 // first for the next free lane.
 const PriorityHigh = "high"
 
-// reviewOnMerge reports whether the spec asks for a review once the task merges: the line
-// `Review: on merge` between its title and its first "## " heading, or `Difficulty: hard`; never for a spec with a
-// `Fixes:` line (its verify is its review).
-func reviewOnMerge(text string) bool {
+// reviewOnMerge reports the two reasons a spec asks for a review once the task merges: the line
+// `Review: on merge` between its title and its first "## " heading, and `Difficulty: hard`; neither for a spec with
+// a `Fixes:` line (its verify is its review).
+func reviewOnMerge(text string) (line, hard bool) {
 	if _, _, ok := fixes(text); ok {
-		return false
+		return false, false
 	}
 	if v, ok := reviewValue(text); ok && v == ReviewOnMergeValue {
-		return true
+		line = true
 	}
 	level, ok := difficulty(text)
-	return ok && level == "hard"
+	return line, ok && level == "hard"
 }
 
 // reviewValue is the value of the spec's first `Review:` line between its title and its first "## " heading: one line

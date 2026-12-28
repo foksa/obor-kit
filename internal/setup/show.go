@@ -47,6 +47,9 @@ func (s *Setup) printTable() {
 	}
 	s.say("lanes: %s", s.lanesLine())
 	s.say("roles: %s", s.rolesLine())
+	for _, line := range s.reviewLines() {
+		s.say("%s", line)
+	}
 	if s.cfg.Data.Merge.Check.Cmd == "" {
 		s.say("merge.check: not set (the first task sets the stack up: merge.check, lanes.setup, lanes.ready; until then every gate stops on \"missing command\")")
 	}
@@ -162,6 +165,20 @@ func (s *Setup) rolesLine() string {
 		}
 	}
 	return strings.Join(parts, ", ")
+}
+
+// reviewLines names the reviews settings that differ from their defaults: reviews.hard_tasks false when a merged
+// hard task asks no review by itself, reviews.due_after when it is not DefaultReviewDueAfter (0: never). None when
+// both are at their defaults.
+func (s *Setup) reviewLines() []string {
+	var out []string
+	if !s.cfg.ReviewHardTasks() {
+		out = append(out, "reviews.hard_tasks: false")
+	}
+	if n := s.cfg.ReviewDueAfter(); n != config.DefaultReviewDueAfter {
+		out = append(out, "reviews.due_after: "+strconv.Itoa(n))
+	}
+	return out
 }
 
 // subagentsDetail is a role's configured subagents as the roles line shows them after its model: " [subagents:

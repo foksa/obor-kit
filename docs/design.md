@@ -953,9 +953,9 @@ agent of it was live in any pane for 24 hours and no work is open. A project tha
   reviewer's worktree to the integration head and briefs the verify in the same session. A verify that fails (the
   reviewer stopped, a newer brief replaced it, its git failed) leaves the condition true and the next pass briefs again
   (one line to the lead per failure). Only the reviewer's finished line ends a verify and covers its tasks. `obor
-  review close` is refused while a linked task is open or merged and not covered (`--force`: the owner's word). A spec line `Review: on merge` (rule tier), or the spec's `Difficulty: hard`, makes serve
+  review close` is refused while a linked task is open or merged and not covered (`--force`: the owner's word). A spec line `Review: on merge` (rule tier), or the spec's `Difficulty: hard` while `reviews.hard_tasks` is not false (default true), makes serve
   record a review request once that task merged (never for a spec with `Fixes:`: its verify is its review) and no request is open or review started since; it waits for an open cycle's
-  close like any request.
+  close like any request. `reviews.due_after` (default 3; 0: never) sets how many unreviewed merges make `obor status` say `review due`; the release check and other review rules stay as they are.
 
 ## Machine load
 Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies share it) turn timing-based tests RED.

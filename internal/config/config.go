@@ -226,6 +226,29 @@ type Output struct {
 type Reviews struct {
 	// Dir is where the reviewer writes an open review. Default docs/reviews.
 	Dir string `json:"dir,omitempty"`
+	// HardTasks is whether a merged Difficulty: hard task asks for a review by itself. Default true.
+	HardTasks *bool `json:"hard_tasks,omitempty"`
+	// DueAfter is how many unreviewed merges make obor status say a review is due (more than it). Default 3; 0: never.
+	DueAfter *int `json:"due_after,omitempty"`
+}
+
+// DefaultReviewDueAfter is reviews.due_after when the file sets none: more than this many unreviewed merges make
+// obor status say a review is due.
+const DefaultReviewDueAfter = 3
+
+// ReviewHardTasks is reviews.hard_tasks (default true): whether a merged Difficulty: hard task asks for a review by
+// itself.
+func (c *Config) ReviewHardTasks() bool {
+	return c == nil || c.Data.Reviews.HardTasks == nil || *c.Data.Reviews.HardTasks
+}
+
+// ReviewDueAfter is reviews.due_after (default DefaultReviewDueAfter; 0: never due): more than this many unreviewed
+// merges make obor status say a review is due.
+func (c *Config) ReviewDueAfter() int {
+	if c == nil || c.Data.Reviews.DueAfter == nil {
+		return DefaultReviewDueAfter
+	}
+	return *c.Data.Reviews.DueAfter
 }
 
 // DefaultMainBranch is merge.target_branch when the file sets none.

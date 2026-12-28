@@ -196,6 +196,20 @@ func (r *reviewRig) mergedAt(task, sha string) {
 	r.fact(task, event.StepMerged, event.MergedData{Head: sha})
 }
 
+// setReviews writes the project's config with reviews.dir reviews and extra json members in reviews, e.g.
+// `"hard_tasks": false` or `"due_after": 1`; "" leaves only the dir. The next pass or tick reads it.
+func (r *reviewRig) setReviews(extra string) {
+	r.t.Helper()
+	reviews := `"dir":"reviews"`
+	if extra != "" {
+		reviews += "," + extra
+	}
+	cfg := `{"version":2,"project":{"name":"proj","agent_prefix":"pj"},"agents":{"roles":{"integrator":"","reviewer":""}},"reviews":{` + reviews + `}}`
+	if err := os.WriteFile(filepath.Join(r.p.root, ".obor/config.json"), []byte(cfg), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 // wire gives obor review's call the rig's git (its open-review check reads the merge loop's).
 func (r *reviewRig) wire() {
 	r.a.opt.Loop = func(root string) (*Loop, error) {

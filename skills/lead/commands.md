@@ -265,9 +265,10 @@ open: it reported background work running (obor read <agent>)` — the brief sta
 `obor review` with no argument shows the review card `obor status` shows (`review RV-xx: …`, the open request, or
 `NO REVIEW`) and changes nothing. `obor review start [--after T-a,T-b] [--note "<text>"]` requests one (`--rm` ends
 it) — `REVIEW REQUESTED (now | after T-a,T-b)`. A start is no line to you: `obor status` shows the review. A
-`Difficulty: hard` task, or one whose spec says `Review: on merge` (a medium/simple judgement-heavy one), needs no
-watch and no call here: serve records the request itself when it merges, and `obor review start` stays for the
-every-~3-merges reviews.
+`Difficulty: hard` task (unless the project sets `reviews.hard_tasks: false`), or one whose spec says
+`Review: on merge` (a medium/simple judgement-heavy one), needs no watch and no call here: serve records the request
+itself when it merges, and `obor review start` stays for the reviews `obor status` says are due (`reviews.due_after`,
+default 3; 0: never).
 - A fix task's spec carries `Fixes: RV-xx[ <what to check>]` between its title and its first `## ` heading:
   dispatching it links it to the open review (`FAIL T-xx: Fixes: RV-xx is not the open
   review (RV-yy is open | none is open)` otherwise); `obor status`' review card shows the round (`review RV-xx: fixes

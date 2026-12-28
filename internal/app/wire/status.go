@@ -62,7 +62,7 @@ type ProjectStatus struct {
 	OwnerWait *OwnerWaitStatus `json:"owner_wait,omitempty"`
 	// Messages is the lines not delivered yet (deliver.go): obor send's, obor brief's, a brief's finished line.
 	Messages []MessageStatus `json:"messages,omitempty"`
-	// Review is the open review request, else "review due: …" when more than 3 tasks merged since the last review
+	// Review is the open review request, else "review due: …" when more than reviews.due_after (default 3) tasks merged since the last review
 	// (review.go; "": neither). The open review's fix round is ReviewOpen's, not this line's.
 	Review string `json:"review,omitempty"`
 	// ReviewRequest is the open review request as data (the view's queue; nil: none): Review is its line.

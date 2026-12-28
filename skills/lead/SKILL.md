@@ -150,10 +150,11 @@ terminal too.
 ## Reviews
 `obor review` with no argument shows the review state (the review card `obor status` shows); it starts nothing.
 Before a release, `obor review start` and close it.
-Every ~3 merges (`obor status` says `review due: N merges since <the last review>` once more than 3 merged; nothing
-enforces a maximum): `obor review start [--after T-a,T-b] [--note "<out of scope, contracts>"]`, serve starts it
-(`review-brief.md`). A `Difficulty: hard` spec is reviewed on merge
-without any line; a medium or simple task that is judgement-heavy (identity, MCP, launch) gets there with the
+Follow `obor status`: it says `review due: N merges since <the last review>` once more than `reviews.due_after`
+merges are unreviewed (default 3; 0: never; nothing enforces a maximum), then `obor review start [--after
+T-a,T-b] [--note "<out of scope, contracts>"]`, serve starts it (`review-brief.md`). A `Difficulty: hard` spec is
+reviewed on merge without any line unless the project sets `reviews.hard_tasks: false`; a medium or simple task that
+is judgement-heavy (identity, MCP, launch) gets there with the
 spec line `Review: on merge` — serve requests that review itself once the task merges. A fix spec carries
 `Fixes: RV-<n>` instead and never `Review: on merge`: `obor spec set` refuses the pair.
 Reviewer and deep dive are role panes in their own

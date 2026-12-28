@@ -50,6 +50,7 @@ func (c *Config) Validate(o ValidateOptions) (warns, fails []string) {
 	v.mergeStyle()
 	v.laneEnv()
 	v.web()
+	v.reviews()
 	v.projectFiles()
 	v.leftoverKindFiles()
 	for _, w := range TrackedLinkWarnings(c.LaneLinks(), o.Tracked) {
@@ -445,6 +446,13 @@ func (v *validator) web() {
 	default:
 		v.fail(".web.control", fmt.Sprintf("must be %q or %q, got %s", WebControlOff, WebControlOn,
 			Compact(v.d.Web.Control)))
+	}
+}
+
+// reviews: reviews.due_after is a non-negative integer (0: never due). Its type and hard_tasks' boolean are the load's.
+func (v *validator) reviews() {
+	if n := v.d.Reviews.DueAfter; n != nil && *n < 0 {
+		v.fail(".reviews.due_after", fmt.Sprintf("must be a non-negative integer (more than this many unreviewed merges says review due; 0 = never), got %d", *n))
 	}
 }
 

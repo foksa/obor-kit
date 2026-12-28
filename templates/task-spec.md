@@ -5,9 +5,11 @@ Difficulty: <hard | medium | simple>
 hard: state machines, crash/replay, concurrency, cross-package redesign. medium: a specified feature or fix in one or
 two packages. simple: mechanical with a full oracle. Optional: a line `Model: <model>[, <model>…]` directly under
 Difficulty tries those models first, then the level's. Any model may name an effort, `<model>:<effort>`: the agent
-starts at that effort. A `hard` spec is reviewed once it merges, no line needed; the line `Review: on merge`
-under the `Model:` line (or under Difficulty when there is none) asks for the same review on a medium or simple task
-that is judgement-heavy (identity, MCP, launch). A fix of a review's findings: the line `Fixes: RV-<n>[ <what to
+starts at that effort. A `hard` spec asks for a review once it merges, no line needed, unless the project sets
+`reviews.hard_tasks: false`; the line `Review: on merge`
+under the `Model:` line (or under Difficulty when there is none) asks for the same review on any task, even with
+`reviews.hard_tasks: false` (typically a medium or simple judgement-heavy one: identity, MCP, launch). A fix of a
+review's findings: the line `Fixes: RV-<n>[ <what to
 check>]` in its place, never with `Review: on merge` (its verify is the review; `obor spec set` refuses
 the pair), links the task to that open review (obor dispatch refuses another review); serve verifies once the
 linked tasks merged, the free text the reviewer's note. Optional: a line `Ref: <id>` names the task in an external

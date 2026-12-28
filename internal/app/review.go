@@ -45,9 +45,6 @@ import (
 // reviewer's launch and fact review.started is accepted: the launch is not exactly-once; a failing append
 // after the launch is a needs-you "<RV-xx>: started but not recorded: <error>".
 
-// reviewDue is how many merges since the last review make obor status say a review is due (more than it).
-const reviewDue = 3
-
 // maxBriefFiles caps the files a brief lists; the rest is named by the git command that lists them.
 const maxBriefFiles = 100
 
@@ -389,18 +386,19 @@ func reviewFileOrder(id, name string) int {
 }
 
 // reviewDueTick counts, on every pass, the merges in the next review's scope (review.Next.Scope: since the review before
-// the last one started, the tasks no review since covered). More than reviewDue: obor status' line "review due: N
-// merges since <the last review>". Reviews not set up: no line.
+// the last one started, the tasks no review since covered). More than reviews.due_after (default 3; 0: never): obor
+// status' line "review due: N merges since <the last review>". Reviews not set up: no line.
 func (a *App) reviewDueTick(_ context.Context, p *proj, fx *Loop) {
 	if fx.Workflow == nil {
 		return
 	}
 	_, err := ReviewConfig(fx.Cfg)
+	due := fx.Cfg.ReviewDueAfter()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	p.due = ""
 	next := p.folded.rv.Next()
-	if n := len(next.Scope); err == nil && n > reviewDue {
+	if n := len(next.Scope); err == nil && due > 0 && n > due {
 		prev := cmp.Or(next.After.ID, "the first commit (no RV started yet)")
 		p.due = fmt.Sprintf("review due: %d merges since %s", n, prev)
 	}

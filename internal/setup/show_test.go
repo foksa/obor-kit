@@ -160,6 +160,49 @@ func TestSetupShowListsWorkerAndDriverSubagents(t *testing.T) {
 	}
 }
 
+// obor setup show names reviews.hard_tasks only when it is false and reviews.due_after only when it differs from the
+// default 3: neither with no keys or the explicit defaults, each alone when it differs, both when both differ.
+func TestSetupShowReviewsSettings(t *testing.T) {
+	t.Parallel()
+	hardFalse := testkit.Set("reviews.hard_tasks", false)
+	cases := []struct {
+		name  string
+		edits []func(map[string]any)
+		want  []string
+	}{
+		{"no keys", nil, nil},
+		{"explicit defaults", []func(map[string]any){
+			testkit.Set("reviews.hard_tasks", true), testkit.Set("reviews.due_after", 3)}, nil},
+		{"hard_tasks false", []func(map[string]any){hardFalse}, []string{"reviews.hard_tasks: false\n"}},
+		{"due_after 0", []func(map[string]any){testkit.Set("reviews.due_after", 0)},
+			[]string{"reviews.due_after: 0\n"}},
+		{"both differ", []func(map[string]any){hardFalse, testkit.Set("reviews.due_after", 1)},
+			[]string{"reviews.hard_tasks: false\n", "reviews.due_after: 1\n"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			out := newFx(t, c.edits...).ok(t, "show")
+			for _, w := range c.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("obor setup show lacks %q:\n%s", w, out)
+				}
+			}
+			for _, key := range []string{"reviews.hard_tasks", "reviews.due_after"} {
+				named := false
+				for _, w := range c.want {
+					if strings.Contains(w, key) {
+						named = true
+					}
+				}
+				if got := strings.Contains(out, key); got != named {
+					t.Errorf("obor setup show names %s = %v, want %v:\n%s", key, got, named, out)
+				}
+			}
+		})
+	}
+}
+
 // obor setup show marks a paused model in each level's list with its end ("cleared" for none), and stops
 // marking it once serve records the clear.
 func TestSetupShowMarksPausedModels(t *testing.T) {

@@ -41,8 +41,9 @@ you ─── lead (Claude Code) ── writes a spec ── obor spec set T-12 
   (`nightly.at`, a local time such as `02:00`) runs `lanes.setup`, `merge.check` and `nightly.slow_check`; a failure
   of either check is red and becomes a needs-you line. The commands in `nightly.also_run` come after those, and a
   failure there is only a warning.
-- **Reviews.** When a few merges have piled up (`obor status` says "review due") the lead asks for one; a hard task
-  gets one when it merges. The reviewer, from another model family, reviews the merged work; its findings become fix
+- **Reviews.** When the unreviewed merges exceed `reviews.due_after` (default 3; 0: never) `obor status` says
+  "review due" and the lead asks for one; a hard task gets one when it merges unless `reviews.hard_tasks` is false.
+  The reviewer, from another model family, reviews the merged work; its findings become fix
   tasks, and it verifies them. `obor status` and `obor web` show an open review's stage (reviewing, the lead's turn,
   fixes, verifying, approved).
 - **Guards** (Claude Code hooks, Codex hooks, an OpenCode plugin, agy hooks, a pi extension) keep a worker inside its lane: no pushes, no edits outside its
