@@ -1498,8 +1498,8 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   brief, nothing for task or merge flow. An idle pane is no finish while the agent's last Stop hook reported
   background work still running (a running
   entry of the event's `background_tasks`: a Claude background task, agy's subagent or daemon behind `fullyIdle:
-  false`; the hook's `turn` request carries it). Claude's own watch on an artifact in its session — a running
-  `monitor` entry described `live updates for artifact <url> …` or `presence on artifact <url>` — is no such
+  false`, OpenCode's running subagent; the hook's `turn` request carries it). Claude's own watch on an artifact in its
+  session — a running `monitor` entry described `live updates for artifact <url> …` or `presence on artifact <url>` — is no such
   work and holds nothing; every other running entry counts. That hold ends at a later stop that reports none; at
   a new turn (its start, a prompt or a subagent's report, makes the brief follow that turn: it finishes when that turn ends,
   and that turn's stop holds it again if work still runs); at a start of the agent (fresh or resumed: a restore,
@@ -1670,7 +1670,17 @@ readers) pass, and any other is unguarded. OpenCode's tool catalog is re-probed 
 → `session-start` (with the session id the plugin's events name, so the session is recorded and a restart resumes it
 with `--session <id>`; a resumed start runs it at plugin start, the id read from `OBOR_OPENCODE_RESUME` (the kind's start sets it on a resume and unsets it on a fresh start; the plugin's server process inherits the TUI's env, not its argv), so the session's
 inbox exists before its first turn). Only the agent's own session runs it: the plugin asks `ctx.session.get` once
-per session, and a session with a `parentID` (a subagent's) is a child, never started, recorded or bound. Every event
+per session, and a session with a `parentID` (a subagent's) is a child, never started, recorded or bound.
+**Subagents.** OpenCode's `subagent` tool returns at once: an agent that waits for its subagents ends its turn, and
+OpenCode wakes it with each result (a message that passes no `prompt` hook, so no `user-prompt-submit` runs for it).
+Each subagent that runs under a session as its turn ends, nested ones included, is a running entry of its stop's
+`background_tasks`, so a waiting worker is neither nudged nor an unreported stop, and a role agent's brief stays open. The
+plugin's record is OpenCode's `session.execution.*` events, because its plugin API has no call that lists what runs. A
+running subagent's turn start, steps, tool calls and turn end date the root session's token file, so the stall timer
+runs only while the agent and its subagents are all quiet; a subagent whose end never came holds a worker no longer
+than `staleBg` (`internal/guard/stop.go`) and the stall rule allow. A subagent's `job_next` or `task_done` is refused in
+the plugin: the agent itself reports. A worker's generated config denies the tool; the project's own `opencode.json`
+ranks above it, so an `allow` there lets the project's OpenCode workers, and no other kind's, use subagents. Every event
 carries `agent_kind: "opencode"`. The plugin acts on the hooks' answers (`caps.hook_answers`): `user-prompt-submit` runs in the
 session `prompt` hook, before admission, and its `additionalContext` is appended to the prompt's text (the model and
 the owner see it, and the session keeps it); a stop's `{"decision":"block","reason"}` becomes
@@ -1705,8 +1715,8 @@ refused. A screen it does not know takes the text, and so does a working agent.
 The context size of an opencode session: the plugin appends one line per root session's step (`session.step.ended`) to
 `${HOME}/.obor/opencode/<session>.jsonl` — the step's `input + cache.read + cache.write`, and its time — and reports
 that file as the session's `transcript_path`; the kind's manifest names the same glob as its `transcript`, and `turn
-what: context` reads the file's last line, so the handoff reminder has the session's number. A child session's steps and
-another directory's sessions write none.
+what: context` reads the file's last line, so the handoff reminder has the session's number. A child session's steps write no
+line (they only date its root's file), and another directory's sessions write nothing.
 
 ## agy lanes
 agy (Antigravity CLI) is a kit kind, `kinds/agy`, linked into obor (answered in process), wired by files the project

@@ -58,6 +58,26 @@ func TestStopWorkerBlockRows(t *testing.T) {
 	f.stop(t, "-", o1, "").block("a new attempt awaits its task_done")
 }
 
+// A worker that waits for its subagents, by the entries OpenCode's plugin sends (opencode/obor.js, subagents): with one
+// running each stop is allowed and none is unreported, in a stop loop too; once none runs it is nudged once, then
+// unreported.
+func TestStopWorkerWaitsForSubagents(t *testing.T) {
+	t.Parallel()
+	f := newGitHfx(t) // a running entry reads the lane's newest change (git)
+	o1 := f.Lane("L-01", "task/T-01")
+	f.Config()
+	f.state(ago(100))
+	f.Dispatched("L-01")
+	stop := func(active bool, tasks string) string {
+		return `{"stop_hook_active":` + strconv.FormatBool(active) + `,"background_tasks":[` + tasks + `]}`
+	}
+	const child = `{"id":"ses_c1","type":"subagent","status":"running"}`
+	f.stop(t, "-", o1, stop(false, child)).allow("a subagent runs").told("a subagent runs", false)
+	f.stop(t, "-", o1, stop(true, child)).allow("a subagent runs, in a stop loop").told("a subagent runs, in a stop loop", false)
+	f.stop(t, "-", o1, stop(false, "")).block("none runs").told("none runs", false)
+	f.stop(t, "-", o1, stop(true, "")).allow("none runs, in the stop loop").told("none runs, in the stop loop", true)
+}
+
 // Once per stop loop, no ledger.
 func TestStopWorkerStaleBackgroundTasks(t *testing.T) {
 	t.Parallel()

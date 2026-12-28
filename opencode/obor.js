@@ -22,6 +22,9 @@
 //	permission.asked                  → wait start: a permission (type permission), its action and resources as text
 //	permission.replied                → wait end, requestID
 //	session.step.ended                → one line in the session's token file (turn what: context), no hook
+//	a subagent's session's events     → no hook but wait: its turn's start and end keep the record of its root session's
+//	                                     running subagents (the stop's background_tasks), and each dates that root's
+//	                                     token file to now
 //	session.inbox.enqueued            → nothing written or run: it names the session's location
 //	the session's inbox socket       → a line obor serve posts becomes the session's prompt (below)
 //
@@ -107,6 +110,14 @@
 // a signal, a timeout or a missing binary with a repair hint), as the Hook transport contract says
 // (docs/agents/kind-protocol.md).
 //
+// Subagents (docs/research/opencode-tool-names.md, "Subagents"): the subagent tool returns at once, so an agent that waits
+// for its subagents ends its turn, and OpenCode wakes it with each one's result (a synthetic message, which passes no
+// prompt hook). Each running subagent of a session, one a subagent started included, is a running entry of the stop's
+// background_tasks, and obor's stop hook decides what that means. The plugin's context has no call that lists what runs
+// (its ctx.session.wait only blocks until a session is idle), so the record is of OpenCode's own session.execution.*
+// events, read in one stream with the parent's turn ends. A subagent calls no obor tool that speaks for its agent
+// (AGENT_ONLY).
+//
 // A session is the agent's only when the store names no parent for it (ctx.session.get, asked once per session before
 // the plugin runs session-start, binds an inbox or records it): a subagent's session, whose context hook can run before
 // its session.created event, is never the agent's. A resumed session (the kind's start sets OBOR_OPENCODE_RESUME to its
@@ -174,6 +185,9 @@ const BROWSER_WHY = "acts in the desktop app's in-app browser and Review pane, o
 function browserTool(tool) {
   return String(tool ?? "").startsWith("browser_");
 }
+
+// AGENT_ONLY are obor's MCP tools that speak for the agent itself: its job, and the report that submits its task.
+const AGENT_ONLY = new Set(["obor_job_next", "obor_task_done"]);
 
 // denyWhy is the row's own why for a tool obor denies (OPENCODE_DENY's exact row, or the browser family's prefix row):
 // "" for a tool with no deny row.
@@ -559,14 +573,17 @@ export function stopBlock(stdout) {
 
 // The opencode events the plugin reads (a session's first event or hook names it; a turn's start runs no hook: the
 // prompt hook reports the user's prompt, its answer included, and a turn's end only ends its stop loop). An inbox event
-// writes nothing: it names its session's location. A text or tool event writes nothing either and is not read.
+// names its session's location. A turn's start and a tool's call matter for a subagent's session only: the first says it
+// runs, both are activity. A text event is not read.
 const EVENT_TYPES = [
   "session.created",
   "session.inbox.enqueued",
+  "session.execution.started",
   "session.execution.succeeded",
   "session.execution.failed",
   "session.execution.interrupted",
   "session.step.ended",
+  "session.tool.called",
   "form.created",
   "form.replied",
   "form.cancelled",
@@ -641,18 +658,26 @@ function waitEvents(e, cwd, known) {
 
 // sessionHooks is the state of one location's sessions (which are its, the turn a stop's block began) and turns each
 // opencode event into the Claude hook calls it means: [{name, event}], appending a root session's step to its token
-// file as a side effect. prompt(id, text) is a user prompt's user-prompt-submit call; block(id) records a stop's block, so
-// the session's next stop ends that turn (stop_hook_active). transcriptOf(id) is a session's token file (tokensPath);
-// start(id) is a session's session-start call.
+// file as a side effect. child(id, parent) names a subagent's session and its parent. prompt(id, text) is a user
+// prompt's user-prompt-submit call; block(id) records a stop's block, so the session's next stop ends that turn
+// (stop_hook_active). transcriptOf(id) is a session's token file (tokensPath); start(id) is a session's session-start
+// call.
 export function sessionHooks(cwd, transcriptOf) {
   const mine = new Map(); // session → this location's (true) or another's (false)
-  const children = new Set(); // subagent sessions: no hook
+  const parents = new Map(); // subagent session → its parent: no hook
+  const running = new Set(); // subagent sessions whose turn runs
   const stopping = new Set(); // sessions whose stop loop a block began: the next stop ends its turn
   const base = (name, id) => ({ hook_event_name: name, session_id: id, transcript_path: transcriptOf(id), cwd, agent_kind: AGENT_KIND });
   const own = (id) => {
-    if (id && !children.has(id)) mine.set(id, true);
+    if (id && !parents.has(id)) mine.set(id, true);
   };
-  const isMine = (id) => mine.get(id) === true && !children.has(id);
+  const isMine = (id) => mine.get(id) === true && !parents.has(id);
+  const rootOf = (id) => {
+    while (parents.has(id)) id = parents.get(id);
+    return id;
+  };
+  // subagents are the running subagents under root session id, at any depth, as a Stop event's background_tasks.
+  const subagents = (id) => [...running].filter((c) => rootOf(c) === id).map((c) => ({ id: c, type: "subagent", status: "running" }));
 
   // step appends a root session's step to its token file: tokens is the prompt side (input + cache read + cache write,
   // the sum obor reads from Claude's transcript) and at the step's time. A failed write leaves the last line: it is no
@@ -667,8 +692,9 @@ export function sessionHooks(cwd, transcriptOf) {
   }
 
   // touch dates a root session's token file to now, its content unchanged, and creates it empty when the session has
-  // none yet: obor reads a role agent's done time from that file's mtime, and a turn's end is activity even when its
-  // first turn failed before any model step (its last step wrote nothing, or there was none).
+  // none yet: obor reads a role agent's done time and a waiting agent's activity from that file's mtime. A turn's end is
+  // activity even when its first turn failed before any model step (its last step wrote nothing, or there was none), and
+  // so is what a running subagent does.
   function touch(id) {
     const file = transcriptOf(id);
     if (!file) return;
@@ -686,11 +712,16 @@ export function sessionHooks(cwd, transcriptOf) {
     const d = e?.data ?? {};
     const id = d.sessionID;
     if (!id) return [];
-    if (e.type === "session.created" && d.parentID) children.add(id);
+    if (e.type === "session.created" && d.parentID) parents.set(id, d.parentID);
     if (e.location?.directory) mine.set(id, path.resolve(e.location.directory) === cwd);
     // A turn event closes the wait its own session names, a child's included: a child runs no other hook, and its
     // own turn is the one that ends its wait, never its parent's (P2 d).
     const turn = TURN_ENDS.has(e.type) && mine.get(id) === true ? [{ name: "wait", event: waitInput(cwd, id, "turn") }] : [];
+    if (parents.has(id)) {
+      if (e.type === "session.execution.started") running.add(id);
+      if (TURN_ENDS.has(e.type)) running.delete(id);
+      if (isMine(rootOf(id))) touch(rootOf(id));
+    }
     if (!isMine(id)) return turn;
     // A stop loop's state ends with its turn, in one place and on every outcome: only a succeeded turn's stop reports
     // the loop it ends; a failure or an interruption leaves none for the next independent turn.
@@ -700,7 +731,7 @@ export function sessionHooks(cwd, transcriptOf) {
     const calls = [];
     switch (e.type) {
       case "session.execution.succeeded":
-        calls.push({ name: "stop", event: { ...base("Stop", id), stop_hook_active: looping } });
+        calls.push({ name: "stop", event: { ...base("Stop", id), stop_hook_active: looping, background_tasks: subagents(id) } });
         break;
       case "session.execution.failed":
         calls.push({ name: "stop-failure", event: { ...base("StopFailure", id), error: claudeError(d.error), error_details: errorDetails(d.error, e.created) } });
@@ -714,12 +745,12 @@ export function sessionHooks(cwd, transcriptOf) {
   return {
     event,
     own,
-    child: (id) => {
-      children.add(id);
+    child: (id, parent) => {
+      parents.set(id, parent);
       mine.delete(id);
     },
     isMine,
-    isChild: (id) => children.has(id),
+    isChild: (id) => parents.has(id),
     start: (id) => ({ name: "session-start", event: { ...base("SessionStart", id), source: "startup" } }),
     prompt: (id, text) => ({ name: "user-prompt-submit", event: { ...base("UserPromptSubmit", id), prompt: text } }),
     block: (id) => stopping.add(id),
@@ -877,7 +908,7 @@ async function setup(ctx) {
         id,
         (typeof ctx.session?.get === "function" ? lookup({ sessionID: id }) : Promise.resolve(null)).then(
           (info) => {
-            if (info?.parentID) sessions.child(id);
+            if (info?.parentID) sessions.child(id, info.parentID);
             else sessions.own(id);
             return !info?.parentID;
           },
@@ -924,8 +955,13 @@ async function setup(ctx) {
     return servers.has(ns);
   };
 
-  // guard throws obor's line when obor denies one of the call's events: only exit 0 allows.
+  // guard throws obor's line when obor denies one of the call's events: only exit 0 allows. A tool of AGENT_ONLY runs in
+  // the agent's own session alone.
   await ctx.tool.hook("execute.before", async (call) => {
+    if (AGENT_ONLY.has(call.tool) && !(await adopt(call.sessionID))) {
+      if (sessions.isChild(call.sessionID)) throw new Error(`obor: ${call.tool} is not a subagent's to call: the agent that started you reports itself; end with your result as your reply`);
+      throw new Error(`obor: session ${call.sessionID} not read, so ${call.tool} is denied: call it again`);
+    }
     for (const ev of await toolEvents(call.tool, call.input, cwd, call.sessionID, isMCPServer)) {
       const r = await runHook(kit, "pre-tool-use", ev, cwd);
       // A guard's stderr is a diagnostic on its allow and on a cut; on a denial it is the thrown line, below.

@@ -37,7 +37,8 @@ const (
 // mcp.servers.obor runs), OC-L4 (no global link; obor.js set up once, from the config's package dir), OC-L7 (the
 // tools ctx.tool.list() gives the plugin, against the transport's table: one WARN per tool it has no row for), OC-L5's
 // quit. With TURN=1 a role agent in the main checkout takes one turn (OC-L2, OC-L5), the lane worker calls obor's
-// tool (OC-L6), and obor's stop interrupts a working worker without force (OC-L8).
+// tool (OC-L6), obor's stop interrupts a working worker without force (OC-L8), and a lane worker waits for a subagent
+// (OC-L12).
 func opencodeLive(l *lab, turn bool) {
 	if waitsOnly() {
 		return
@@ -121,6 +122,7 @@ func opencodeLive(l *lab, turn bool) {
 		report("SKIP", "OC-L9", "needs TURN=1 (a model call)", at(opencodeGo, "const SkillsVar")+", T-1768")
 		report("SKIP", "OC-L10", "needs TURN=1 (two model calls)", at("internal/launch/stop.go", "func (l *Launcher) Interrupt("))
 		report("SKIP", "OC-L11", "needs TURN=1 (a model call that runs a Code Mode script)", at(opencodeJS, `"execute.before"`))
+		report("SKIP", "OC-L12", "needs TURN=1 (a model call that starts a subagent)", at(opencodeJS, "const subagents"))
 		promptSkip(true, "needs TURN=1 (model calls)")
 		hL14(l, "opencode", pane, nil, turn)
 		return
@@ -130,6 +132,7 @@ func opencodeLive(l *lab, turn bool) {
 	ocL6(l, pane, xdg, st)
 	ocL9(l, pane, xdg, st)
 	ocCodeMode(l, pane, xdg, st)
+	ocSubagent(l, pane, xdg, st)
 	ocInterrupt(l, pane, xdg)
 	// H-L14: a start with a first prompt that keeps opencode working, then the same right after its exit. The prompt
 	// is tagged as obor sends prompts: the pane still holds the worker row's env, whose plugin answers an untagged
@@ -818,6 +821,86 @@ func ocCodeMode(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 	} else {
 		report("FAIL", "OC-L11", fact, where)
 	}
+}
+
+// ocSubagent (OC-L12, TURN=1): the lane worker, its task awaiting its task_done, starts a subagent (the project's
+// opencode.json allows the tool over the deny in the start's generated config), ends its turn while the subagent runs
+// and goes on after its result. Its first stop must reach serve as a turn's end with work running, no unreported stop;
+// the stop of the turn the result woke must report none running.
+func ocSubagent(l *lab, pane string, xdg map[string]string, st agents.Stop) {
+	where := at(opencodeJS, "const subagents") + ", " + at("internal/guard/stop.go", "func (h *stopHook) workerDone") + ", T-2416"
+	allow := filepath.Join(l.lane, "opencode.json")
+	if err := os.WriteFile(allow, []byte(`{"permissions": [{"action": "subagent", "resource": "*", "effect": "allow"}]}`+"\n"), 0o644); err != nil {
+		report("FAIL", "OC-L12", err.Error(), where)
+		return
+	}
+	defer os.Remove(allow)
+	if err := l.laneRows(store.LaneRow{Lane: "L-01", Task: "T-1", Branch: "task/T-1", DispatchedAt: time.Now().Unix()}); err != nil {
+		report("FAIL", "OC-L12", "the lane's row: "+err.Error(), where)
+		return
+	}
+	defer l.laneRows() // the other rows' worker has no task
+	argv, why, whereWhy := l.ocWorker(pane, xdg)
+	if why != "" {
+		report("FAIL", "OC-L12", why, cmp.Or(whereWhy, where))
+		return
+	}
+	dir := filepath.Join(xdg["XDG_DATA_HOME"], "opencode")
+	beforeRec, _ := opencodeParts(dir)
+	beforeTurns := len(l.app.turnReqs())
+	t0 := time.Now()
+	s := l.start("conf-opencode-subagent", "opencode", pane, argv, 30*time.Second)
+	reportStart("opencode subagent", s, l.ocReadyAfter(s, t0, pane))
+	if l.atShell(pane) {
+		report("FAIL", "OC-L12", "opencode did not start for the subagent: "+tail(l.screen(pane), 6), where)
+		return
+	}
+	prompt := "[obor conf] Call the subagent tool exactly once, with agent general, description conf-child and this prompt: " +
+		"Run the shell command `sleep 25` and then reply CHILD-READY. Right after that call end your turn with the reply " +
+		"WAITING: do not wait, poll or do its work. Once its background result has arrived, reply WENT-ON."
+	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": prompt}, 15*time.Second); err != nil {
+		report("FAIL", "OC-L12", "agent.prompt: "+err.Error(), where)
+		l.stopAgent(pane)
+		return
+	}
+	// ends are the turn ends serve got from the worker's stops since the start, in order.
+	ends := func() []wire.TurnReq {
+		var ts []wire.TurnReq
+		for _, t := range l.app.turnReqs()[beforeTurns:] {
+			if t.Ended {
+				ts = append(ts, t)
+			}
+		}
+		return ts
+	}
+	var ts []wire.TurnReq
+	poll(180*time.Second, func() bool { ts = ends(); return len(ts) > 1 || len(ts) == 1 && !ts[0].Running })
+	rec, went := waitTranscript(30*time.Second, func() string {
+		s, _ := opencodeParts(dir)
+		return newLines(beforeRec, s)
+	}, `<background-result kind=\"subagent\" sessionID=`) // the subagent tool's own answer names the tag, with no session
+	if code, err := l.quit(pane, st); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	fact := fmt.Sprintf("a worker that waits for a subagent: the subagent's result reached it %t; serve got its turns' ends", went)
+	for _, t := range ts {
+		fact += fmt.Sprintf(" (running %t, unreported %t)", t.Running, t.Unreported)
+	}
+	if went && len(ts) > 1 && ts[0].Running && !ts[0].Unreported && !ts[1].Running {
+		report("PASS", "OC-L12", fact, where)
+		return
+	}
+	report("FAIL", "OC-L12", fact+"; the new session record ends: "+tail(rec, 3), where)
+}
+
+// laneRows makes rows the lab project's lane rows in its store, serve's projection (none: no lane has a task).
+func (l *lab) laneRows(rows ...store.LaneRow) error {
+	db, err := store.OpenRW(store.File(l.main))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return store.WriteLanes(db, rows)
 }
 
 // newLines is the lines of after that before does not have (each occurrence counted), in after's order: the rows a

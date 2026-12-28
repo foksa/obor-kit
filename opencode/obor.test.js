@@ -427,9 +427,11 @@ test("setup: the guard, the context, the prompt and the session events through i
     "session.created",
     "session.execution.failed",
     "session.execution.interrupted",
+    "session.execution.started",
     "session.execution.succeeded",
     "session.inbox.enqueued",
     "session.step.ended",
+    "session.tool.called",
   ]);
 });
 
@@ -624,7 +626,7 @@ test("session events: session start, turn start and turn end run session-start, 
   const [start, prompt, stop, wait] = calls().map(event);
   assert.deepEqual(start, { hook_event_name: "SessionStart", session_id: "s1", transcript_path: store, cwd: dir, agent_kind: "opencode", source: "startup" });
   assert.deepEqual(prompt, { hook_event_name: "UserPromptSubmit", session_id: "s1", transcript_path: store, cwd: dir, agent_kind: "opencode", prompt: wake });
-  assert.deepEqual(stop, { hook_event_name: "Stop", session_id: "s1", transcript_path: store, cwd: dir, agent_kind: "opencode", stop_hook_active: false });
+  assert.deepEqual(stop, { hook_event_name: "Stop", session_id: "s1", transcript_path: store, cwd: dir, agent_kind: "opencode", stop_hook_active: false, background_tasks: [] });
   assert.deepEqual(wait, { cwd: dir, session_id: "s1", event: "turn" });
   for (const line of calls()) assert.match(line, /^\S+ OBOR_NO_SELF_HOST=1 id=/, line); // the identity: the identity vars test
 });
@@ -804,7 +806,7 @@ test("session steps: a root session's tokens append one line to its token file",
 // A turn's end dates its root session's token file to now, its content unchanged, whatever the outcome: obor reads the
 // agent's done time from that mtime, and a turn whose last step wrote nothing would otherwise look idle. A session with
 // no token file yet gets one, empty (a first turn that failed before any model step still ended), and a child's
-// ending touches or creates nothing.
+// ending creates or touches no file of the child's own.
 test("turn ends: each ending touches the root session's token file, content unchanged; none yet gets an empty one; a child untouched", async (t) => {
   const { emit, dir, token } = await stubPlugin(t);
   const stepEvent = (id, tokens, created) => ({ id: "evt_step", type: "session.step.ended", created, data: { sessionID: id, tokens } });
@@ -1091,6 +1093,96 @@ test("each mapped event has the fields the Go hook reads", async (t) => {
       if (k !== "stop_hook_active") assert.notEqual(byName[name][k], "", `${name}.${k} empty`);
     }
   }
+});
+
+// What runs under a root session as its turn ends, by the events the probe saw (docs/research/opencode-tool-names.md,
+// "Subagents"): the stop names each running subagent, however deep, and none that finished, failed or was interrupted.
+const born = (id, parentID) => (dir) => [oc("session.created", { sessionID: id, parentID }, dir), ...turn(dir, id, "sub")];
+const again = (id) => (dir) => turn(dir, id, "more");
+const over = (id, how) => () => [oc("session.execution." + how, { sessionID: id, error: rateLimit, reason: "user" })];
+for (const [name, steps, want] of [
+  ["a running subagent", [born("c1", "s1")], ["c1"]],
+  ["two running, one of them finished", [born("c1", "s1"), born("c2", "s1"), over("c1", "succeeded")], ["c2"]],
+  ["a finished one", [born("c1", "s1"), over("c1", "succeeded")], []],
+  ["a failed one", [born("c1", "s1"), over("c1", "failed")], []],
+  ["an interrupted one", [born("c1", "s1"), over("c1", "interrupted")], []],
+  ["a nested one, its own parent idle", [born("c1", "s1"), born("c2", "c1"), over("c1", "succeeded")], ["c2"]],
+  ["one continued after its end", [born("c1", "s1"), over("c1", "succeeded"), again("c1")], ["c1"]],
+  ["one continued and finished again", [born("c1", "s1"), over("c1", "succeeded"), again("c1"), over("c1", "succeeded")], []],
+  ["another session's", [born("c1", "s2")], []],
+]) {
+  test(`stop: background_tasks with ${name}`, async (t) => {
+    const { emit, hooked, calls, event, dir } = await stubPlugin(t);
+    await promptOf(hooked, "s1", wake);
+    await emit(...turn(dir, "s1", wake), ...steps.flatMap((step) => step(dir)), oc("session.execution.succeeded", { sessionID: "s1" }));
+    const stops = calls().map(event).filter((e) => e.hook_event_name === "Stop");
+    assert.deepEqual(stops.map((e) => [e.session_id, e.background_tasks]), [["s1", want.map((id) => ({ id, type: "subagent", status: "running" }))]]);
+  });
+}
+
+// A subagent made before this process (a resumed session's) is known by the store alone: its follow-up passes the
+// prompt hook before its turn starts.
+test("stop: a running subagent no session.created named counts by the parent the store gives", async (t) => {
+  const { emit, hooked, calls, event, dir } = await stubPlugin(t, { parents: { c1: "s1" } });
+  await promptOf(hooked, "s1", wake);
+  await promptOf(hooked, "c1", "more");
+  await emit(...turn(dir, "s1", wake), ...turn(dir, "c1", "more"), oc("session.execution.succeeded", { sessionID: "s1" }));
+  const stops = calls().map(event).filter((e) => e.hook_event_name === "Stop");
+  assert.deepEqual(stops.map((e) => e.background_tasks), [[{ id: "c1", type: "subagent", status: "running" }]]);
+});
+
+test("a subagent's turn start, step, tool call and end each date its root session's token file, its lines unchanged", async (t) => {
+  const { emit, dir, token } = await stubPlugin(t);
+  const old = new Date(2000, 0, 1);
+  const step = (id) => oc("session.step.ended", { sessionID: id, tokens: { input: 7, output: 1, cache: { read: 0, write: 0 } } });
+  await emit(oc("session.created", { sessionID: "s1" }, dir), step("s1"), ...born("c1", "s1")(dir), ...born("c2", "c1")(dir));
+  const file = token("s1");
+  const content = fs.readFileSync(file, "utf8");
+  assert.equal(content.trim().split("\n").length, 1, "precondition: the root's own step is its file's one line");
+  for (const [name, e] of [
+    ["a step", step("c1")],
+    ["a tool call", oc("session.tool.called", { sessionID: "c1" })],
+    ["a nested one's step", step("c2")],
+    ["a turn's end", oc("session.execution.succeeded", { sessionID: "c1" })],
+    ["a turn's start", oc("session.execution.started", { sessionID: "c1" })],
+  ]) {
+    fs.utimesSync(file, old, old);
+    const before = Date.now();
+    await emit(e);
+    assert.ok(fs.statSync(file).mtimeMs >= before - 1000, `${name}: the root's file is dated ${fs.statSync(file).mtime.toISOString()}`);
+    assert.equal(fs.readFileSync(file, "utf8"), content, `${name}: the root's token lines are its own`);
+  }
+  assert.equal(fs.existsSync(token("c1")) || fs.existsSync(token("c2")), false, "a subagent has no token file");
+});
+
+test("guard: a subagent's job_next and task_done are refused with the reason, no hook run; the agent's own pass", async (t) => {
+  const { hooked, names } = await stubPlugin(t, { parents: { c1: "s1", c2: "c1" }, tools: [{ id: "obor_job_next", options: { namespace: "obor" } }, { id: "obor_task_done", options: { namespace: "obor" } }] });
+  for (const tool of ["obor_job_next", "obor_task_done"]) {
+    for (const sessionID of ["c1", "c2"]) {
+      await assert.rejects(hooked["tool:execute.before"]({ tool, sessionID, input: {} }), { message: `obor: ${tool} is not a subagent's to call: the agent that started you reports itself; end with your result as your reply` });
+    }
+    await hooked["tool:execute.before"]({ tool, sessionID: "s1", input: {} });
+  }
+  assert.deepEqual(names(), []);
+});
+
+test("guard: task_done from a session the store cannot read is denied, and passes once it can", async (t) => {
+  const parents = {
+    get s1() {
+      if (down) throw new Error("the store is down");
+      return undefined;
+    },
+  };
+  let down = true;
+  const { hooked } = await stubPlugin(t, { parents, tools: [{ id: "obor_task_done", options: { namespace: "obor" } }] });
+  const errs = [];
+  const orig = console.error;
+  console.error = (line) => errs.push(String(line));
+  t.after(() => (console.error = orig));
+  await assert.rejects(hooked["tool:execute.before"]({ tool: "obor_task_done", sessionID: "s1", input: {} }), { message: "obor: session s1 not read, so obor_task_done is denied: call it again" });
+  assert.deepEqual(errs, ["obor: session s1 not read (the store is down); not the agent's yet"]);
+  down = false;
+  await hooked["tool:execute.before"]({ tool: "obor_task_done", sessionID: "s1", input: {} });
 });
 
 // The answers' shape: obor's user-prompt-submit writes its context in hookSpecificOutput.additionalContext, its stop a

@@ -199,6 +199,54 @@ names with no namespace. The row is the decision in `opencode/obor.js` for the t
 write a file where the guard's write rule sees it; the session and automation tools start, prompt, interrupt or
 schedule work that obor itself starts and drives.
 
+## Subagents (2026-12-28, OpenCode 2.6.7)
+
+Live, by the Method above with these differences: the conformance lab's throwaway herdr session and scratch project (a
+git repository, a lane worktree, the repository's own obor as the kit, a stub serve, the lane's row with a task that
+awaits its `task_done`), and a fake provider that picks its reply by a script named in the prompt, so parent and
+children run side by side. The fake provider, a logging plugin and the `allow` were in the lane's `opencode.json`.
+
+1. **The project's `allow` wins over the generated config's deny.** With
+   `"permissions": [{"action": "subagent", "resource": "*", "effect": "allow"}]` in the lane's `opencode.json`, a
+   worker's first model request offers `subagent` and the call runs. Without it the request offers no `subagent`, and a
+   call of it answers `No tool named "subagent" is currently available`.
+2. **A child's calls reach the guard as the worker's**, under the child's `sessionID`. Refused with obor's line, for a
+   child and for a child's child: a `write` in the main checkout, `git push`, a command of the project's
+   `rules.deny_commands`. `pkill -f` was refused for a child. By default a child is offered `subagent` and a child's
+   child is not; `experimental.subagent_depth` in the config changes the depth.
+3. **Events.** `session.created` carries the child's `parentID`; a child's child names the child. A child's work is its
+   own `session.execution.started`, ended by one of `session.execution.succeeded`, `.failed` (its model call failed) and
+   `.interrupted`. A child continued with `sessionID` runs its prompt through the `prompt` hook and sends `started`
+   again, with no `session.created`. The order seen, on one stream:
+
+   ```
+   tool.called(parent) · created(child) · prompt hook(child) · inbox.enqueued(child) · tool.success(parent) ·
+   execution.started(child) · … · execution.succeeded(parent) · … · execution.succeeded|failed|interrupted(child) ·
+   inbox.enqueued(parent, type synthetic) · execution.started(parent)
+   ```
+
+   - A child that finishes while the parent works sends no new `started` for the parent: the result joins its turn.
+   - A child whose own child still runs ends its turn, and the parent is woken with `state="running"`; it is woken again
+     when the child has finished its later turn.
+   - An interrupt of the parent, working or idle, ends no child: the children run on.
+   - A quit ends the children. `--session` resumes the parent alone, and no message tells it of the child that was cut.
+   - `experimental.job.updated` (`{info: {kind, id, sessionID, status, childSessionID, …}}`) tells the same begin and
+     end, for shell and media jobs too.
+4. **The message that wakes the parent does not pass the `prompt` hook.** It is an inbox item of type `synthetic`,
+   `<background-result kind="subagent" sessionID="…" state="completed|error|cancelled|running" description="…">`. So
+   obor's `user-prompt-submit` does not run for it: no wrong-tab question, and serve gets no turn start, only the end.
+5. **A child can call obor's tools**: with no rule against it, its `obor_job_next` returned the worker's job and its
+   `obor_task_done` reached serve. `opencode/obor.js` (`AGENT_ONLY`) refuses both for a child at any depth.
+
+**What runs, asked of OpenCode:** the server has `session.active` and `experimental.job.list`, and a plugin's context has
+neither (`ctx.session` is `hook list create get remove switchAgent switchModel prompt generate command compact synthetic
+interrupt update move wait context form instructions`; `ctx.experimental` is `terminal generate artifact automation
+push`). `ctx.session.get` carries no status. `ctx.session.wait` blocks until a session is idle, which is no question to
+ask at a stop. So the plugin keeps the record from the `session.execution.*` events.
+
+Not seen: a child that waits at a permission or a question, a child deleted while it runs, `opencode reload` while a
+child runs (a new plugin instance starts with an empty record).
+
 ## Which namespaces are MCP servers: `ctx.mcp.list()`
 
 2026-11-23, the installed OpenCode v2.2.0 binary (`~/.opencode/bin/opencode`: its bundled plugin API construction, the

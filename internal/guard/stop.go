@@ -53,7 +53,7 @@ type stopEvent struct {
 }
 
 // backgroundTasks is a Stop event's background_tasks: the agent's background work as its turn ended (Claude's own;
-// agy's transport fills one running entry when its Stop is not fullyIdle).
+// agy's transport fills one running entry when its Stop is not fullyIdle, OpenCode's one per running subagent).
 type backgroundTasks []bgTask
 
 // bgTask is one entry: its friendly type (Claude's: shell, subagent, monitor, …), whether it still runs, and its

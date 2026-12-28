@@ -270,9 +270,9 @@ type Brief struct {
 	HeldSince    time.Time
 	HeldSinceSeq int64 // HoldSeq for HeldSince, live across delivery passes only.
 	// Running: its agent's last Stop hook reported background work still running (a running entry of its
-	// background_tasks: a Claude background task, agy's subagent or daemon), and no turn has begun since nor has its
-	// agent started again: its idle pane is no finish (fact hold, folded: app's turnCall and confirmStart record each
-	// change; a turn's start, fact turned, clears it; briefDone reads it)
+	// background_tasks: a Claude background task, agy's subagent or daemon, OpenCode's subagent), and no turn has
+	// begun since nor has its agent started again: its idle pane is no finish (fact hold, folded: app's turnCall and
+	// confirmStart record each change; a turn's start, fact turned, clears it; briefDone reads it)
 	Running bool
 }
 
