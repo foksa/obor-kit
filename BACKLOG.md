@@ -28,6 +28,7 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
   A shown page whose temporary original can never be removed stays and the nightly says so each night: if it
   happens, let the 30-day removal drop the page anyway.
 - **v0.68.0 is shipped and installed** (the owner, 12-26 13:15); code may merge again. Open: the owner changes the desktop app's entry to `~/.obor/bin/obor`. slingshot-game's old scratch folders of merged tasks are deleted (12-26, the owner's yes).
+- **Merged for the next release (12-28):** `reviews.hard_tasks` and `reviews.due_after` (T-2420), tried by the lead on a throwaway project; slingshot-game waits for it. Not reviewed yet.
 - **v0.69.1 is shipped and installed** (the owner, 12-28 11:26); code may merge again. It carries `obor show` only for what the owner has to see (T-2414) and OpenCode workers that wait for their subagents (T-2416..T-2418; RV-474, RV-475 closed, RV-476 closed with one accepted finding). slingshot-game tries it with 32 alike jobs.
 - **v0.69.0 is shipped and installed** (the owner, 12-27 14:04); code may merge again. RV-472 and RV-473 closed; the full check at 5ae053e green, its two non-gating reds (web e2e, Linux) fixed (T-2410..T-2412) and green again by hand. It carries, beside `obor events --follow` surviving a locked store: a click on a shown image opens it large (T-2407, tried by the lead in Chrome and in WebKit and Chromium phone profiles, not on a real phone), one screen read per dialog (T-2406, T-2409, RV-472 closed), agy's "always allow" holds (T-2404, RV-470 closed), and a project with no agent for 24 h goes to sleep by itself (T-2405, RV-471 closed;
   tried by the lead under launchd on a throwaway project: asleep 90 s after serve's start with a backdated count, `obor start` woke it with a new count. Not tried on Linux). The owner wants both
@@ -229,6 +230,7 @@ with the owner; nothing is removed until he says so.
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (12-28) Now and then a task's merge is followed by an empty commit with the same message (T-2420 cf38645, T-2411 9f353f1, T-2405, T-2384, T-2361, T-2352): the content is right, `T-xx merged <sha>` names the empty one. Cosmetic. Likely the squash made again over a base that has it (`internal/checks/gitio.go`, `--allow-empty`); not looked into.
 - (12-28) `TestSocketWatchScroll` (internal/herdr) failed once on Linux in the full check of 7979b4d ("no scroll within 5 s"), green on the rerun; package unchanged since T-2304. A second time: find the cause.
 - Lanes made before a `web/package-lock.json` change run with stale `node_modules` (no install in a lane): refresh
   lanes (`npm ci`) when the lockfile changes.
