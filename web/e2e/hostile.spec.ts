@@ -203,17 +203,18 @@ test("a click in a shown page cannot reach the page around it, move or open a ta
   await intact(page, request, s);
 });
 
+// triedBack is a script that tells obor web's page its script called history.back, then calls it after 200 ms.
+const triedBack = `<script>
+  const back = history.back.bind(history);
+  history.back = () => { parent.postMessage("tried", "*"); back(); };
+  setTimeout(() => history.back(), 200);
+</script>`;
+
 test("a shown page cannot go back in the tab's history", async ({ page, request, browserName }) => {
   test.skip(browserName === "webkit", "WebKit lets a sandboxed frame go back: the tab returns to the owner's last page, and the frame reads nothing of it");
-  const s = await openShown(page, request, `<!doctype html><button onclick="parent.postMessage('went', '*'); history.back()">Go</button>`);
-  // the frame may go back in its own history, to an empty frame: the message says its script ran
-  // registered and awaited before the click: a message posted before there is a listener reaches nobody
-  await page.evaluate(() => {
-    addEventListener("message", (e) => { (window as unknown as { went?: unknown }).went = e.data; }, { once: true });
-  });
-  await page.frameLocator("iframe").getByRole("button", { name: "Go" }).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { went?: unknown }).went),
-    { message: "the shown page's message arrived" }).toBe("went");
+  await recordSigns(page);
+  const s = await openShown(page, request, `<!doctype html>${triedBack}`);
+  await expect.poll(() => signs(page), { message: "the shown page's script tried to go back" }).toContain("message tried");
   await settle(page);
   await intact(page, request, s);
 });
