@@ -1,6 +1,6 @@
 # Upgrading an obor project from v0.68 to v0.69
 
-## v0.69.1 (agents show only what the owner has to see)
+## v0.69.1 (agents show only what the owner has to see; OpenCode workers wait for subagents)
 
 From v0.69.0. Nothing to do by hand in your projects or machine settings.
 
@@ -10,6 +10,7 @@ From v0.69.0. Nothing to do by hand in your projects or machine settings.
 
 - **Running agents:** The instruction about `obor show` is given at a session's start, so an agent that is already running keeps the old one until its next session (`obor restart <agent> --handoff` for a lead, at a break).
 - **A role that should show things:** Only the lead shows unasked. If a role of yours exists to show something (a designer, say), write that in its role text, `docs/agents/<role>.md`.
+- **Subagents for OpenCode workers:** Off unless a project's committed `opencode.json` allows them (README, "Customizing agents"). A subagent does not get obor's session text: put its files, "no git" and "the worker alone submits" in the prompt the worker gives it. An OpenCode agent that is already running keeps the old plugin until it is restarted; each task starts its worker anew.
 
 ## v0.69.0 (shown image viewer, automatic project sleep, agy hook allow)
 
