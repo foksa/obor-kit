@@ -10,3 +10,14 @@ From v0.68.0. Nothing to do by hand in your projects or machine settings.
 
 - **Running agy sessions:** No restart is needed. `.agents/hooks.json` invokes `obor kind agy hook` on every tool call (and neither `.agents/hooks.json` nor agy's launch `--settings` changed), so an already-running agy session gets the new no-output allow answer from the upgraded `obor` binary on its next tool call.
 - **24-hour sleep clock:** The 24 hours start when each project's `obor serve` moves onto v0.69.0, not from before the upgrade (`.obor/state/no-agent.json` does not exist on v0.68.0, so the first v0.69.0 pass with no live agent starts the count then). A running `obor serve` follows the installed binary automatically once nothing runs (at most 30 minutes), or right away with `obor serve restart`.
+
+## v0.69.1 (agents show only what the owner has to see)
+
+From v0.69.0. Nothing to do by hand in your projects or machine settings.
+
+```sh
+# nothing to do in the projects
+```
+
+- **Running agents:** The instruction about `obor show` is given at a session's start, so an agent that is already running keeps the old one until its next session (`obor restart <agent> --handoff` for a lead, at a break).
+- **A role that should show things:** Only the lead shows unasked. If a role of yours exists to show something (a designer, say), write that in its role text, `docs/agents/<role>.md`.
