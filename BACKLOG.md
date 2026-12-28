@@ -229,6 +229,7 @@ with the owner; nothing is removed until he says so.
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (12-28) `TestSocketWatchScroll` (internal/herdr) failed once on Linux in the full check of 7979b4d ("no scroll within 5 s"), green on the rerun; package unchanged since T-2304. A second time: find the cause.
 - Lanes made before a `web/package-lock.json` change run with stale `node_modules` (no install in a lane): refresh
   lanes (`npm ci`) when the lockfile changes.
 - (T-1904, 12-06) `docs/ui/agent-control.md` still describes the dropped S1 case and lacks the advice's G1-G5
