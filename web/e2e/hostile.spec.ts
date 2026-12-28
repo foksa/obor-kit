@@ -178,7 +178,9 @@ test("a click in a shown page cannot reach the page around it, move or open a ta
       "top.location": () => { top.location = "${otherURL}/?probe=top"; },
       "window.open": () => { if (window.open("${otherURL}/?probe=open")) return "opened"; throw new Error("null"); },
     };
-    document.querySelector("button").onclick = () => {
+    const button = document.querySelector("button");
+    button.addEventListener("pointermove", () => { button.dataset.input = "moved"; });
+    button.onclick = () => {
       const got = Object.entries(tries).map(([k, f]) => { try { return k + " " + (f() ?? "went"); } catch (e) { return k + " stopped"; } });
       parent.postMessage({ type: "delete", project: "x" }, "*");
       try { alert("hello"); } catch {}
@@ -193,7 +195,18 @@ test("a click in a shown page cannot reach the page around it, move or open a ta
   const frame = page.frameLocator("iframe");
   // the button is on the page before the script that gives it its handler has run: a click then does nothing
   await expect(frame.locator("#out"), "the page's script set the click's handler").toHaveText("ready");
-  await frame.getByRole("button", { name: "Go" }).click();
+  const button = frame.getByRole("button", { name: "Go" });
+  const box = (await button.boundingBox())!;
+  expect(box, "precondition: the button has a place on the screen").not.toBeNull();
+  // A fresh sandboxed frame takes a moment to route input: a click before it does lands on obor web's iframe element.
+  // Move over the button until the shown page gets the pointer move, then one click.
+  let move = 0;
+  await expect.poll(async () => {
+    const x = box.x + box.width * (0.3 + 0.4 * (move++ % 2));
+    await page.mouse.move(x, box.y + box.height / 2);
+    return await button.getAttribute("data-input");
+  }, { message: "the frame takes pointer input over the button" }).toBe("moved");
+  await button.click();
   await expect(frame.locator("#out")).toHaveText(
     ["parent.document", "parent.location", "localStorage", "cookie", "top.location", "window.open"].map((k) => k + " stopped").join("\n"));
   await settle(page);
