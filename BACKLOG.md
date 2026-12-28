@@ -74,7 +74,6 @@ by hand is GREEN on a4bdd3b. Contract of `obor show`: `docs/design.md` "Shown", 
 - Unchanged: never probe launchd/sfltool; cleanup list B open (B11 decided: reset); foksa.dev post with foksa-dev's lead.
 
 ## Owner decisions pending
-- **Wish (slingshot-game's lead, 12-28, from its owner's remark that we review too much: 27 reviews in three days there):** config keys to turn off the automatic review of `Difficulty: hard` tasks and to set, or silence, the count behind `review due`. For the owner to decide after v0.69.1 (12-26: they watch the usage and decide about reviews later).
 - **Accepted for now (T-2416's report):** `obor interrupt` stops an OpenCode worker, not its subagents; their activity can then end the "interrupted" needs-you unanswered. A subagent's single model call over 10 minutes can still read as stalled. Decide when either is met.
 - (12-22, T-2346) **Codex 0.177.1 leaves out skill descriptions** (`omit_skill_descriptions`, on by default): its agents see a skill's
   name and path only. `-c features.omit_skill_descriptions=false` in obor's Codex start brings them back, for every start. The lead's
