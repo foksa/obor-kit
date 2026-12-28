@@ -110,6 +110,13 @@ func TestStopWorkerStaleBackgroundTasks(t *testing.T) {
 		t.Errorf("a stale block wrote the ledger: %s", f.Read(f.nudges()))
 	}
 	f.stop(t, "-", o1, strings.TrimSuffix(bg, "}")+`,"stop_hook_active":true}`).allow("the same loop again")
+	// The stale lane's entries with their own activity (active_at): which times count is TestLastActive's.
+	child := func(at int64) string {
+		return `{"background_tasks":[{"id":"ses_c1","type":"subagent","status":"running","active_at":` + strconv.FormatInt(at, 10) + `}]}`
+	}
+	f.stop(t, "-", o1, child(ago(5))).allow("stale lane + a subagent active now").told("stale lane + a subagent active now", false)
+	f.stop(t, "-", o1, child(ago(3000))).block("stale lane + a subagent last active longer ago than staleBg").
+		has("reason", "Your background tasks look stale: check them (/ps)")
 	testkit.Age(t, o1+"/work.txt", 0)
 	f.stop(t, "-", o1, bg).allow("a fresh lane change")
 }

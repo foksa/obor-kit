@@ -56,12 +56,14 @@ type stopEvent struct {
 // agy's transport fills one running entry when its Stop is not fullyIdle, OpenCode's one per running subagent).
 type backgroundTasks []bgTask
 
-// bgTask is one entry: its friendly type (Claude's: shell, subagent, monitor, …), whether it still runs, and its
-// description.
+// bgTask is one entry: its friendly type (Claude's: shell, subagent, monitor, …), whether it still runs, its
+// description, and when it last did something (epoch seconds; optional: OpenCode's entries carry it). ActiveAt is raw,
+// so a value that is no number fails no decode of the event.
 type bgTask struct {
-	Type        string `json:"type"`
-	Status      string `json:"status"`
-	Description string `json:"description"`
+	Type        string          `json:"type"`
+	Status      string          `json:"status"`
+	Description string          `json:"description"`
+	ActiveAt    json.RawMessage `json:"active_at"`
 }
 
 // artifactWatch: t is Claude's own watch on an artifact in this session (a monitor entry described "live updates
@@ -72,16 +74,32 @@ func (t bgTask) artifactWatch() bool {
 			strings.HasPrefix(t.Description, "presence on artifact "))
 }
 
-// running is how many of them still run: a running artifact watch is none of them; every other running entry
-// counts, its type known or not (agy's transport entry names no type).
+// works: t is running work: a running artifact watch is none; every other running entry is, its type known or not
+// (agy's transport entry names no type).
+func (t bgTask) works() bool { return t.Status == "running" && !t.artifactWatch() }
+
+// running is how many of them still run (works).
 func (ts backgroundTasks) running() int64 {
 	var n int64
 	for _, t := range ts {
-		if t.Status == "running" && !t.artifactWatch() {
+		if t.works() {
 			n++
 		}
 	}
 	return n
+}
+
+// lastActive is the newest active_at of the running ones, in epoch seconds: 0 when none carries a time, and a value
+// that is no number or lies after now counts as none.
+func (ts backgroundTasks) lastActive(now int64) int64 {
+	var newest int64
+	for _, t := range ts {
+		at, err := strconv.ParseFloat(string(t.ActiveAt), 64)
+		if t.works() && err == nil && at > 0 && at <= float64(now) {
+			newest = max(newest, int64(at))
+		}
+	}
+	return newest
 }
 
 type stopHook struct {
@@ -97,7 +115,8 @@ type stopHook struct {
 	unreported bool  // a worker's stop allowed on stop_hook_active while its task awaits its task_done (workerDone)
 }
 
-// staleBg is how long nothing in a worker's lane may change before its running background tasks look stale.
+// staleBg is how long a worker's lane may go unchanged, and its running background tasks show no activity (active_at),
+// before those tasks look stale.
 const staleBg = 1200
 
 // stopProcs is the process table the background check reads (a test's fake; internal/background's one ps), stopSelf
@@ -229,12 +248,12 @@ func (h *stopHook) workerDone() (string, error) {
 		return "", nil // submitted, or the task's Blocked: report awaits the owner's answer
 	}
 
-	// Background tasks running: the worker may wait on them, unless they look stale — nothing in the lane changed
-	// for staleBg seconds and no `obor run` is alive.
+	// Background tasks running: the worker may wait on them, unless they look stale — for staleBg seconds nothing in
+	// the lane changed and none of them showed activity, and no `obor run` is alive.
 	stale := ""
 	if h.bgRunning > 0 {
 		dir := filepath.Join(h.cfg.LanesDir(), lane)
-		newest := project.NewestChange(dir)
+		newest := max(project.NewestChange(dir), h.ev.BackgroundTasks.lastActive(h.now))
 		if h.now-newest <= staleBg || runAlive(dir) {
 			return "", nil
 		}

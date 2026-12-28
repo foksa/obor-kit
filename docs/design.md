@@ -1674,11 +1674,13 @@ per session, and a session with a `parentID` (a subagent's) is a child, never st
 **Subagents.** OpenCode's `subagent` tool returns at once: an agent that waits for its subagents ends its turn, and
 OpenCode wakes it with each result (a message that passes no `prompt` hook, so no `user-prompt-submit` runs for it).
 Each subagent that runs under a session as its turn ends, nested ones included, is a running entry of its stop's
-`background_tasks`, so a waiting worker is neither nudged nor an unreported stop, and a role agent's brief stays open. The
+`background_tasks`, dated by its own last turn start, step or tool call (`active_at`), so a waiting worker is neither
+nudged nor an unreported stop, and a role agent's brief stays open. The
 plugin's record is OpenCode's `session.execution.*` events, because its plugin API has no call that lists what runs. A
 running subagent's turn start, steps, tool calls and turn end date the root session's token file, so the stall timer
 runs only while the agent and its subagents are all quiet; a subagent whose end never came holds a worker no longer
-than `staleBg` (`internal/guard/stop.go`) and the stall rule allow. A subagent's `job_next` or `task_done` is refused in
+than `staleBg` (`internal/guard/stop.go`: running work is stale when neither the lane nor any `active_at` is newer) and
+the stall rule allow. A subagent's `job_next` or `task_done` is refused in
 the plugin: the agent itself reports. A worker's `task_done` while subagents run is refused once, naming their count
 and how to wait for their results; the next call goes through, and a turn with none running or a new subagent resets
 the refusal. A worker's generated config denies the tool; the project's own `opencode.json`

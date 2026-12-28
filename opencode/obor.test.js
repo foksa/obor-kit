@@ -1098,6 +1098,12 @@ test("each mapped event has the fields the Go hook reads", async (t) => {
 // What runs under a root session as its turn ends, by the events the probe saw (docs/research/opencode-tool-names.md,
 // "Subagents"): the stop names each running subagent, however deep, and none that finished, failed or was interrupted.
 const born = (id, parentID) => (dir) => [oc("session.created", { sessionID: id, parentID }, dir), ...turn(dir, id, "sub")];
+// undated is a stop's entries without their active_at, each checked to be a time (its value: the active_at test).
+const undated = (tasks) =>
+  tasks.map(({ active_at, ...entry }) => {
+    assert.ok(Number.isInteger(active_at), `active_at of ${entry.id}: ${active_at}`);
+    return entry;
+  });
 const again = (id) => (dir) => turn(dir, id, "more");
 const over = (id, how) => () => [oc("session.execution." + how, { sessionID: id, error: rateLimit, reason: "user" })];
 const taskDone = (hooked, sessionID = "s1", input = {}) => hooked["tool:execute.before"]({ tool: "obor_task_done", sessionID, input });
@@ -1122,7 +1128,7 @@ for (const [name, steps, want] of [
     await promptOf(hooked, "s1", wake);
     await emit(...turn(dir, "s1", wake), ...steps.flatMap((step) => step(dir)), oc("session.execution.succeeded", { sessionID: "s1" }));
     const stops = calls().map(event).filter((e) => e.hook_event_name === "Stop");
-    assert.deepEqual(stops.map((e) => [e.session_id, e.background_tasks]), [["s1", want.map((id) => ({ id, type: "subagent", status: "running" }))]]);
+    assert.deepEqual(stops.map((e) => [e.session_id, undated(e.background_tasks)]), [["s1", want.map((id) => ({ id, type: "subagent", status: "running" }))]]);
   });
 }
 
@@ -1134,7 +1140,41 @@ test("stop: a running subagent no session.created named counts by the parent the
   await promptOf(hooked, "c1", "more");
   await emit(...turn(dir, "s1", wake), ...turn(dir, "c1", "more"), oc("session.execution.succeeded", { sessionID: "s1" }));
   const stops = calls().map(event).filter((e) => e.hook_event_name === "Stop");
-  assert.deepEqual(stops.map((e) => e.background_tasks), [[{ id: "c1", type: "subagent", status: "running" }]]);
+  assert.deepEqual(stops.map((e) => undated(e.background_tasks)), [[{ id: "c1", type: "subagent", status: "running" }]]);
+});
+
+// Each entry's active_at is the time of that subagent's own last start, step or tool call, in epoch seconds: another
+// session's events, a message queued for it and the root's own stop date no entry.
+test("stop: active_at is when each running subagent last did something", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const dir = "/w/lane";
+  const s = sessionHooks(dir, () => "");
+  const at = (sec, ...events) => {
+    t.mock.timers.setTime(sec * 1000 + 999);
+    for (const e of events) s.event(e);
+  };
+  const active = (sec) => {
+    t.mock.timers.setTime(sec * 1000);
+    const [stop] = s.event(oc("session.execution.succeeded", { sessionID: "s1" })).filter((c) => c.name === "stop");
+    return Object.fromEntries(stop.event.background_tasks.map((b) => [b.id, b.active_at]));
+  };
+  const step = (id) => oc("session.step.ended", { sessionID: id, tokens: { input: 7 } });
+  at(100, ...turn(dir, "s1", wake), ...born("c1", "s1")(dir));
+  assert.deepEqual(active(150), { c1: 100 }, "just started");
+  at(200, step("c1"));
+  assert.deepEqual(active(250), { c1: 200 }, "after a step");
+  at(300, oc("session.tool.called", { sessionID: "c1" }));
+  assert.deepEqual(active(350), { c1: 300 }, "after a tool call");
+  at(400, ...born("c2", "c1")(dir));
+  assert.deepEqual(active(450), { c1: 300, c2: 400 }, "a nested one's start is its own");
+  at(500, step("c2"));
+  assert.deepEqual(active(550), { c1: 300, c2: 500 }, "a nested one's step is its own");
+  at(600, step("s1"), turn(dir, "c1", "queued")[0]);
+  assert.deepEqual(active(650), { c1: 300, c2: 500 }, "the root's step and a queued message date none");
+  at(700, ...over("c1", "succeeded")(), step("c1"));
+  assert.deepEqual(active(750), { c2: 500 }, "an ended one is no entry, a late step included");
+  at(800, ...again("c1")(dir));
+  assert.deepEqual(active(850), { c2: 500, c1: 800 }, "continued after its end");
 });
 
 test("task_done: with subagents running the first call is refused, the next goes through", async (t) => {

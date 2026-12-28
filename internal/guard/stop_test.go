@@ -210,6 +210,44 @@ func TestStopWorkerUnreported(t *testing.T) {
 	f.stop(t, "lead", f.Root, active).allow("the lead").told("the lead", false)
 }
 
+// The newest activity of a Stop event's running background tasks: an entry with no active_at, or one that is no number
+// or in the future, counts as none and spoils neither the event nor another entry's time.
+func TestLastActive(t *testing.T) {
+	t.Parallel()
+	const now = 10000
+	entry := func(more string) string { return `{"type":"subagent","status":"running"` + more + `}` }
+	for _, c := range []struct {
+		name, tasks string
+		want        int64
+	}{
+		{"no entry", ``, 0},
+		{"active now", entry(`,"active_at":10000`), 10000},
+		{"active long ago", entry(`,"active_at":4000`), 4000},
+		{"two, the first fresher", entry(`,"active_at":9990`) + `,` + entry(`,"active_at":4000`), 9990},
+		{"two, the second fresher", entry(`,"active_at":4000`) + `,` + entry(`,"active_at":9990`), 9990},
+		{"no field", entry(``), 0},
+		{"no field beside a dated one", entry(``) + `,` + entry(`,"active_at":9990`), 9990},
+		{"in the future", entry(`,"active_at":10001`), 0},
+		{"in the future beside a dated one", entry(`,"active_at":10001`) + `,` + entry(`,"active_at":4000`), 4000},
+		{"a string", entry(`,"active_at":"9990"`), 0},
+		{"null", entry(`,"active_at":null`), 0},
+		{"an object", entry(`,"active_at":{"at":9990}`), 0},
+		{"a number out of range", entry(`,"active_at":1e999`), 0},
+		{"negative", entry(`,"active_at":-5`), 0},
+		{"a finished one", `{"type":"subagent","status":"completed","active_at":9990}`, 0},
+		{"an artifact watch", `{"type":"monitor","status":"running","description":"presence on artifact x","active_at":9990}`, 0},
+	} {
+		var ev stopEvent
+		if err := json.Unmarshal([]byte(`{"background_tasks":[`+c.tasks+`]}`), &ev); err != nil {
+			t.Errorf("%s: the event does not decode: %v", c.name, err)
+			continue
+		}
+		if got := ev.BackgroundTasks.lastActive(now); got != c.want {
+			t.Errorf("%s: last active %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
 // The Stop hook reads the lane row's blocked, serve's
 // fold's answer (lanerows_test.go), so with serve down the row still says whether a question is in force. A question
 // in force allows the stop; the fold's ended question blocks again; a drive's answer, a dispatch and a sendback leave

@@ -23,8 +23,9 @@
 //	permission.replied                → wait end, requestID
 //	session.step.ended                → one line in the session's token file (turn what: context), no hook
 //	a subagent's session's events     → no hook but wait: its turn's start and end keep the record of its root session's
-//	                                     running subagents (the stop's background_tasks), and each dates that root's
-//	                                     token file to now
+//	                                     running subagents (the stop's background_tasks), its turn's start, steps and
+//	                                     tool calls date its own entry (active_at), and each dates that root's token
+//	                                     file to now
 //	session.inbox.enqueued            → nothing written or run: it names the session's location
 //	the session's inbox socket       → a line obor serve posts becomes the session's prompt (below)
 //
@@ -113,10 +114,11 @@
 // Subagents (docs/research/opencode-tool-names.md, "Subagents"): the subagent tool returns at once, so an agent that waits
 // for its subagents ends its turn, and OpenCode wakes it with each one's result (a synthetic message, which passes no
 // prompt hook). Each running subagent of a session, one a subagent started included, is a running entry of the stop's
-// background_tasks, and obor's stop hook decides what that means. The plugin's context has no call that lists what runs
-// (its ctx.session.wait only blocks until a session is idle), so the record is of OpenCode's own session.execution.*
-// events, read in one stream with the parent's turn ends. A worker's task_done while subagents run is refused once
-// (naming the count and how to wait), then goes through; a new subagent or a root turn with none running resets that.
+// background_tasks with the time it last did something (active_at), and obor's stop hook decides what that means. The
+// plugin's context has no call that lists what runs (its ctx.session.wait only blocks until a session is idle), so the
+// record is of OpenCode's own session.execution.* events, read in one stream with the parent's turn ends. A worker's
+// task_done while subagents run is refused once (naming the count and how to wait), then goes through; a new subagent
+// or a root turn with none running resets that.
 // A subagent calls no obor tool that speaks for its agent (AGENT_ONLY).
 //
 // A session is the agent's only when the store names no parent for it (ctx.session.get, asked once per session before
@@ -663,6 +665,9 @@ function waitEvents(e, cwd, known) {
   return [];
 }
 
+// CHILD_ACTIVITY are the events that say a running subagent did something: its entry's active_at.
+const CHILD_ACTIVITY = new Set(["session.execution.started", "session.step.ended", "session.tool.called"]);
+
 // sessionHooks is the state of one location's sessions (which are its, the turn a stop's block began) and turns each
 // opencode event into the Claude hook calls it means: [{name, event}], appending a root session's step to its token
 // file as a side effect. child(id, parent) names a subagent's session and its parent. prompt(id, text) is a user
@@ -672,7 +677,7 @@ function waitEvents(e, cwd, known) {
 export function sessionHooks(cwd, transcriptOf) {
   const mine = new Map(); // session → this location's (true) or another's (false)
   const parents = new Map(); // subagent session → its parent: no hook
-  const running = new Set(); // subagent sessions whose turn runs
+  const running = new Map(); // subagent session whose turn runs → when it last did something (epoch seconds)
   const refused = new Set(); // root sessions whose task_done was refused once since the last reset
   const stopping = new Set(); // sessions whose stop loop a block began: the next stop ends its turn
   const base = (name, id) => ({ hook_event_name: name, session_id: id, transcript_path: transcriptOf(id), cwd, agent_kind: AGENT_KIND });
@@ -685,7 +690,8 @@ export function sessionHooks(cwd, transcriptOf) {
     return id;
   };
   // subagents are the running subagents under root session id, at any depth, as a Stop event's background_tasks.
-  const subagents = (id) => [...running].filter((c) => rootOf(c) === id).map((c) => ({ id: c, type: "subagent", status: "running" }));
+  const subagents = (id) =>
+    [...running].filter(([c]) => rootOf(c) === id).map(([c, at]) => ({ id: c, type: "subagent", status: "running", active_at: at }));
 
   // step appends a root session's step to its token file: tokens is the prompt side (input + cache read + cache write,
   // the sum obor reads from Claude's transcript) and at the step's time. A failed write leaves the last line: it is no
@@ -729,10 +735,9 @@ export function sessionHooks(cwd, transcriptOf) {
     // own turn is the one that ends its wait, never its parent's (P2 d).
     const turn = TURN_ENDS.has(e.type) && mine.get(id) === true ? [{ name: "wait", event: waitInput(cwd, id, "turn") }] : [];
     if (parents.has(id)) {
-      if (e.type === "session.execution.started") {
-        running.add(id);
-        refused.delete(rootOf(id));
-      }
+      const starts = e.type === "session.execution.started";
+      if (starts) refused.delete(rootOf(id));
+      if (starts || (running.has(id) && CHILD_ACTIVITY.has(e.type))) running.set(id, Math.floor(Date.now() / 1000));
       if (TURN_ENDS.has(e.type)) running.delete(id);
       if (isMine(rootOf(id))) touch(rootOf(id));
     }
