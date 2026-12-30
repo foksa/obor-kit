@@ -1,5 +1,16 @@
 # Upgrading an obor project from v0.68 to v0.69
 
+## v0.69.2 (two settings for how much a project reviews)
+
+From v0.69.1. Nothing to do by hand in your projects or machine settings.
+
+```sh
+# nothing to do in the projects
+```
+
+- **Fewer reviews, if a project wants them:** Both keys are optional and go under `reviews` in `.obor/config.json`: `"hard_tasks": false` (a merged hard task asks for no review by itself) and `"due_after": 10` (`review due` after more than 10 unreviewed merges; `0`: never). Run `obor config validate`, then commit the file.
+- **Set them only after the upgrade:** An older obor does not know these keys, and its `obor config validate` fails naming them.
+
 ## v0.69.1 (agents show only what the owner has to see; OpenCode workers wait for subagents)
 
 From v0.69.0. Nothing to do by hand in your projects or machine settings.
