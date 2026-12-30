@@ -116,6 +116,7 @@ with the owner; nothing is removed until he says so.
   the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
+- (RV-477 design concern, 12-30) `internal/spec/spec.go`: `OnMerge` and `HardOnMerge` are stored beside the parsed fields they derive from (`Review`, `Level`, `FixesOK`) and read the lines a second time: one predicate over the parsed fields. Take with the next change there.
 - (12-22, T-2349) Flake, once, with two live sessions on the machine: `OP-L3` opencode, 2048 and 8192 bytes "not whole", 16384 whole; it
   passed on the next three runs. A second failure → a task.
 - (12-22, T-2346) Codex lists `request_user_input` in Default mode too and refuses the call: serve then holds an open wait with no
